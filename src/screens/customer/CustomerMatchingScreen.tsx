@@ -50,6 +50,7 @@ import CustomerMatchingAcceptedScene from './CustomerMatchingAcceptedScene';
 import BackButton from '../../components/BackButton';
 import CustomerMatchingRadar from './CustomerMatchingRadar';
 import { canShowCustomerMatchingRadar } from './customer-matching-radar-state';
+import PillText from '../../components/PillText';
 // A multi-device visit lists candidates and takes the shortlist on the visit; its lead booking carries everything else.
 const readCandidates = (bookingId: string, visitGroupId?: string) =>
   visitGroupId ? visitGroupsApi.getCandidates(visitGroupId) : bookingsApi.getCandidates(bookingId);
@@ -127,6 +128,7 @@ export default function CustomerMatchingScreen() {
   const [booking, setBooking] = useState<BookingItem | null>(null);
   const [linkedOrder, setLinkedOrder] = useState<ServiceOrderItem | null>(null);
   const [candidates, setCandidates] = useState<TechnicianCandidate[]>([]);
+  const [techNames, setTechNames] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -162,6 +164,12 @@ export default function CustomerMatchingScreen() {
   }, []);
 
   const publishCandidates = useCallback((list: TechnicianCandidate[]) => {
+    // Invited technicians can drop out of the candidate list later; keep their names for the invitation status card.
+    setTechNames((previous) => {
+      const next = { ...previous };
+      for (const candidate of list) next[candidate.userId] = candidate.fullName;
+      return next;
+    });
     const available = list.filter((candidate) => candidate.isAvailable);
     const candidateIds = new Set(available.map((candidate) => candidate.userId));
     setCandidates(available);
@@ -1064,9 +1072,9 @@ export default function CustomerMatchingScreen() {
                     <View style={[styles.acceptedMark, { backgroundColor: colors.tone.success.bg }]}>
                       <Ionicons name="checkmark-circle-outline" size={56} color={colors.tone.success.text} />
                     </View>
-                    <Text style={[styles.statusPill, { backgroundColor: colors.tone.success.bg, color: colors.tone.success.text }]}>
+                    <PillText style={[styles.statusPill, { backgroundColor: colors.tone.success.bg, color: colors.tone.success.text }]}>
                       Kỹ thuật viên đã nhận đơn
-                    </Text>
+                    </PillText>
                     <Text style={[styles.serviceTitle, { color: colors.text }]}>{booking.serviceName || 'Yêu cầu dịch vụ'}</Text>
                     <Text style={[styles.note, { color: colors.textSecondary }]}>Đơn sửa chữa đã được xác nhận trên hệ thống.</Text>
                   </View>
@@ -1076,10 +1084,10 @@ export default function CustomerMatchingScreen() {
                       ? <CustomerMatchingRadar active />
                       : <Image source={CUSTOMER_UI_ARTWORK.technicianMatch} style={{ width: 64, height: 64 }} resizeMode="contain" accessible={false} testID="matching-status-art" />}
                     <View style={styles.visualCopy}>
-                      <Text style={[styles.statusPill, { backgroundColor: colors.primarySoft, color: colors.primaryStrong }]}>
+                      <PillText style={[styles.statusPill, { backgroundColor: colors.primarySoft, color: colors.primaryStrong }]}>
                         {booking.status === 'MATCHING' && booking.invitations?.some((invite) => invite.status === 'PENDING')
                           ? 'Đã gửi lời mời · Chờ phản hồi' : bookingStatusLabel(booking.status)}
-                      </Text>
+                      </PillText>
                       <Text style={[styles.serviceTitle, { color: colors.text }]}>{booking.serviceName || 'Yêu cầu dịch vụ'}</Text>
                       {!!booking.preferredStartAt && Number.isFinite(Date.parse(booking.preferredStartAt)) && (
                         <View style={styles.infoRow}>
@@ -1157,6 +1165,9 @@ export default function CustomerMatchingScreen() {
                           </View>
                           <View style={styles.visualCopy}>
                           <Text style={[styles.invitationText, { color: tone?.text ?? colors.text }]}>
+                            {(invitation.technicianId && techNames[invitation.technicianId]) || `Thợ ưu tiên ${invitation.priorityOrder}`}
+                          </Text>
+                          <Text style={[styles.note, { color: colors.textSecondary }]}>
                             Ưu tiên {invitation.priorityOrder}: {statusText}
                           </Text>
                           {Number.isFinite(expiresAt) && (

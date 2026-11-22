@@ -31,6 +31,7 @@ import {
   ChevronRight,
   MapPin,
   MessageSquareText,
+  PackageCheck,
   ShieldCheck,
   Star,
   Wallet,
@@ -60,11 +61,14 @@ import { useAppTheme } from '../../constants/theme';
 import { extractApiErrorMessage } from '../../utils/input-validation';
 import { formatVnd } from '../../utils/format';
 import StatusBadge from '../../components/StatusBadge';
+import { readSkillPricing, skillDigitsOnly } from './skill-pricing-input';
 import type { StatusView } from './technician-status';
 
 import { NO_RATING_TEXT, formatRating, ratingValue } from '../../utils/rating';
 import { avatarErrorMessage, updateMyAvatar } from '../../services/avatar-upload';
 import AccountLogoutAction from '../../components/account/AccountLogoutAction';
+import BackClosableBottomSheetModal from '../../components/BackClosableBottomSheetModal';
+import PillText from '../../components/PillText';
 
 // Match Customer account clearance above the floating bar, plus the bottom inset.
 const TAB_BAR_CLEARANCE = 96;
@@ -90,12 +94,14 @@ const renderBackdrop = (props: BottomSheetBackdropProps) => (
 
 type ProfileStyles = ReturnType<typeof getStyles>;
 
-function MenuRow({ styles, colors, Icon, title, desc, onPress }: {
+function MenuRow({ styles, colors, Icon, title, desc, badge, onPress }: {
   styles: ProfileStyles;
   colors: ReturnType<typeof useAppTheme>['colors'];
   Icon: LucideIcon;
   title: string;
   desc?: string;
+  /** Nhãn trạng thái đặt ngay dưới tiêu đề, trong cùng khối chữ. */
+  badge?: React.ReactNode;
   onPress: () => void;
 }) {
   return (
@@ -106,6 +112,7 @@ function MenuRow({ styles, colors, Icon, title, desc, onPress }: {
       <View style={styles.menuContent}>
         <Text style={styles.menuTitle}>{title}</Text>
         {!!desc && <Text style={styles.menuDesc} numberOfLines={1}>{desc}</Text>}
+        {!!badge && <View style={styles.menuBadge}>{badge}</View>}
       </View>
       <ChevronRight size={20} color={colors.muted} strokeWidth={1.75} />
     </TouchableOpacity>
@@ -336,18 +343,19 @@ export default function TechnicianProfileScreen() {
   const handleSaveSkill = async (service: ServiceItem) => {
     const draft = skillDrafts[service.id];
     if (!draft) return;
+    const isFixedPrice = String(service.pricingMode).toLowerCase() === 'fixed_price';
+    const pricing = readSkillPricing(draft, isFixedPrice);
+    if ('error' in pricing) {
+      Alert.alert('Chưa lưu được', pricing.error);
+      return;
+    }
     setSavingSkillId(service.id);
     try {
-      const isFixedPrice = String(service.pricingMode).toLowerCase() === 'fixed_price';
       const offering = await technicianProfileApi.setSkillPricing(service.id, {
         isActive: draft.enabled,
         level: draft.level.trim() || 'INTERMEDIATE',
-        typicalWarrantyDays: draft.typicalWarrantyDays ? Number(draft.typicalWarrantyDays) : null,
-        listedLaborPrice: isFixedPrice
-          ? null
-          : draft.listedLaborPrice
-            ? Number(draft.listedLaborPrice)
-            : null,
+        typicalWarrantyDays: pricing.values.typicalWarrantyDays,
+        listedLaborPrice: isFixedPrice ? null : pricing.values.listedLaborPrice,
       });
       setMyOfferings((prev) => ({ ...prev, [service.id]: offering }));
       await loadTechnicianProfile();
@@ -462,20 +470,20 @@ export default function TechnicianProfileScreen() {
                 {rating !== null ? (
                   <View style={[styles.chip, { backgroundColor: colors.tone.warning.bg }]}>
                     <Star size={14} color={colors.tone.warning.fg} strokeWidth={2} />
-                    <Text style={[styles.chipText, { color: colors.tone.warning.text }]}>
+                    <PillText style={[styles.chipText, { color: colors.tone.warning.text }]}>
                       {formatRating(rating)}
-                    </Text>
+                    </PillText>
                   </View>
                 ) : (
                   <View style={[styles.chip, { backgroundColor: colors.background }]}>
-                    <Text style={[styles.chipText, { color: colors.textSecondary }]}>{NO_RATING_TEXT}</Text>
+                    <PillText style={[styles.chipText, { color: colors.textSecondary }]}>{NO_RATING_TEXT}</PillText>
                   </View>
                 )}
                 {technicianProfile.reliabilityScore !== null && (
                   <View style={[styles.chip, { backgroundColor: colors.tone.success.bg }]}>
-                    <Text style={[styles.chipText, { color: colors.tone.success.text }]}>
+                    <PillText style={[styles.chipText, { color: colors.tone.success.text }]}>
                       Độ tin cậy {technicianProfile.reliabilityScore}%
-                    </Text>
+                    </PillText>
                   </View>
                 )}
               </View>
@@ -556,6 +564,15 @@ export default function TechnicianProfileScreen() {
             }
             onPress={() => navigation.navigate('TechnicianReviews')}
           />
+          <View style={styles.divider} />
+          <MenuRow
+            styles={styles}
+            colors={colors}
+            Icon={PackageCheck}
+            title="Linh kiện cần trả"
+            desc="Linh kiện còn giữ, theo từng đơn"
+            onPress={() => navigation.navigate('TechnicianPartReturns')}
+          />
         </View>
 
         {/* HỒ SƠ NGHỀ NGHIỆP */}
@@ -569,11 +586,6 @@ export default function TechnicianProfileScreen() {
             desc={skillDesc}
             onPress={openSkillsSheet}
           />
-          {verification !== null && (
-            <View style={styles.kycBadgeRow}>
-              <StatusBadge view={KYC_VIEW[verification.status]} />
-            </View>
-          )}
           <View style={styles.divider} />
           <MenuRow
             styles={styles}
@@ -612,14 +624,11 @@ export default function TechnicianProfileScreen() {
             colors={colors}
             Icon={ShieldCheck}
             title="Xác minh danh tính"
-            desc={kycDesc}
+            // Nhãn màu đã nói trạng thái; chỉ giữ dòng mô tả khi nó thêm thông tin (đang tải, lý do từ chối...).
+            desc={verification !== null && kycDesc === KYC_VIEW[verification.status].label ? undefined : kycDesc}
+            badge={verification !== null ? <StatusBadge view={KYC_VIEW[verification.status]} /> : undefined}
             onPress={() => navigation.navigate('TechnicianKyc')}
           />
-          {verification !== null && (
-            <View style={styles.kycBadgeRow}>
-              <StatusBadge view={KYC_VIEW[verification.status]} />
-            </View>
-          )}
         </View>
 
         <View style={styles.logoutSpacer} />
@@ -627,7 +636,7 @@ export default function TechnicianProfileScreen() {
       </ScrollView>
 
       {/* Skills sheet */}
-      <BottomSheetModal
+      <BackClosableBottomSheetModal
         ref={skillsSheetRef}
         snapPoints={wideSnapPoints}
         backdropComponent={renderBackdrop}
@@ -708,8 +717,9 @@ export default function TechnicianProfileScreen() {
                           <Text style={styles.fieldLabel}>Giá công (₫)</Text>
                           <BottomSheetTextInput
                             value={draft.listedLaborPrice}
-                            onChangeText={(v) => setDraft({ listedLaborPrice: v })}
-                            keyboardType="numeric"
+                            onChangeText={(v) => setDraft({ listedLaborPrice: skillDigitsOnly(v) })}
+                            keyboardType="number-pad"
+                            maxLength={10}
                             placeholder="Nhập giá công"
                             placeholderTextColor={colors.textSecondary}
                             accessibilityLabel={`Giá công ${service.name}`}
@@ -721,8 +731,9 @@ export default function TechnicianProfileScreen() {
                         <Text style={styles.fieldLabel}>Bảo hành (ngày)</Text>
                         <BottomSheetTextInput
                           value={draft.typicalWarrantyDays}
-                          onChangeText={(v) => setDraft({ typicalWarrantyDays: v })}
-                          keyboardType="numeric"
+                          onChangeText={(v) => setDraft({ typicalWarrantyDays: skillDigitsOnly(v) })}
+                          keyboardType="number-pad"
+                          maxLength={4}
                           placeholder="Số ngày"
                           placeholderTextColor={colors.textSecondary}
                           accessibilityLabel={`Bảo hành ${service.name}`}
@@ -755,7 +766,7 @@ export default function TechnicianProfileScreen() {
               : undefined}
           />
         )}
-      </BottomSheetModal>
+      </BackClosableBottomSheetModal>
 
       <Modal visible={isAvatarModalVisible} transparent={true} animationType={reduceMotion ? 'none' : 'fade'} onRequestClose={() => setAvatarModalVisible(false)}>
         <View style={styles.avatarModalContainer}>
@@ -814,7 +825,7 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
   logoutSpacer: { flexGrow: 1, minHeight: 12 },
   cameraTouch: { position: 'absolute', bottom: -8, right: -8, width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
   cameraIconBadge: { backgroundColor: colors.primaryStrong, width: 28, height: 28, borderRadius: 14, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: colors.background },
-  kycBadgeRow: { paddingHorizontal: 16, paddingBottom: 12 },
+  menuBadge: { alignSelf: 'flex-start', marginTop: 6 },
   avatarModalContainer: { flex: 1, backgroundColor: 'rgba(0,0,0,0.9)', justifyContent: 'center', alignItems: 'center' },
   closeAvatarModalBtn: { position: 'absolute', top: 50, right: 12, zIndex: 10, width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
   fullAvatarImage: { width: '100%', height: 400 },
@@ -847,7 +858,7 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
   skillSaveBtnText: { color: colors.surface, fontWeight: '600', fontSize: 14, lineHeight: 20 },
   skillFieldsRow: { flexDirection: 'row', gap: 12 },
   skillField: { flex: 1, minWidth: 0 },
-  skillFieldWide: { flex: 1.4, minWidth: 0 },
+  skillFieldWide: { flex: 1, minWidth: 0 },
   skillFieldInput: { minHeight: 44, paddingHorizontal: 12, borderWidth: 1, borderColor: colors.textSecondary, borderRadius: 14, color: colors.text, fontSize: 16, backgroundColor: colors.surface },
 
 

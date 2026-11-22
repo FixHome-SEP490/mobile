@@ -65,3 +65,19 @@ it('stale wallet GET cannot replace renewed session and a failed GET is unavaila
   const pending = f.c.refresh(); f.renew(); gate.resolve(walletSummary(99999)); await pending; expect(f.c.getState().summary.status).not.toBe('ready');
   const error = setup(); error.transport.readSummary.mockRejectedValue(Error('offline')); await error.c.refresh(); expect(error.c.getState().summary.status).toBe('error');
 });
+it('a ready, unopened payment link is the next step, not an unknown result (M-23)', async () => {
+  const f = setup(); await initiate(f);
+  expect(f.c.getState()).toMatchObject({ phase: 'pending', urlReady: true, message: null });
+  await f.c.openPaymentUrl();
+  // After the gateway was opened and nothing is credited yet, the result is honestly unconfirmed.
+  expect(f.c.getState()).toMatchObject({ urlReady: false, message: expect.stringContaining('Chưa xác nhận được kết quả') });
+  expect(f.transport.openUrl).toHaveBeenCalledTimes(1);
+});
+it('an attempt never paid stops locking the top-up form once its VNPay link is long dead', async () => {
+  const f = setup(); await initiate(f); f.summary(walletSummary(0, [tx('unrelated')]));
+  let now = 1000 + 10 * 60_000;
+  const c = createCustomerWalletController({ ...f.deps, now: () => now, newKey: () => 'second_key', journal: createWalletTopUpJournal(f.storage) });
+  await c.verify(); expect(c.getState().phase).toBe('unknown');
+  now = 1000 + 31 * 60_000; await c.verify(); expect(c.getState().phase).toBe('failed-known');
+  await c.requestTopUp(20000); await c.submitConfirmation(); expect(f.transport.topUp).toHaveBeenCalledTimes(2);
+});

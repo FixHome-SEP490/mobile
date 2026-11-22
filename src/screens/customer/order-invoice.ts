@@ -22,6 +22,10 @@ export interface InvoiceView {
   laborText: string | null;
   partsText: string | null;
   totalText: string | null;
+  /** W3 delivery fee on the invoice: shown only when the server sent a positive fee and both shares. */
+  shipping: { feeText: string; customerShareText: string; technicianShareText: string } | null;
+  /** Voucher discount the server committed and what the customer pays after it; null without a voucher. */
+  voucher: { discountText: string; dueText: string } | null;
   issuedText: string | null;
   paidText: string | null;
   items: InvoiceItemView[];
@@ -114,6 +118,27 @@ function itemsList(value: unknown): InvoiceItemView[] {
  * (wrong order, blank id); only allowlisted display fields enter the view, so
  * commission/provider internals can never leak into state, logs, or UI.
  */
+/** Server snapshot only (shippingFee = customer + technician share); never derived on the client. */
+export function shippingOf(record: Record<string, unknown>): InvoiceView['shipping'] {
+  const fee = record.shippingFee;
+  const customer = record.customerShippingShare;
+  const technician = record.technicianShippingShare;
+  if (typeof fee !== 'number' || !Number.isSafeInteger(fee) || fee <= 0) return null;
+  if (typeof customer !== 'number' || !Number.isSafeInteger(customer) || customer < 0) return null;
+  if (typeof technician !== 'number' || !Number.isSafeInteger(technician) || technician < 0) return null;
+  if (customer + technician !== fee) return null;
+  return { feeText: moneyText(fee)!, customerShareText: moneyText(customer)!, technicianShareText: moneyText(technician)! };
+}
+
+/** Server voucher lines (PO 22/11/2026: the bill showed 445.000 while the customer paid 422.750). */
+export function voucherOf(record: Record<string, unknown>): InvoiceView['voucher'] {
+  const discount = record.voucherDiscount;
+  const due = record.amountDue;
+  if (typeof discount !== 'number' || !Number.isSafeInteger(discount) || discount <= 0) return null;
+  if (typeof due !== 'number' || !Number.isSafeInteger(due) || due < 0) return null;
+  return { discountText: moneyText(discount)!, dueText: moneyText(due)! };
+}
+
 export function sanitizeInvoice(
   serviceOrderId: string,
   payload: unknown,
@@ -130,6 +155,8 @@ export function sanitizeInvoice(
     laborText: moneyText(record.laborTotal),
     partsText: moneyText(record.partsTotal),
     totalText: moneyText(record.grandTotal),
+    shipping: shippingOf(record),
+    voucher: voucherOf(record),
     issuedText: dateText(record.issuedAt),
     paidText: dateText(record.paidAt),
     items: itemsList(record.items),

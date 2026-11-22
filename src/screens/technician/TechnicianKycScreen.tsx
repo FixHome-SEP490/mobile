@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
   Alert,
 } from 'react-native';
+import { useRoute, type RouteProp } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
@@ -22,7 +23,10 @@ import {
   type MyVerification,
   type SubmitDocumentPayload,
 } from '../../api/technician-verification.api';
+import type { RootStackParamList } from '../../types';
 import BackButton from '../../components/BackButton';
+import ToneNote from '../../components/ToneNote';
+import { extractApiErrorMessage } from '../../utils/input-validation';
 
 const ALLOWED_MIME_TYPES: KycMimeType[] = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -84,11 +88,14 @@ const MAX_CERTIFICATES = 5;
 export const OFFICE_VISIT_NOTE = 'Vui lòng đến trụ sở trong thời gian sớm nhất để tiến hành xác minh thông tin và bắt đầu công việc.';
 
 export default function TechnicianKycScreen() {
+  const fromOnboarding = useRoute<RouteProp<RootStackParamList, 'TechnicianKyc'>>().params?.fromOnboarding;
   const { colors } = useAppTheme();
   const styles = getStyles(colors);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // Tải ảnh lên, rồi backend so khớp khuôn mặt CCCD với ảnh chân dung (vài giây) trước khi nhận hồ sơ.
+  const [phase, setPhase] = useState<'uploading' | 'checking'>('uploading');
   const [verification, setVerification] = useState<MyVerification | null>(null);
   const [slots, setSlots] = useState<KycSlot[]>(INITIAL_SLOTS);
   const [certificates, setCertificates] = useState<{ asset: ImagePicker.ImagePickerAsset; mimeType: KycMimeType }[]>([]);
@@ -143,7 +150,7 @@ export default function TechnicianKycScreen() {
     );
   };
 
-  const pickFromLibrary = async (key: 'front' | 'back') => {
+  const pickFromLibrary = async (key: KycSlot['key']) => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
       Alert.alert(
@@ -171,15 +178,11 @@ export default function TechnicianKycScreen() {
   };
 
   const handleSlotPress = (slot: KycSlot) => {
-    if (slot.key === 'face') {
-      pickFromCamera('face', true);
-      return;
-    }
     const key = slot.key;
-    Alert.alert('Ảnh CCCD/CMND', 'Chọn nguồn ảnh', [
+    Alert.alert(key === 'face' ? 'Ảnh chân dung' : 'Ảnh CCCD/CMND', 'Chọn nguồn ảnh', [
       { text: 'Hủy', style: 'cancel' },
       { text: 'Thư viện ảnh', onPress: () => pickFromLibrary(key) },
-      { text: 'Chụp ảnh', onPress: () => pickFromCamera(key, false) },
+      { text: 'Chụp ảnh', onPress: () => pickFromCamera(key, key === 'face') },
     ]);
   };
 
@@ -213,47 +216,59 @@ export default function TechnicianKycScreen() {
 
   const resetSlots = () => { setSlots(INITIAL_SLOTS); setCertificates([]); };
 
-  const uploadSlot = async (slot: KycSlot): Promise<SubmitDocumentPayload> => {
+  // Ảnh đã lên Storage thì dùng lại khi nộp lại, tránh để file mồ côi.
+  const uploadedRef = useRef(new Map<string, SubmitDocumentPayload>());
+  const uploadOnce = async (cacheKey: string, upload: () => Promise<SubmitDocumentPayload>) => {
+    const hit = uploadedRef.current.get(cacheKey);
+    if (hit) return hit;
+    const doc = await upload();
+    uploadedRef.current.set(cacheKey, doc);
+    return doc;
+  };
+
+  const uploadSlot = (slot: KycSlot): Promise<SubmitDocumentPayload> => {
     if (!slot.asset || !slot.mimeType) throw new Error(`Thiếu ảnh cho ${slot.label}`);
-    const { storageObjectPath, uploadUrl } = await technicianVerificationApi.requestUploadUrl(
-      slot.mimeType,
-    );
-    await technicianVerificationApi.uploadToSignedUrl(uploadUrl, slot.mimeType, {
-      uri: slot.asset.uri,
+    const { asset, mimeType } = slot;
+    return uploadOnce(`${slot.key}|${asset.uri}`, async () => {
+      const { storageObjectPath, uploadUrl } = await technicianVerificationApi.requestUploadUrl(mimeType);
+      await technicianVerificationApi.uploadToSignedUrl(uploadUrl, mimeType, { uri: asset.uri });
+      return {
+        documentType: slot.documentType,
+        storageObjectPath,
+        fileName: `${slot.key}.${MIME_EXTENSIONS[mimeType]}`,
+        fileSize: asset.fileSize ?? 0,
+        mimeType,
+      };
     });
-    return {
-      documentType: slot.documentType,
-      storageObjectPath,
-      fileName: `${slot.key}.${MIME_EXTENSIONS[slot.mimeType]}`,
-      fileSize: slot.asset.fileSize ?? 0,
-      mimeType: slot.mimeType,
-    };
   };
 
   const handleSubmit = async () => {
     if (!canSubmit || submitting) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setPhase('uploading');
     setSubmitting(true);
     try {
       const documents = await Promise.all(slots.map(uploadSlot));
-      const certificateDocuments = await Promise.all(certificates.map(async (cert, index): Promise<SubmitDocumentPayload> => {
-        const { storageObjectPath, uploadUrl } = await technicianVerificationApi.requestUploadUrl(cert.mimeType);
-        await technicianVerificationApi.uploadToSignedUrl(uploadUrl, cert.mimeType, { uri: cert.asset.uri });
-        return {
-          documentType: 'certificate',
-          storageObjectPath,
-          fileName: `certificate-${index + 1}.${MIME_EXTENSIONS[cert.mimeType]}`,
-          fileSize: cert.asset.fileSize ?? 0,
-          mimeType: cert.mimeType,
-        };
-      }));
+      const certificateDocuments = await Promise.all(certificates.map((cert, index) =>
+        uploadOnce(`certificate-${index}|${cert.asset.uri}`, async (): Promise<SubmitDocumentPayload> => {
+          const { storageObjectPath, uploadUrl } = await technicianVerificationApi.requestUploadUrl(cert.mimeType);
+          await technicianVerificationApi.uploadToSignedUrl(uploadUrl, cert.mimeType, { uri: cert.asset.uri });
+          return {
+            documentType: 'certificate',
+            storageObjectPath,
+            fileName: `certificate-${index + 1}.${MIME_EXTENSIONS[cert.mimeType]}`,
+            fileSize: cert.asset.fileSize ?? 0,
+            mimeType: cert.mimeType,
+          };
+        })));
+      setPhase('checking');
       const result = await technicianVerificationApi.submit([...documents, ...certificateDocuments]);
       setVerification(result);
       Alert.alert('Đã nộp hồ sơ', OFFICE_VISIT_NOTE);
     } catch (err) {
       Alert.alert(
         'Không thể nộp hồ sơ',
-        (err as Error)?.message || 'Đã xảy ra lỗi. Vui lòng thử lại.',
+        extractApiErrorMessage(err, (err as Error)?.message || 'Đã xảy ra lỗi. Vui lòng thử lại.'),
       );
     } finally {
       setSubmitting(false);
@@ -267,7 +282,7 @@ export default function TechnicianKycScreen() {
       <View style={styles.header}>
         <BackButton />
         <View style={styles.headerTitleGroup}>
-          <Text style={styles.headerEyebrow}>Xác minh danh tính</Text>
+          <Text style={styles.headerEyebrow}>{fromOnboarding ? 'Bước 2/5 · Xác minh danh tính' : 'Xác minh danh tính'}</Text>
           <Text style={styles.headerTitle} accessibilityRole="header">Hồ sơ rõ, việc vững</Text>
         </View>
         <View style={styles.backBtn} />
@@ -345,7 +360,7 @@ export default function TechnicianKycScreen() {
                     : slot.key === 'back'
                       ? 'CCCD mặt sau'
                       : 'Ảnh chân dung';
-                  const displayHint = slot.key === 'face' ? 'Chụp ảnh chân dung tĩnh' : 'Chọn ảnh có sẵn hoặc chụp mới';
+                  const displayHint = slot.key === 'face' ? 'Chọn ảnh chân dung có sẵn hoặc chụp mới' :'Chọn ảnh có sẵn hoặc chụp mới';
 
                   return (
                     <TouchableOpacity
@@ -429,12 +444,21 @@ export default function TechnicianKycScreen() {
                     {submitting ? (
                       <>
                         <ActivityIndicator color={colors.textSecondary} />
-                        <Text style={[styles.primaryBtnText, styles.disabledBtnText]}>Đang gửi hồ sơ…</Text>
+                        <Text style={[styles.primaryBtnText, styles.disabledBtnText]}>
+                          {phase === 'checking' ? 'Đang kiểm tra khuôn mặt…' : 'Đang tải ảnh lên…'}
+                        </Text>
                       </>
                     ) : (
                       <Text style={[styles.primaryBtnText, !canSubmit && styles.disabledBtnText]}>Nộp hồ sơ xác minh</Text>
                     )}
                   </TouchableOpacity>
+                  {submitting && (
+                    <ToneNote tone="info" icon={Clock} busy alert>
+                      {phase === 'checking'
+                        ? 'Đang kiểm tra độ tương thích khuôn mặt giữa ảnh CCCD và ảnh chân dung. Việc này mất vài giây, vui lòng không thoát màn hình.'
+                        : 'Đang tải ảnh lên. Vui lòng không thoát màn hình.'}
+                    </ToneNote>
+                  )}
                 </View>
               </View>
             )}

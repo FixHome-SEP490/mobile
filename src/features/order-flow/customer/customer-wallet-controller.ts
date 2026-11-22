@@ -3,6 +3,7 @@ import { financialRecord, normalizeCustomerWalletSummary, paymentHttpsUrl, valid
 import type { Resource } from '../domain/order-session.types';
 import { FINANCIAL_UNKNOWN, type M6Phase } from './payment-facts';
 import type { WalletTopUpJournal, WalletTopUpMarker } from './wallet-top-up-journal';
+export const TOP_UP_LINK_DEAD_MS = 30 * 60_000; // VNPay link expiry (15 min) plus a margin for a late return
 export interface CustomerWalletOwner { userId: string; role: 'customer'; sessionGeneration: number }
 export interface CustomerWalletDependencies {
   journal: WalletTopUpJournal; getOwner: () => CustomerWalletOwner | null; isActive: () => boolean; newKey: () => string; now?: () => number;
@@ -27,7 +28,8 @@ export function createCustomerWalletController(deps: CustomerWalletDependencies)
     const resolved = marker?.status === 'resolved', pending = marker?.status === 'unknown' && redirect?.stableKey === marker.stableKey && !redirect.failed;
     if (resolved) redirect = null;
     publish({ phase: resolved ? 'resolved' : marker?.status === 'failed-known' ? 'failed-known' : pending ? 'pending' : marker ? 'unknown' : 'idle',
-      confirmation: null, urlReady: !!pending && !redirect?.opened, message: marker?.status === 'unknown' ? FINANCIAL_UNKNOWN : null });
+      // A payment link that is ready and not opened yet is the next step, not an unknown result.
+      confirmation: null, urlReady: !!pending && !redirect?.opened, message: marker?.status === 'unknown' && !(pending && !redirect?.opened) ? FINANCIAL_UNKNOWN : null });
   }
   async function read(owner: CustomerWalletOwner, page: number) {
     const seq = ++readSeq; publish({ summary: { status: 'loading', requestSeq: seq } });
@@ -42,6 +44,10 @@ export function createCustomerWalletController(deps: CustomerWalletDependencies)
     const marker = deps.journal.get(owner.userId);
     if (marker?.status === 'unknown' && marker.paymentId && summary?.transactions.some(t => t.type === 'top_up' && t.referenceType === 'PAYMENT' && t.referenceId === marker.paymentId)) {
       await deps.journal.mark(owner.userId, marker.stableKey, 'resolved');
+    } else if (marker?.status === 'unknown' && summary && page === 1 && (deps.now ?? Date.now)() - marker.dispatchedAt > TOP_UP_LINK_DEAD_MS) {
+      // The VNPay link lives 15 minutes. Long after that with no credit in the ledger the attempt can no
+      // longer be paid, so it must not lock the top-up form for good (a late credit still shows in the ledger).
+      await deps.journal.mark(owner.userId, marker.stableKey, 'failed-known');
     }
     finish(owner, deps.journal.get(owner.userId));
   }

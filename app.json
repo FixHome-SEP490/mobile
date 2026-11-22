@@ -11,6 +11,7 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "com.fixhome.mobile",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -40,7 +41,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "FixHome cần quyền camera để bạn quét mã QR xác nhận đã nhận linh kiện từ kho."
+          "cameraPermission": "FixHome cần quyền camera để bạn quét mã QR (nhận linh kiện từ kho, hoặc thông tin trên thẻ CCCD khi đăng ký thợ)."
         }
       ],
       "expo-web-browser",
@@ -51,7 +52,16 @@
         }
       ],
       "expo-video",
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class androidx.work.impl.WorkDatabase_Impl { *; }"
+          }
+        }
+      ],
+      "@maplibre/maplibre-react-native"
     ]
   }
 }

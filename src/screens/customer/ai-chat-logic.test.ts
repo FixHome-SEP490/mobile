@@ -7,6 +7,7 @@ import {
   nextPinnedService,
   photosByAppliance,
   showsManualBooking,
+  manualBookingCarry,
   quickReplies,
   revealSteps,
   REVEAL_STEPS,
@@ -123,8 +124,8 @@ describe('several appliances in one chat', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { bookableDevices, nextPinnedDevices } = require('./ai-chat-logic');
   const dev = (name: string, serviceId: string | null) => ({ deviceType: name, nameVi: name, service: serviceId ? { serviceCode: name, nameVi: name, serviceId } : null });
-  it('keeps only devices with a service, at most three', () => {
-    expect(bookableDevices({ devices: [dev('a', 's1'), dev('b', null), dev('c', 's3'), dev('d', 's4'), dev('e', 's5')] }).map((d: { nameVi: string }) => d.nameVi)).toEqual(['a', 'c', 'd']);
+  it('keeps only devices with a service, at most five like the backend visit limit', () => {
+    expect(bookableDevices({ devices: [dev('a', 's1'), dev('b', null), dev('c', 's3'), dev('d', 's4'), dev('e', 's5'), dev('f', 's6'), dev('g', 's7')] }).map((d: { nameVi: string }) => d.nameVi)).toEqual(['a', 'c', 'd', 'e', 'f']);
   });
   it('pins from two bookable devices, empties on fewer, and keeps the list when a reply has none', () => {
     const two = [dev('a', 's1'), dev('b', 's2')];
@@ -186,5 +187,16 @@ describe('showsManualBooking', () => {
     expect(showsManualBooking({ status: 'unavailable', failureReason: 'validation' }, false)).toBe(false);
     expect(showsManualBooking({ status: 'unavailable', failureReason: 'request_failed' }, true)).toBe(false);
     expect(showsManualBooking({ status: 'ok' }, false)).toBe(false);
+  });
+});
+
+describe('manualBookingCarry (M-19)', () => {
+  it('carries the typed description, session and uploaded photos to the service picked by hand', () => {
+    expect(manualBookingCarry('  Máy lạnh chảy nước ', 'session-1', [{ uploadId: 'u1', kind: 'image' }]))
+      .toEqual({ description: 'Máy lạnh chảy nước', aiSessionId: 'session-1', attachmentUploadIds: [{ uploadId: 'u1', kind: 'image' }] });
+  });
+  it('carries nothing it does not have', () => {
+    expect(manualBookingCarry('', null, [])).toEqual({});
+    expect(manualBookingCarry(undefined, undefined, undefined)).toEqual({});
   });
 });

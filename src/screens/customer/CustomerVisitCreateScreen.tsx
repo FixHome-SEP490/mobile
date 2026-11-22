@@ -31,6 +31,7 @@ import {
   type VisitDeviceDraft,
   type VisitPhotoDraft,
 } from './customer-visit-draft';
+import PillText from '../../components/PillText';
 
 type CreateRoute = RouteProp<RootStackParamList, 'CustomerVisitCreate'>;
 
@@ -112,7 +113,7 @@ export default function CustomerVisitCreateScreen() {
   const matches = (q ? services.filter((s) => s.name.toLowerCase().includes(q)) : services).slice(0, 8);
   const total = summarizeVisitDevicePrices(devices.map((d) => devicePrice(d.priceSummary)));
   const readyAddresses = addresses.filter(addressReadyForBooking);
-  const problem = visitProblem(devices, readyAddresses.some((a) => a.id === addressId), schedule);
+  const problem = visitProblem(devices, readyAddresses.some((a) => a.id === addressId), schedule, limit);
   const unconfirmedCount = devices.filter((d) => d.unconfirmed).length;
 
   const patch = (key: string, change: Partial<VisitDeviceDraft>) => setDevices((list) => list.map((d) => (d.key === key ? { ...d, ...change } : d)));
@@ -282,7 +283,7 @@ export default function CustomerVisitCreateScreen() {
               {!atLimit && !busy && (
                 <TouchableOpacity testID="visit-add-device" style={[styles.chip, styles.chipAdd, picking === 'add' && styles.chipOn]} onPress={() => startPick('add')} accessibilityRole="button" accessibilityLabel="Thêm dịch vụ">
                   <Plus size={iconSize.sm} color={colors.primaryStrong} strokeWidth={iconStroke} />
-                  <Text style={styles.chipAddText}>Thêm dịch vụ</Text>
+                  <PillText style={styles.chipAddText}>Thêm dịch vụ</PillText>
                 </TouchableOpacity>
               )}
             </ScrollView>

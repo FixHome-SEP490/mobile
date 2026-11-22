@@ -168,3 +168,34 @@ it('sends deferAutoStart to the BEFORE transport so several photos can follow ea
   expect(f.transport.uploadBefore.mock.calls.map((call) => (call as unknown[])[2])).toEqual([{ deferAutoStart: true }, { deferAutoStart: false }]);
 });
 
+it('BEFORE upload that failed with no stored photo is released by verify so the technician can resend', async () => {
+  const f = fixture(); f.transport.uploadBefore.mockRejectedValueOnce(new Error('timeout'));
+  const c = createArrivalProofController(f.deps); await c.uploadBefore(asset);
+  expect(f.journal.list('tech')[0].status).toBe('unknown');
+  await c.verify();
+  expect(f.journal.list('tech')[0].status).toBe('failed-known'); expect(c.getState().phase).toBe('denied');
+  await c.uploadBefore(asset); expect(f.transport.uploadBefore).toHaveBeenCalledTimes(2);
+});
+it('verify keeps a failed BEFORE upload locked when the server shows a photo from that attempt', async () => {
+  const f = fixture(); f.transport.uploadBefore.mockImplementation(async () => { f.server.evidence.push({ ...evidence('stored', 'BEFORE'), createdAt: new Date(Date.now() + 1000).toISOString() }); throw new Error('timeout'); });
+  const c = createArrivalProofController(f.deps); await c.uploadBefore(asset); await c.verify();
+  expect(f.journal.list('tech')[0].status).toBe('unknown'); expect(c.getState().phase).toBe('unknown');
+});
+it('a check-in face a service manager refused can be sent again, though one is already stored', async () => {
+  const f = fixture(); (f.server.order as any).checkinFaceReview = { status: 'rejected', note: 'Không giống ảnh đăng ký' };
+  f.server.evidence.push(evidence('uploaded', 'CHECKIN_FACE'));
+  const c = createArrivalProofController(f.deps); await c.uploadFace(asset);
+  expect(f.transport.uploadFace).toHaveBeenCalledTimes(1);
+});
+it('a stored face blocks a second upload while it is approved or has no review', async () => {
+  for (const review of [undefined, { status: 'approved', note: null }]) {
+    const f = fixture(); (f.server.order as any).checkinFaceReview = review;
+    const c = createArrivalProofController(f.deps); await c.uploadFace(asset);
+    expect(f.transport.uploadFace).not.toHaveBeenCalled();
+  }
+});
+it.each(['pending', 'rejected'])('BEFORE photos wait while the check-in face is %s', async status => {
+  const f = fixture(); (f.server.order as any).checkinFaceReview = { status, note: null };
+  const c = createArrivalProofController(f.deps); await c.uploadBefore(asset);
+  expect(f.transport.uploadBefore).not.toHaveBeenCalled(); expect(c.getState().phase).toBe('denied');
+});

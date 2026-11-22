@@ -26,6 +26,7 @@ import {
   groupNotificationsByDay,
   mergeNotificationPage,
   resolveTechnicianNotificationOrderId,
+  technicianNotificationOpensInvitations,
 } from './technician-notifications';
 import BackButton from '../../components/BackButton';
 
@@ -40,6 +41,28 @@ const TYPE_VIEW: Record<string, { tone: ToneName; Icon: typeof Bell }> = {
   PROMOTION: { tone: 'neutral', Icon: Tag },
   // Giờ hẹn đã tới mà chưa bấm "Đang đến": cảnh báo, chạm để mở đơn.
   ORDER_DEPARTURE_WARNING: { tone: 'danger', Icon: AlertTriangle },
+  // Duyệt danh tính / hẹn lên trụ sở / duyệt hồ sơ: chạm để mở màn tương ứng.
+  KYC_IDENTITY_APPROVED: { tone: 'success', Icon: Bell },
+  OFFICE_VISIT_MISSED: { tone: 'warning', Icon: AlertTriangle },
+  OFFICE_VISIT_BLOCKED: { tone: 'danger', Icon: AlertTriangle },
+  OFFICE_VISIT_RESET: { tone: 'info', Icon: Bell },
+  OFFICE_VISIT_ATTENDED: { tone: 'info', Icon: Bell },
+  OFFICE_VISIT_REMINDER: { tone: 'info', Icon: Bell },
+  PROFILE_REJECTED: { tone: 'danger', Icon: AlertTriangle },
+  // Quản lý dịch vụ xác nhận hoặc từ chối khuôn mặt check-in: chạm để mở đơn.
+  CHECKIN_FACE_APPROVED: { tone: 'success', Icon: Bell },
+  CHECKIN_FACE_REJECTED: { tone: 'danger', Icon: AlertTriangle },
+};
+
+/** Thông báo onboarding -> màn xử lý tiếp. */
+const ONBOARDING_TARGET: Record<string, 'TechnicianOfficeVisit' | 'TechnicianOnboarding'> = {
+  KYC_IDENTITY_APPROVED: 'TechnicianOfficeVisit',
+  OFFICE_VISIT_MISSED: 'TechnicianOfficeVisit',
+  OFFICE_VISIT_BLOCKED: 'TechnicianOnboarding',
+  OFFICE_VISIT_RESET: 'TechnicianOfficeVisit',
+  OFFICE_VISIT_ATTENDED: 'TechnicianOnboarding',
+  OFFICE_VISIT_REMINDER: 'TechnicianOfficeVisit',
+  PROFILE_REJECTED: 'TechnicianOnboarding',
 };
 const DEFAULT_VIEW = { tone: 'info' as ToneName, Icon: Bell };
 
@@ -214,9 +237,19 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
           syncUnreadCount();
         });
     }
+    const onboardingTarget = ONBOARDING_TARGET[String(item.type ?? '')];
+    if (onboardingTarget) {
+      navigation.navigate(onboardingTarget);
+      return;
+    }
     // A warranty notice opens the warranty part of the Jobs tab, where the claims are managed, not the original order.
     if (String(item.type ?? '').startsWith('WARRANTY_')) {
       navigation.navigate('TechnicianMain', { screen: 'Jobs', params: { mode: 'warranty' } });
+      return;
+    }
+    // A new invitation has no order yet; it lives on the Invitations tab (web bell: /tech/invitations).
+    if (technicianNotificationOpensInvitations(item)) {
+      navigation.navigate('TechnicianMain', { screen: 'Invitations' });
       return;
     }
     void resolveTechnicianNotificationOrderId(item, partRequestsApi.getById).then(

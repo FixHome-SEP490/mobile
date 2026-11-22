@@ -4,10 +4,10 @@ import apiClient from './client';
 import type { CheckInDto, UpdateLocationDto, EvidenceUploadMetadata, CompletionRequestDto, OrderStatusHistoryResponse } from '../types/api.types';
 
 // Browsers need a real Blob; the {uri,name,type} shape only works in React Native.
-async function appendImage(form: FormData, image: { uri: string; name: string; type: string }) {
-  if (Platform.OS !== 'web') { form.append('file', { uri: image.uri, name: image.name, type: image.type } as unknown as Blob); return; }
+async function appendImage(form: FormData, image: { uri: string; name: string; type: string }, field = 'file') {
+  if (Platform.OS !== 'web') { form.append(field, { uri: image.uri, name: image.name, type: image.type } as unknown as Blob); return; }
   const blob = await (await fetch(image.uri)).blob();
-  form.append('file', blob.type ? blob : new Blob([blob], { type: image.type }), image.name);
+  form.append(field, blob.type ? blob : new Blob([blob], { type: image.type }), image.name);
 }
 
 // Backend's Cloudinary round-trip for evidence photos is observed at 30s+
@@ -119,6 +119,8 @@ export interface ServiceOrderItem {
   completionRequestedAt?: string;
   customerConfirmed?: boolean;
   arrivalVerified?: boolean;
+  /** The technician's check-in face while it waits for, or was refused by, a service manager (PO 20/11/2026); absent or null when no review applies. */
+  checkinFaceReview?: { status: 'pending' | 'approved' | 'rejected'; note: string | null } | null;
   beforeEvidenceCount?: number;
   afterEvidenceCount?: number;
   status: CanonicalOrderStatus;
@@ -201,6 +203,14 @@ export interface EvidenceUploadImage {
   uri: string;
   name: string;
   type: string;
+  /** Check-in face only: the second photo (doing the server's challenge) and the token that proves which challenge. */
+  liveness?: { token: string; image: { uri: string; name: string; type: string } };
+}
+
+/** `challenge` is null when the server has face checks off: then one photo is enough. */
+export interface CheckInFaceChallenge {
+  challenge: 'turn_left' | 'turn_right' | 'look_up' | 'look_down' | null;
+  token?: string;
 }
 
 export interface CreateQuotationLaborItem {
@@ -438,16 +448,19 @@ const del = async (url: string): Promise<void> => {
   await apiClient.delete(url);
 };
 
+/** The largest page /service-orders/my returns (Backend caps pageSize at 100). */
+export const UNPAGED_ORDER_LIMIT = 100;
+
 export const ordersApi = {
   /** `statuses` lets Backend filter before it builds each order (lowercase, comma separated on the wire); without it every order the technician ever held is built. */
   async getTechnicianJobs(options: { excludeVisitGroups?: boolean; statuses?: string[] } = {}): Promise<TechnicianOrderItem[]> {
+    // Backend pages /service-orders/my (20 by default); ask for its largest page so older open jobs are not cut off.
     const params = {
+      pageSize: UNPAGED_ORDER_LIMIT,
       ...(options.excludeVisitGroups ? { excludeVisitGroups: 'true' } : {}),
       ...(options.statuses?.length ? { statuses: options.statuses.join(',') } : {}),
     };
-    const rows = Object.keys(params).length
-      ? unwrap<TechnicianOrderItem[]>((await apiClient.get('/service-orders/my', { params })).data)
-      : await get<TechnicianOrderItem[]>('/service-orders/my');
+    const rows = unwrap<TechnicianOrderItem[]>((await apiClient.get('/service-orders/my', { params })).data);
     return rows.map(normalizeTechnicianOrder);
   },
 
@@ -474,9 +487,8 @@ export const ordersApi = {
 
 
   async getMyOrders(options: { excludeVisitGroups?: boolean } = {}): Promise<ServiceOrderItem[]> {
-    const rows = options.excludeVisitGroups
-      ? unwrap<ServiceOrderItem[]>((await apiClient.get('/service-orders/my', { params: { excludeVisitGroups: 'true' } })).data)
-      : await get<ServiceOrderItem[]>('/service-orders/my');
+    const params = { pageSize: UNPAGED_ORDER_LIMIT, ...(options.excludeVisitGroups ? { excludeVisitGroups: 'true' } : {}) };
+    const rows = unwrap<ServiceOrderItem[]>((await apiClient.get('/service-orders/my', { params })).data);
     return rows.map(normalizeOrder);
   },
 
@@ -608,17 +620,35 @@ export const ordersApi = {
     return unwrap(res.data);
   },
 
+  /** Random liveness challenge for the check-in face. A failed call means "no challenge": the single photo path stays. */
+  async getCheckInFaceChallenge(id: string): Promise<CheckInFaceChallenge> {
+    try {
+      const body = unwrap((await apiClient.get(`/service-orders/${id}/checkin-face/challenge`)).data) as Partial<CheckInFaceChallenge> | null;
+      return body?.challenge && body.token ? { challenge: body.challenge, token: body.token } : { challenge: null };
+    } catch {
+      return { challenge: null };
+    }
+  },
+
   async uploadCheckInFace(
     id: string,
     image: EvidenceUploadImage,
     metadata: EvidenceUploadMetadata = {},
   ): Promise<unknown> {
     const form = new FormData();
-    form.append('type', 'checkin_face');
-    await appendImage(form, image);
-    if (metadata.note !== undefined) form.append('note', metadata.note);
+    const { liveness } = image;
+    // With a challenge the server needs both photos in one request; without one the old single-photo route is used.
+    if (liveness) {
+      await appendImage(form, image);
+      await appendImage(form, liveness.image, 'challengeFile');
+      form.append('challengeToken', liveness.token);
+    } else {
+      form.append('type', 'checkin_face');
+      await appendImage(form, image);
+      if (metadata.note !== undefined) form.append('note', metadata.note);
+    }
     if (metadata.capturedAt !== undefined) form.append('capturedAt', metadata.capturedAt);
-    return unwrap((await apiClient.post(`/service-orders/${id}/evidence`, form, {
+    return unwrap((await apiClient.post(liveness ? `/service-orders/${id}/checkin-face` : `/service-orders/${id}/evidence`, form, {
       headers: { 'Content-Type': 'multipart/form-data' }, timeout: EVIDENCE_UPLOAD_TIMEOUT,
     })).data);
   },

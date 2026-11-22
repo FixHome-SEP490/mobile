@@ -26,6 +26,7 @@ import {
 } from './customer-repair-history';
 import BackButton from '../../components/BackButton';
 import VisitGroupsPanel from '../../components/customer/VisitGroupsPanel';
+import PillText from '../../components/PillText';
 
 const PAGE_SIZE = 20;
 
@@ -258,7 +259,7 @@ export default function CustomerRepairHistoryScreen() {
                         <View style={styles.cardTop}>
                           <View style={styles.statusPill}>
                             <Ionicons name="checkmark-circle" size={15} color={colors.tone?.success?.fg ?? colors.success} />
-                            <Text style={styles.statusText}>Hoàn thành</Text>
+                            <PillText style={styles.statusText}>Hoàn thành</PillText>
                           </View>
                           <Text style={styles.dateText}>{repairHistoryDate(item)}</Text>
                         </View>
@@ -276,7 +277,7 @@ export default function CustomerRepairHistoryScreen() {
                     <View style={styles.cardBottom}>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.referenceLabel}>Mã đơn</Text>
-                        <Text style={styles.referenceText}>{item.code || 'Chưa có mã đơn'}</Text>
+                        <Text style={styles.referenceText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{item.code || 'Chưa có mã đơn'}</Text>
                         {item.code ? (
                           <TouchableOpacity
                             testID={`repair-history-copy-code-${item.orderId}`}

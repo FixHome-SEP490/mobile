@@ -5,7 +5,7 @@ import { CheckCircle2, Clock, MapPin, MessageCircle, Phone, User } from 'lucide-
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as WebBrowser from 'expo-web-browser';
-import BackButton, { HomeButton } from '../../components/BackButton';
+import BackButton, { HomeButton, goHome } from '../../components/BackButton';
 import OrderStepBar from '../../features/order-flow/customer/OrderStepBar';
 import { findChatForBooking } from '../technician/technician-chat-shortcut';
 import BookingRescheduleSheet from '../../components/BookingRescheduleSheet';
@@ -38,6 +38,7 @@ import {
   visitPayMethods,
   type VisitPayMethod,
 } from './customer-visit';
+import PillText from '../../components/PillText';
 
 type VisitRoute = RouteProp<RootStackParamList, 'CustomerVisit'>;
 type Message = { type: 'success' | 'error'; text: string };
@@ -276,7 +277,8 @@ export default function CustomerVisitScreen() {
           label: busy ? 'Đang xử lý…' : fullyFunded ? 'Xác nhận thanh toán 0 ₫' : method === 'cash' ? 'Yêu cầu trả tiền mặt' : method === 'vnpay' ? 'Thanh toán qua VNPay' : `Thanh toán ${formatVnd(payable)}`,
           testID: 'visit-pay-submit', disabled: busy || cashIntent.busy || payState === 'wallet_short', onPress: pay,
         }
-          : undefined;
+          : checkout && (payState === 'paid' || payState === 'zero_due') ? { label: 'Về trang chủ', testID: 'visit-go-home', onPress: goHome }
+            : undefined;
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
@@ -362,7 +364,7 @@ export default function CustomerVisitScreen() {
                 <View style={styles.row}>
                   <Text style={styles.cardTitle} numberOfLines={2}>Máy {item.sequence}: {item.booking?.serviceName || device?.serviceName || item.deviceLabel || 'Thiết bị'}</Text>
                   <View style={[styles.chip, { backgroundColor: t.bg }]}>
-                    <Text style={[styles.chipText, { color: t.text }]}>{statusOf(item)}</Text>
+                    <PillText style={[styles.chipText, { color: t.text }]}>{statusOf(item)}</PillText>
                   </View>
                 </View>
                 {!!description && (
