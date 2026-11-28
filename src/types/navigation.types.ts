@@ -1,4 +1,5 @@
 // src/types/navigation.types.ts
+import type { OtpChannel } from './auth.types';
 /** The description, assistant session and uploaded chat media a manual service pick keeps (AI unavailable: booking must not lose them). */
 export type BookingCarry = {
   description?: string;
@@ -48,6 +49,8 @@ export type RootStackParamList = {
     | undefined;
   CustomerBookingCreate:
     | {
+        /** Open with the saved draft filled in (the draft banner's "Tiếp tục đặt"). */
+        resumeDraft?: boolean;
         prefill?: {
           serviceId?: string | null;
           serviceCode?: string;
@@ -71,7 +74,8 @@ export type RootStackParamList = {
   /** Book again the devices of a visit that could not be repaired; the first id anchors the server draft. */
   CustomerFailedRepairRebook: { sourceBookingIds: string[] };
   /** Book again a job a manager closed; `bookingId` anchors the server draft. */
-  CustomerInterruptionRebook: { bookingId: string };
+  /** `sourceBookingIds` (first = `bookingId`) picks some of the stopped devices of a visit; without it the server offers all of them. */
+  CustomerInterruptionRebook: { bookingId: string; sourceBookingIds?: string[] };
   /** Several devices in one visit; `prefill.devices` are the assistant's suggestions, each still checked and saved by the customer. */
   CustomerVisitCreate: { prefill?: { aiSessionId?: string; devices: { serviceId: string; description: string; photos?: { uploadId: string; uri: string; name: string; type: 'image/jpeg' }[] }[] } } | undefined;
   /**
@@ -110,6 +114,8 @@ export type RootStackParamList = {
   TechnicianPartReturns: undefined;
   TechnicianSchedule: undefined;
   TechnicianServiceAreas: undefined;
+  TechnicianSkills: undefined;
+  TechnicianEvidence: undefined;
   TechnicianEarnings: undefined;
   TechnicianNotifications: undefined;
   ChatList: undefined;
@@ -123,7 +129,7 @@ export type RootStackParamList = {
 export type AuthStackParamList = {
   Login: undefined;
   Register: undefined;
-  VerifyRegisterOtp: { email: string; password: string };
+  VerifyRegisterOtp: { email: string; password: string; channel?: OtpChannel };
   ForgotPassword: undefined;
   ResetPassword: { email: string };
 };

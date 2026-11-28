@@ -59,6 +59,7 @@ import {
 } from './customer-booking-manage';
 import { formatVnd } from '../../utils/format';
 import { activityCardWhen } from './activity-card-date';
+import BookingDraftBanner from '../../components/customer/BookingDraftBanner';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
 
 export default function CustomerBookingsScreen() {
@@ -525,7 +526,7 @@ export default function CustomerBookingsScreen() {
     const detailId = orderDetailTarget(order.id);
     const dateStr = activityCardWhen(booking.preferredStartAt, booking.createdAt, 'Chưa có thời gian');
     const message = replacement === 'waiting'
-      ? 'Đang tìm kỹ thuật viên thay thế; đang chờ kỹ thuật viên phản hồi; làm mới để cập nhật'
+      ? 'Đang tìm kỹ thuật viên thay thế; đang chờ kỹ thuật viên phản hồi'
       : 'Lượt mời kỹ thuật viên thay thế đã kết thúc. Xem khả năng chọn lại; hệ thống sẽ kiểm tra trước khi gửi.';
     return (
       <View style={styles.card}>
@@ -655,6 +656,7 @@ export default function CustomerBookingsScreen() {
 
       </View>
 
+      <View style={styles.draftBannerSlot}><BookingDraftBanner /></View>
       <View style={styles.activityControls}>
         <View style={styles.searchBar}>
           <Ionicons name="search-outline" size={18} color={colors.textSecondary} />
@@ -784,9 +786,6 @@ export default function CustomerBookingsScreen() {
             <View style={styles.kindEmpty} testID="activity-kind-empty">
               <Ionicons name={activeKind === 'repair' ? 'construct-outline' : 'calendar-outline'} size={40} color={colors.muted} />
               <Text style={styles.emptyTitle}>{kindEmptyText}</Text>
-              <Text style={styles.emptyDesc}>
-                {activeKind === 'repair' ? 'Xem tab Yêu cầu đặt lịch để theo dõi các yêu cầu của bạn.' : 'Xem tab Đơn sửa chữa để theo dõi các đơn đang được thực hiện.'}
-              </Text>
             </View>
           )}
           {(loadingMore || loadingMoreOrders) && (
@@ -866,6 +865,7 @@ const getStyles = (colors: any, spacing: any, fontSize: any) => StyleSheet.creat
   kindEmpty: { alignItems: 'center', gap: 8, paddingVertical: 32, paddingHorizontal: 24 },
   sectionTitle: { fontSize: 14, fontWeight: '800', color: colors.text },
   sectionCount: { fontSize: 12, fontWeight: '700', color: colors.textSecondary },
+  draftBannerSlot: { marginHorizontal: 16, marginTop: 12 },
   activityControls: {
     paddingHorizontal: 16,
     paddingTop: 8,

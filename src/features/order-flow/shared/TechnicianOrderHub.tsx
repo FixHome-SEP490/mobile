@@ -1,10 +1,9 @@
 import React from 'react';
-import TechnicianIssueReport from '../technician/TechnicianIssueReport';
 import { canReportTechnicianIssue } from '../technician/technician-report';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import {
-  Camera, ChevronRight, Clock, FileText, HandCoins, History, Info, NotebookPen, Package, ReceiptText, Wrench,
+  AlertTriangle, Camera, ChevronRight, Clock, FileText, History, Info, NotebookPen, Package, ReceiptText, Wrench,
   type LucideIcon,
 } from 'lucide-react-native';
 import { isHistoricalOrder } from '../../../api/orders.api';
@@ -16,7 +15,7 @@ import { useReleasableOrders } from '../technician/useReleasableOrders';
 import PillText from '../../../components/PillText';
 
 type HubScreen = 'PartsLifecycle' | 'OrderInformation' | 'PersonalOrderNotes' | 'OrderProgressHistory'
-  | 'AfterEvidence' | 'CompletionRequest' | 'CashDeclaration' | 'ExtraProposal' | 'DelayReport';
+  | 'AfterEvidence' | 'CompletionRequest' | 'CashDeclaration' | 'ExtraProposal' | 'DelayReport' | 'CannotContinue';
 
 const MANAGE: { screen: HubScreen; label: string; Icon: LucideIcon }[] = [
   { screen: 'PartsLifecycle', label: 'Linh kiện', Icon: Package },
@@ -28,12 +27,14 @@ const MANAGE: { screen: HubScreen; label: string; Icon: LucideIcon }[] = [
 /** Shown only while Backend lists an upcoming order the technician can report late (current job overruns). */
 const NEXT_ORDERS: { screen: HubScreen; label: string; Icon: LucideIcon } = { screen: 'DelayReport', label: 'Báo trễ đơn kế tiếp', Icon: Clock };
 
+/** After check-in, before the handover: stop the work on this device or ask the manager for help. A visit shows it in its devices panel. */
+const REPORT: { screen: HubScreen; label: string; Icon: LucideIcon } = { screen: 'CannotContinue', label: 'Báo cáo vấn đề sửa chữa', Icon: AlertTriangle };
+
 /** Only valid while the order is UNDER_REPAIR (backend rejects them earlier). */
 const REPAIR: { screen: HubScreen; label: string; Icon: LucideIcon }[] = [
   { screen: 'ExtraProposal', label: 'Đề xuất chi phí phát sinh', Icon: ReceiptText },
   { screen: 'AfterEvidence', label: 'Chụp ảnh sau sửa chữa', Icon: Camera },
   { screen: 'CompletionRequest', label: 'Bàn giao và yêu cầu thanh toán', Icon: FileText },
-  { screen: 'CashDeclaration', label: 'Khai báo tiền mặt đã nhận', Icon: HandCoins },
 ];
 
 function Row({ screen, label, Icon, hint, disabled, last, onPress, testID, sub, accessibilityHint }: {
@@ -98,8 +99,6 @@ export default function TechnicianOrderHub() {
   const repairing = order?.status === 'UNDER_REPAIR' && !order.completionRequestedAt;
   // The report needs photos of this job, which Backend only takes while it is under repair.
   const nextOrders = useReleasableOrders(key?.userId, !revoked && repairing).items.filter((item) => item.status.currentOrderId === order?.id).length;
-  // Cash of a device in a visit is declared once for the whole visit, never on its own.
-  const manage = (items: typeof REPAIR) => (order?.visitGroupId ? items.filter(i => i.screen !== 'CashDeclaration') : items);
   const open = (screen: HubScreen) => { if (!revoked) navigation.navigate(screen as never); };
   const render = (items: typeof MANAGE) => items.map((item, i) => (
     <Row key={item.screen} {...item} disabled={revoked} last={i === items.length - 1} onPress={() => open(item.screen)}
@@ -112,9 +111,9 @@ export default function TechnicianOrderHub() {
       <VisitTechnicianPanel section="devices" />
       {repairing && <>
         <View style={styles.titleRow}><Wrench size={16} strokeWidth={1.75} color={colors.textSecondary} /><Text accessibilityRole="header" style={styles.title}>Bước sửa chữa</Text></View>
-        <View style={styles.card}>{render(manage(REPAIR))}</View>
+        <View style={styles.card}>{render(REPAIR)}</View>
       </>}
-      {!revoked && order && canReportTechnicianIssue(order) && <TechnicianIssueReport orderId={order.id} />}
+      {!revoked && order && !order.visitGroupId && canReportTechnicianIssue(order) && <View style={styles.card}>{render([REPORT])}</View>}
       <Text accessibilityRole="header" style={styles.title}>Quản lý đơn</Text>
       <View style={styles.card}>{render(nextOrders > 0 ? [...MANAGE, NEXT_ORDERS] : MANAGE)}</View>
     </View>
