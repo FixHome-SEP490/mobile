@@ -274,13 +274,7 @@ export default function CustomerAnimatedBottomBar(props: CustomerAnimatedBottomB
             </View>
           ) : null}
         </View>
-        <PillText
-          numberOfLines={1}
-          allowFontScaling={false}
-          style={[styles.tabLabel, active ? styles.tabLabelActive : styles.tabLabelIdle]}
-        >
-          {tab.label}
-        </PillText>
+        {/* tab label hidden – icon only */}
       </Pressable>
     );
   };
