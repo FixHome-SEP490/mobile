@@ -1,5 +1,5 @@
 import React from 'react';
-import { Image } from 'react-native';
+import { Image, Text } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import type { OrderSessionSnapshot } from '../domain/order-session.types';
 import { createOrderSessionSnapshot, readyResource } from '../domain/order-session.types';
@@ -37,5 +37,7 @@ it('does not resolve a face evidence ID in the customer viewer but still opens a
   mockRouteParams = { evidenceId: 'before' };
   await act(async () => { renderer = create(<EvidenceViewerScreen />); });
   expect(renderer.root.findAllByType(Image)).toHaveLength(1);
+  const labels = renderer.root.findAllByType(Text).map((n) => String(n.props.children ?? ''));
+  expect(labels).toContain('Trước sửa chữa');
   await act(async () => renderer.unmount());
 });
