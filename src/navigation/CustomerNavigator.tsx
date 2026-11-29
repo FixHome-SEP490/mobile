@@ -19,7 +19,6 @@ const Tab = createBottomTabNavigator<CustomerTabParamList>();
 
 export default function CustomerNavigator() {
   const user = useAuthStore((state) => state.user);
-  const unreadCount = useBadgeStore((state) => state.unreadNotifications);
   const setUnreadCount = useBadgeStore((state) => state.setUnreadNotifications);
 
   useFocusEffect(
@@ -82,7 +81,6 @@ export default function CustomerNavigator() {
           title: 'Thông báo',
           headerShown: false,
           headerTitle: 'Thông báo & Ưu đãi',
-          tabBarBadge: unreadCount > 0 ? unreadCount : undefined,
         }}
       />
       <Tab.Screen

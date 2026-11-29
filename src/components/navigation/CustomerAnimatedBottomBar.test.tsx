@@ -316,10 +316,10 @@ describe('CustomerAnimatedBottomBar', () => {
     });
   });
 
-  it('renders icons without redundant text captions and highlights the booking choice while open', () => {
+  it('renders tab title captions and highlights the booking choice while open', () => {
     const tree = renderAuthenticatedBar();
     expect(tree.root.findAllByType(Text).map((node) => node.props.children))
-      .not.toEqual(expect.arrayContaining(routeTitles));
+      .toEqual(expect.arrayContaining(routeTitles));
     openBookingSheet(tree);
     expect(mockWithSpring).toHaveBeenLastCalledWith(0, expect.any(Object));
     const layout = tree.root.findByProps({ testID: 'customer-bottom-bar-positions' });

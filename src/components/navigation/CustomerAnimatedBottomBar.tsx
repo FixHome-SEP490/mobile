@@ -154,7 +154,7 @@ export default function CustomerAnimatedBottomBar(props: CustomerAnimatedBottomB
             : `Khách: ${label}, cần đăng nhập`,
           accessibilityHint: routeName === 'Home' ? undefined : 'Đăng nhập để mở mục này',
           isFocused,
-          icon: <Icon size={25} color={isFocused && !sheetOpen ? colors.primaryStrong : colors.textSecondary} />,
+          icon: <Icon size={22} color={isFocused && !sheetOpen ? colors.primaryStrong : colors.textSecondary} />,
         };
       })
     : CUSTOMER_TABS.flatMap((routeName) => {
@@ -183,7 +183,7 @@ export default function CustomerAnimatedBottomBar(props: CustomerAnimatedBottomB
           icon: Icon?.({
             focused: isFocused,
             color: isFocused && !sheetOpen ? colors.primaryStrong : colors.textSecondary,
-            size: 25,
+            size: 22,
           }) ?? null,
           badgeCount,
         }];
@@ -249,6 +249,42 @@ export default function CustomerAnimatedBottomBar(props: CustomerAnimatedBottomB
 
   const styles = createStyles(colors, fontSize, insets.bottom);
 
+  const renderTab = (tab: RenderedTab) => {
+    const active = tab.isFocused && !sheetOpen;
+    return (
+      <Pressable
+        key={tab.routeName}
+        accessible
+        accessibilityRole="tab"
+        accessibilityLabel={tab.accessibilityLabel}
+        accessibilityHint={tab.accessibilityHint}
+        accessibilityState={{ selected: tab.isFocused }}
+        onPress={getTabPressHandler(tab)}
+        style={({ pressed }) => [styles.tab, pressed && styles.tabPressed]}
+      >
+        <View style={styles.iconSlot}>
+          {tab.icon}
+          {tab.badgeCount ? (
+            <View accessible={false} pointerEvents="none" style={styles.badgeAnchor}>
+              <View style={styles.badge}>
+                <PillText allowFontScaling={false} style={styles.badgeText}>
+                  {tab.badgeCount > 99 ? '99+' : tab.badgeCount}
+                </PillText>
+              </View>
+            </View>
+          ) : null}
+        </View>
+        <PillText
+          numberOfLines={1}
+          allowFontScaling={false}
+          style={[styles.tabLabel, active ? styles.tabLabelActive : styles.tabLabelIdle]}
+        >
+          {tab.label}
+        </PillText>
+      </Pressable>
+    );
+  };
+
   return (
     <View style={styles.container} testID="customer-animated-bottom-bar">
       <BlurView intensity={70} tint="light"
@@ -271,59 +307,11 @@ export default function CustomerAnimatedBottomBar(props: CustomerAnimatedBottomB
           <View style={styles.indicatorSurface} />
         </Animated.View>
 
-        {tabs.slice(0, 2).map((tab) => (
-          <Pressable
-            key={tab.routeName}
-            accessible
-            accessibilityRole="tab"
-            accessibilityLabel={tab.accessibilityLabel}
-            accessibilityHint={tab.accessibilityHint}
-            accessibilityState={{ selected: tab.isFocused }}
-            onPress={getTabPressHandler(tab)}
-            style={({ pressed }) => [styles.tab, pressed && styles.tabPressed]}
-          >
-            <View style={styles.iconSlot}>
-              {tab.icon}
-              {tab.badgeCount ? (
-                <View accessible={false} pointerEvents="none" style={styles.badgeAnchor}>
-                  <View style={styles.badge}>
-                    <PillText allowFontScaling={false} style={styles.badgeText}>
-                      {tab.badgeCount > 99 ? '99+' : tab.badgeCount}
-                    </PillText>
-                  </View>
-                </View>
-              ) : null}
-            </View>
-          </Pressable>
-        ))}
+        {tabs.slice(0, 2).map(renderTab)}
 
         <View style={styles.centerSlot} />
 
-        {tabs.slice(2).map((tab) => (
-          <Pressable
-            key={tab.routeName}
-            accessible
-            accessibilityRole="tab"
-            accessibilityLabel={tab.accessibilityLabel}
-            accessibilityHint={tab.accessibilityHint}
-            accessibilityState={{ selected: tab.isFocused }}
-            onPress={getTabPressHandler(tab)}
-            style={({ pressed }) => [styles.tab, pressed && styles.tabPressed]}
-          >
-            <View style={styles.iconSlot}>
-              {tab.icon}
-              {tab.badgeCount ? (
-                <View accessible={false} pointerEvents="none" style={styles.badgeAnchor}>
-                  <View style={[styles.badge, { backgroundColor: colors.error }]}>
-                    <PillText allowFontScaling={false} style={styles.badgeText}>
-                      {tab.badgeCount > 99 ? '99+' : tab.badgeCount}
-                    </PillText>
-                  </View>
-                </View>
-              ) : null}
-            </View>
-          </Pressable>
-        ))}
+        {tabs.slice(2).map(renderTab)}
       </BlurView>
 
       <View testID="customer-booking-action-layer" pointerEvents="box-none" style={styles.centerActionLayer}>
@@ -477,23 +465,36 @@ function createStyles(
       minHeight: 64,
       alignItems: 'center',
       justifyContent: 'center',
-      gap: 0,
+      paddingHorizontal: 2,
+      gap: 3,
       zIndex: 1,
     },
     tabPressed: {
       opacity: 0.7,
     },
     iconSlot: {
-      width: 28,
-      height: 28,
+      width: 24,
+      height: 24,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    // The badge sits in this wider box: measured against the 28px icon slot, "99+" was cut to "9…" on Android.
+    tabLabel: {
+      fontSize: 10,
+      fontWeight: '600',
+      lineHeight: 13,
+      textAlign: 'center',
+    },
+    tabLabelActive: {
+      color: colors.primaryStrong,
+    },
+    tabLabelIdle: {
+      color: colors.textSecondary,
+    },
+    // The badge sits in this wider box: measured against the 24px icon slot, "99+" was cut to "9…" on Android.
     badgeAnchor: {
       position: 'absolute',
-      top: -3,
-      right: -5,
+      top: -4,
+      right: -8,
       width: 44,
       alignItems: 'flex-end',
     },
