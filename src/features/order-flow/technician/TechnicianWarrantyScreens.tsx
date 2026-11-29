@@ -1,6 +1,7 @@
 import { chosenSessionLabel } from '../../../screens/customer/warranty-timeline';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Image, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import {
   CalendarClock,
   Camera,
@@ -38,6 +39,7 @@ import { vnDateString, vnDateTimeString } from '../../../utils/vn-time';
 import BookingSessionPicker from '../../../components/BookingSessionPicker';
 import { scheduleSummary, sessionWindow, type BookingSchedule } from '../../../utils/booking-session';
 import { formatVnd } from '../../../utils/format';
+import { extractApiErrorMessage, NETWORK_ERROR } from '../../../utils/input-validation';
 import { inspectionResultLabel, outcomeLabel, warrantyCoverageLabel } from '../../../screens/customer/customer-warranty';
 import { ordersApi, type CheckInFaceChallenge, type EvidenceUploadImage, type WarrantyCoverageItem } from '../../../api/orders.api';
 import { findChatForBooking } from '../../../screens/technician/technician-chat-shortcut';
@@ -290,10 +292,10 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
         uri: shot.plain.uri, name: shot.plain.name, type: shot.plain.type,
         ...(chal?.challenge && chal.token && shot.second ? { liveness: { token: chal.token, image: { uri: shot.second.uri, name: shot.second.name, type: shot.second.type } } } : {}),
       };
-      await technicianWarrantyApi.uploadFace(claim.id, payload, new Date().toISOString());
+      await technicianWarrantyApi.uploadFace(claim.id, payload);
       await controller.refreshClaim();
-    } catch {
-      setProofError('Gửi ảnh khuôn mặt chưa thành công. Vui lòng chụp lại trực tiếp.');
+    } catch (err) {
+      setProofError(extractApiErrorMessage(err, 'Gửi ảnh khuôn mặt chưa thành công. Vui lòng chụp lại trực tiếp.'));
     } finally {
       setProofBusy(false);
     }
@@ -307,11 +309,39 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
         if (shot.reason !== 'cancelled') setProofError(shot.message);
         return;
       }
-      await technicianWarrantyApi.uploadEvidence(claim.id, type, shot.asset, undefined, new Date().toISOString());
+      let uploadAsset: EvidenceUploadImage = shot.asset;
+      if (Platform.OS !== 'web') {
+        try {
+          const normalized = await manipulateAsync(
+            shot.asset.uri,
+            [{ resize: { width: 1600 } }],
+            { compress: 0.85, format: SaveFormat.JPEG },
+          );
+          if (normalized?.uri) {
+            uploadAsset = {
+              uri: normalized.uri,
+              name: `${shot.asset.name.replace(/\.[^.]+$/, '') || 'evidence'}.jpg`,
+              type: 'image/jpeg',
+            };
+          }
+        } catch {
+          // Keep original captured camera asset if image manipulator is unavailable.
+        }
+      }
+      await technicianWarrantyApi.uploadEvidence(claim.id, type, uploadAsset);
       await reloadEvidences(claim.id);
       await controller.refreshClaim();
-    } catch {
-      setProofError('Chưa tải được ảnh lên máy chủ. Vui lòng chụp lại.');
+    } catch (err) {
+      if (__DEV__) {
+        const ax = err as { response?: { status?: number; data?: unknown }; message?: string };
+        console.warn('[WarrantyProofUpload]', { status: ax?.response?.status, data: ax?.response?.data, message: ax?.message });
+      }
+      const ax = err as { isAxiosError?: boolean; response?: unknown };
+      if (ax?.isAxiosError && !ax.response) {
+        setProofError(NETWORK_ERROR);
+      } else {
+        setProofError(extractApiErrorMessage(err, 'Chưa tải được ảnh lên máy chủ. Vui lòng chụp lại.'));
+      }
     } finally {
       setProofBusy(false);
     }
@@ -349,9 +379,11 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
     void controller.prepare(op as any, dto);
   };
   const action = confirmed
-    ? { label: busy ? 'Đang gửi…' : WARRANTY_CONFIRM_LABEL[state.confirmation!.operation] ?? 'Xác nhận thao tác', disabled: busy || state.phase !== 'confirming', testID: 'technician-warranty-primary-action', onPress: () => void controller.submitConfirmation() }
-    : (state.phase !== 'idle' && state.phase !== 'resolved') || !claim ? undefined
-      : task === 'TW02' ? { label: 'Nhận yêu cầu bảo hành', disabled: locked || !commands.includes('accept') || (!slot && !claim?.preferredSlot), testID: 'technician-warranty-primary-action', onPress: () => void prepare('accept') }
+    ? { label: busy ? 'Đang gửi…' : WARRANTY_CONFIRM_LABEL[state.confirmation!.operation] ?? 'Xác nhận thao tác', loading: busy, disabled: busy || state.phase !== 'confirming', testID: 'technician-warranty-primary-action', onPress: () => void controller.submitConfirmation() }
+    : busy && claim
+      ? { label: state.phase === 'verifying' ? 'Đang kiểm tra…' : 'Đang gửi…', loading: true, disabled: true, testID: 'technician-warranty-primary-action' }
+      : (state.phase !== 'idle' && state.phase !== 'resolved') || !claim ? undefined
+        : task === 'TW02' ? { label: 'Nhận yêu cầu bảo hành', disabled: locked || !commands.includes('accept') || (!slot && !claim?.preferredSlot), testID: 'technician-warranty-primary-action', onPress: () => void prepare('accept') }
         : task === 'TW02b' ? { label: busy ? 'Đang gửi…' : 'Bắt đầu di chuyển', disabled: locked || !commands.includes('en-route'), testID: 'technician-warranty-primary-action', onPress: () => { setProofError(null); void controller.depart?.(); } }
           : task === 'TW03' ? (proofRequired
             ? { label: proofBusy ? 'Đang lấy GPS…' : 'Xác nhận đã đến nơi', disabled: locked || !commands.includes('check-in'), testID: 'technician-warranty-primary-action', onPress: () => void handleProofCheckIn() }
@@ -369,6 +401,9 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
     : !claim || ['denied', 'failed-known', 'unknown'].includes(state.phase)
         ? { label: state.phase === 'unknown' ? 'Kiểm tra lại' : 'Thử lại', disabled: !claimId || busy, onPress: () => { if (!claimId) return; if (state.phase === 'denied' || state.phase === 'failed-known') controller.cancelConfirmation(); void (state.phase === 'unknown' ? controller.verify() : controller.refreshClaim()); } }
         : undefined;
+
+  const session = claim ? chosenSessionLabel(claim) : '';
+  const scheduleText = session || (claim?.visit?.scheduledAt ? vnDateTimeString(claim.visit.scheduledAt) : '');
 
   return <TaskScreenShell title="Chi tiết bảo hành" onBack={() => { controller.cancelConfirmation(); backFromFlow(navigation); }} primary={action} secondary={secondary}>
     {!claim ? state.access === 'revoked' || state.access === 'not-assigned' ? <ReadOnlyNotice>Yêu cầu này không còn được phân công cho tài khoản hiện tại.</ReadOnlyNotice> : state.claim.status === 'error' ? <ReadOnlyNotice>Chưa xác minh được phân công. Hãy quay lại hộp thư và mở lại yêu cầu.</ReadOnlyNotice> : <ReadOnlyNotice>Đang xác minh yêu cầu được phân công…</ReadOnlyNotice> : <>
@@ -412,14 +447,16 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
           </View>
         </View>
 
-        {claim.visit?.scheduledAt ? (
+        {scheduleText ? (
           <View style={ui.appointmentBar}>
             <View style={ui.scheduleIconTile}>
               <CalendarClock size={18} strokeWidth={1.75} color={colors.primaryStrong} />
             </View>
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={{ color: colors.textSecondary, fontSize: 12 }}>Lịch kiểm tra</Text>
-              <Text style={{ color: colors.text, fontSize: 15, fontWeight: '700' }}>{vnDateTimeString(claim.visit.scheduledAt)}</Text>
+              <Text style={{ color: colors.textSecondary, fontSize: 12 }}>
+                {session ? 'Buổi hẹn kiểm tra' : 'Lịch kiểm tra'}
+              </Text>
+              <Text style={{ color: colors.text, fontSize: 15, fontWeight: '700' }}>{scheduleText}</Text>
             </View>
           </View>
         ) : null}
@@ -442,10 +479,10 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
                 accessibilityRole="button"
                 accessibilityLabel="Nhắn tin cho khách hàng"
                 onPress={() => void openChat()}
-                style={({ pressed }) => [ui.contactBtn, ui.contactBtnPrimary, pressed && { opacity: 0.8 }]}
+                style={({ pressed }) => [ui.contactBtn, pressed && { opacity: 0.8 }]}
               >
-                <MessageCircle size={16} strokeWidth={1.75} color={colors.primaryStrong} />
-                <PillText style={[ui.contactBtnText, { color: colors.primaryStrong }]}>Nhắn tin</PillText>
+                <MessageCircle size={16} strokeWidth={1.75} color={colors.text} />
+                <PillText style={ui.contactBtnText}>Nhắn tin</PillText>
               </Pressable>
             ) : null}
           </View>
@@ -477,7 +514,7 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
 
       <Card title="Thông tin">
         <DetailRow label="Dịch vụ" value={claim.order.serviceName} />
-        {claim.visit?.scheduledAt ? <DetailRow label="Lịch kiểm tra" value={vnDateTimeString(claim.visit.scheduledAt)} /> : null}
+        {scheduleText ? <DetailRow label={session ? 'Buổi hẹn kiểm tra' : 'Lịch kiểm tra'} value={scheduleText} /> : null}
         {claim.visit?.checkedInAt ? <DetailRow label="Đã có mặt lúc" value={vnDateTimeString(claim.visit.checkedInAt)} /> : null}
         <DetailRow label="Gửi lúc" value={vnDateTimeString(claim.submittedAt)} />
         {claim.outcomeCode ? <DetailRow label="Kết cục" value={outcomeLabel[claim.outcomeCode]} /> : null}
@@ -789,7 +826,6 @@ const ui = StyleSheet.create({
   scheduleIconTile: { width: 40, height: 40, borderRadius: 12, backgroundColor: colors.primarySoft, borderWidth: 1, borderColor: colors.primaryTint, alignItems: 'center', justifyContent: 'center' },
   contactRow: { flexDirection: 'row', gap: spacing.sm, marginTop: 2 },
   contactBtn: { flex: 1, minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 12 },
-  contactBtnPrimary: { backgroundColor: colors.primarySoft, borderColor: colors.primaryTint },
   contactBtnText: { fontSize: 14, fontWeight: '700', color: colors.text },
   coverageRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
   coverageDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.divider },

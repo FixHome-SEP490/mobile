@@ -240,10 +240,30 @@ it('renders proofRequired tasks TW02b depart, TW03 GPS check-in, TW03b pending w
   const beforeBtn = renderer.root.findByProps({ testID: 'technician-warranty-primary-action' });
   expect(beforeBtn.findAllByType(Text).map(t => t.props.children)).toContain('Chụp ảnh trước kiểm tra');
   await act(async () => { await beforeBtn.props.onPress(); });
-  expect(technicianWarrantyApi.uploadEvidence).toHaveBeenCalledWith('assigned-claim-id', 'before', expect.objectContaining({ uri: 'file:///cam.jpg' }), undefined, expect.any(String));
+  expect(technicianWarrantyApi.uploadEvidence).toHaveBeenCalledWith('assigned-claim-id', 'before', expect.objectContaining({ uri: 'file:///cam.jpg' }));
 
   // Reset shared mock state cleanly
   mockState.claim.data.status = 'resolved';
   mockState.claim.data.visit = null;
+  await act(async () => renderer.unmount());
+});
+
+it('keeps the primary footer button visible with a loading label during verifying and submitting phases instead of hiding it', async () => {
+  mockState.task = 'TW03';
+  mockState.phase = 'verifying';
+  mockState.confirmation = null;
+  mockController.availableCommands.mockReturnValue([]);
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><TechnicianWarrantyTaskScreen /></SafeAreaProvider>); });
+  let primary = renderer.root.findByProps({ testID: 'technician-warranty-primary-action' });
+  expect(primary.props.disabled).toBe(true);
+  expect(primary.findAllByType(Text).map(t => t.props.children)).toContain('Đang kiểm tra…');
+
+  mockState.phase = 'submitting';
+  mockState.confirmation = null;
+  await act(async () => { renderer.update(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><TechnicianWarrantyTaskScreen /></SafeAreaProvider>); });
+  primary = renderer.root.findByProps({ testID: 'technician-warranty-primary-action' });
+  expect(primary.props.disabled).toBe(true);
+  expect(primary.findAllByType(Text).map(t => t.props.children)).toContain('Đang gửi…');
   await act(async () => renderer.unmount());
 });
