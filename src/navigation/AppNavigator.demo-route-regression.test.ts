@@ -39,8 +39,16 @@ describe('Mobile Booking routes never expose the legacy mock completion/review c
     expect(navigatorSource).toContain('<Stack.Screen name="CustomerOrderDetail"');
     expect(navigatorSource).toContain('<Stack.Screen name="CustomerRepairHistory"');
     expect(navigatorSource).toContain('<Stack.Screen name="CustomerWarranties"');
+    expect(navigatorSource).toContain('<Stack.Screen name="CustomerWarrantyClaimDetail"');
     expect(navigatorSource).toContain('<Stack.Screen name="CustomerSecurity"');
     expect(navigatorSource).toContain('<Stack.Screen name="TechnicianOrderDetail"');
+  });
+
+  it('registers CustomerWarrantyClaimDetail in both authenticated technician and customer stacks', () => {
+    const [techStack = '', rest = ''] = navigatorSource.split(') : (');
+    const customerStack = rest.split('{isAuthenticated && user?.role === UserRole.CUSTOMER && <>')[1]?.split('</>}');
+    expect(techStack).toContain('<Stack.Screen name="CustomerWarrantyClaimDetail" component={CustomerWarrantyClaimDetailScreen} />');
+    expect(customerStack?.[0]).toContain('<Stack.Screen name="CustomerWarrantyClaimDetail" component={CustomerWarrantyClaimDetailScreen} />');
   });
 
   it('registers public order tracking in the guest stack with a typed route', () => {

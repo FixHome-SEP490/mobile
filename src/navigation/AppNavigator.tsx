@@ -1,4 +1,5 @@
 // src/navigation/AppNavigator.tsx
+import CustomerWarrantyClaimDetailScreen from '../screens/customer/CustomerWarrantyClaimDetailScreen';
 import React, { useEffect } from 'react';
 import { Linking } from 'react-native';
 import { NavigationContainer, useRoute } from '@react-navigation/native';
@@ -153,6 +154,7 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
             <Stack.Screen name="CustomerOrderDetail" component={CustomerOrderDetailEntry} />
             <Stack.Screen name="CustomerRepairHistory" component={CustomerRepairHistoryScreen} />
             <Stack.Screen name="CustomerWarranties" component={CustomerWarrantiesScreen} />
+            <Stack.Screen name="CustomerWarrantyClaimDetail" component={CustomerWarrantyClaimDetailScreen} />
             <Stack.Screen name="CustomerSecurity" component={CustomerSecurityScreen} />
             <Stack.Screen name="TechnicianOrderDetail" component={TechnicianOrderDetailEntry} />
             {__DEV__ && <Stack.Screen name="OrderFlowDevPreview" component={OrderFlowEntry} />}
@@ -205,6 +207,7 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
             <Stack.Screen name="CustomerOrderDetail" component={CustomerOrderDetailEntry} />
             <Stack.Screen name="CustomerRepairHistory" component={CustomerRepairHistoryScreen} />
             <Stack.Screen name="CustomerWarranties" component={CustomerWarrantiesScreen} />
+            <Stack.Screen name="CustomerWarrantyClaimDetail" component={CustomerWarrantyClaimDetailScreen} />
             <Stack.Screen name="CustomerSecurity" component={CustomerSecurityScreen} />
             <Stack.Screen name="CustomerWallet" component={CustomerWalletScreen} />
             <Stack.Screen name="CustomerVouchers" component={CustomerVouchersScreen} />

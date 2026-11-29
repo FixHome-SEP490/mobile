@@ -4,6 +4,16 @@ import type {
   WarrantyClaimView,
   WarrantyCoverageItem,
 } from '../../api/orders.api';
+import type { ThemeColors, Tone } from '../../constants/theme';
+import { vnDateTimeString } from '../../utils/vn-time';
+
+const FALLBACK_TONES: Record<WarrantyClaimTone, Tone> = {
+  success: { bg: '#E7F6F0', fg: '#0E8A5F', text: '#08734F' },
+  warning: { bg: '#FEF6E0', fg: '#B07D00', text: '#805B00' },
+  info: { bg: '#EAF1FE', fg: '#175CD3', text: '#175CD3' },
+  repair: { bg: '#EFF6FF', fg: '#2563EB', text: '#1D4ED8' },
+  neutral: { bg: '#EFECE7', fg: '#7D7468', text: '#5C554C' },
+};
 
 export type WarrantyCoverageUiStatus = 'ACTIVE' | 'EXPIRED' | 'VOIDED' | 'UNKNOWN';
 export type WarrantyClaimTone = 'info' | 'warning' | 'repair' | 'success' | 'neutral';
@@ -179,3 +189,65 @@ export function orderWarrantyRoute(orderId: string) {
 export const inspectionResultLabel: Record<string, string> = { covered_workmanship: 'Được bảo hành: lỗi do công sửa chữa', covered_part: 'Được bảo hành: lỗi do linh kiện đã thay', not_covered: 'Không được bảo hành' };
 export const notCoveredReasonLabel: Record<string, string> = { customer_misuse: 'Khách sử dụng sai cách', normal_wear: 'Hao mòn thông thường', other_component: 'Lỗi ở bộ phận khác, không phải linh kiện đã thay', not_workmanship_related: 'Không liên quan phần việc đã làm', expired: 'Đã hết hạn bảo hành', cannot_reproduce: 'Không tái hiện được lỗi', customer_unavailable: 'Khách vắng mặt hoặc không cho kiểm tra', third_party_repair: 'Người khác đã sửa hoặc vệ sinh sau đó', force_majeure: 'Thiên tai, cháy nổ, sét đánh', transport_damage: 'Hỏng khi vận chuyển', other: 'Lý do khác' };
 export const outcomeLabel: Record<string, string> = { fixed: 'Đã khắc phục', unfixed: 'Không khắc phục được, đã hoàn tiền', rejected: 'Không được bảo hành' };
+
+export type WarrantyNextStep = { title: string; text: string; tone: WarrantyClaimTone; urgent: boolean; done?: boolean };
+
+export function claimNeedsCustomerResponse(claim: Pick<WarrantyClaimView, 'status' | 'customerResponse'>): boolean {
+  return String(claim.status).toLowerCase() === 'awaiting_customer' && !claim.customerResponse;
+}
+
+export function sortWarrantyClaimsByPriority<T extends Pick<WarrantyClaimView, 'status' | 'customerResponse' | 'submittedAt'>>(claims: T[]): T[] {
+  const rank = (c: T) => (claimNeedsCustomerResponse(c) ? 0 : isOpenWarrantyClaim(c.status) ? 1 : 2);
+  return [...claims].sort((a, b) => rank(a) - rank(b) || (Date.parse(b.submittedAt) || 0) - (Date.parse(a.submittedAt) || 0));
+}
+
+export function warrantyCoverageKindLabel(itemType?: WarrantyCoverageItem['itemType']): string {
+  return itemType === 'labor' ? 'Công sửa' : itemType === 'parts_equipment' ? 'Linh kiện' : '';
+}
+
+export function warrantyCoverageShortName(coverage: Pick<WarrantyCoverageItem, 'itemDescription' | 'note' | 'itemType'>): string {
+  return coverage.itemDescription?.trim() || coverage.note?.trim() || (coverage.itemType === 'parts_equipment' ? 'Bảo hành linh kiện' : 'Bảo hành dịch vụ');
+}
+
+export function warrantyToneColors(colors: Partial<ThemeColors> | undefined, tone: WarrantyClaimTone): Tone {
+  return colors?.tone?.[tone] ?? FALLBACK_TONES[tone];
+}
+
+/** Matches Web `customerNextStep`: clear customer-facing next action or expectation for a claim. */
+export function customerNextStep(claim: {
+  status: string;
+  customerResponse?: 'agreed' | 'disputed' | null;
+  awaitingPrompt?: 'conclusion' | 'completion' | null;
+  inspectionScheduledAt?: string | null;
+}): WarrantyNextStep {
+  const step = (title: string, text: string, tone: WarrantyClaimTone, urgent = false): WarrantyNextStep => ({ title, text, tone, urgent });
+  switch (String(claim.status).toLowerCase()) {
+    case 'submitted':
+      return step('Chờ kỹ thuật viên nhận', 'Kỹ thuật viên sẽ nhận yêu cầu và xác nhận lịch kiểm tra với bạn.', 'info');
+    case 'accepted':
+      return step(
+        'Chờ kỹ thuật viên đến kiểm tra',
+        claim.inspectionScheduledAt ? `Lịch kiểm tra: ${vnDateTimeString(claim.inspectionScheduledAt)}.` : 'Hãy giữ liên lạc và có mặt theo buổi hẹn đã chọn.',
+        'info',
+      );
+    case 'inspected':
+      return step('Chờ quản lý dịch vụ duyệt kết luận', 'Bạn sẽ được thông báo ngay khi có kết luận.', 'warning');
+    case 'in_progress':
+      return step('Kỹ thuật viên đang bảo hành', 'Bạn sẽ được hỏi xác nhận khi kỹ thuật viên báo xử lý xong.', 'repair');
+    case 'awaiting_customer':
+      if (claim.customerResponse === 'agreed') {
+        return step('Chờ quản lý dịch vụ đóng yêu cầu', 'Bạn đã xác nhận, không cần thực hiện thêm.', 'info');
+      }
+      return claim.awaitingPrompt === 'completion'
+        ? step('Cần bạn xác nhận lỗi đã khắc phục chưa', 'Kỹ thuật viên báo đã xử lý xong. Hãy kiểm tra và phản hồi.', 'warning', true)
+        : step('Cần bạn phản hồi kết luận', 'Hãy xem kết luận kiểm tra bên dưới rồi đồng ý hoặc phản đối.', 'warning', true);
+    case 'disputed':
+      return step('Đang xem xét phản đối của bạn', 'Quản lý dịch vụ sẽ liên hệ khi có hướng xử lý.', 'info');
+    case 'resolved':
+      return { ...step('Đã hoàn tất bảo hành', '', 'success'), done: true };
+    case 'rejected':
+      return { ...step('Yêu cầu không được bảo hành', '', 'neutral'), done: true };
+    default:
+      return step('Trạng thái chưa xác định', '', 'neutral');
+  }
+}
