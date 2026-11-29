@@ -103,6 +103,13 @@ function CustomerWalletReturnGate() {
 export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: boolean }) {
   const { isAuthenticated, user, sessionGeneration } = useAuthStore();
 
+  // A push tapped on a cold start waits for the signed-in screens; open it once they are mounted.
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    const timer = setTimeout(flushPendingOpen, 0);
+    return () => clearTimeout(timer);
+  }, [isAuthenticated, user?.id]);
+
   return (
     <NavigationContainer ref={rootNavigationRef} onReady={onNavigationReady} onStateChange={onNavigationReady}>
       <CustomerWalletReturnGate />

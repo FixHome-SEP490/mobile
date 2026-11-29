@@ -46,6 +46,8 @@ jest.mock('../services/webrtc-call.service', () => {
   }
   return { CallMediaError, get webRtcCallService() { return mockMedia; } };
 });
+const mockClearPushGroup = jest.fn();
+jest.mock('../services/push-state', () => ({ clearPushGroup: (group: string) => mockClearPushGroup(group) }));
 jest.mock('../api/messaging.api', () => ({
   messagingApi: { getConversation: jest.fn(async () => ({ counterpart: { fullName: 'Thợ Hai', role: 'technician' } })) },
 }));
@@ -162,6 +164,21 @@ describe('receiving a call', () => {
     expect(mockSocket.sendAnswer).toHaveBeenCalledWith('call-9', { type: 'answer', sdp: 'a' });
     await emit('onCallEnded', { callId: 'call-9', conversationId: 'conv-9', reason: 'ended' });
     expect(store()).toMatchObject({ status: 'ended', endInfo: { title: 'Cuộc gọi đã kết thúc', canRedial: false } });
+  });
+
+  it('takes the call\'s phone push off the shade once it stops ringing, not before', async () => {
+    await emit('onCallIncoming', { callId: 'call-5', conversationId: 'conv-5', fromUserId: 'u2' });
+    expect(mockClearPushGroup).not.toHaveBeenCalled();
+    await emit('onCallEnded', { callId: 'call-5', conversationId: 'conv-5', reason: 'cancelled' });
+    expect(mockClearPushGroup).toHaveBeenCalledWith('call-call-5');
+    expect(mockClearPushGroup).toHaveBeenCalledTimes(1);
+
+    mockClearPushGroup.mockClear();
+    store().reset();
+    await emit('onCallIncoming', { callId: 'call-6', conversationId: 'conv-6', fromUserId: 'u2' });
+    mockSocket.callAccept.mockResolvedValue({ ok: true });
+    await store().acceptCall();
+    expect(mockClearPushGroup).toHaveBeenCalledWith('call-call-6');
   });
 
   it('ignores events of another call and a second call while busy', async () => {
