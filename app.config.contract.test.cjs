@@ -28,6 +28,9 @@ try {
   // A push the app holds back while open (the chat on screen, a call already ringing) must be
   // discarded, not shown 30s later: the wrapper is patched to call preventDefault(true) (29/11/2026).
   assert.equal(pkg.scripts.postinstall, 'patch-package', 'patches are applied after every install');
+  // The APK job installs with NODE_ENV=production (no devDependencies): postinstall's tool must be a dependency.
+  assert.ok(pkg.dependencies['patch-package'], 'patch-package is a dependency, not a devDependency (APK build installs without dev)');
+  assert.ok(!(pkg.devDependencies ?? {})['patch-package'], 'patch-package is not listed twice');
   const onesignalVersion = require('./node_modules/react-native-onesignal/package.json').version;
   const patch = `./patches/react-native-onesignal+${onesignalVersion}.patch`;
   assert.ok(fs.existsSync(patch), `${patch} exists for the installed react-native-onesignal (re-make it after an upgrade)`);
