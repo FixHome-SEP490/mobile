@@ -25,6 +25,15 @@ try {
   assert.ok(plugins.includes('./plugins/with-notification-channels.js'), 'notification channel plugin is registered');
   assert.ok(pkg.dependencies['react-native-onesignal'], 'react-native-onesignal is a dependency');
   assert.ok(!pkg.dependencies['expo-notifications'], 'expo-notifications is not a dependency');
+  // A push the app holds back while open (the chat on screen, a call already ringing) must be
+  // discarded, not shown 30s later: the wrapper is patched to call preventDefault(true) (29/11/2026).
+  assert.equal(pkg.scripts.postinstall, 'patch-package', 'patches are applied after every install');
+  const onesignalVersion = require('./node_modules/react-native-onesignal/package.json').version;
+  const patch = `./patches/react-native-onesignal+${onesignalVersion}.patch`;
+  assert.ok(fs.existsSync(patch), `${patch} exists for the installed react-native-onesignal (re-make it after an upgrade)`);
+  assert.ok(fs.readFileSync(patch, 'utf8').includes('event.preventDefault(true);'), 'the patch discards held-back pushes');
+  const wrapper = fs.readFileSync('./node_modules/react-native-onesignal/android/src/main/java/com/onesignal/rnonesignalandroid/RNOneSignal.java', 'utf8');
+  assert.ok(wrapper.includes('event.preventDefault(true);'), 'the installed wrapper carries the patch');
   process.stdout.write('Phone push (OneSignal) build-time config contract PASS\n');
 } finally {
   for (const [name, value] of [['EXPO_PUBLIC_MAPTILER_KEY', saved.key], ['FIXHOME_ANDROID_MAPS_API_KEY', saved.google], ['EAS_BUILD_PLATFORM', saved.eas]]) {
