@@ -39,7 +39,7 @@ export interface IceCandidateInit { candidate: string; sdpMid?: string | null; s
 
 /** Server pushes that mean "something you may be looking at changed" (PO 18/10/2026), the same as the web's live updates. */
 export const LIVE_EVENT_NAMES = [
-  'order:updated', 'order:location', 'booking:updated', 'invitation:updated', 'notification:new', 'wallet:updated', 'realtime:resync',
+  'order:updated', 'order:location', 'warranty:location', 'booking:updated', 'invitation:updated', 'notification:new', 'wallet:updated', 'realtime:resync',
 ] as const;
 export type LiveEventName = (typeof LIVE_EVENT_NAMES)[number];
 export interface LiveEvent {

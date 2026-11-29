@@ -80,4 +80,19 @@ describe('Customer warranty API contract', () => {
       payload,
     );
   });
+
+  it('fetches live warranty tracking from the claim-scoped tracking route', async () => {
+    api.get.mockResolvedValue({
+      data: {
+        data: {
+          technicianLocation: { lat: 10.77, lng: 106.7, updatedAt: '2026-11-28T08:00:00.000Z' },
+          destination: { lat: 10.78, lng: 106.71 },
+        },
+      },
+    });
+    const res = await ordersApi.getWarrantyClaimTracking(CLAIM_ID);
+    expect(api.get).toHaveBeenCalledWith(`/warranty-claims/${CLAIM_ID}/tracking`);
+    expect(res.technicianLocation?.lat).toBe(10.77);
+    expect(res.destination?.lng).toBe(106.71);
+  });
 });

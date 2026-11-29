@@ -1,11 +1,12 @@
 // src/api/orders.api.ts
 import { Platform } from 'react-native';
 import apiClient from './client';
+import type { SessionOption } from './bookings.api';
 import { readFailedWorkFinance, type FailedWorkFinance } from './order-work-stopped';
 import type { CheckInDto, UpdateLocationDto, EvidenceUploadMetadata, CompletionRequestDto, OrderStatusHistoryResponse } from '../types/api.types';
 
 // Browsers need a real Blob; the {uri,name,type} shape only works in React Native.
-async function appendImage(form: FormData, image: { uri: string; name: string; type: string }, field = 'file') {
+export async function appendImage(form: FormData, image: { uri: string; name: string; type: string }, field = 'file') {
   if (Platform.OS !== 'web') { form.append(field, { uri: image.uri, name: image.name, type: image.type } as unknown as Blob); return; }
   const blob = await (await fetch(image.uri)).blob();
   form.append(field, blob.type ? blob : new Blob([blob], { type: image.type }), image.name);
@@ -14,7 +15,7 @@ async function appendImage(form: FormData, image: { uri: string; name: string; t
 // Backend's Cloudinary round-trip for evidence photos is observed at 30s+
 // (see service-orders.service.ts uploadEvidence comment); the shared 15s
 // client default aborts these before the server finishes, so override it here.
-const EVIDENCE_UPLOAD_TIMEOUT = 60000;
+export const EVIDENCE_UPLOAD_TIMEOUT = 60000;
 
 function unwrap<T>(payload: { data: T } | T): T {
   if (payload && typeof payload === 'object' && 'data' in payload) {
@@ -378,6 +379,20 @@ export interface WarrantyCoverageItem {
   status: string;
 }
 
+export interface WarrantyCustomerProof {
+  enRouteAt: string | null;
+  arrivedAt: string | null;
+  distanceMeters: number | null;
+  faceVerified: boolean;
+  beforePhotos: string[];
+  afterPhotos: string[];
+}
+
+export interface WarrantyTrackingResponse {
+  technicianLocation: { lat: number; lng: number; updatedAt: string | null } | null;
+  destination: { lat: number; lng: number } | null;
+}
+
 export interface WarrantyClaimView {
   id: string;
   serviceOrderId: string;
@@ -399,6 +414,17 @@ export interface WarrantyClaimView {
   outcomeCode?: 'fixed' | 'unfixed' | 'rejected' | null;
   /** Whole VND refunded to the wallet when the item could not be fixed. */
   refundAmount?: number | null;
+  proof?: WarrantyCustomerProof | null;
+  /** The visit session the customer picked from the technician's calendar; null on older claims. */
+  preferredDate?: string | null;
+  preferredSlot?: 'morning' | 'afternoon' | 'evening' | null;
+  rescheduleCount?: number;
+  /** When the technician checked in; the only arrival signal of a visit without field proof. */
+  visitCheckedInAt?: string | null;
+  /** The customer may still move the visit. */
+  canReschedule?: boolean;
+  /** Only on the single-claim read. */
+  order?: { id: string; code: string } | null;
 }
 
 export interface WarrantyInspectionResult {
@@ -415,6 +441,8 @@ export interface CreateWarrantyClaimPayload {
   warrantyCoverageId: string;
   description: string;
   evidenceRefs?: string[];
+  preferredDate?: string;
+  preferredSlot?: 'morning' | 'afternoon' | 'evening';
 }
 
 /**
@@ -464,8 +492,8 @@ function normalizeTechnicianOrder(order: TechnicianOrderItem): TechnicianOrderIt
   return normalizeOrder(order);
 }
 
-const get = async <T>(url: string): Promise<T> =>
-  unwrap<T>((await apiClient.get(url)).data);
+const get = async <T>(url: string, config?: { params?: Record<string, unknown> }): Promise<T> =>
+  unwrap<T>((await (config ? apiClient.get(url, config) : apiClient.get(url))).data);
 
 const post = async (
   url: string,
@@ -811,6 +839,23 @@ export const ordersApi = {
 
   async getOrderWarrantyClaims(id: string): Promise<WarrantyClaimView[]> {
     return get<WarrantyClaimView[]>(`/service-orders/${id}/warranty-claims`);
+  },
+
+  async getWarrantyClaim(claimId: string): Promise<WarrantyClaimView> {
+    return get<WarrantyClaimView>(`/customer/warranty-claims/${claimId}`);
+  },
+
+  /** Free and busy sessions of the technician who did the job (same shape as a booking calendar). */
+  async getWarrantySlots(orderId: string, excludeClaimId?: string): Promise<{ technicianId: string | null; sessions: SessionOption[] }> {
+    return get<{ technicianId: string | null; sessions: SessionOption[] }>(`/service-orders/${orderId}/warranty-claims/available-slots`, { params: { days: 14, ...(excludeClaimId ? { excludeClaimId } : {}) } });
+  },
+
+  async rescheduleWarrantyClaim(claimId: string, payload: { date: string; slot: 'morning' | 'afternoon' | 'evening' }): Promise<WarrantyClaimView> {
+    return unwrap<WarrantyClaimView>((await apiClient.post(`/customer/warranty-claims/${claimId}/reschedule`, payload)).data);
+  },
+
+  async getWarrantyClaimTracking(claimId: string): Promise<WarrantyTrackingResponse> {
+    return get<WarrantyTrackingResponse>(`/warranty-claims/${claimId}/tracking`);
   },
 
   async createWarrantyClaim(

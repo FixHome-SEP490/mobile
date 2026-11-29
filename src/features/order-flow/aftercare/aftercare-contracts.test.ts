@@ -67,3 +67,22 @@ it('reads a claim assigned to a seeded technician whose id is not a v4 UUID (cus
   expect(normalizeClaim(row, order).technician).toEqual({ id: 'c0000000-0000-0000-0000-000000000012', fullName: 'Tho Dien Lanh 12' });
   expect(() => normalizeClaim({ ...row, technician: { id: 'not-a-uuid', fullName: 'x' } }, order)).toThrow();
 });
+it('handles proofRequired DTO options and customer proof normalization without leaking unknown fields', () => {
+  expect(() => warrantyCommandPayload('check-in', {}, [], { proofRequired: true })).toThrow();
+  expect(warrantyCommandPayload('check-in', { lat: 10.77, lng: 106.7, accuracyMeters: 12 }, [], { proofRequired: true })).toEqual({ lat: 10.77, lng: 106.7, accuracyMeters: 12 });
+  expect(warrantyCommandPayload('propose', { result: 'not_covered', findings: 'Kiểm tra lỗi thực tế', notCoveredReasonCode: 'expired' }, [], { proofRequired: true })).toMatchObject({ result: 'not_covered', notCoveredReasonCode: 'expired' });
+  expect(warrantyCommandPayload('complete', { notes: 'Đã khắc phục xong toàn bộ', lat: 10.77, lng: 106.7, accuracyMeters: 15 }, [], { proofRequired: true })).toEqual({ notes: 'Đã khắc phục xong toàn bộ', lat: 10.77, lng: 106.7, accuracyMeters: 15 });
+
+  const row = {
+    id: order, serviceOrderId: order, warrantyCoverageId: coverage, status: 'in_progress',
+    description: 'Lỗi vẫn còn xuất hiện', evidenceRefs: null, submittedAfterExpiry: false,
+    customerResponse: null, awaitingPrompt: null, resolutionNotes: null,
+    submittedAt: '2026-11-28T08:00:00.000Z', resolvedAt: null, technician: null,
+    proof: {
+      enRouteAt: '2026-11-28T08:10:00.000Z', arrivedAt: '2026-11-28T08:30:00.000Z',
+      distanceMeters: 25, faceVerified: true,
+      beforePhotos: ['https://cdn.test/b1.jpg'], afterPhotos: ['https://cdn.test/a1.jpg'],
+    },
+  };
+  expect(normalizeClaim(row, order).proof).toEqual(row.proof);
+});

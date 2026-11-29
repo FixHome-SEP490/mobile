@@ -100,7 +100,7 @@ Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức c
 
 - Một bộ nhãn: trạng thái yêu cầu lấy từ `warrantyClaimDisplayMeta`, kết luận, lý do không bảo hành và kết cục lấy từ `inspectionResultLabel`, `notCoveredReasonLabel`, `outcomeLabel` trong `src/screens/customer/customer-warranty.ts` (khách và kỹ thuật viên dùng chung, khớp bản web). Bỏ `claimLabel` riêng và các câu "Máy chủ…", "FixHome sẽ xem xét…".
 - Chi tiết bảo hành của kỹ thuật viên hiện thêm ảnh kiểm tra, ghi chú và ảnh sau bảo hành, phản hồi của khách, cảnh báo ghi nhận không đến. Backend không gửi kết luận đã duyệt cho kỹ thuật viên nên không có thẻ này.
-- Phạm vi: kỹ thuật viên làm đơn nào bảo hành đơn đó. Màn nhận yêu cầu (TW02) bỏ phần chọn lý do từ chối; API `decline` và mã nhánh `decline` trong controller chưa gỡ. Kiểm tra giao diện trên máy thật, dark mode và cỡ chữ lớn CHƯA KIỂM CHỨNG.
+- Phạm vi: kỹ thuật viên làm đơn nào bảo hành đơn đó. Màn nhận yêu cầu (TW02) bỏ phần chọn lý do từ chối; API `decline` và mã nhánh `decline` trong controller chưa gỡ. Khi `visit.proof.proofRequired` bật, thợ đi đủ chuỗi `TW02b` (bắt đầu di chuyển, ghi nhận vị trí qua `warranty-location-tracker`) → `TW03` (check-in GPS) → `TW03b` (`FaceLivenessCamera` & chờ Quản lý duyệt khi cờ mờ) → `TW03c` (ảnh BEFORE bằng camera, xóa/chụp lại từ `/evidence`) → `TW04` → `TW05` (ảnh AFTER bắt buộc bằng camera trước `complete`). Màn khách (`CustomerWarrantyClaimScreen`) hiện dòng thời gian, bản đồ theo dõi 15 giây (`PublicOrderTrackingMap`) khi thợ đang di chuyển, và ảnh trước/sau từ `claim.proof` (không hiện tọa độ thô hay ảnh khuôn mặt). Kiểm tra giao diện trên máy thật, GPS/camera thật và backend thật CHƯA KIỂM CHỨNG.
 
 ### Khách hàng
 
@@ -470,10 +470,15 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+<<<<<<< HEAD
 - 2026-11-29 15:42 (UTC+7) | ToanAltF4 | fix/push-system-heads-up | Cuộc gọi đến khi app tắt/chạy nền đổ chuông như cuộc gọi thật (CallStyle, nút Nghe/Từ chối, chuông lặp, màn khoá); thông báo đơn/báo giá nổi banner (fh_updates); icon thông báo là ngôi nhà FixHome
 - 2026-11-29 12:40 (UTC+7) | ToanAltF4 | fix/push-discard | Vá react-native-onesignal (patch-package): push bị giữ khi app đang mở được bỏ hẳn, không còn bật lên sau 30 giây khi app ra nền
 - 2026-11-29 10:48 (UTC+7) | ToanAltF4 | fix/push-hardening | Bấm push lúc app tắt không còn bị rơi về Home; gỡ push của cuộc trò chuyện khi mở nó và của cuộc gọi khi hết đổ chuông, để thông báo cũ không nằm lại hay hiện lại
 - 2026-11-29 00:32 (UTC+7) | ToanAltF4 | feat/onesignal-push | Thông báo đẩy OneSignal: login/logout theo tài khoản, kênh Android riêng cho cuộc gọi/tin nhắn/hệ thống, bấm mở đúng màn hình cả khi app đã tắt; bỏ expo-notifications; env EXPO_PUBLIC_ONESIGNAL_APP_ID
+=======
+- 2026-11-29 11:50 (UTC+7) | Hgnv11 | dev | PO 29/11: bảo hành khách có màn riêng CustomerWarrantyClaimDetail (ngoài stack đơn; tiến trình, link hai chiều với đơn, đổi lịch, realtime qua socket order:updated + warranty:location, poll chỉ khi socket rớt); khách chọn buổi hẹn từ lịch rảnh thợ gốc khi tạo yêu cầu (WarrantySlotSheet); thợ chỉ xác nhận, không đổi lịch claim mới; CHƯA chạy trên thiết bị thật, chưa có màn xem thay đổi trong tab Jobs
+- 2026-11-28 23:07 (UTC+7) | Hgnv11 | dev | Bảo hành thợ và khách thêm chuỗi minh chứng hiện trường khi bật `proofRequired` (`TW02b` di chuyển + tracker 15s, `TW03` check-in GPS, `TW03b` khuôn mặt, `TW03c`/`TW05` ảnh BEFORE/AFTER bằng camera, bản đồ theo dõi và timeline/ảnh cho khách); CHƯA KIỂM CHỨNG trên máy thật và backend thật.
+>>>>>>> 848e55d (feat(warranty): add proof contracts, tracking APIs, and navigation types)
 - 2026-11-28 14:18 (UTC+7) | Hgnv11 | dev | PO 28/11: màn bảo hành của thợ hiện trạng thái từng dòng linh kiện hỏng (kho nhận, gửi hãng, kết quả hãng) thay cho chờ kiểm tra
 - 2026-11-28 10:52 (UTC+7) | Hgnv11 | dev | Quản lý linh kiện của thợ: bấm Nhận linh kiện (QR) mở camera quét ngay và tự cuộn lên khung nhận; thêm một nút lưu chung số lượng đã dùng cho các ô đang mở, giữ nguyên nút và ô cũ của từng linh kiện.
 - 2026-11-28 10:40 (UTC+7) | Hgnv11 | dev | Thợ: nút ở màn chờ duyệt phát sinh đổi thành "Quay lại"; màn Đang sửa chữa hiện thẻ đề xuất đang chờ khách duyệt; màn đề xuất liệt kê các đề xuất trước (bấm để sửa nếu còn chờ duyệt); bấm xác nhận gửi không còn nháy về form trống; bấm một đề xuất trước thì mở chồng lên (back về danh sách), đề xuất đã xử lý xem được ở dạng chỉ đọc.
@@ -509,6 +514,12 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-11-24 23:41 (UTC+7) | Hgnv11 | feat/skill-evidence-metadata | Giấy tờ chứng minh tay nghề ở bước 3 áp dụng cho tất cả dịch vụ đã chọn, thợ không chọn nhóm nữa
 - 2026-11-24 23:32 (UTC+7) | Hgnv11 | feat/skill-evidence-metadata | Giấy tờ chứng minh tay nghề ở bước 3 mặc định áp dụng cho tất cả nhóm đã chọn, thợ bỏ tick nhóm không liên quan
 - 2026-11-24 23:18 (UTC+7) | Hgnv11 | feat/skill-evidence-metadata | Giấy tờ chứng minh tay nghề nộp theo nhóm dịch vụ ở cuối bước 3 (một giấy tờ áp dụng nhiều nhóm), bỏ ảnh chứng chỉ khỏi bước 2; cần backend feat/skill-evidence-by-category
+<<<<<<< HEAD
+=======
+- 2026-11-24 22:37 (UTC+7) | Hgnv11 | feat/skill-evidence-metadata | Bước 2 đăng ký thợ nhúng form xác minh cùng trang (lấy lại từ stash 23/11), không còn nhảy sang màn riêng
+- 2026-11-23 22:13 (UTC+7) | Hgnv11 | feat/skill-evidence-metadata | Thợ chọn loại giấy tờ và nhập cơ quan cấp, số hiệu, ngày, số năm khi tải bằng chứng kỹ năng; xem giấy tờ đã gửi kèm kết quả xem xét; cần migration backend 1794825600000
+- 2026-11-23 21:50 (UTC+7) | Hgnv11 | feat/web-parity-drafts-skill | Có nháp đặt lịch (lưu, tiếp tục, huỷ, gửi đơn qua nháp, banner ở Trang chủ và Hoạt động) và thợ tải ảnh chứng chỉ cho từng kỹ năng ở hồ sơ
+>>>>>>> 848e55d (feat(warranty): add proof contracts, tracking APIs, and navigation types)
 
 
 ### Lịch sử giữ lại khi tích hợp
