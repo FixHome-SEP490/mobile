@@ -9,7 +9,6 @@ import {
   warrantyClaimDisplayMeta,
   warrantyCoverageKindLabel,
   warrantyCoverageShortName,
-  warrantyCoverageTerm,
   warrantyCoverageUiStatus,
   warrantyCustomerPromptCopy,
 } from '../../../screens/customer/customer-warranty';

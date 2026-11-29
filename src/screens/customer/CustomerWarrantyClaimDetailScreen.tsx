@@ -86,7 +86,22 @@ export default function CustomerWarrantyClaimDetailScreen() {
     }
   }, [claimId]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    ordersApi.getWarrantyClaim(claimId)
+      .then((next) => {
+        if (active && alive.current) {
+          setClaim(next);
+          setLoadError('');
+        }
+      })
+      .catch((error) => {
+        if (active && alive.current) {
+          setLoadError(extractApiErrorMessage(error, 'Chưa tải được yêu cầu bảo hành.'));
+        }
+      });
+    return () => { active = false; };
+  }, [claimId]);
 
   const orderId = claim?.serviceOrderId;
   useEffect(() => {

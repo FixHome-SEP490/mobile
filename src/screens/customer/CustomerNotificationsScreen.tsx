@@ -13,9 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { usePendingPushNotice } from '../../hooks/usePendingPushNotice';
-import { useBadgeStore } from '../../store/badge.store';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   AlertTriangle,
@@ -134,6 +132,7 @@ export default function CustomerNotificationsScreen() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- load the first page on mount
     void fetchNotifications();
   }, [fetchNotifications]);
 

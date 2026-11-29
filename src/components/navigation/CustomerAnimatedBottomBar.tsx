@@ -250,7 +250,6 @@ export default function CustomerAnimatedBottomBar(props: CustomerAnimatedBottomB
   const styles = createStyles(colors, fontSize, insets.bottom);
 
   const renderTab = (tab: RenderedTab) => {
-    const active = tab.isFocused && !sheetOpen;
     return (
       <Pressable
         key={tab.routeName}

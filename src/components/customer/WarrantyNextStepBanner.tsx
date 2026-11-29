@@ -2,9 +2,10 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { AlertCircle, CheckCircle2, Info, Wrench } from 'lucide-react-native';
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
+import { warrantyToneColors, type WarrantyNextStep } from '../../screens/customer/customer-warranty';
+
 const ICON_SM = iconSize?.sm ?? 16;
 const STROKE = iconStroke ?? 1.75;
-import { warrantyToneColors, type WarrantyNextStep } from '../../screens/customer/customer-warranty';
 
 /**
  * Customer-facing next step banner (mirrors Web `WarrantyNextStep.vue`).

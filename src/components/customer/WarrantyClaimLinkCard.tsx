@@ -3,8 +3,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { CalendarClock, ChevronRight } from 'lucide-react-native';
 import type { WarrantyClaimView } from '../../api/orders.api';
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
-const ICON_MD = iconSize?.md ?? 20;
-const STROKE = iconStroke ?? 1.75;
 import {
   claimNeedsCustomerResponse,
   warrantyClaimDisplayMeta,
@@ -13,6 +11,9 @@ import {
 import { chosenSessionLabel } from '../../screens/customer/warranty-timeline';
 import { vnDateTimeString } from '../../utils/vn-time';
 import PillText from '../PillText';
+
+const ICON_MD = iconSize?.md ?? 20;
+const STROKE = iconStroke ?? 1.75;
 
 /**
  * Tappable warranty claim row (mirrors Web `WarrantyClaimLink.vue`).

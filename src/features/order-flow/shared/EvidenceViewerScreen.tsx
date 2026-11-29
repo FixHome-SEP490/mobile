@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -32,13 +32,8 @@ export default function EvidenceViewerScreen() {
   const { height: windowHeight } = useWindowDimensions();
 
   const initialId = String(route.params?.evidenceId ?? '');
-  const [activeId, setActiveId] = useState(initialId);
-  const [loadingImage, setLoadingImage] = useState(true);
-  const [imageError, setImageError] = useState(false);
-
-  useEffect(() => {
-    setActiveId(initialId);
-  }, [initialId]);
+  const [selectedId, setSelectedId] = useState<{ initial: string; current: string } | null>(null);
+  const activeId = selectedId && selectedId.initial === initialId ? selectedId.current : initialId;
 
   const role = key?.role ?? 'customer';
   const list = snapshot?.access === 'current' && snapshot.resources.evidence.status === 'ready'
@@ -48,10 +43,10 @@ export default function EvidenceViewerScreen() {
     ? resolveEvidenceViewerItem(role, snapshot.resources.evidence.data, activeId)
     : null;
 
-  useEffect(() => {
-    setLoadingImage(true);
-    setImageError(false);
-  }, [evidence?.mediaUrl]);
+  const mediaUrl = evidence?.mediaUrl ?? '';
+  const [imageState, setImageState] = useState<{ url: string; loading: boolean; error: boolean } | null>(null);
+  const loadingImage = imageState && imageState.url === mediaUrl ? imageState.loading : true;
+  const imageError = imageState && imageState.url === mediaUrl ? imageState.error : false;
 
   const currentIndex = evidence ? list.findIndex((item) => item.id === evidence.id) : -1;
   const hasPrev = currentIndex > 0;
@@ -80,13 +75,14 @@ export default function EvidenceViewerScreen() {
               </View>
             ) : (
               <Image
+                key={mediaUrl}
                 source={{ uri: evidence.mediaUrl }}
                 resizeMode="contain"
                 accessibilityIgnoresInvertColors
                 accessibilityLabel={TYPE_LABEL[evidence.type] ?? 'Ảnh bằng chứng'}
-                onLoadStart={() => { setLoadingImage(true); setImageError(false); }}
-                onLoadEnd={() => setLoadingImage(false)}
-                onError={() => { setLoadingImage(false); setImageError(true); }}
+                onLoadStart={() => setImageState({ url: mediaUrl, loading: true, error: false })}
+                onLoadEnd={() => setImageState({ url: mediaUrl, loading: false, error: false })}
+                onError={() => setImageState({ url: mediaUrl, loading: false, error: true })}
                 style={styles.image}
               />
             )}
@@ -132,7 +128,7 @@ export default function EvidenceViewerScreen() {
                 accessibilityLabel="Ảnh trước"
                 accessibilityState={{ disabled: !hasPrev }}
                 disabled={!hasPrev}
-                onPress={() => hasPrev && setActiveId(list[currentIndex - 1].id)}
+                onPress={() => hasPrev && setSelectedId({ initial: initialId, current: list[currentIndex - 1].id })}
                 style={({ pressed }) => [
                   styles.navButton,
                   !hasPrev && styles.navButtonDisabled,
@@ -148,7 +144,7 @@ export default function EvidenceViewerScreen() {
                 accessibilityLabel="Ảnh tiếp theo"
                 accessibilityState={{ disabled: !hasNext }}
                 disabled={!hasNext}
-                onPress={() => hasNext && setActiveId(list[currentIndex + 1].id)}
+                onPress={() => hasNext && setSelectedId({ initial: initialId, current: list[currentIndex + 1].id })}
                 style={({ pressed }) => [
                   styles.navButton,
                   !hasNext && styles.navButtonDisabled,

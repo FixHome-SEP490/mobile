@@ -30,7 +30,7 @@ import BackButton from '../../components/BackButton';
 import PillText from '../../components/PillText';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import WarrantyClaimLinkCard from '../../components/customer/WarrantyClaimLinkCard';
-import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
+import { iconStroke, useAppTheme } from '../../constants/theme';
 import { useReduceMotion } from '../../hooks/useReduceMotion';
 import type { RootStackParamList } from '../../types';
 import { extractApiErrorMessage } from '../../utils/input-validation';
