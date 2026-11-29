@@ -11,7 +11,7 @@ export type PushData =
 export const PUSH_CHANNELS = {
   call: 'fh_calls',
   message: 'fh_messages',
-  system: 'fh_system',
+  system: 'fh_updates',
 } as const;
 
 const str = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');

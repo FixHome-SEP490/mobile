@@ -50,6 +50,8 @@ import { appEntryRoute } from './app-entry';
 import { flushAuthHandoff, rootNavigationRef } from './root-navigation';
 import { flushPendingOpen } from '../services/push.service';
 import { handleWalletUrl, settleWalletQueue, type WalletReturnNav } from './customer-wallet-return';
+import { parseCallUrl } from '../services/call-intent';
+import { handleCallIntent } from '../store/call.store';
 import OrderFlowEntry from '../features/order-flow/navigation/OrderFlowEntry';
 import { CustomerOrderDetailEntry, TechnicianOrderDetailEntry } from '../features/order-flow/navigation/OrderDetailEntry';
 import M7AftercareDevPreviewScreen from '../features/order-flow/aftercare/M7AftercareDevPreviewScreen';
@@ -81,6 +83,24 @@ function readWalletNav(): WalletReturnNav {
  * ever produced. Query flags are ignored; the screen spends the held URL
  * through the frozen GET-only hook. Google/Technician handling untouched.
  */
+/**
+ * "Nghe" / "Từ chối" / a tap on the phone's ringing call notification (PO 29/11/2026) opens the app
+ * on fixhome://call?...; the call store applies it once that call rings in the app.
+ */
+function CallNotificationGate() {
+  useEffect(() => {
+    let live = true;
+    const onUrl = (url: string | null | undefined) => {
+      const intent = live ? parseCallUrl(url) : null;
+      if (intent) handleCallIntent(intent);
+    };
+    void Linking.getInitialURL().then(onUrl);
+    const subscription = Linking.addEventListener('url', event => onUrl(event.url));
+    return () => { live = false; subscription.remove(); };
+  }, []);
+  return null;
+}
+
 function CustomerWalletReturnGate() {
   const { isAuthenticated, user } = useAuthStore();
   const role = user?.role ?? null;
@@ -113,6 +133,7 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
   return (
     <NavigationContainer ref={rootNavigationRef} onReady={onNavigationReady} onStateChange={onNavigationReady}>
       <CustomerWalletReturnGate />
+      <CallNotificationGate />
       <Stack.Navigator key={isAuthenticated ? `${user?.role}:${user?.id}` : 'guest'} initialRouteName={appEntryRoute(isAuthenticated, user?.role ?? null, firstRunSeen, sessionGeneration)} screenOptions={{ headerShown: false }}>
         {isAuthenticated && user?.role === UserRole.TECHNICIAN ? (
           <>

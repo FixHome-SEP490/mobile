@@ -72,6 +72,23 @@ describe('channels', () => {
     expect(plugin.CHANNELS[0]).toMatchObject({ id: 'fh_calls', sound: 'ringtone', importance: 'IMPORTANCE_HIGH' });
   });
 
+  it('every channel is heads-up, so orders and quotes pop up like chat and calls', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const plugin = require('../../plugins/with-notification-channels.js');
+    for (const c of plugin.CHANNELS) expect(c.importance).toBe('IMPORTANCE_HIGH');
+  });
+
+  it('a retired channel id is deleted and never reused', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const plugin = require('../../plugins/with-notification-channels.js');
+    expect(plugin.RETIRED_CHANNELS).toContain('fh_system');
+    const live = plugin.CHANNELS.map((c: { id: string }) => c.id);
+    for (const id of plugin.RETIRED_CHANNELS) expect(live).not.toContain(id);
+    const block = plugin.addOnCreateCall('override fun onCreate() {\n    super.onCreate()\n  }');
+    expect(block).toContain('deleteNotificationChannel("fh_system")');
+    expect(block.indexOf('createNotificationChannels')).toBeLessThan(block.indexOf('deleteNotificationChannel'));
+  });
+
   it('the plugin adds the channel code to MainApplication once, right after super.onCreate()', () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { addOnCreateCall } = require('../../plugins/with-notification-channels.js');

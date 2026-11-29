@@ -6,12 +6,14 @@
 // same server events, the same end reasons and the same Vietnamese wording.
 // The phone adds the speaker switch: calls start on the earpiece ("Loa nhỏ").
 
+import { AppState, BackHandler } from 'react-native';
 import { create } from 'zustand';
 import { messagingApi } from '../api/messaging.api';
 import { chatSocketService, type CallEndReason } from '../services/chat-socket.service';
 import { callAudio } from '../services/call-native';
 import { CallMediaError, webRtcCallService } from '../services/webrtc-call.service';
 import { clearPushGroup } from '../services/push-state';
+import { setPendingCallIntent, takeCallIntent, type CallIntent } from '../services/call-intent';
 
 export type CallStatus = 'idle' | 'outgoing' | 'ringing' | 'incoming' | 'connecting' | 'connected' | 'ended';
 
@@ -57,6 +59,8 @@ interface CallState {
   startCall: (conversationId: string, peer?: CallPeer) => Promise<void>;
   redial: () => Promise<void>;
   acceptCall: () => Promise<void>;
+  /** A button of the phone's call notification, for the call ringing now; true when it took the call over. */
+  applyCallIntent: (intent: CallIntent) => boolean;
   declineCall: () => Promise<void>;
   hangUp: () => Promise<void>;
   toggleMute: () => void;
@@ -70,6 +74,8 @@ let unsubscribe: (() => void) | null = null;
 let durationTimer: ReturnType<typeof setInterval> | null = null;
 let endTimer: ReturnType<typeof setTimeout> | null = null;
 let connectTimer: ReturnType<typeof setTimeout> | null = null;
+/** The app's own ringtone is playing for the call ringing now. */
+let inAppRingtone = false;
 
 const roleLabel = (role: string | undefined | null) => {
   const r = String(role ?? '').toUpperCase();
@@ -90,6 +96,7 @@ export const useCallStore = create<CallState>()((set, get) => {
 
   function stopMedia() {
     stopTimers();
+    inAppRingtone = false;
     callAudio.stop();
     webRtcCallService.stop();
   }
@@ -170,6 +177,19 @@ export const useCallStore = create<CallState>()((set, get) => {
   }
 
   /** The name and role on the call screen come from the conversation the call belongs to. */
+  function actOnIntent(intent: CallIntent): boolean {
+    if (intent.action === 'answer') {
+      void get().acceptCall();
+      return true;
+    }
+    if (intent.action === 'decline') {
+      // Declined from the notification: the app only opened to tell the server, so it steps back.
+      void get().declineCall().finally(() => BackHandler.exitApp());
+      return true;
+    }
+    return false;
+  }
+
   async function loadPeer(conversationId: string) {
     try {
       const conversation = await messagingApi.getConversation(conversationId);
@@ -200,9 +220,14 @@ export const useCallStore = create<CallState>()((set, get) => {
           if (isCallBusy(get().status)) return;
           if (endTimer) clearTimeout(endTimer);
           set({ status: 'incoming', callId: event.callId, conversationId: event.conversationId, role: 'callee', peer: null, endInfo: null, isLoudspeaker: false, isMuted: false });
-          callAudio.startRingtone();
           chatSocketService.callRinging(event.callId);
           void loadPeer(event.conversationId);
+          // "Nghe" / "Từ chối" pressed on the phone's call notification before the app was ready.
+          const intent = takeCallIntent(event.callId);
+          if (intent && actOnIntent(intent)) return;
+          // In the background the phone's call notification is ringing already (it stops when the
+          // app comes to the front, where startRingtoneInFront takes over): ring once, not twice.
+          if (AppState.currentState !== 'background') startRingtoneInFront();
         },
         onCallRinging(event) {
           if (event.callId !== get().callId || get().status !== 'outgoing') return;
@@ -294,6 +319,11 @@ export const useCallStore = create<CallState>()((set, get) => {
       await get().startCall(conversationId, peer ?? undefined);
     },
 
+    applyCallIntent(intent) {
+      if (get().status !== 'incoming' || get().callId !== intent.callId) return false;
+      return actOnIntent(intent);
+    },
+
     async acceptCall() {
       const id = get().callId;
       if (get().status !== 'incoming' || !id) return;
@@ -371,4 +401,26 @@ export function callStatusLabel(state: Pick<CallState, 'status' | 'durationSecon
     case 'ended': return state.endInfo?.title ?? '';
     default: return '';
   }
+}
+
+/** The call ringing now gets the app's own ringtone, once. */
+export function startRingtoneInFront(): void {
+  if (inAppRingtone || useCallStore.getState().status !== 'incoming') return;
+  inAppRingtone = true;
+  callAudio.startRingtone();
+}
+
+// Back in front while a call rings: the phone's call notification was taken down
+// (CallNotifications.java), so the app rings by itself.
+AppState.addEventListener?.('change', (next) => {
+  if (next === 'active') startRingtoneInFront();
+});
+
+/**
+ * A button of the phone's call notification (fixhome://call?...): applied now when that call is
+ * ringing in the app, else kept until the server replays it after the socket connects.
+ */
+export function handleCallIntent(intent: CallIntent): void {
+  if (useCallStore.getState().applyCallIntent(intent)) return;
+  if (intent.action !== 'show') setPendingCallIntent(intent);
 }

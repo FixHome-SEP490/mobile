@@ -3,8 +3,9 @@
 // The backend names these channels on every OneSignal push (existing_android_channel_id), so the
 // sound and importance are decided here, in the app, and nothing has to be set in the OneSignal
 // dashboard. Keep the ids in step with src/services/push-routing.ts and the backend's
-// src/modules/push/push-payload.ts. A channel's sound cannot change once a phone created it: a new
-// sound needs a new id.
+// src/modules/push/push-payload.ts. A channel's sound or importance cannot change once a phone
+// created it: a change needs a new id, and the old id goes into RETIRED_CHANNELS so phones that
+// had it lose the stale entry in their settings.
 //
 // The code goes straight into MainApplication.onCreate with fully qualified android.* names: no
 // extra file and no import, so it is untouched when prebuild renames the app's package.
@@ -16,8 +17,13 @@ const CHANNELS = [
   // Incoming calls: the phone's ringtone, heads-up, shown on the lock screen.
   { id: 'fh_calls', name: 'Cuộc gọi đến', description: 'Chuông khi khách hàng hoặc kỹ thuật viên gọi cho bạn', importance: 'IMPORTANCE_HIGH', sound: 'ringtone' },
   { id: 'fh_messages', name: 'Tin nhắn', description: 'Tin nhắn mới và cuộc gọi nhỡ', importance: 'IMPORTANCE_HIGH', sound: 'notification' },
-  { id: 'fh_system', name: 'Đơn và tài khoản', description: 'Đơn sửa chữa, lời mời nhận việc, báo giá, ví và các thông báo khác', importance: 'IMPORTANCE_DEFAULT', sound: 'notification' },
+  // Orders, quotes, wallet: heads-up like chat (PO 29/11/2026). Was fh_system at IMPORTANCE_DEFAULT,
+  // which only rang and never showed a banner.
+  { id: 'fh_updates', name: 'Đơn và tài khoản', description: 'Đơn sửa chữa, lời mời nhận việc, báo giá, ví và các thông báo khác', importance: 'IMPORTANCE_HIGH', sound: 'notification' },
 ];
+
+/** Channel ids earlier builds created; deleted at start-up. */
+const RETIRED_CHANNELS = ['fh_system'];
 
 /** The Kotlin block run once at start-up; a phone that refuses a channel still runs the app. */
 function channelBlock(indent = '    ') {
@@ -45,6 +51,7 @@ function channelBlock(indent = '    ') {
     '    fixHomeNotifications.createNotificationChannels(listOf(',
     ...list,
     '    ))',
+    ...RETIRED_CHANNELS.map((id) => `    fixHomeNotifications.deleteNotificationChannel("${id}")`),
     '  } catch (error: Exception) {',
     "    // Pushes then use OneSignal's default channel.",
     '  }',
@@ -69,5 +76,6 @@ const withNotificationChannels = (config) =>
 
 module.exports = withNotificationChannels;
 module.exports.CHANNELS = CHANNELS;
+module.exports.RETIRED_CHANNELS = RETIRED_CHANNELS;
 module.exports.channelBlock = channelBlock;
 module.exports.addOnCreateCall = addOnCreateCall;

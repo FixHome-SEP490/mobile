@@ -25,6 +25,10 @@ try {
   assert.ok(plugins.includes('./plugins/with-notification-channels.js'), 'notification channel plugin is registered');
   assert.ok(pkg.dependencies['react-native-onesignal'], 'react-native-onesignal is a dependency');
   assert.ok(!pkg.dependencies['expo-notifications'], 'expo-notifications is not a dependency');
+  // The status-bar icon is the FixHome house in white (29/11/2026), not Expo's template chevron.
+  const onesignalOptions = base.plugins.find((p) => Array.isArray(p) && p[0] === 'onesignal-expo-plugin')[1];
+  assert.deepEqual(onesignalOptions.smallIcons, ['./assets/notification-icon.png'], 'push small icon is the FixHome house');
+  assert.ok(fs.existsSync('./assets/notification-icon.png'), 'assets/notification-icon.png exists');
   // A push the app holds back while open (the chat on screen, a call already ringing) must be
   // discarded, not shown 30s later: the wrapper is patched to call preventDefault(true) (29/11/2026).
   assert.equal(pkg.scripts.postinstall, 'patch-package', 'patches are applied after every install');
@@ -37,6 +41,31 @@ try {
   assert.ok(fs.readFileSync(patch, 'utf8').includes('event.preventDefault(true);'), 'the patch discards held-back pushes');
   const wrapper = fs.readFileSync('./node_modules/react-native-onesignal/android/src/main/java/com/onesignal/rnonesignalandroid/RNOneSignal.java', 'utf8');
   assert.ok(wrapper.includes('event.preventDefault(true);'), 'the installed wrapper carries the patch');
+  // Incoming calls ring like a phone call while the app is closed (29/11/2026): a OneSignal service
+  // extension in Java, copied into the native project by plugins/with-call-notifications.js.
+  assert.ok(plugins.includes('./plugins/with-call-notifications.js'), 'call notification plugin is registered');
+  const callPlugin = require('./plugins/with-call-notifications.js');
+  const os = require('node:os');
+  const path = require('node:path');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fh-call-'));
+  try {
+    callPlugin.copySources(process.cwd(), tmp);
+    const dir = path.join(tmp, 'app', 'src', 'main', 'java', 'com', 'fixhome', 'push');
+    assert.deepEqual(fs.readdirSync(dir).sort(), [...callPlugin.SOURCES].sort(), 'the Java sources land in com/fixhome/push');
+    const extension = fs.readFileSync(path.join(dir, 'CallNotificationExtension.java'), 'utf8');
+    assert.ok(extension.includes('package com.fixhome.push;'), 'extension package matches its folder');
+    assert.ok(extension.includes('public class CallNotificationExtension implements INotificationServiceExtension'), 'the class the manifest names exists');
+    assert.equal(callPlugin.EXTENSION_CLASS, 'com.fixhome.push.CallNotificationExtension');
+    const call = fs.readFileSync(path.join(dir, 'CallNotifications.java'), 'utf8');
+    for (const piece of ['NotificationCompat.CallStyle.forIncomingCall(caller, decline, answer)', 'Notification.FLAG_INSISTENT', 'setFullScreenIntent(open, true)', 'setTimeoutAfter(RING_MS)', 'CHANNEL = "fh_calls"', 'fixhome://call']) {
+      assert.ok(call.includes(piece), `CallNotifications.java keeps ${piece}`);
+    }
+    for (const action of ['answer', 'decline', 'show']) {
+      assert.ok(call.includes(`launch(context, "${action}", callId, conversationId)`), `button/tap link "${action}" (read by src/services/call-intent.ts)`);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
   process.stdout.write('Phone push (OneSignal) build-time config contract PASS\n');
 } finally {
   for (const [name, value] of [['EXPO_PUBLIC_MAPTILER_KEY', saved.key], ['FIXHOME_ANDROID_MAPS_API_KEY', saved.google], ['EAS_BUILD_PLATFORM', saved.eas]]) {
