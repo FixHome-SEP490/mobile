@@ -11,6 +11,7 @@ import { messagingApi } from '../api/messaging.api';
 import { chatSocketService, type CallEndReason } from '../services/chat-socket.service';
 import { callAudio } from '../services/call-native';
 import { CallMediaError, webRtcCallService } from '../services/webrtc-call.service';
+import { clearPushGroup } from '../services/push-state';
 
 export type CallStatus = 'idle' | 'outgoing' | 'ringing' | 'incoming' | 'connecting' | 'connected' | 'ended';
 
@@ -349,6 +350,14 @@ export const useCallStore = create<CallState>()((set, get) => {
 
     reset,
   };
+});
+
+// Once a ringing call is answered, declined, missed or over, its "Cuộc gọi đến" push leaves the
+// shade, so a stale call never waits there to be tapped (PO 29/11/2026).
+useCallStore.subscribe((state, previous) => {
+  if (previous.status !== 'incoming' || !previous.callId) return;
+  if (state.status === 'incoming' && state.callId === previous.callId) return;
+  clearPushGroup(`call-${previous.callId}`);
 });
 
 /** The line under the name on the call screen. */

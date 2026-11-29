@@ -16,13 +16,21 @@ function load(appId: string | undefined) {
     Notifications: {
       requestPermission: jest.fn(async () => true),
       addEventListener: jest.fn((name: string, handler: Handler) => { handlers[name] = handler; }),
+      removeGroupedNotifications: jest.fn(),
     },
   });
   const navigate = jest.fn();
   const nav = { ready: true, routeNames: ['CustomerMain', 'TechnicianMain', 'ChatThread'] };
   let mod!: typeof import('./push.service');
   let auth!: typeof import('../store/auth.store');
+  let appState: ((next: string) => void) | undefined;
   jest.isolateModules(() => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const rn = require('react-native');
+    jest.spyOn(rn.AppState, 'addEventListener').mockImplementation(((_: string, fn: (next: string) => void) => {
+      appState = fn;
+      return { remove: jest.fn() };
+    }) as never);
     jest.doMock('../navigation/root-navigation', () => ({
       rootNavigationRef: { isReady: () => nav.ready, getRootState: () => ({ routeNames: nav.routeNames }), navigate },
     }));
@@ -34,7 +42,7 @@ function load(appId: string | undefined) {
   const signIn = (id: string, role: 'customer' | 'technician') =>
     auth.useAuthStore.getState().setAuth('token', { id, role, fullName: 'A', email: 'a@x.vn' } as never);
   const signOut = () => auth.useAuthStore.getState().logout();
-  return { mod, sdk, handlers, navigate, nav, signIn, signOut };
+  return { mod, sdk, handlers, navigate, nav, signIn, signOut, appState: (next: string) => appState?.(next) };
 }
 
 const CONV = '44444444-4444-4444-8444-444444444444';
@@ -137,4 +145,57 @@ it('a customer\'s notice opens the customer notification tab; unknown data is ig
   expect(navigate).not.toHaveBeenCalled();
   handlers.click(click({ kind: 'notification', notificationId: 'n2', type: 'ORDER_COMPLETED' }));
   expect(navigate).toHaveBeenCalledWith('CustomerMain', { screen: 'Notifications' });
+});
+
+it('a cold-start tap survives the moment the session is back but the signed-in screens are not yet', () => {
+  const { mod, handlers, navigate, nav, signIn } = load('app-1');
+  // The guest stack is what is mounted while the stored session is restored.
+  nav.routeNames = ['Auth', 'CustomerGuestHome'];
+  mod.startPush();
+  handlers.click(click({ kind: 'notification', notificationId: 'n3', type: 'ORDER_COMPLETED' }));
+  signIn('c1', 'customer');
+  expect(navigate).not.toHaveBeenCalled();
+  // The signed-in stack mounts; its state change flushes the kept tap.
+  nav.routeNames = ['CustomerMain', 'ChatThread'];
+  mod.flushPendingOpen();
+  expect(navigate).toHaveBeenCalledWith('CustomerMain', { screen: 'Notifications' });
+  expect(mod.takePendingNotice()).toMatchObject({ id: 'n3' });
+  mod.flushPendingOpen();
+  expect(navigate).toHaveBeenCalledTimes(1);
+});
+
+it('a cold-start tap on a message waits for the thread screen too', () => {
+  const { mod, handlers, navigate, nav, signIn } = load('app-1');
+  nav.routeNames = ['Auth'];
+  mod.startPush();
+  handlers.click(click({ kind: 'chat', conversationId: CONV, messageId: 'm' }, 'Khách Một'));
+  signIn('t1', 'technician');
+  expect(navigate).not.toHaveBeenCalled();
+  nav.routeNames = ['TechnicianMain', 'ChatThread'];
+  mod.flushPendingOpen();
+  expect(navigate).toHaveBeenCalledWith('ChatThread', { conversationId: CONV, counterpartName: 'Khách Một' });
+});
+
+it('opening a thread clears its pushes from the shade, and again when the app comes back to it', () => {
+  const { mod, sdk, appState } = load('app-1');
+  mod.setOpenConversation(CONV);
+  // Nothing to clear before OneSignal is up.
+  expect(sdk.Notifications.removeGroupedNotifications).not.toHaveBeenCalled();
+  mod.startPush();
+  mod.setOpenConversation(CONV);
+  expect(sdk.Notifications.removeGroupedNotifications).toHaveBeenLastCalledWith(`conv-${CONV}`);
+  sdk.Notifications.removeGroupedNotifications.mockClear();
+  appState('background');
+  appState('active');
+  expect(sdk.Notifications.removeGroupedNotifications).toHaveBeenCalledTimes(1);
+  mod.setOpenConversation(null);
+  appState('active');
+  expect(sdk.Notifications.removeGroupedNotifications).toHaveBeenCalledTimes(1);
+});
+
+it('a failing clear never breaks the screen that asked for it', () => {
+  const { mod, sdk } = load('app-1');
+  mod.startPush();
+  sdk.Notifications.removeGroupedNotifications.mockImplementation(() => { throw new Error('native'); });
+  expect(() => mod.setOpenConversation(CONV)).not.toThrow();
 });

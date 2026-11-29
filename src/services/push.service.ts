@@ -4,11 +4,17 @@
 // The device is tied to the account by OneSignal's external_id = user id (login after sign-in,
 // logout on sign-out), so the backend needs no token table. Without EXPO_PUBLIC_ONESIGNAL_APP_ID,
 // on web and in Expo Go (no native module) everything here does nothing and the app works as before.
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { useAuthStore } from '../store/auth.store';
 import { rootNavigationRef } from '../navigation/root-navigation';
 import { parsePushData, pushOpenTarget, showWhileOpen, type PushOpenTarget } from './push-routing';
-import { announcePendingNotice, getOpenConversation, setPendingNotice } from './push-state';
+import {
+  announcePendingNotice,
+  clearConversationPushes,
+  getOpenConversation,
+  setPendingNotice,
+  setPushGroupClearer,
+} from './push-state';
 
 import type { NotificationClickEvent, NotificationWillDisplayEvent } from 'react-native-onesignal';
 
@@ -45,22 +51,26 @@ export function flushPendingOpen(): void {
   if (!target) return;
   const { isAuthenticated, user } = useAuthStore.getState();
   if (!isAuthenticated || !user || !rootNavigationRef.isReady()) return;
+  const home = user.role === 'technician' ? 'TechnicianMain' : user.role === 'customer' ? 'CustomerMain' : null;
+  if (!home) {
+    // No phone screen for this role: drop the tap.
+    pendingOpen = null;
+    return;
+  }
+  // On a cold start the session is restored a moment before the signed-in screens exist (the
+  // guest stack is still mounted). Keep the tap until they do: the next navigation state change
+  // calls this again (AppNavigator onStateChange).
   const routes = rootNavigationRef.getRootState()?.routeNames ?? [];
+  const needed = target.screen === 'ChatThread' ? 'ChatThread' : home;
+  if (!routes.includes(needed)) return;
   pendingOpen = null;
   if (target.screen === 'ChatThread') {
-    if (routes.includes('ChatThread')) rootNavigationRef.navigate('ChatThread', target.params);
+    rootNavigationRef.navigate('ChatThread', target.params);
     return;
   }
   setPendingNotice(target.item);
-  if (user.role === 'technician' && routes.includes('TechnicianMain')) {
-    rootNavigationRef.navigate('TechnicianMain', { screen: 'Notifications' });
-  } else if (user.role === 'customer' && routes.includes('CustomerMain')) {
-    // CustomerMain's tabs are not typed on the root list; Notifications is one of them.
-    (rootNavigationRef.navigate as (name: string, params: object) => void)('CustomerMain', { screen: 'Notifications' });
-  } else {
-    setPendingNotice(null);
-    return;
-  }
+  // The role tabs are not typed on the root list; Notifications is one of them in both.
+  (rootNavigationRef.navigate as (name: string, params: object) => void)(home, { screen: 'Notifications' });
   announcePendingNotice();
 }
 
@@ -114,6 +124,14 @@ export function startPush(): void {
     sdk = null;
     return;
   }
+  const loaded = sdk;
+  setPushGroupClearer((group) => loaded.Notifications.removeGroupedNotifications(group));
+  // A message pushed while the thread sat open in the background (or one OneSignal shows again
+  // after the app was closed mid-delivery) goes once the person is back on that thread.
+  AppState.addEventListener('change', (next) => {
+    const open = getOpenConversation();
+    if (next === 'active' && open) clearConversationPushes(open);
+  });
   syncAccount();
   useAuthStore.subscribe(() => {
     syncAccount();
