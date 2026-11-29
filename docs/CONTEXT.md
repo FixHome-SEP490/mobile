@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-11-29 15:42 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/push-system-heads-up
+> Cập nhật lần cuối: 2026-11-29 23:04 (UTC+7) · Người cập nhật (git): Hgnv11 · Nhánh: dev
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -190,7 +190,7 @@ Trạng thái báo giá hiện bằng chữ ở cả màn đơn của khách và
 - Home khách (đã đăng nhập) có hai lối tắt "Ví của tôi" và "Bảo hành" như menu tài khoản web; Hồ sơ vẫn giữ cả hai. Hồ sơ thợ ở màn chọn thợ hiện "Giá công tham khảo: Theo báo giá" khi thợ chưa niêm yết giá; `reliabilityScore` vẫn không hiện cho khách (khác web, có test chặn).
 - Khoảng cách theo lưới 4/8/12/16 của `FIXHOME-DESIGN-SYSTEM.md` mục 9: giá trị lẻ (3, 5, 7, 9, 10, 11, 13, 14, 18, 20) của padding, margin và gap ở 48 file màn hình đã đổi về lưới (padding làm tròn lên để giữ vùng chạm 44pt, margin và gap làm tròn xuống); chữ dưới 12 ở `TaskScreenShell` và màn Bảo mật nâng lên 12; Home khách bỏ hai dòng chú thích (AI, "Khác"). Sheet chọn địa chỉ (Home, form đặt lịch), sheet chọn cách đặt lịch, sheet xem lại yêu cầu và sheet chỉnh thông tin hồ sơ khách co theo nội dung (`enableDynamicSizing`, tối đa 78-80% màn) thay cho chiều cao cố định 42-62% để ít địa chỉ không để trống lớn; danh sách trong sheet dùng `BottomSheetFlatList` với tiêu đề nằm trong `ListHeaderComponent` để sheet đo đủ. Bố cục từng màn trên thiết bị CHƯA KIỂM CHỨNG.
 - Khoảng cách theo lưới 4/8/12/16 của `FIXHOME-DESIGN-SYSTEM.md` mục 9: giá trị lẻ (3, 5, 7, 9, 10, 11, 13, 14, 18, 20) của padding, margin và gap ở 48 file màn hình đã đổi về lưới (padding làm tròn lên để giữ vùng chạm 44pt, margin và gap làm tròn xuống); chữ dưới 12 ở `TaskScreenShell` và màn Bảo mật nâng lên 12; Home khách bỏ hai dòng chú thích (AI, "Khác"). Tiêu đề màn thống nhất: màn có nút Quay lại dùng 18/24 đậm 700, màn gốc của tab (Đơn của tôi, Thông báo, Hồ sơ) dùng `pageTitle` 24/32 đậm 700 theo mục 6 của `FIXHOME-DESIGN-SYSTEM.md` (trước đây 16 đến 26, đậm 600 đến 800); `borderRadius` 13 đổi thành 14. 14 ô nhập còn thiếu `accessibilityLabel` đã có nhãn. Danh sách chat, lịch sử sửa chữa, bảo hành và ví thợ dùng khung xám (`CustomerSkeleton`) thay cho vòng xoay khi tải lần đầu. `OrderTaskScreen` khi đọc đơn lỗi (`order.status` là `error`) hiện "Chưa tải được thông tin đơn" kèm nút "Thử lại" (`refresh('manual')`, chỉ đọc) thay vì "Đang xác minh…" mãi; màn gửi lệnh (duyệt, thanh toán, huỷ) cố ý không có nút gửi lại tự động. Thanh tab nổi (`GlassTabBar`, `CustomerAnimatedBottomBar`) cao 64 cộng vùng an toàn dưới (tối thiểu 16); `hooks/useTabBarClearance` trả đúng phần đệm đó cộng 16 để dòng cuối cuộn ra khỏi thanh tab, dùng ở Trang chủ và Đơn của tôi của khách (trước đây chỉ chừa 56 và 16 nên bị che). Tab Hoạt động: booking `closed` hiện "Chưa có thợ nhận" ở danh sách, chi tiết và màn chọn thợ; giờ hẹn không còn giây; hàng "Tùy chọn yêu cầu" có đường kẻ trên để thẻ không kết thúc bằng một dải trống; mọi nút trên màn cùng cao tối thiểu 44, bo 14, chữ 14 đậm 600, hai nút Đổi lịch và Hủy yêu cầu chia đều chiều ngang, nút phụ rộng bằng nút chính; thẻ đã có hàng "Tùy chọn" không hiện thêm mũi tên phải ở đầu thẻ (mỗi thẻ một mũi tên). Chưa làm: màu hex viết cứng (nhiều nhất `CustomerOrderDetailScreen`) và gom bo góc 12/14 về một cỡ. Bố cục từng màn trên thiết bị CHƯA KIỂM CHỨNG.
-- Tóm tắt AI cho thợ đã làm ở mục "Thợ xem việc trước khi nhận" dưới. Gọi thoại và trợ lý AI đã làm ở mục sau đó.
+- Tóm tắt AI cho thợ đã làm ở mục "Thợ xem việc trước khi nhận" dưới. Gọi thoại và trợ lý AI đã làm ở mục sau đó. Sau khi nhận đơn, thợ vẫn đọc lại được ở màn Thông tin đơn (mục Khách mô tả), dùng chung thẻ `AiSummaryCard` với lời mời; màn lấy `aiSummary` từ `GET /bookings/:id` như web, backend không đổi (CHƯA chạy trên thiết bị thật).
 
 ### Gọi thoại và trợ lý AI như web (18/10/2026, nhánh `feat/mobile-call-ai-chat`)
 
@@ -470,15 +470,13 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
-<<<<<<< HEAD
+- 2026-11-29 23:04 (UTC+7) | Hgnv11 | dev | Màn Thông tin đơn của thợ hiện lại tóm tắt AI sau khi nhận đơn, lấy từ `GET /bookings/:id` như web (thẻ `AiSummaryCard` dùng chung với lời mời)
 - 2026-11-29 15:42 (UTC+7) | ToanAltF4 | fix/push-system-heads-up | Cuộc gọi đến khi app tắt/chạy nền đổ chuông như cuộc gọi thật (CallStyle, nút Nghe/Từ chối, chuông lặp, màn khoá); thông báo đơn/báo giá nổi banner (fh_updates); icon thông báo là ngôi nhà FixHome
 - 2026-11-29 12:40 (UTC+7) | ToanAltF4 | fix/push-discard | Vá react-native-onesignal (patch-package): push bị giữ khi app đang mở được bỏ hẳn, không còn bật lên sau 30 giây khi app ra nền
+- 2026-11-29 11:50 (UTC+7) | Hgnv11 | dev | PO 29/11: bảo hành khách có màn riêng CustomerWarrantyClaimDetail (ngoài stack đơn; tiến trình, link hai chiều với đơn, đổi lịch, realtime qua socket order:updated + warranty:location, poll chỉ khi socket rớt); khách chọn buổi hẹn từ lịch rảnh thợ gốc khi tạo yêu cầu (WarrantySlotSheet); thợ chỉ xác nhận, không đổi lịch claim mới; CHƯA chạy trên thiết bị thật, chưa có màn xem thay đổi trong tab Jobs
 - 2026-11-29 10:48 (UTC+7) | ToanAltF4 | fix/push-hardening | Bấm push lúc app tắt không còn bị rơi về Home; gỡ push của cuộc trò chuyện khi mở nó và của cuộc gọi khi hết đổ chuông, để thông báo cũ không nằm lại hay hiện lại
 - 2026-11-29 00:32 (UTC+7) | ToanAltF4 | feat/onesignal-push | Thông báo đẩy OneSignal: login/logout theo tài khoản, kênh Android riêng cho cuộc gọi/tin nhắn/hệ thống, bấm mở đúng màn hình cả khi app đã tắt; bỏ expo-notifications; env EXPO_PUBLIC_ONESIGNAL_APP_ID
-=======
-- 2026-11-29 11:50 (UTC+7) | Hgnv11 | dev | PO 29/11: bảo hành khách có màn riêng CustomerWarrantyClaimDetail (ngoài stack đơn; tiến trình, link hai chiều với đơn, đổi lịch, realtime qua socket order:updated + warranty:location, poll chỉ khi socket rớt); khách chọn buổi hẹn từ lịch rảnh thợ gốc khi tạo yêu cầu (WarrantySlotSheet); thợ chỉ xác nhận, không đổi lịch claim mới; CHƯA chạy trên thiết bị thật, chưa có màn xem thay đổi trong tab Jobs
 - 2026-11-28 23:07 (UTC+7) | Hgnv11 | dev | Bảo hành thợ và khách thêm chuỗi minh chứng hiện trường khi bật `proofRequired` (`TW02b` di chuyển + tracker 15s, `TW03` check-in GPS, `TW03b` khuôn mặt, `TW03c`/`TW05` ảnh BEFORE/AFTER bằng camera, bản đồ theo dõi và timeline/ảnh cho khách); CHƯA KIỂM CHỨNG trên máy thật và backend thật.
->>>>>>> 848e55d (feat(warranty): add proof contracts, tracking APIs, and navigation types)
 - 2026-11-28 14:18 (UTC+7) | Hgnv11 | dev | PO 28/11: màn bảo hành của thợ hiện trạng thái từng dòng linh kiện hỏng (kho nhận, gửi hãng, kết quả hãng) thay cho chờ kiểm tra
 - 2026-11-28 10:52 (UTC+7) | Hgnv11 | dev | Quản lý linh kiện của thợ: bấm Nhận linh kiện (QR) mở camera quét ngay và tự cuộn lên khung nhận; thêm một nút lưu chung số lượng đã dùng cho các ô đang mở, giữ nguyên nút và ô cũ của từng linh kiện.
 - 2026-11-28 10:40 (UTC+7) | Hgnv11 | dev | Thợ: nút ở màn chờ duyệt phát sinh đổi thành "Quay lại"; màn Đang sửa chữa hiện thẻ đề xuất đang chờ khách duyệt; màn đề xuất liệt kê các đề xuất trước (bấm để sửa nếu còn chờ duyệt); bấm xác nhận gửi không còn nháy về form trống; bấm một đề xuất trước thì mở chồng lên (back về danh sách), đề xuất đã xử lý xem được ở dạng chỉ đọc.
@@ -512,14 +510,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-11-25 11:04 (UTC+7) | Hgnv11 | feat/skill-evidence-metadata | Bước 3 đăng ký thợ: bỏ khung lồng nhau (phần không còn khung riêng) để nội dung không bị hẹp
 - 2026-11-25 10:45 (UTC+7) | Hgnv11 | feat/skill-evidence-metadata | Làm lại giao diện bước 3 đăng ký thợ: thẻ theo phần, dịch vụ theo nhóm gập mở có tick, cấp độ dạng radio; không đổi logic
 - 2026-11-24 23:41 (UTC+7) | Hgnv11 | feat/skill-evidence-metadata | Giấy tờ chứng minh tay nghề ở bước 3 áp dụng cho tất cả dịch vụ đã chọn, thợ không chọn nhóm nữa
-- 2026-11-24 23:32 (UTC+7) | Hgnv11 | feat/skill-evidence-metadata | Giấy tờ chứng minh tay nghề ở bước 3 mặc định áp dụng cho tất cả nhóm đã chọn, thợ bỏ tick nhóm không liên quan
-- 2026-11-24 23:18 (UTC+7) | Hgnv11 | feat/skill-evidence-metadata | Giấy tờ chứng minh tay nghề nộp theo nhóm dịch vụ ở cuối bước 3 (một giấy tờ áp dụng nhiều nhóm), bỏ ảnh chứng chỉ khỏi bước 2; cần backend feat/skill-evidence-by-category
-<<<<<<< HEAD
-=======
-- 2026-11-24 22:37 (UTC+7) | Hgnv11 | feat/skill-evidence-metadata | Bước 2 đăng ký thợ nhúng form xác minh cùng trang (lấy lại từ stash 23/11), không còn nhảy sang màn riêng
-- 2026-11-23 22:13 (UTC+7) | Hgnv11 | feat/skill-evidence-metadata | Thợ chọn loại giấy tờ và nhập cơ quan cấp, số hiệu, ngày, số năm khi tải bằng chứng kỹ năng; xem giấy tờ đã gửi kèm kết quả xem xét; cần migration backend 1794825600000
-- 2026-11-23 21:50 (UTC+7) | Hgnv11 | feat/web-parity-drafts-skill | Có nháp đặt lịch (lưu, tiếp tục, huỷ, gửi đơn qua nháp, banner ở Trang chủ và Hoạt động) và thợ tải ảnh chứng chỉ cho từng kỹ năng ở hồ sơ
->>>>>>> 848e55d (feat(warranty): add proof contracts, tracking APIs, and navigation types)
 
 
 ### Lịch sử giữ lại khi tích hợp
