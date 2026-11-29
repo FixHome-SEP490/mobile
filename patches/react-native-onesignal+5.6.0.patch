@@ -1,0 +1,16 @@
+diff --git a/node_modules/react-native-onesignal/android/src/main/java/com/onesignal/rnonesignalandroid/RNOneSignal.java b/node_modules/react-native-onesignal/android/src/main/java/com/onesignal/rnonesignalandroid/RNOneSignal.java
+index fd9672f..0359b3b 100644
+--- a/node_modules/react-native-onesignal/android/src/main/java/com/onesignal/rnonesignalandroid/RNOneSignal.java
++++ b/node_modules/react-native-onesignal/android/src/main/java/com/onesignal/rnonesignalandroid/RNOneSignal.java
+@@ -401,7 +401,10 @@ public class RNOneSignal extends NativeOneSignalSpec
+                     "Could not find onWillDisplayNotification event for notification with id: " + notificationId, null);
+             return;
+         }
+-        event.preventDefault();
++        // FixHome: discard for good. Plain preventDefault() only holds the notification; the SDK
++        // waits up to 30s for display() and shows it anyway if the app left the foreground meanwhile.
++        notificationWillDisplayCache.remove(notificationId);
++        event.preventDefault(true);
+     }
+ 
+     @Override
