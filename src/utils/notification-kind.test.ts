@@ -16,6 +16,13 @@ describe('notificationKind', () => {
     expect(notificationKind('QUOTATION_SENT')).toEqual({ tone: 'info', icon: 'cash' });
   });
 
+  it('covers warranty notifications with shield and milestone icons', () => {
+    expect(notificationKind('WARRANTY_CUSTOMER_RESPONSE_NEEDED')).toEqual({ tone: 'warning', icon: 'shield' });
+    expect(notificationKind('WARRANTY_CLAIM_ACCEPTED')).toEqual({ tone: 'success', icon: 'shield' });
+    expect(notificationKind('WARRANTY_TECHNICIAN_ARRIVED')).toEqual({ tone: 'success', icon: 'check' });
+    expect(notificationKind('WARRANTY_TECHNICIAN_EN_ROUTE')).toEqual({ tone: 'info', icon: 'truck' });
+  });
+
   it('leaves unknown or empty types to the caller default', () => {
     expect(notificationKind('SOMETHING_NEW')).toBeNull();
     expect(notificationKind(undefined)).toBeNull();

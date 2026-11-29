@@ -1,50 +1,98 @@
-import { orderWarrantyRoute } from './customer-warranty';
-import { useAppTheme } from '../../constants/theme';
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
+  ActivityIndicator,
   FlatList,
-  TouchableOpacity,
+  Pressable,
   RefreshControl,
   StatusBar,
-  ActivityIndicator,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { usePendingPushNotice } from '../../hooks/usePendingPushNotice';
 import { useBadgeStore } from '../../store/badge.store';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useScrollHideTabBar } from '../../hooks/useScrollHideTabBar';
-import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
+import {
+  AlertTriangle,
+  Banknote,
+  Bell,
+  Briefcase,
+  CheckCheck,
+  CheckCircle2,
+  ClipboardList,
+  Package,
+  Search,
+  ShieldCheck,
+  Tag,
+  Truck,
+  Users,
+  WifiOff,
+  X,
+  XCircle,
+} from 'lucide-react-native';
 import {
   notificationsApi,
   type CustomerNotificationItem,
   type NotificationPageMeta,
 } from '../../api/notifications.api';
-import { supportCasesApi } from '../../api/support-cases.api';
-import type { RootStackParamList } from '../../types';
-import { isSameVnDay, vnDateString, vnTimeString } from '../../utils/vn-time';
-import {
-  mergeNotificationRows,
-  nextNotificationPage,
-} from './customer-notification-pagination';
 import { partRequestsApi } from '../../api/part-requests.api';
-import { prepareCustomerNotificationAction } from './customer-notification-action';
+import { supportCasesApi } from '../../api/support-cases.api';
+import PillText from '../../components/PillText';
+import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
+import { iconStroke, useAppTheme, type Tone, type ToneName } from '../../constants/theme';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
+import { useScrollHideTabBar } from '../../hooks/useScrollHideTabBar';
+import { useBadgeStore } from '../../store/badge.store';
+import type { RootStackParamList } from '../../types';
 import { notificationKind, type NotificationIconKey } from '../../utils/notification-kind';
+import { isSameVnDay, vnDateString, vnTimeString } from '../../utils/vn-time';
+import { prepareCustomerNotificationAction } from './customer-notification-action';
+import { mergeNotificationRows, nextNotificationPage } from './customer-notification-pagination';
+import { orderWarrantyRoute } from './customer-warranty';
 
-const KIND_IONICON: Record<NotificationIconKey, React.ComponentProps<typeof Ionicons>['name']> = {
-  check: 'checkmark-circle-outline', close: 'close-circle-outline', truck: 'car-outline', cash: 'cash-outline',
-  package: 'cube-outline', people: 'people-outline', clipboard: 'clipboard-outline',
+const FALLBACK_TONES: Record<ToneName, Tone> = {
+  success: { bg: '#E7F6F0', fg: '#0E8A5F', text: '#08734F' },
+  warning: { bg: '#FEF6E0', fg: '#B07D00', text: '#805B00' },
+  danger: { bg: '#FEECEB', fg: '#D92D20', text: '#B42318' },
+  info: { bg: '#EAF1FE', fg: '#175CD3', text: '#175CD3' },
+  violet: { bg: '#F3EEFE', fg: '#6335D9', text: '#6335D9' },
+  repair: { bg: '#EFF6FF', fg: '#2563EB', text: '#1D4ED8' },
+  neutral: { bg: '#EFECE7', fg: '#7D7468', text: '#5C554C' },
 };
 
+const KIND_LUCIDE: Record<NotificationIconKey, React.ComponentType<{ size?: number; strokeWidth?: number; color?: string }>> = {
+  check: CheckCircle2,
+  close: XCircle,
+  truck: Truck,
+  cash: Banknote,
+  package: Package,
+  people: Users,
+  clipboard: ClipboardList,
+  shield: ShieldCheck,
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+type FilterTab = 'ALL' | 'UNREAD';
+
+function dayGroupLabel(iso?: string | null): 'Hôm nay' | 'Hôm qua' | 'Trước đó' {
+  if (!iso) return 'Trước đó';
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return 'Trước đó';
+  const now = new Date();
+  if (isSameVnDay(date, now)) return 'Hôm nay';
+  if (isSameVnDay(date, new Date(now.getTime() - DAY_MS))) return 'Hôm qua';
+  return 'Trước đó';
+}
+
 export default function CustomerNotificationsScreen() {
-  const { colors, spacing, fontSize, isDark } = useAppTheme();
+  const { colors, isDark } = useAppTheme();
   const insets = useSafeAreaInsets();
-  const styles = getStyles(colors, spacing, fontSize);
+  const styles = useMemo(() => getStyles(colors), [colors]);
   const handleScroll = useScrollHideTabBar();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [notifications, setNotifications] = useState<CustomerNotificationItem[]>([]);
@@ -55,8 +103,17 @@ export default function CustomerNotificationsScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [resolvingReferenceId, setResolvingReferenceId] = useState<string | null>(null);
+  const [filterTab, setFilterTab] = useState<FilterTab>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [markingAll, setMarkingAll] = useState(false);
+  const [markAllError, setMarkAllError] = useState<string | null>(null);
   const loadingMoreRef = useRef(false);
   const readRequestsRef = useRef(new Map<string, Promise<void>>());
+
+  const toneOf = useCallback((name: ToneName): Tone => {
+    const t = colors.tone?.[name];
+    return t ? { ...FALLBACK_TONES[name], ...t } : FALLBACK_TONES[name];
+  }, [colors]);
 
   const fetchNotifications = useCallback(async () => {
     try {
@@ -66,6 +123,7 @@ export default function CustomerNotificationsScreen() {
       setLoadError(null);
       setLoadMoreError(null);
       setMarkAllError(null);
+      notificationsApi.getCountUnread?.().then(useBadgeStore.getState().setUnreadNotifications).catch(() => {});
     } catch (error) {
       console.error('Lỗi khi tải thông báo:', error);
       setLoadError('Không thể tải thông báo. Kiểm tra kết nối rồi thử lại.');
@@ -76,10 +134,7 @@ export default function CustomerNotificationsScreen() {
   }, []);
 
   useEffect(() => {
-    const load = async () => {
-      await fetchNotifications();
-    };
-    load();
+    void fetchNotifications();
   }, [fetchNotifications]);
 
   const onRefresh = () => {
@@ -109,10 +164,6 @@ export default function CustomerNotificationsScreen() {
       setLoadingMore(false);
     }
   }, [loading, pageMeta, refreshing]);
-
-  const [markingAll, setMarkingAll] = useState(false);
-  const [markAllError, setMarkAllError] = useState<string | null>(null);
-  // Like the web filter: narrows the pages already loaded, GET /notifications has no filter parameter.
 
   const onMarkAllRead = async () => {
     if (markingAll) return;
@@ -181,7 +232,7 @@ export default function CustomerNotificationsScreen() {
       console.error('Không thể mở nội dung từ thông báo:', error);
     } finally {
       if (mayNeedAsyncResolution) {
-        setResolvingReferenceId((current) => current === item.id ? null : current);
+        setResolvingReferenceId((current) => (current === item.id ? null : current));
       }
     }
   };
@@ -194,87 +245,93 @@ export default function CustomerNotificationsScreen() {
     const date = new Date(iso);
     const now = new Date();
     const time = vnTimeString(date, { hour: '2-digit', minute: '2-digit' });
-    const sameDay = isSameVnDay(date, now);
-    if (sameDay) return time;
+    if (isSameVnDay(date, now)) return time;
     const day = vnDateString(date, { day: '2-digit', month: '2-digit' });
     return `${day} ${time}`;
   };
 
-  const renderNotificationIcon = (type?: string) => {
+  const resolveVisual = (type?: string) => {
     switch (type) {
       case 'BOOKING':
-        return <Ionicons name="briefcase-outline" size={24} color={colors.primary} />;
+        return { Icon: Briefcase, tone: toneOf('info') };
       case 'PAYMENT':
-        return <Ionicons name="cash-outline" size={24} color={colors.success} />;
+        return { Icon: Banknote, tone: toneOf('success') };
       case 'PROMOTION':
-        return <Ionicons name="pricetag-outline" size={24} color={colors.tone.warning.fg} />;
-      // Kỹ thuật viên chưa xuất phát, đơn có thể tự huỷ: cảnh báo, mở đơn.
+        return { Icon: Tag, tone: toneOf('warning') };
       case 'ORDER_DEPARTURE_WARNING':
-        return <Ionicons name="warning-outline" size={24} color={colors.tone.danger.fg} />;
-      // Không ai nhận lời mời: mở yêu cầu đặt lịch để chọn kỹ thuật viên khác.
+        return { Icon: AlertTriangle, tone: toneOf('danger') };
       case 'BOOKING_MATCHING_EXHAUSTED':
-        return <Ionicons name="people-outline" size={24} color={colors.tone.warning.fg} />;
+        return { Icon: Users, tone: toneOf('warning') };
       default: {
         const kind = notificationKind(type);
-        if (kind) return <Ionicons name={KIND_IONICON[kind.icon]} size={24} color={colors.tone[kind.tone].fg} />;
-        return <Ionicons name="notifications-outline" size={24} color={colors.tone.violet.fg} />;
+        if (kind) return { Icon: KIND_LUCIDE[kind.icon], tone: toneOf(kind.tone) };
+        return { Icon: Bell, tone: toneOf('violet') };
       }
     }
   };
 
-  const renderIconBackground = (type?: string) => {
-    switch (type) {
-      case 'BOOKING':
-        return colors.primaryTint; // Blue
-      case 'PAYMENT':
-        return colors.tone.success.bg;
-      case 'PROMOTION':
-        return colors.tone.warning.bg;
-      case 'ORDER_DEPARTURE_WARNING':
-        return colors.tone.danger.bg;
-      case 'BOOKING_MATCHING_EXHAUSTED':
-        return colors.tone.warning.bg;
-      default:
-        return notificationKind(type) ? colors.tone[notificationKind(type)!.tone].bg : colors.tone.violet.bg;
-    }
-  };
+  const filteredNotifications = useMemo(() => {
+    const q = searchQuery.trim().toLocaleLowerCase('vi');
+    return notifications.filter((item) => {
+      if (filterTab === 'UNREAD' && item.isRead !== false) return false;
+      if (!q) return true;
+      const title = (item.title || '').toLocaleLowerCase('vi');
+      const body = (item.body || item.message || '').toLocaleLowerCase('vi');
+      return title.includes(q) || body.includes(q);
+    });
+  }, [notifications, filterTab, searchQuery]);
 
-  const renderItem = ({ item }: { item: CustomerNotificationItem }) => {
+  const renderItem = ({ item, index }: { item: CustomerNotificationItem; index: number }) => {
     const isUnread = item.isRead === false;
-    
+    const { Icon, tone } = resolveVisual(item.type);
+    const group = dayGroupLabel(item.createdAt);
+    const prevGroup = index > 0 ? dayGroupLabel(filteredNotifications[index - 1]?.createdAt) : null;
+    const showGroupHeading = index === 0 || group !== prevGroup;
+
     return (
-      <TouchableOpacity
-        style={[
-          styles.card,
-          isUnread && styles.unreadCard,
-          resolvingReferenceId === item.id && { opacity: 0.7 },
-        ]}
-        activeOpacity={0.7}
-        disabled={resolvingReferenceId === item.id}
-        accessibilityRole="button"
-        accessibilityLabel={`${isUnread ? 'Chưa đọc' : 'Đã đọc'}. ${item.title || 'Thông báo mới'}. ${item.body || item.message || ''}`}
-        accessibilityState={{ busy: resolvingReferenceId === item.id, disabled: resolvingReferenceId === item.id }}
-        accessibilityHint="Mở nội dung liên quan nếu thông báo có liên kết hợp lệ"
-        onPress={() => void onNotificationPress(item)}
-      >
-        <View style={[styles.iconContainer, { backgroundColor: renderIconBackground(item.type) }]}>
-          {renderNotificationIcon(item.type)}
-          {isUnread && <View style={styles.unreadDot} />}
-        </View>
-        <View style={styles.cardContent}>
-          <View style={styles.cardTopRow}>
-            <Text style={[styles.title, isUnread && styles.unreadText]} numberOfLines={2} ellipsizeMode="tail">
-              {item.title || 'Thông báo mới'}
-            </Text>
-            {!!item.createdAt && (
-              <Text style={styles.timeText}>{formatNotificationTime(item.createdAt)}</Text>
-            )}
-          </View>
-          <Text style={styles.desc} numberOfLines={2}>
-            {item.body || item.message || 'Bạn có một thông báo từ FixHome.'}
+      <View>
+        {showGroupHeading ? (
+          <Text style={[styles.groupHeading, index > 0 && { marginTop: 8 }]}>
+            {group}
           </Text>
-        </View>
-      </TouchableOpacity>
+        ) : null}
+        <TouchableOpacity
+          style={[
+            styles.card,
+            isUnread && styles.unreadCard,
+            resolvingReferenceId === item.id && { opacity: 0.7 },
+          ]}
+          activeOpacity={0.75}
+          disabled={resolvingReferenceId === item.id}
+          accessibilityRole="button"
+          accessibilityLabel={`${isUnread ? 'Chưa đọc' : 'Đã đọc'}. ${item.title || 'Thông báo mới'}. ${item.body || item.message || ''}`}
+          accessibilityState={{ busy: resolvingReferenceId === item.id, disabled: resolvingReferenceId === item.id }}
+          accessibilityHint="Mở nội dung liên quan nếu thông báo có liên kết hợp lệ"
+          onPress={() => void onNotificationPress(item)}
+        >
+          <View style={[styles.iconContainer, { backgroundColor: tone.bg }]}>
+            <Icon size={20} strokeWidth={iconStroke} color={tone.fg} />
+          </View>
+          <View style={styles.cardContent}>
+            <View style={styles.cardTopRow}>
+              <Text style={[styles.title, isUnread && styles.unreadText]} numberOfLines={2} ellipsizeMode="tail">
+                {item.title || 'Thông báo mới'}
+              </Text>
+              <View style={styles.timeMeta}>
+                {!!item.createdAt && (
+                  <Text style={[styles.timeText, isUnread && { color: colors.primaryStrong ?? colors.primary, fontWeight: '600' }]}>
+                    {formatNotificationTime(item.createdAt)}
+                  </Text>
+                )}
+                {isUnread ? <View style={styles.unreadDot} /> : null}
+              </View>
+            </View>
+            <Text style={[styles.desc, isUnread && { color: colors.text }]} numberOfLines={3}>
+              {item.body || item.message || 'Bạn có một thông báo từ FixHome.'}
+            </Text>
+          </View>
+        </TouchableOpacity>
+      </View>
     );
   };
 
@@ -283,8 +340,8 @@ export default function CustomerNotificationsScreen() {
     if (loadError && notifications.length === 0) {
       return (
         <View style={styles.emptyContainer} accessibilityRole="alert">
-          <View style={styles.emptyIconCircle}>
-            <MaterialCommunityIcons name="wifi-off" size={64} color={colors.muted} />
+          <View style={[styles.emptyIconCircle, { backgroundColor: toneOf('danger').bg }]}>
+            <WifiOff size={28} strokeWidth={iconStroke} color={toneOf('danger').fg} />
           </View>
           <Text style={styles.emptyTitle}>Không tải được thông báo</Text>
           <Text style={styles.emptyDesc}>{loadError}</Text>
@@ -299,10 +356,30 @@ export default function CustomerNotificationsScreen() {
         </View>
       );
     }
+    if (notifications.length > 0 && filteredNotifications.length === 0) {
+      return (
+        <View style={styles.emptyContainer}>
+          <View style={[styles.emptyIconCircle, { backgroundColor: colors.primarySoft }]}>
+            <Bell size={28} strokeWidth={iconStroke} color={colors.primaryStrong ?? colors.primary} />
+          </View>
+          <Text style={styles.emptyTitle}>Không có thông báo phù hợp</Text>
+          <Text style={styles.emptyDesc}>
+            Hãy thử đổi từ khóa tìm kiếm hoặc chuyển về tất cả thông báo.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => { setFilterTab('ALL'); setSearchQuery(''); }}
+            style={styles.retryBtn}
+          >
+            <Text style={styles.retryText}>Xóa bộ lọc</Text>
+          </Pressable>
+        </View>
+      );
+    }
     return (
       <View style={styles.emptyContainer}>
-        <View style={styles.emptyIconCircle}>
-          <MaterialCommunityIcons name="bell-sleep-outline" size={64} color={colors.muted} />
+        <View style={[styles.emptyIconCircle, { backgroundColor: colors.primarySoft }]}>
+          <Bell size={28} strokeWidth={iconStroke} color={colors.primaryStrong ?? colors.primary} />
         </View>
         <Text style={styles.emptyTitle}>Chưa có thông báo nào</Text>
         <Text style={styles.emptyDesc}>
@@ -339,7 +416,7 @@ export default function CustomerNotificationsScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
-      
+
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.headerCopy}>
@@ -354,10 +431,61 @@ export default function CustomerNotificationsScreen() {
           accessibilityLabel="Đánh dấu tất cả thông báo đã đọc"
           accessibilityState={{ disabled: markingAll, busy: markingAll }}
         >
-          <Ionicons name="checkmark-done-outline" size={18} color={colors.primary} />
+          <CheckCheck size={16} strokeWidth={iconStroke} color={colors.primaryStrong ?? colors.primary} />
           <Text style={styles.markAllText}>Đã đọc tất cả</Text>
         </TouchableOpacity>
       </View>
+
+      {/* Search & Filter Controls */}
+      {notifications.length > 0 && !loading ? (
+        <View style={styles.controlsWrap}>
+          <View style={styles.searchBar}>
+            <Search size={16} strokeWidth={iconStroke} color={colors.textSecondary} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Tìm theo nội dung thông báo..."
+              placeholderTextColor={colors.muted}
+              style={styles.searchInput}
+              accessibilityLabel="Tìm thông báo"
+            />
+            {!!searchQuery && (
+              <Pressable
+                onPress={() => setSearchQuery('')}
+                style={styles.clearSearchBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Xóa tìm kiếm"
+              >
+                <X size={16} strokeWidth={iconStroke} color={colors.muted} />
+              </Pressable>
+            )}
+          </View>
+          <View style={styles.filterRow} accessibilityRole="tablist">
+            {([
+              { key: 'ALL' as const, label: 'Tất cả' },
+              { key: 'UNREAD' as const, label: 'Chưa đọc' },
+            ]).map((tab) => {
+              const selected = filterTab === tab.key;
+              return (
+                <Pressable
+                  key={tab.key}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected }}
+                  onPress={() => setFilterTab(tab.key)}
+                  style={[
+                    styles.filterPill,
+                    selected && { backgroundColor: colors.primaryStrong ?? colors.primary, borderColor: colors.primaryStrong ?? colors.primary },
+                  ]}
+                >
+                  <PillText style={[styles.filterPillText, selected && { color: '#FFFFFF' }]}>
+                    {tab.label}
+                  </PillText>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
 
       {!!markAllError && <Text style={styles.markAllError} accessibilityRole="alert">{markAllError}</Text>}
       {loading && !refreshing ? (
@@ -367,7 +495,7 @@ export default function CustomerNotificationsScreen() {
         </View>
       ) : (
         <FlatList
-          data={notifications}
+          data={filteredNotifications}
           keyExtractor={(item, index) => item.id?.toString() || index.toString()}
           renderItem={renderItem}
           ListHeaderComponent={
@@ -397,7 +525,7 @@ export default function CustomerNotificationsScreen() {
   );
 }
 
-const getStyles = (colors: any, spacing: any, fontSize: any) => StyleSheet.create({
+const getStyles = (colors: any) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -406,23 +534,25 @@ const getStyles = (colors: any, spacing: any, fontSize: any) => StyleSheet.creat
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 12,
     paddingHorizontal: 16,
-    paddingVertical: 16,
+    paddingVertical: 14,
     backgroundColor: colors.surface,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  headerCopy: { flex: 1, minWidth: 0, gap: 4 },
-  headerOverline: { fontSize: 12, lineHeight: 16, fontWeight: '700', letterSpacing: 1, color: colors.textSecondary },
-  unreadPill: { alignSelf: 'flex-start', backgroundColor: colors.primarySoft, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, marginTop: 2 },
-  unreadPillText: { fontSize: 12, lineHeight: 16, fontWeight: '700', color: colors.primaryStrong ?? colors.primary },
-  markAllError: { fontSize: 13, lineHeight: 19, color: colors.error, paddingHorizontal: 16, paddingVertical: 12 },
-  loadingWrap: { flex: 1, paddingTop: 16 },
-  loadingText: { fontSize: 14, lineHeight: 20, color: colors.textSecondary, paddingHorizontal: 16, paddingBottom: 8 },
+  headerCopy: { flex: 1, minWidth: 0, gap: 2 },
   headerTitle: {
-    fontSize: 24,
+    fontSize: 22,
+    lineHeight: 28,
     fontWeight: '700',
     color: colors.text,
+  },
+  headerSubtitle: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
+    color: colors.primaryStrong ?? colors.primary,
   },
   markAllBtn: {
     minHeight: 44,
@@ -432,154 +562,219 @@ const getStyles = (colors: any, spacing: any, fontSize: any) => StyleSheet.creat
     alignItems: 'center',
     backgroundColor: colors.primarySoft,
     paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    gap: 4,
+    borderRadius: 12,
+    gap: 6,
   },
   markAllText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.primary,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '700',
+    includeFontPadding: false,
+    color: colors.primaryStrong ?? colors.primary,
   },
-  inlineRetryBtn: { minHeight: 44, minWidth: 88, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 12, borderRadius: 10 },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
+  controlsWrap: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 4,
+    gap: 10,
+  },
+  searchBar: {
+    minHeight: 44,
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    color: colors.text,
+    paddingVertical: 0,
+  },
+  clearSearchBtn: {
+    minWidth: 40,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: -6,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  filterPill: {
+    minHeight: 36,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterPillText: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  markAllError: { fontSize: 13, lineHeight: 19, color: colors.error, paddingHorizontal: 16, paddingVertical: 10 },
+  loadingWrap: { flex: 1, paddingTop: 16 },
+  loadingText: { fontSize: 14, lineHeight: 20, color: colors.textSecondary, paddingHorizontal: 16, paddingBottom: 8 },
+  inlineRetryBtn: { minHeight: 44, minWidth: 88, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 12, borderRadius: 10 },
   listContent: {
     padding: 16,
-    paddingBottom: 100, // Extra padding for tab bar
+    paddingBottom: 100,
+  },
+  groupHeading: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
+    color: colors.textSecondary,
+    marginBottom: 8,
+    paddingHorizontal: 2,
   },
   card: {
     flexDirection: 'row',
-    backgroundColor: colors.surface,
-    padding: 16,
-    borderRadius: 16,
-    marginBottom: 12,
-    minHeight: 76,
-    shadowColor: colors.border,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.01,
-    shadowRadius: 8,
-    elevation: 0,
     alignItems: 'center',
+    backgroundColor: colors.surface,
+    padding: 14,
+    borderRadius: 16,
+    marginBottom: 10,
+    minHeight: 76,
     borderWidth: 1,
     borderColor: colors.border,
   },
   unreadCard: {
-    backgroundColor: colors.background,
-    borderColor: colors.border,
+    backgroundColor: colors.primarySoft ?? '#EFF6FF',
+    borderColor: colors.primaryTint ?? '#DBEAFE',
   },
   iconContainer: {
-    width: 52,
-    height: 52,
-    borderRadius: 16,
+    width: 44,
+    height: 44,
+    borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
-    position: 'relative',
-  },
-  unreadDot: {
-    position: 'absolute',
-    top: -2,
-    right: -2,
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: colors.error,
-    borderWidth: 2,
-    borderColor: colors.surface,
   },
   cardContent: {
     minWidth: 0,
     flex: 1,
+    gap: 4,
   },
   cardTopRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: 8,
-    marginBottom: 4,
   },
   title: {
-    flexShrink: 1,
-    lineHeight: 22,
     flex: 1,
+    flexShrink: 1,
+    lineHeight: 20,
     fontSize: 15,
     fontWeight: '600',
     color: colors.text,
   },
   unreadText: {
-    fontWeight: '800',
+    fontWeight: '700',
     color: colors.text,
+  },
+  timeMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingTop: 2,
+    flexShrink: 0,
+  },
+  timeText: {
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.muted,
+    fontWeight: '500',
+  },
+  unreadDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.primaryStrong ?? colors.primary,
   },
   desc: {
     fontSize: 13,
+    lineHeight: 19,
     color: colors.textSecondary,
-    lineHeight: 18,
   },
-  timeText: {
-    flexShrink: 0,
-    lineHeight: 16,
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    marginTop: 2,
+  },
+  actionCue: {
     fontSize: 12,
-    color: colors.muted,
-    fontWeight: '500',
+    lineHeight: 17,
+    fontWeight: '700',
+    color: colors.primaryStrong ?? colors.primary,
   },
   emptyContainer: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 60,
+    marginTop: 56,
+    paddingHorizontal: 24,
   },
   emptyIconCircle: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: colors.border,
+    width: 64,
+    height: 64,
+    borderRadius: 20,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   emptyTitle: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '700',
     color: colors.text,
-    marginBottom: 8,
+    marginBottom: 6,
+    textAlign: 'center',
   },
   emptyDesc: {
-    fontSize: 14,
+    fontSize: 13,
     color: colors.textSecondary,
     textAlign: 'center',
-    paddingHorizontal: 32,
-    lineHeight: 20,
+    lineHeight: 19,
   },
   errorBanner: {
     padding: 12,
     marginBottom: 12,
     gap: 8,
     alignItems: 'center',
-    backgroundColor: colors.tone.warning.bg,
-    borderRadius: 8,
+    backgroundColor: colors.tone?.warning?.bg ?? FALLBACK_TONES.warning.bg,
+    borderRadius: 12,
   },
   errorText: {
-
     fontSize: 13,
-    color: colors.primary,
+    color: colors.tone?.warning?.text ?? FALLBACK_TONES.warning.text,
     textAlign: 'center',
     lineHeight: 18,
   },
   retryBtn: {
     minHeight: 44,
-    minWidth: 104,
+    minWidth: 112,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 12,
-    marginTop: 8,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    backgroundColor: colors.primarySoft,
+    marginTop: 14,
   },
   retryText: {
     fontSize: 13,
     fontWeight: '700',
-    color: colors.primary,
+    color: colors.primaryStrong ?? colors.primary,
   },
   loadMoreFooter: {
     minHeight: 56,
@@ -588,5 +783,3 @@ const getStyles = (colors: any, spacing: any, fontSize: any) => StyleSheet.creat
     gap: 6,
   },
 });
-
-
