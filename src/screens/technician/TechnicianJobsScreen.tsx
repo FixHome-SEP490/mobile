@@ -302,7 +302,15 @@ export default function TechnicianJobsScreen() {
       <View style={styles.header}>
         <Text style={styles.headerTitle} accessibilityRole="header">Công việc của tôi</Text>
         <Text style={styles.headerSubtitle}>
-          {loading ? 'Đang tải công việc…' : showCounts ? `${resolveJobsView(jobsState, 'all').filtered.length} công việc` : (jobsCoverageText ?? '')}
+          {warrantyMode
+            ? 'Theo dõi và xử lý yêu cầu bảo hành'
+            : visitMode
+            ? 'Đơn sửa chữa gồm nhiều thiết bị'
+            : loading
+            ? 'Đang tải công việc…'
+            : showCounts
+            ? `${resolveJobsView(jobsState, 'all').filtered.length} công việc`
+            : (jobsCoverageText ?? '')}
         </Text>
       </View>
 
@@ -345,15 +353,15 @@ export default function TechnicianJobsScreen() {
               accessibilityRole="tab"
               accessibilityState={{ selected }}
             >
-              <Text style={selected ? styles.segmentTextActive : styles.segmentText}>
+              <PillText style={selected ? styles.segmentTextActive : styles.segmentText}>
                 {label}{mode === 'warranty' && warrantyWaiting > 0 ? ` (${warrantyWaiting})` : ''}
-              </Text>
+              </PillText>
             </TouchableOpacity>
           );
         })}
       </ScrollView>
 
-      {warrantyMode ? <TechnicianWarrantyList search={codeQuery} /> : null}
+      {warrantyMode ? <TechnicianWarrantyList search={codeQuery} bottomInset={TAB_BAR_CLEARANCE + Math.max(insets.bottom, 16)} /> : null}
 
       {visitSeen && (
         <View style={[styles.container, (!visitMode || warrantyMode) && styles.hidden]}>

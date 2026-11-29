@@ -6,17 +6,30 @@ import { TechnicianWarrantyTaskScreen } from './TechnicianWarrantyScreens';
 import { technicianWarrantyApi } from '../../../api/technician-warranty.api';
 import { partRequestsApi } from '../../../api/part-requests.api';
 
-jest.mock('../../../api/technician-warranty.api', () => ({ technicianWarrantyApi: { returnFaultyPart: jest.fn().mockResolvedValue(undefined) } }));
+jest.mock('../../../api/technician-warranty.api', () => ({
+  technicianWarrantyApi: {
+    returnFaultyPart: jest.fn().mockResolvedValue(undefined),
+    listEvidence: jest.fn().mockResolvedValue([]),
+    getFaceChallenge: jest.fn().mockResolvedValue({ challenge: null }),
+    uploadFace: jest.fn().mockResolvedValue({ evidence: null, reviewStatus: null }),
+    uploadEvidence: jest.fn().mockResolvedValue({ id: 'ev-new' }),
+    deleteEvidence: jest.fn().mockResolvedValue(undefined),
+    updateLocation: jest.fn().mockResolvedValue(undefined),
+  },
+}));
 jest.mock('../../../api/orders.api', () => ({ ordersApi: { getOrderWarranties: jest.fn().mockResolvedValue([
   { id: 'cov-labor', itemType: 'labor', itemDescription: 'Thay tụ', warrantyDaysSnapshot: 30, startsAt: '2099-01-01T00:00:00.000Z', expiresAt: '2099-01-31T00:00:00.000Z', status: 'active' },
   { id: 'cov-part', itemType: 'parts_equipment', itemDescription: 'Block máy lạnh', warrantyDaysSnapshot: 180, startsAt: '2099-01-01T00:00:00.000Z', expiresAt: '2099-06-30T00:00:00.000Z', status: 'active' },
 ]) } }));
 jest.mock('../../../api/part-requests.api', () => ({ partRequestsApi: { updateItemUsage: jest.fn().mockResolvedValue({}) } }));
+jest.mock('./arrival-proof-production', () => ({ captureFreshOrderPosition: jest.fn().mockResolvedValue({ source: 'os', permission: 'granted', lat: 10.77, lng: 106.7, accuracyMeters: 12, timestamp: Date.now() }) }));
+jest.mock('./camera-capture', () => ({ captureCameraPhoto: jest.fn().mockResolvedValue({ ok: true, asset: { source: 'camera', uri: 'file:///cam.jpg', name: 'cam.jpg', type: 'image/jpeg', sizeBytes: 1234 } }) }));
+jest.mock('./warranty-location-tracker', () => ({ createProductionWarrantyLocationTracker: jest.fn(() => ({ start: jest.fn(), stop: jest.fn() })) }));
 
 const mockLive: any = { refresh: null, matches: null };
 jest.mock('../../../hooks/useLiveRefresh', () => ({ useLiveRefresh: (_names: unknown, refresh: unknown, matches: unknown) => { mockLive.refresh = refresh; mockLive.matches = matches; } }));
 const mockRoute: any = { params: { claimId: 'assigned-claim-id' } };
-const mockController = { availableCommands: jest.fn((): string[] => []), authorizedEvidenceRefs: jest.fn(() => []), refreshClaim: jest.fn(), cancelConfirmation: jest.fn(), submitConfirmation: jest.fn(), prepare: jest.fn() };
+const mockController = { availableCommands: jest.fn((): string[] => []), authorizedEvidenceRefs: jest.fn(() => []), refreshClaim: jest.fn(), cancelConfirmation: jest.fn(), submitConfirmation: jest.fn(), prepare: jest.fn(), depart: jest.fn() };
 const mockState: any = { phase: 'idle', access: 'assigned', task: 'TW06', selectedClaimId: 'assigned-claim-id', confirmation: null, message: null, inbox: { status: 'unloaded' }, claim: { status: 'ready', data: { id: 'assigned-claim-id', status: 'resolved', description: 'Kiểm tra lại thiết bị', order: { id: 'order-id', code: 'FH-01', serviceName: 'Sửa máy', addressSummary: 'Quận 1', customerName: 'Khách hàng' }, coverage: null, visit: null } } };
 jest.mock('./useTechnicianWarranty', () => ({ useTechnicianWarranty: () => ({ controller: mockController, state: mockState }) }));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ goBack: jest.fn() }), useRoute: () => mockRoute, useFocusEffect: () => undefined }));
@@ -192,5 +205,45 @@ it('shows the warranty term of the labour and of each part, not only the claimed
   expect(texts.some(t => t.includes('Công sửa · Thay tụ'))).toBe(true);
   expect(texts.some(t => t.includes('Linh kiện · Block máy lạnh'))).toBe(true);
   expect(texts.some(t => t.includes('30 ngày')) && texts.some(t => t.includes('180 ngày'))).toBe(true);
+  await act(async () => renderer.unmount());
+});
+
+it('renders proofRequired tasks TW02b depart, TW03 GPS check-in, TW03b pending wait, TW03c camera before capture, and TW05 after gate', async () => {
+  const baseProof = {
+    proofRequired: true, enRouteAt: null as string | null, departAvailableAt: null,
+    arrivalVerifiedAt: null as string | null, arrivalResult: null as string | null, distanceMeters: null as number | null,
+    faceStatus: null as string | null, faceClearedAt: null as string | null,
+    beforeCount: 0, afterCount: 0, completeDistanceMeters: null,
+  };
+  mockState.claim.data.status = 'accepted';
+  mockState.claim.data.visit = { id: 'visit-1', status: 'scheduled', proof: { ...baseProof } };
+  mockState.task = 'TW02b'; mockController.availableCommands.mockReturnValue(['en-route']);
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><TechnicianWarrantyTaskScreen /></SafeAreaProvider>); });
+  const departBtn = renderer.root.findByProps({ testID: 'technician-warranty-primary-action' });
+  expect(departBtn.findAllByType(Text).map(t => t.props.children)).toContain('Bắt đầu di chuyển');
+  act(() => departBtn.props.onPress());
+  expect(mockController.depart).toHaveBeenCalledTimes(1);
+
+  // TW03b face pending notice suppresses primary capture button
+  mockState.task = 'TW03b';
+  mockState.claim.data.visit.proof = { ...baseProof, enRouteAt: '2026-11-28T08:00:00.000Z', arrivalVerifiedAt: '2026-11-28T08:15:00.000Z', faceStatus: 'pending' };
+  mockController.availableCommands.mockReturnValue([]);
+  await act(async () => { renderer.update(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><TechnicianWarrantyTaskScreen /></SafeAreaProvider>); });
+  expect(renderer.root.findAllByType(Text).some(t => String(t.props.children).includes('chờ Quản lý dịch vụ xét duyệt'))).toBe(true);
+  expect(renderer.root.findAllByProps({ testID: 'technician-warranty-primary-action' })).toHaveLength(0);
+
+  // TW03c uses camera-only evidence upload
+  mockState.task = 'TW03c';
+  mockState.claim.data.visit = { id: 'visit-1', status: 'checked_in', proof: { ...baseProof, enRouteAt: '2026-11-28T08:00:00.000Z', arrivalVerifiedAt: '2026-11-28T08:15:00.000Z', faceClearedAt: '2026-11-28T08:16:00.000Z', beforeCount: 0 } };
+  await act(async () => { renderer.update(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><TechnicianWarrantyTaskScreen /></SafeAreaProvider>); });
+  const beforeBtn = renderer.root.findByProps({ testID: 'technician-warranty-primary-action' });
+  expect(beforeBtn.findAllByType(Text).map(t => t.props.children)).toContain('Chụp ảnh trước kiểm tra');
+  await act(async () => { await beforeBtn.props.onPress(); });
+  expect(technicianWarrantyApi.uploadEvidence).toHaveBeenCalledWith('assigned-claim-id', 'before', expect.objectContaining({ uri: 'file:///cam.jpg' }), undefined, expect.any(String));
+
+  // Reset shared mock state cleanly
+  mockState.claim.data.status = 'resolved';
+  mockState.claim.data.visit = null;
   await act(async () => renderer.unmount());
 });

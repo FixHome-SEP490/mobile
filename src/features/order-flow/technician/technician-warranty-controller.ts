@@ -1,3 +1,4 @@
+import { canDepartNow } from '../../../utils/booking-session';
 import { normalizeTechnicianWarrantyClaim, type TechnicianWarrantyClaim, type WarrantyMinePage, type WarrantyMineQuery } from '../../../api/technician-warranty.api';
 import type { EntryAttempt, EntryAttemptJournal } from '../runtime/entry-attempt-journal';
 import type { Resource } from '../domain/order-session.types';
@@ -7,15 +8,27 @@ import type { AftercareOwner } from '../aftercare/support-controller';
 export interface TechnicianWarrantyDependencies {
   journal: EntryAttemptJournal; getOwner: () => AftercareOwner | null; isActive: () => boolean; newIntentId: () => string;
   transport: { findMine: (id: string, isCurrent: () => boolean) => Promise<TechnicianWarrantyClaim | null>;
-    listMine: (query: WarrantyMineQuery) => Promise<WarrantyMinePage>; command: (id: string, op: WarrantyCommand, dto: WarrantyCommandDto, refs: readonly string[]) => Promise<unknown> };
+    listMine: (query: WarrantyMineQuery) => Promise<WarrantyMinePage>;
+    command: (id: string, op: WarrantyCommand, dto: WarrantyCommandDto, refs: readonly string[], options?: { proofRequired?: boolean }) => Promise<unknown>;
+    depart?: (id: string) => Promise<unknown> };
 }
-export type WarrantyTask = 'TW01' | 'TW02' | 'TW03' | 'TW04' | 'TW05' | 'TW06';
+export type WarrantyTask = 'TW01' | 'TW02' | 'TW02b' | 'TW03' | 'TW03b' | 'TW03c' | 'TW04' | 'TW05' | 'TW06';
 export function technicianWarrantyTask(claim: TechnicianWarrantyClaim | null): WarrantyTask {
   if (!claim) return 'TW01'; if (claim.status === 'submitted') return 'TW02';
-  if (claim.status === 'accepted') return claim.visit?.status === 'checked_in' ? 'TW04' : 'TW03';
+  if (claim.status === 'accepted') {
+    const v = claim.visit, p = v?.proof;
+    if (v?.status === 'checked_in') return p?.proofRequired && p.beforeCount < 1 ? 'TW03c' : 'TW04';
+    if (p?.proofRequired) {
+      if (!p.enRouteAt) return 'TW02b';
+      if (!p.arrivalVerifiedAt) return 'TW03';
+      return 'TW03b';
+    }
+    return 'TW03';
+  }
   return claim.status === 'in_progress' ? 'TW05' : 'TW06';
 }
-export interface WarrantyConfirmation { owner: AftercareOwner; claimId: string; visitId?: string; operation: WarrantyCommand; signature: string; dto: WarrantyCommandDto }
+export type WarrantyCommandOperation = Exclude<WarrantyCommand, 'en-route'>;
+export interface WarrantyConfirmation { owner: AftercareOwner; claimId: string; visitId?: string; operation: WarrantyCommandOperation; signature: string; dto: WarrantyCommandDto }
 export interface TechnicianWarrantyState { phase: M6Phase; access: 'unverified' | 'assigned' | 'not-assigned' | 'revoked'; task: WarrantyTask; selectedClaimId: string | null;
   claim: Resource<TechnicianWarrantyClaim | null>; inbox: Resource<WarrantyMinePage>; confirmation: WarrantyConfirmation | null; message: string | null }
 type Marker = Extract<EntryAttempt, { kind: 'warranty-command' }>;
@@ -34,9 +47,18 @@ export function createTechnicianWarrantyController(deps: TechnicianWarrantyDepen
   function purge(access: TechnicianWarrantyState['access'] = 'unverified') { epoch++; seq++; uploaded = []; const id = state.selectedClaimId; state = empty(id); publish({ access }); }
   function allowed(c: TechnicianWarrantyClaim, op: WarrantyCommand) {
     if (op === 'accept' || op === 'decline') return c.status === 'submitted';
-    if (op === 'check-in') return c.status === 'accepted' && !!c.visit && ['scheduled', 'checked_in'].includes(c.visit.status);
-    if (op === 'propose') return c.status === 'accepted' && c.visit?.status === 'checked_in';
-    return c.status === 'in_progress' && c.visit?.status === 'inspected';
+    const p = c.visit?.proof;
+    if (op === 'en-route') return c.status === 'accepted' && !!c.visit && c.visit.status === 'scheduled' && !!p?.proofRequired && !p.enRouteAt && canDepartNow(p.departAvailableAt);
+    if (op === 'check-in') {
+      if (c.status !== 'accepted' || !c.visit) return false;
+      if (p?.proofRequired) return c.visit.status === 'scheduled' && !!p.enRouteAt && !p.arrivalVerifiedAt;
+      return ['scheduled', 'checked_in'].includes(c.visit.status);
+    }
+    if (op === 'propose') {
+      if (c.status !== 'accepted' || c.visit?.status !== 'checked_in') return false;
+      return !p?.proofRequired || p.beforeCount >= 1;
+    }
+    return c.status === 'in_progress' && c.visit?.status === 'inspected' && (!p?.proofRequired || p.afterCount >= 1);
   }
   const signature = (c: TechnicianWarrantyClaim) => JSON.stringify({ id: c.id, technicianId: c.technician?.id, status: c.status, visit: c.visit });
   function matches(t: WarrantyConfirmation) { const c = currentClaim(t.owner, t.claimId); return !!c && allowed(c, t.operation) && signature(c) === t.signature && !t.dto.evidenceRefs?.some(r => !refs(c).includes(r)); }
@@ -57,7 +79,10 @@ export function createTechnicianWarrantyController(deps: TechnicianWarrantyDepen
     if (m.operation === 'accept') return ['accepted', 'inspected', 'in_progress', 'awaiting_customer', 'disputed', 'resolved', 'rejected'].includes(c.status)
       && (m.confirmedId ? c.visit.id === m.confirmedId : c.visit.id !== m.expectedVisitId);
     if (c.visit.id !== m.expectedVisitId) return false;
-    if (m.operation === 'check-in') return ['checked_in', 'inspected', 'completed'].includes(c.visit.status) && !!c.visit.checkedInAt;
+    if (m.operation === 'check-in') {
+      if (c.visit.proof?.proofRequired) return !!c.visit.proof.arrivalVerifiedAt || ['checked_in', 'inspected', 'completed'].includes(c.visit.status);
+      return ['checked_in', 'inspected', 'completed'].includes(c.visit.status) && !!c.visit.checkedInAt;
+    }
     if (m.operation === 'propose') return ['inspected', 'completed'].includes(c.visit.status) && !!c.visit.proposedResult && ['inspected', 'in_progress', 'awaiting_customer', 'disputed', 'resolved', 'rejected'].includes(c.status);
     return c.visit.status === 'completed' && !!c.visit.completedAt && c.awaitingPrompt === 'completion' && ['awaiting_customer', 'disputed', 'resolved', 'rejected'].includes(c.status);
   }
@@ -92,6 +117,7 @@ export function createTechnicianWarrantyController(deps: TechnicianWarrantyDepen
       finally { busy = false; publish({}); }
     },
     async prepare(operation: WarrantyCommand, input: unknown) {
+      if (operation === 'en-route') { await this.depart(); return; }
       const o = deps.getOwner(), id = state.selectedClaimId; if (!o || !id || !same(o, id) || busy) return;
       busy = true; const generation = ++epoch; publish({ phase: 'verifying', confirmation: null });
       try {
@@ -99,7 +125,7 @@ export function createTechnicianWarrantyController(deps: TechnicianWarrantyDepen
         if (deps.journal.blocked(o.userId, 'warranty-command', id)) { publish({ phase: 'unknown', message: FINANCIAL_UNKNOWN }); return; }
         await readClaim(o, id); if (!same(o, id) || generation !== epoch) return;
         const c = currentClaim(o, id); if (!c || !allowed(c, operation)) { publish({ phase: 'denied', message: 'Bước bảo hành hiện tại chưa cho phép thao tác này.' }); return; }
-        const dto = warrantyCommandPayload(operation, input, refs(c)); if (dto.evidenceRefs) Object.freeze(dto.evidenceRefs);
+        const dto = warrantyCommandPayload(operation, input, refs(c), { proofRequired: !!c.visit?.proof?.proofRequired }); if (dto.evidenceRefs) Object.freeze(dto.evidenceRefs);
         publish({ phase: 'confirming', message: null, confirmation: Object.freeze({ owner: Object.freeze({ ...o }), claimId: id, ...(c.visit ? { visitId: c.visit.id } : {}), operation, signature: signature(c), dto: Object.freeze(dto) }) });
       } catch { if (same(o, id)) publish({ phase: 'denied', confirmation: null, message: 'Hãy kiểm tra nội dung và bằng chứng có sẵn. Ảnh mới đang chờ hỗ trợ lưu trữ riêng tư.' }); }
       finally { busy = false; }
@@ -112,14 +138,29 @@ export function createTechnicianWarrantyController(deps: TechnicianWarrantyDepen
         if (!await deps.journal.begin({ kind: 'warranty-command', operation: t.operation, claimId: t.claimId, ...(t.visitId ? { expectedVisitId: t.visitId } : {}), ownerUserId: t.owner.userId, intentId, createdAt: Date.now() })) { publish({ phase: 'unknown', confirmation: null, message: FINANCIAL_UNKNOWN }); return; }
         if (state.confirmation !== t || !matches(t)) { await deps.journal.resolve(t.owner.userId, intentId); if (same(t.owner, t.claimId)) publish({ phase: 'failed-known', confirmation: null, message: null }); return; }
         const c = currentClaim(t.owner, t.claimId)!; const allowedRefs = refs(c); publish({ confirmation: null });
+        let gpsRejectedMsg: string | null = null;
         try {
-          const result = normalizeTechnicianWarrantyClaim(await deps.transport.command(t.claimId, t.operation, t.dto, allowedRefs));
+          const raw = c.visit?.proof?.proofRequired
+            ? await deps.transport.command(t.claimId, t.operation, t.dto, allowedRefs, { proofRequired: true })
+            : await deps.transport.command(t.claimId, t.operation, t.dto, allowedRefs);
+          const result = normalizeTechnicianWarrantyClaim(raw);
           if (result.id === t.claimId && (t.operation === 'decline' ? result.technician === null : result.technician?.id === t.owner.userId)) {
             if (t.operation === 'decline') await deps.journal.recordId(t.owner.userId, intentId, t.claimId);
             else if (t.operation === 'accept' && result.visit) await deps.journal.recordId(t.owner.userId, intentId, result.visit.id);
+            else if (t.operation === 'check-in' && result.visit?.proof?.proofRequired && !result.visit.proof.arrivalVerifiedAt) {
+              gpsRejectedMsg = result.visit.proof.arrivalResult === 'poor_accuracy'
+                ? 'Tín hiệu GPS chưa đủ chính xác. Hãy ra chỗ thoáng rồi thử lại.'
+                : 'Bạn chưa ở gần địa điểm bảo hành. Hãy đến gần hơn rồi thử lại.';
+            }
           }
         } catch { /* Missing claim from mine alone cannot establish a declined POST outcome. */ }
-        if (same(t.owner, t.claimId)) await reconcile(t.owner, t.claimId, deps.journal.list(t.owner.userId).find(m => m.intentId === intentId) as Marker);
+        if (gpsRejectedMsg && same(t.owner, t.claimId)) {
+          await deps.journal.resolve(t.owner.userId, intentId);
+          await readClaim(t.owner, t.claimId, true);
+          if (same(t.owner, t.claimId)) publish({ phase: 'idle', confirmation: null, message: gpsRejectedMsg });
+        } else if (same(t.owner, t.claimId)) {
+          await reconcile(t.owner, t.claimId, deps.journal.list(t.owner.userId).find(m => m.intentId === intentId) as Marker);
+        }
       } catch { if (same(t.owner, t.claimId)) publish({ phase: intentId ? 'unknown' : 'failed-known', confirmation: null, message: intentId ? FINANCIAL_UNKNOWN : 'Chưa gửi được thao tác. Hãy xác nhận lại để tiếp tục.' }); }
       finally { busy = false; publish({}); }
     },
@@ -133,9 +174,22 @@ export function createTechnicianWarrantyController(deps: TechnicianWarrantyDepen
       } catch { if (same(o, id)) publish({ phase: 'unknown', message: FINANCIAL_UNKNOWN }); }
       finally { busy = false; publish({}); }
     },
+    async depart() {
+      const o = deps.getOwner(), id = state.selectedClaimId, c = o && id ? currentClaim(o, id) : null;
+      if (!o || !id || !c || !allowed(c, 'en-route') || busy) return;
+      busy = true; publish({ phase: 'submitting', message: null });
+      try {
+        if (deps.transport.depart) await deps.transport.depart(id);
+        else await deps.transport.command(id, 'en-route', {}, refs(c), { proofRequired: !!c.visit?.proof?.proofRequired });
+        if (same(o, id)) { await readClaim(o, id, true); if (same(o, id)) publish({ phase: 'idle', message: null }); }
+      } catch (e) {
+        const msg = (e as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message;
+        if (same(o, id)) publish({ phase: 'idle', message: typeof msg === 'string' && msg.trim() ? msg : 'Chưa thể bắt đầu di chuyển lúc này. Vui lòng thử lại.' });
+      } finally { busy = false; publish({}); }
+    },
     authorizedEvidenceRefs: () => { const o = deps.getOwner(), id = state.selectedClaimId, c = o && id ? currentClaim(o, id) : null; return c ? refs(c) : []; },
     availableCommands(): WarrantyCommand[] { const o = deps.getOwner(), id = state.selectedClaimId, c = o && id ? currentClaim(o, id) : null;
-      return c && o && !deps.journal.blocked(o.userId, 'warranty-command', c.id) && !busy ? (['accept', 'decline', 'check-in', 'propose', 'complete'] as const).filter(op => allowed(c, op)) : []; },
+      return c && o && !deps.journal.blocked(o.userId, 'warranty-command', c.id) && !busy ? (['accept', 'decline', 'en-route', 'check-in', 'propose', 'complete'] as const).filter(op => allowed(c, op)) : []; },
   };
 }
 export type TechnicianWarrantyController = ReturnType<typeof createTechnicianWarrantyController>;
