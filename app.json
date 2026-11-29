@@ -68,11 +68,12 @@
           "mode": "production",
           "smallIconAccentColor": "#2563EB",
           "smallIcons": [
-            "./assets/android-icon-monochrome.png"
+            "./assets/notification-icon.png"
           ]
         }
       ],
-      "./plugins/with-notification-channels.js"
+      "./plugins/with-notification-channels.js",
+      "./plugins/with-call-notifications.js"
     ]
   }
 }
