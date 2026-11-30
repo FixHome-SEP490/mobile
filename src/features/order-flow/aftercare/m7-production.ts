@@ -52,5 +52,5 @@ export function createProductionBookingAftercare(runtime: IndependentAftercareRu
 }
 export function createProductionTechnicianWarranty(runtime: IndependentAftercareRuntime, journal = entryAttemptJournal) {
   return createTechnicianWarrantyController({ journal, getOwner: () => authenticatedAftercareOwner(runtime, 'technician'), isActive: runtime.isActive, newIntentId: newEntryIntentId,
-    transport: { listMine: technicianWarrantyApi.listMine, findMine: (id, isCurrent) => technicianWarrantyApi.findMine(id, { isCurrent }), command: technicianWarrantyApi.command } });
+    transport: { listMine: technicianWarrantyApi.listMine, findMine: (id, isCurrent) => technicianWarrantyApi.findMine(id, { isCurrent }), command: technicianWarrantyApi.command, depart: technicianWarrantyApi.depart } });
 }

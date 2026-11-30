@@ -1,4 +1,5 @@
 // src/navigation/AppNavigator.tsx
+import CustomerWarrantyClaimDetailScreen from '../screens/customer/CustomerWarrantyClaimDetailScreen';
 import React, { useEffect } from 'react';
 import { Linking } from 'react-native';
 import { NavigationContainer, useRoute } from '@react-navigation/native';
@@ -48,12 +49,18 @@ import CustomerOnboardingScreen from '../screens/onboarding/CustomerOnboardingSc
 import CustomerGuestHomeScreen from '../screens/guest/CustomerGuestHomeScreen';
 import { appEntryRoute } from './app-entry';
 import { flushAuthHandoff, rootNavigationRef } from './root-navigation';
+import { flushPendingOpen } from '../services/push.service';
 import { handleWalletUrl, settleWalletQueue, type WalletReturnNav } from './customer-wallet-return';
+import { parseCallUrl } from '../services/call-intent';
+import { handleCallIntent } from '../store/call.store';
 import OrderFlowEntry from '../features/order-flow/navigation/OrderFlowEntry';
 import { CustomerOrderDetailEntry, TechnicianOrderDetailEntry } from '../features/order-flow/navigation/OrderDetailEntry';
 import M7AftercareDevPreviewScreen from '../features/order-flow/aftercare/M7AftercareDevPreviewScreen';
 import BookingAftercareScreen from '../features/order-flow/customer/BookingAftercareScreen';
 import { TechnicianWarrantyInboxScreen, TechnicianWarrantyTaskScreen } from '../features/order-flow/technician/TechnicianWarrantyScreens';
+
+// A tapped push that launched the app opens its screen once the navigator is up.
+const onNavigationReady = () => { flushAuthHandoff(); flushPendingOpen(); };
 
 function TechnicianWarrantyDevPreviewScreen() {
   const route = useRoute<any>();
@@ -77,6 +84,24 @@ function readWalletNav(): WalletReturnNav {
  * ever produced. Query flags are ignored; the screen spends the held URL
  * through the frozen GET-only hook. Google/Technician handling untouched.
  */
+/**
+ * "Nghe" / "Từ chối" / a tap on the phone's ringing call notification (PO 29/11/2026) opens the app
+ * on fixhome://call?...; the call store applies it once that call rings in the app.
+ */
+function CallNotificationGate() {
+  useEffect(() => {
+    let live = true;
+    const onUrl = (url: string | null | undefined) => {
+      const intent = live ? parseCallUrl(url) : null;
+      if (intent) handleCallIntent(intent);
+    };
+    void Linking.getInitialURL().then(onUrl);
+    const subscription = Linking.addEventListener('url', event => onUrl(event.url));
+    return () => { live = false; subscription.remove(); };
+  }, []);
+  return null;
+}
+
 function CustomerWalletReturnGate() {
   const { isAuthenticated, user } = useAuthStore();
   const role = user?.role ?? null;
@@ -99,9 +124,17 @@ function CustomerWalletReturnGate() {
 export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: boolean }) {
   const { isAuthenticated, user, sessionGeneration } = useAuthStore();
 
+  // A push tapped on a cold start waits for the signed-in screens; open it once they are mounted.
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    const timer = setTimeout(flushPendingOpen, 0);
+    return () => clearTimeout(timer);
+  }, [isAuthenticated, user?.id]);
+
   return (
-    <NavigationContainer ref={rootNavigationRef} onReady={flushAuthHandoff} onStateChange={flushAuthHandoff}>
+    <NavigationContainer ref={rootNavigationRef} onReady={onNavigationReady} onStateChange={onNavigationReady}>
       <CustomerWalletReturnGate />
+      <CallNotificationGate />
       <Stack.Navigator key={isAuthenticated ? `${user?.role}:${user?.id}` : 'guest'} initialRouteName={appEntryRoute(isAuthenticated, user?.role ?? null, firstRunSeen, sessionGeneration)} screenOptions={{ headerShown: false }}>
         {isAuthenticated && user?.role === UserRole.TECHNICIAN ? (
           <>
@@ -121,6 +154,7 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
             <Stack.Screen name="CustomerOrderDetail" component={CustomerOrderDetailEntry} />
             <Stack.Screen name="CustomerRepairHistory" component={CustomerRepairHistoryScreen} />
             <Stack.Screen name="CustomerWarranties" component={CustomerWarrantiesScreen} />
+            <Stack.Screen name="CustomerWarrantyClaimDetail" component={CustomerWarrantyClaimDetailScreen} />
             <Stack.Screen name="CustomerSecurity" component={CustomerSecurityScreen} />
             <Stack.Screen name="TechnicianOrderDetail" component={TechnicianOrderDetailEntry} />
             {__DEV__ && <Stack.Screen name="OrderFlowDevPreview" component={OrderFlowEntry} />}
@@ -173,6 +207,7 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
             <Stack.Screen name="CustomerOrderDetail" component={CustomerOrderDetailEntry} />
             <Stack.Screen name="CustomerRepairHistory" component={CustomerRepairHistoryScreen} />
             <Stack.Screen name="CustomerWarranties" component={CustomerWarrantiesScreen} />
+            <Stack.Screen name="CustomerWarrantyClaimDetail" component={CustomerWarrantyClaimDetailScreen} />
             <Stack.Screen name="CustomerSecurity" component={CustomerSecurityScreen} />
             <Stack.Screen name="CustomerWallet" component={CustomerWalletScreen} />
             <Stack.Screen name="CustomerVouchers" component={CustomerVouchersScreen} />

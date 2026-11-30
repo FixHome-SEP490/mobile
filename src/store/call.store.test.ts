@@ -1,5 +1,6 @@
 // Voice calls on the phone (PO 18/10/2026): the same life as the web's, plus the speaker switch.
-import { useCallStore, callStatusLabel, END_SCREEN_REDIAL_MS, CONNECT_TIMEOUT_MS } from './call.store';
+import { useCallStore, callStatusLabel, END_SCREEN_REDIAL_MS, CONNECT_TIMEOUT_MS, handleCallIntent } from './call.store';
+import { clearPendingCallIntent } from '../services/call-intent';
 import { CallMediaError } from '../services/webrtc-call.service';
 
 const mockSocket = {
@@ -46,6 +47,24 @@ jest.mock('../services/webrtc-call.service', () => {
   }
   return { CallMediaError, get webRtcCallService() { return mockMedia; } };
 });
+// On globalThis: the store adds its AppState listener while it is imported, before this file's consts exist.
+type AppStateDouble = { currentState: string; listeners: ((next: string) => void)[]; exitApp: jest.Mock };
+const appStateDouble = (): AppStateDouble => {
+  const g = globalThis as unknown as { __fhAppState?: AppStateDouble };
+  g.__fhAppState ??= { currentState: 'active', listeners: [], exitApp: jest.fn() };
+  return g.__fhAppState;
+};
+jest.mock('react-native', () => ({
+  AppState: {
+    get currentState() { return appStateDouble().currentState; },
+    addEventListener: (_: string, listener: (next: string) => void) => { appStateDouble().listeners.push(listener); return { remove: () => undefined }; },
+  },
+  BackHandler: { exitApp: () => appStateDouble().exitApp() },
+}));
+const mockAppState = appStateDouble();
+const mockExitApp = mockAppState.exitApp;
+const mockClearPushGroup = jest.fn();
+jest.mock('../services/push-state', () => ({ clearPushGroup: (group: string) => mockClearPushGroup(group) }));
 jest.mock('../api/messaging.api', () => ({
   messagingApi: { getConversation: jest.fn(async () => ({ counterpart: { fullName: 'Thợ Hai', role: 'technician' } })) },
 }));
@@ -57,6 +76,8 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();
   mockSocket.handlers = [];
+  mockAppState.currentState = 'active';
+  clearPendingCallIntent();
   store().reset();
   store().initCallSignalling()();
   store().initCallSignalling();
@@ -164,6 +185,21 @@ describe('receiving a call', () => {
     expect(store()).toMatchObject({ status: 'ended', endInfo: { title: 'Cuộc gọi đã kết thúc', canRedial: false } });
   });
 
+  it('takes the call\'s phone push off the shade once it stops ringing, not before', async () => {
+    await emit('onCallIncoming', { callId: 'call-5', conversationId: 'conv-5', fromUserId: 'u2' });
+    expect(mockClearPushGroup).not.toHaveBeenCalled();
+    await emit('onCallEnded', { callId: 'call-5', conversationId: 'conv-5', reason: 'cancelled' });
+    expect(mockClearPushGroup).toHaveBeenCalledWith('call-call-5');
+    expect(mockClearPushGroup).toHaveBeenCalledTimes(1);
+
+    mockClearPushGroup.mockClear();
+    store().reset();
+    await emit('onCallIncoming', { callId: 'call-6', conversationId: 'conv-6', fromUserId: 'u2' });
+    mockSocket.callAccept.mockResolvedValue({ ok: true });
+    await store().acceptCall();
+    expect(mockClearPushGroup).toHaveBeenCalledWith('call-call-6');
+  });
+
   it('ignores events of another call and a second call while busy', async () => {
     await emit('onCallIncoming', { callId: 'call-1', conversationId: 'conv-1', fromUserId: 'u2' });
     await emit('onCallIncoming', { callId: 'call-2', conversationId: 'conv-2', fromUserId: 'u3' });
@@ -189,5 +225,56 @@ describe('receiving a call', () => {
     await emit('onCallIncoming', { callId: 'call-1', conversationId: 'conv-1', fromUserId: 'u2' });
     await emit('onStatusChange', false);
     expect(store()).toMatchObject({ status: 'ended', endInfo: { title: 'Mất kết nối máy chủ' } });
+  });
+});
+
+describe('ringing on the phone while the app is closed or in the background (PO 29/11/2026)', () => {
+  const incoming = (callId = 'call-7') => emit('onCallIncoming', { callId, conversationId: 'conv-7', fromUserId: 'u2' });
+
+  it('does not ring in the app while in the background (the call notification rings), and rings once back in front', async () => {
+    mockAppState.currentState = 'background';
+    await incoming();
+    expect(store().status).toBe('incoming');
+    expect(mockAudio.startRingtone).not.toHaveBeenCalled();
+    mockAppState.currentState = 'active';
+    for (const listener of mockAppState.listeners) listener('active');
+    for (const listener of mockAppState.listeners) listener('active');
+    expect(mockAudio.startRingtone).toHaveBeenCalledTimes(1);
+  });
+
+  it('"Nghe" pressed before the app was ready answers that call as soon as it rings in the app', async () => {
+    handleCallIntent({ action: 'answer', callId: 'call-7', conversationId: 'conv-7' });
+    mockSocket.callAccept.mockResolvedValue({ ok: true });
+    await incoming();
+    await Promise.resolve();
+    expect(mockSocket.callAccept).toHaveBeenCalledWith('call-7');
+    expect(mockAudio.startRingtone).not.toHaveBeenCalled();
+  });
+
+  it('"Từ chối" declines that call and steps the app back', async () => {
+    handleCallIntent({ action: 'decline', callId: 'call-7', conversationId: 'conv-7' });
+    await incoming();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mockSocket.callReject).toHaveBeenCalledWith('call-7');
+    expect(store().status).toBe('idle');
+    expect(mockExitApp).toHaveBeenCalled();
+  });
+
+  it('applies a button at once when that call already rings in the app, and never to another call', async () => {
+    await incoming('call-8');
+    handleCallIntent({ action: 'answer', callId: 'other', conversationId: 'conv-7' });
+    expect(mockSocket.callAccept).not.toHaveBeenCalled();
+    mockSocket.callAccept.mockResolvedValue({ ok: true });
+    handleCallIntent({ action: 'answer', callId: 'call-8', conversationId: 'conv-7' });
+    await Promise.resolve();
+    expect(mockSocket.callAccept).toHaveBeenCalledWith('call-8');
+  });
+
+  it('a plain tap only opens the app: the call keeps ringing there', async () => {
+    handleCallIntent({ action: 'show', callId: 'call-7', conversationId: 'conv-7' });
+    await incoming();
+    expect(store().status).toBe('incoming');
+    expect(mockAudio.startRingtone).toHaveBeenCalledTimes(1);
   });
 });

@@ -7,10 +7,10 @@ import {
 
 jest.mock('./client', () => ({
   __esModule: true,
-  default: { get: jest.fn(), post: jest.fn() },
+  default: { get: jest.fn(), post: jest.fn(), patch: jest.fn(), delete: jest.fn() },
 }));
 
-const api = apiClient as unknown as { get: jest.Mock; post: jest.Mock };
+const api = apiClient as unknown as { get: jest.Mock; post: jest.Mock; patch: jest.Mock; delete: jest.Mock };
 
 const CLAIM_ID = '33333333-3333-4333-8333-333333333333';
 
@@ -334,5 +334,58 @@ describe('rescheduleVisit', () => {
     expect(api.post).toHaveBeenCalledWith(`/warranty-claims/${CLAIM_ID}/reschedule`, { scheduledAt: '2099-01-01T02:00:00.000Z' });
     await expect(technicianWarrantyApi.rescheduleVisit(CLAIM_ID, 'tomorrow')).rejects.toThrow();
     await expect(technicianWarrantyApi.rescheduleVisit('x', '2099-01-01T02:00:00.000Z')).rejects.toThrow();
+  });
+});
+
+describe('warranty proof endpoints', () => {
+  const EVIDENCE_ID = '44444444-4444-4444-8444-444444444444';
+
+  it('calls depart, updateLocation, faceChallenge, uploadFace, uploadEvidence, listEvidence, and deleteEvidence', async () => {
+    api.post.mockResolvedValueOnce({ data: { data: { enRouteAt: '2026-11-28T08:00:00.000Z' } } });
+    const dep = await technicianWarrantyApi.depart(CLAIM_ID);
+    expect(dep.enRouteAt).toBe('2026-11-28T08:00:00.000Z');
+    expect(api.post).toHaveBeenCalledWith(`/warranty-claims/${CLAIM_ID}/en-route`, {});
+
+    api.patch.mockResolvedValueOnce({ data: { data: { updatedAt: '2026-11-28T08:00:15.000Z' } } });
+    await technicianWarrantyApi.updateLocation(CLAIM_ID, { lat: 10.77, lng: 106.7, accuracyMeters: 12 });
+    expect(api.patch).toHaveBeenCalledWith(`/warranty-claims/${CLAIM_ID}/location`, { lat: 10.77, lng: 106.7, accuracyMeters: 12 });
+
+    api.get.mockResolvedValueOnce({ data: { data: { challenge: 'turn_left', token: 'tok-1' } } });
+    await expect(technicianWarrantyApi.getFaceChallenge(CLAIM_ID)).resolves.toEqual({ challenge: 'turn_left', token: 'tok-1' });
+    api.get.mockRejectedValueOnce(new Error('Network fail'));
+    await expect(technicianWarrantyApi.getFaceChallenge(CLAIM_ID)).resolves.toEqual({ challenge: null });
+
+    api.post.mockResolvedValueOnce({ data: { data: { evidence: { id: EVIDENCE_ID }, reviewStatus: 'pending' } } });
+    const faceRes = await technicianWarrantyApi.uploadFace(CLAIM_ID, {
+      uri: 'file:///face.jpg',
+      name: 'face.jpg',
+      type: 'image/jpeg',
+      liveness: { token: 'tok-1', image: { uri: 'file:///chal.jpg', name: 'chal.jpg', type: 'image/jpeg' } },
+    });
+    expect(faceRes.reviewStatus).toBe('pending');
+    expect(api.post).toHaveBeenLastCalledWith(
+      `/warranty-claims/${CLAIM_ID}/checkin-face`,
+      expect.any(FormData),
+      expect.objectContaining({ headers: { 'Content-Type': 'multipart/form-data' } }),
+    );
+
+    api.post.mockResolvedValueOnce({ data: { data: { id: EVIDENCE_ID, type: 'before' } } });
+    await technicianWarrantyApi.uploadEvidence(CLAIM_ID, 'before', { uri: 'file:///b.jpg', name: 'b.jpg', type: 'image/jpeg' });
+    expect(api.post).toHaveBeenLastCalledWith(
+      `/warranty-claims/${CLAIM_ID}/evidence`,
+      expect.any(FormData),
+      expect.objectContaining({ headers: { 'Content-Type': 'multipart/form-data' } }),
+    );
+
+    api.get.mockResolvedValueOnce({
+      data: { data: [{ id: EVIDENCE_ID, type: 'before', url: 'https://signed/b.jpg', capturedAt: '2026-11-28T08:05:00.000Z', note: null }] },
+    });
+    const list = await technicianWarrantyApi.listEvidence(CLAIM_ID);
+    expect(list).toHaveLength(1);
+    expect(list[0].url).toBe('https://signed/b.jpg');
+
+    api.delete.mockResolvedValueOnce({ data: { data: { success: true } } });
+    await technicianWarrantyApi.deleteEvidence(CLAIM_ID, EVIDENCE_ID);
+    expect(api.delete).toHaveBeenCalledWith(`/warranty-claims/${CLAIM_ID}/evidence/${EVIDENCE_ID}`);
   });
 });

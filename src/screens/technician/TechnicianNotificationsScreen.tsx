@@ -3,6 +3,8 @@ import { openOrResume } from '../../features/order-flow/navigation/resume-order'
 import {
   View,
   Text,
+  TextInput,
+  Pressable,
   StyleSheet,
   SectionList,
   TouchableOpacity,
@@ -11,7 +13,24 @@ import {
   StatusBar,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AlertTriangle, Bell, BellOff, Briefcase, CheckCheck, CheckCircle2, ClipboardList, Package, Tag, Truck, Users, Wallet, XCircle } from 'lucide-react-native';
+import {
+  AlertTriangle,
+  Bell,
+  Briefcase,
+  CheckCheck,
+  CheckCircle2,
+  ClipboardList,
+  Package,
+  Search,
+  ShieldCheck,
+  Tag,
+  Truck,
+  Users,
+  Wallet,
+  WifiOff,
+  X,
+  XCircle,
+} from 'lucide-react-native';
 import { notificationKind, type NotificationIconKey } from '../../utils/notification-kind';
 import { useNavigation } from '@react-navigation/native';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
@@ -19,9 +38,11 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../types';
 import { useAppTheme, type ToneName } from '../../constants/theme';
 import { notificationsApi, type NotificationItem } from '../../api/notifications.api';
+import { usePendingPushNotice } from '../../hooks/usePendingPushNotice';
 import { partRequestsApi } from '../../api/part-requests.api';
 import { useBadgeStore } from '../../store/badge.store';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
+import PillText from '../../components/PillText';
 import {
   formatNotificationTime,
   groupNotificationsByDay,
@@ -72,7 +93,7 @@ const ONBOARDING_TARGET: Record<string, 'TechnicianOfficeVisit' | 'TechnicianOnb
 };
 const DEFAULT_VIEW = { tone: 'info' as ToneName, Icon: Bell };
 const KIND_ICON: Record<NotificationIconKey, typeof Bell> = {
-  check: CheckCircle2, close: XCircle, truck: Truck, cash: Wallet, package: Package, people: Users, clipboard: ClipboardList,
+  check: CheckCircle2, close: XCircle, truck: Truck, cash: Wallet, package: Package, people: Users, clipboard: ClipboardList, shield: ShieldCheck,
 };
 function typeView(type?: string | null): { tone: ToneName; Icon: typeof Bell } {
   const exact = TYPE_VIEW[type ?? ''];
@@ -104,6 +125,8 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
   const [loadError, setLoadError] = useState<string | null>(null);
   // Day grouping is evaluated at fetch time (render must stay pure).
   const [loadedAt, setLoadedAt] = useState(0);
+  const [filterTab, setFilterTab] = useState<'ALL' | 'UNREAD'>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
   const pageRef = useRef(1);
   const pendingReadIdsRef = useRef(new Set<string>());
   const mutationEpochRef = useRef(0);
@@ -261,6 +284,10 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
       navigation.navigate(onboardingTarget);
       return;
     }
+    if (item.referenceType === 'WARRANTY_CLAIM' && item.referenceId) {
+      navigation.navigate('TechnicianWarrantyTask', { claimId: item.referenceId });
+      return;
+    }
     // A warranty notice opens the warranty part of the Jobs tab, where the claims are managed, not the original order.
     if (String(item.type ?? '').startsWith('WARRANTY_')) {
       navigation.navigate('TechnicianMain', { screen: 'Jobs', params: { mode: 'warranty' } });
@@ -277,7 +304,21 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
     );
   };
 
-  const sections = useMemo(() => groupNotificationsByDay(notifications, loadedAt), [notifications, loadedAt]);
+  // A tapped phone push opens its notice exactly as a tap in this list would.
+  usePendingPushNotice(onNotificationPress);
+
+  const filteredNotifications = useMemo(() => {
+    const q = searchQuery.trim().toLocaleLowerCase('vi');
+    return notifications.filter((item) => {
+      if (filterTab === 'UNREAD' && item.isRead !== false) return false;
+      if (!q) return true;
+      const title = (item.title || '').toLocaleLowerCase('vi');
+      const body = (item.body || item.message || '').toLocaleLowerCase('vi');
+      return title.includes(q) || body.includes(q);
+    });
+  }, [notifications, filterTab, searchQuery]);
+
+  const sections = useMemo(() => groupNotificationsByDay(filteredNotifications, loadedAt), [filteredNotifications, loadedAt]);
 
   const renderItem = ({ item }: { item: NotificationItem }) => {
     const isUnread = item.isRead === false;
@@ -288,7 +329,7 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
     return (
       <TouchableOpacity
         style={[styles.row, isUnread && styles.rowUnread]}
-        activeOpacity={0.7}
+        activeOpacity={0.75}
         onPress={() => onNotificationPress(item)}
         accessibilityRole="button"
         accessibilityLabel={`${isUnread ? 'Chưa đọc. ' : ''}${title}. ${body}`}
@@ -299,16 +340,20 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
         </View>
         <View style={styles.rowContent}>
           <View style={styles.rowTop}>
-            <Text style={[styles.title, isUnread && styles.titleUnread]} numberOfLines={1}>
+            <Text style={[styles.title, isUnread && styles.titleUnread]} numberOfLines={2} ellipsizeMode="tail">
               {title}
             </Text>
-            {!!item.createdAt && (
-              <Text style={styles.timeText}>{formatNotificationTime(item.createdAt, loadedAt)}</Text>
-            )}
+            <View style={styles.timeMeta}>
+              {!!item.createdAt && (
+                <Text style={[styles.timeText, isUnread && styles.timeTextUnread]}>
+                  {formatNotificationTime(item.createdAt, loadedAt)}
+                </Text>
+              )}
+              {isUnread ? <View style={styles.unreadDot} /> : null}
+            </View>
           </View>
-          <Text style={styles.desc} numberOfLines={2}>{body}</Text>
+          <Text style={[styles.desc, isUnread && styles.descUnread]} numberOfLines={3}>{body}</Text>
         </View>
-        {isUnread && <View style={styles.unreadDot} />}
       </TouchableOpacity>
     );
   };
@@ -317,19 +362,43 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
     if (loading) return null;
     if (loadError) {
       return (
-        <View style={styles.empty}>
-          <AlertTriangle size={48} color={colors.error} strokeWidth={1.5} />
+        <View style={styles.empty} accessibilityRole="alert">
+          <View style={[styles.emptyIconCircle, { backgroundColor: colors.tone.danger.bg }]}>
+            <WifiOff size={28} color={colors.tone.danger.fg} strokeWidth={1.75} />
+          </View>
           <Text style={styles.emptyTitle}>Không thể tải thông báo</Text>
           <Text style={styles.emptyDesc}>{loadError}</Text>
-          <TouchableOpacity onPress={onRefresh} style={styles.textBtn} accessibilityRole="button">
-            <Text style={styles.textBtnLabel}>Thử lại</Text>
+          <TouchableOpacity onPress={onRefresh} style={styles.retryBtn} accessibilityRole="button">
+            <Text style={styles.retryText}>Thử lại</Text>
           </TouchableOpacity>
+        </View>
+      );
+    }
+    if (notifications.length > 0 && filteredNotifications.length === 0) {
+      return (
+        <View style={styles.empty}>
+          <View style={[styles.emptyIconCircle, { backgroundColor: colors.primarySoft }]}>
+            <Bell size={28} color={colors.primaryStrong} strokeWidth={1.75} />
+          </View>
+          <Text style={styles.emptyTitle}>Không có thông báo phù hợp</Text>
+          <Text style={styles.emptyDesc}>
+            Hãy thử đổi từ khóa tìm kiếm hoặc chuyển về tất cả thông báo.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => { setFilterTab('ALL'); setSearchQuery(''); }}
+            style={styles.retryBtn}
+          >
+            <Text style={styles.retryText}>Xóa bộ lọc</Text>
+          </Pressable>
         </View>
       );
     }
     return (
       <View style={styles.empty}>
-        <BellOff size={56} color={colors.muted} strokeWidth={1.5} />
+        <View style={[styles.emptyIconCircle, { backgroundColor: colors.primarySoft }]}>
+          <Bell size={28} color={colors.primaryStrong} strokeWidth={1.75} />
+        </View>
         <Text style={styles.emptyTitle}>Chưa có thông báo nào</Text>
         <Text style={styles.emptyDesc}>
           Khi có lời mời nhận việc hoặc cập nhật đơn, thông báo sẽ hiển thị tại đây.
@@ -349,7 +418,6 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
         {!isTab && <BackButton onPress={onBackPress} />}
         <View style={styles.headerText}>
           <Text style={isTab ? styles.pageTitle : styles.headerTitle} accessibilityRole="header">Thông báo</Text>
-          {!loading && totalUnread > 0 && <Text style={styles.headerSubtitle}>{totalUnread} chưa đọc</Text>}
         </View>
         {totalUnread > 0 && (
           <TouchableOpacity
@@ -361,11 +429,61 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
             accessibilityLabel="Đánh dấu đã đọc tất cả"
             accessibilityState={{ disabled: loading || markingAll, busy: markingAll }}
           >
-            <CheckCheck size={18} color={colors.primaryStrong} strokeWidth={1.75} />
+            <CheckCheck size={16} color={colors.primaryStrong} strokeWidth={1.75} />
             <Text style={styles.markAllText}>Đã đọc tất cả</Text>
           </TouchableOpacity>
         )}
       </View>
+
+      {notifications.length > 0 && !loading ? (
+        <View style={styles.controlsWrap}>
+          <View style={styles.searchBar}>
+            <Search size={16} strokeWidth={1.75} color={colors.textSecondary} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Tìm theo nội dung thông báo..."
+              placeholderTextColor={colors.muted}
+              style={styles.searchInput}
+              accessibilityLabel="Tìm thông báo"
+            />
+            {!!searchQuery && (
+              <Pressable
+                onPress={() => setSearchQuery('')}
+                style={styles.clearSearchBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Xóa tìm kiếm"
+              >
+                <X size={16} strokeWidth={1.75} color={colors.muted} />
+              </Pressable>
+            )}
+          </View>
+          <View style={styles.filterRow} accessibilityRole="tablist">
+            {([
+              { key: 'ALL' as const, label: 'Tất cả' },
+              { key: 'UNREAD' as const, label: 'Chưa đọc' },
+            ]).map((tab) => {
+              const selected = filterTab === tab.key;
+              return (
+                <Pressable
+                  key={tab.key}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected }}
+                  onPress={() => setFilterTab(tab.key)}
+                  style={[
+                    styles.filterPill,
+                    selected && { backgroundColor: colors.primaryStrong, borderColor: colors.primaryStrong },
+                  ]}
+                >
+                  <PillText style={[styles.filterPillText, selected && styles.filterPillTextActive]}>
+                    {tab.label}
+                  </PillText>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
 
       {loadError && notifications.length > 0 && (
         <View style={[styles.errorBanner, { backgroundColor: colors.tone.warning.bg }]} accessibilityRole="alert">
@@ -414,30 +532,83 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
-    minHeight: 69, // = Home header
+    gap: 12,
+    minHeight: 69,
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 14,
     backgroundColor: colors.surface,
     borderBottomWidth: 1,
-    borderBottomColor: colors.divider,
+    borderBottomColor: colors.border,
   },
-  backButton: { width: 44, height: 44, minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  headerText: { flex: 1, gap: 2 },
+  headerText: { flex: 1, minWidth: 0, gap: 2 },
   headerTitle: { fontSize: 18, lineHeight: 24, fontWeight: '700', color: colors.text },
-  pageTitle: { fontSize: 20, lineHeight: 24, fontWeight: '700', color: colors.text },
-  headerSubtitle: { fontSize: 12, lineHeight: 16, color: colors.textSecondary },
+  pageTitle: { fontSize: 22, lineHeight: 28, fontWeight: '700', color: colors.text },
   markAllBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
     gap: 6,
     minHeight: 44,
     paddingHorizontal: 12,
-    borderRadius: 16,
+    borderRadius: 12,
     backgroundColor: colors.primarySoft,
   },
-  markAllText: { fontSize: 12, lineHeight: 20, fontWeight: '600', color: colors.primaryStrong },
+  markAllText: { fontSize: 13, lineHeight: 18, fontWeight: '700', includeFontPadding: false, color: colors.primaryStrong },
   disabled: { opacity: 0.6 },
+  controlsWrap: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 4,
+    gap: 10,
+  },
+  searchBar: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    color: colors.text,
+    paddingVertical: 0,
+  },
+  clearSearchBtn: {
+    minWidth: 40,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: -6,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  filterPill: {
+    minHeight: 36,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterPillText: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  filterPillTextActive: {
+    color: '#FFFFFF',
+  },
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -445,17 +616,17 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
     marginHorizontal: 16,
     marginTop: 12,
     paddingLeft: 12,
-    borderRadius: 14,
+    borderRadius: 12,
   },
-  errorBannerText: { flex: 1, fontSize: 14, lineHeight: 20 },
+  errorBannerText: { flex: 1, fontSize: 13, lineHeight: 19 },
   skeletonWrap: { flex: 1, padding: 16 },
   loadingText: { fontSize: 14, lineHeight: 20, color: colors.textSecondary, marginBottom: 8 },
   sectionTitle: {
     fontSize: 12,
     lineHeight: 16,
-    fontWeight: '600',
+    fontWeight: '700',
     color: colors.textSecondary,
-    paddingHorizontal: 16,
+    paddingHorizontal: 18,
     paddingTop: 16,
     paddingBottom: 8,
     backgroundColor: colors.background,
@@ -463,30 +634,34 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    minHeight: 80,
+    minHeight: 76,
     marginHorizontal: 16,
-    marginBottom: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    marginBottom: 10,
+    padding: 14,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
   rowUnread: { backgroundColor: colors.primarySoft, borderColor: colors.primaryTint },
-  iconTile: { width: 44, height: 44, borderRadius: 12, justifyContent: 'center', alignItems: 'center' },
-  rowContent: { flex: 1, gap: 2, minWidth: 0 },
+  iconTile: { width: 44, height: 44, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginRight: 12 },
+  rowContent: { flex: 1, gap: 4, minWidth: 0 },
   rowTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 },
-  title: { flex: 1, flexShrink: 1, fontSize: 15, lineHeight: 22, fontWeight: '600', color: colors.text },
+  title: { flex: 1, flexShrink: 1, fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.text },
   titleUnread: { fontWeight: '700' },
-  desc: { fontSize: 14, lineHeight: 20, color: colors.textSecondary },
-  timeText: { flexShrink: 0, fontSize: 12, lineHeight: 16, fontWeight: '500', color: colors.textSecondary },
+  timeMeta: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 2, flexShrink: 0 },
+  timeText: { fontSize: 12, lineHeight: 16, fontWeight: '500', color: colors.muted },
+  timeTextUnread: { fontWeight: '600', color: colors.primaryStrong },
+  desc: { fontSize: 13, lineHeight: 19, color: colors.textSecondary },
+  descUnread: { color: colors.text },
   unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primaryStrong },
   emptyFlex: { flexGrow: 1 },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 8 },
-  emptyTitle: { fontSize: 18, lineHeight: 26, fontWeight: '700', color: colors.text, marginTop: 8 },
-  emptyDesc: { fontSize: 14, lineHeight: 20, color: colors.textSecondary, textAlign: 'center' },
+  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 48 },
+  emptyIconCircle: { width: 64, height: 64, borderRadius: 20, justifyContent: 'center', alignItems: 'center', marginBottom: 14 },
+  emptyTitle: { fontSize: 17, lineHeight: 24, fontWeight: '700', color: colors.text, marginBottom: 6, textAlign: 'center' },
+  emptyDesc: { fontSize: 13, lineHeight: 19, color: colors.textSecondary, textAlign: 'center' },
+  retryBtn: { minHeight: 44, minWidth: 112, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16, borderRadius: 12, backgroundColor: colors.primarySoft, marginTop: 14 },
+  retryText: { fontSize: 13, fontWeight: '700', color: colors.primaryStrong },
   textBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 },
   textBtnLabel: { fontSize: 14, lineHeight: 20, fontWeight: '700', color: colors.primaryStrong },
   footerSpinner: { paddingVertical: 16 },

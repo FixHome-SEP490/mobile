@@ -3,6 +3,20 @@ import { act, create } from 'react-test-renderer';
 import { Text, TextInput, TouchableOpacity } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { CustomerReviewScreen, CustomerWarrantyClaimScreen, CustomerWarrantyScreen, WarrantyClaimCreateScreen } from './CustomerAftercareScreens';
+import { ordersApi } from '../../../api/orders.api';
+
+jest.mock('../../../api/orders.api', () => ({
+  ordersApi: {
+    getWarrantyClaimTracking: jest.fn().mockResolvedValue({ technicianLocation: null, destination: null }),
+  },
+}));
+jest.mock('../../../screens/guest/PublicOrderTrackingMap', () => {
+  return function MockPublicOrderTrackingMap(props: Record<string, unknown>) {
+    const ReactActual = jest.requireActual('react');
+    const { View } = jest.requireActual('react-native');
+    return ReactActual.createElement(View, { testID: 'mock-warranty-tracking-map', ...props });
+  };
+});
 
 const mockController = { canSubmitReview: jest.fn(() => true), canClaim: jest.fn(() => false), canRespond: jest.fn(() => false),
   prepareReview: jest.fn(), prepareClaim: jest.fn(), prepareResponse: jest.fn(), submitConfirmation: jest.fn(), cancelConfirmation: jest.fn(), loadReview: jest.fn(), loadWarranty: jest.fn(), verify: jest.fn() };
@@ -173,5 +187,51 @@ it('shows no result block while the claim has none', async () => {
   let renderer!: ReturnType<typeof create>;
   await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><CustomerWarrantyClaimScreen /></SafeAreaProvider>); });
   expect(JSON.stringify(renderer.toJSON())).not.toContain('Kết quả kiểm tra');
+  await act(async () => renderer.unmount());
+});
+
+it('polls live warranty tracking map while en-route and renders safe proof timeline/photos without exposing raw coords', async () => {
+  (ordersApi.getWarrantyClaimTracking as jest.Mock).mockResolvedValue({
+    technicianLocation: { lat: 10.771234, lng: 106.705678, updatedAt: '2026-11-28T08:01:00.000Z' },
+    destination: { lat: 10.78, lng: 106.71 },
+  });
+  mockRoute.params = { claimId: 'claim-track' };
+  mockState.claims = {
+    status: 'ready',
+    data: [{
+      id: 'claim-track', status: 'accepted', description: 'Kỹ thuật viên đang tới',
+      submittedAt: '2026-11-28T08:00:00.000Z',
+      proof: { enRouteAt: '2026-11-28T08:00:30.000Z', arrivedAt: null, distanceMeters: null, faceVerified: false, beforePhotos: [], afterPhotos: [] },
+    }],
+  };
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><CustomerWarrantyClaimScreen /></SafeAreaProvider>); });
+  expect(ordersApi.getWarrantyClaimTracking).toHaveBeenCalledWith('claim-track');
+  expect(renderer.root.findAllByProps({ testID: 'mock-warranty-tracking-map' }).length).toBeGreaterThan(0);
+  const renderedText = renderer.root.findAllByType(Text).map(t => String(t.props.children)).join('|');
+  expect(renderedText).not.toContain('10.771234');
+  expect(renderedText).not.toContain('106.705678');
+
+  // Once arrived + face + before/after photos exist, stops map and renders timeline & photos safely
+  (ordersApi.getWarrantyClaimTracking as jest.Mock).mockClear();
+  mockState.claims = {
+    status: 'ready',
+    data: [{
+      id: 'claim-track', status: 'in_progress', description: 'Đã tới kiểm tra',
+      submittedAt: '2026-11-28T08:00:00.000Z',
+      proof: {
+        enRouteAt: '2026-11-28T08:00:30.000Z', arrivedAt: '2026-11-28T08:20:00.000Z',
+        distanceMeters: 28, faceVerified: true,
+        beforePhotos: ['https://cdn.test/b.jpg'], afterPhotos: ['https://cdn.test/a.jpg'],
+      },
+    }],
+  };
+  await act(async () => { renderer.update(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><CustomerWarrantyClaimScreen /></SafeAreaProvider>); });
+  expect(ordersApi.getWarrantyClaimTracking).not.toHaveBeenCalled();
+  const afterText = renderer.root.findAllByType(Text).map(t => String(t.props.children)).join('|');
+  expect(afterText).toContain('Đã xác minh khuôn mặt tại điểm hẹn');
+  expect(afterText).toContain('cách điểm hẹn 28 m');
+  expect(afterText).toContain('Ảnh hiện trường trước sửa');
+  expect(afterText).toContain('Ảnh sau khi bảo hành');
   await act(async () => renderer.unmount());
 });

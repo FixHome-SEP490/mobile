@@ -87,6 +87,8 @@ export type RootStackParamList = {
   CustomerOrderDetail: { serviceOrderId: string; screen?: 'CustomerWarranty' };
   CustomerRepairHistory: undefined;
   CustomerWarranties: { orderId?: string } | undefined;
+  /** One warranty claim on its own screen, not inside the order. */
+  CustomerWarrantyClaimDetail: { claimId: string };
   CustomerSecurity: undefined;
   /** Customer-only FixHome wallet (overview + top-up). No Technician equivalent at this route. */
   CustomerWallet: undefined;

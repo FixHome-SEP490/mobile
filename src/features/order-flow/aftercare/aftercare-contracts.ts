@@ -1,5 +1,5 @@
 import type { CreateSupportCasePayload, SupportCaseType } from '../../../api/support-cases.api';
-import type { WarrantyClaimView, WarrantyCoverageItem } from '../../../api/orders.api';
+import type { WarrantyClaimView, WarrantyCoverageItem, WarrantyCustomerProof } from '../../../api/orders.api';
 import { allowedCustomerComplaintTypes } from '../../../screens/customer/customer-support-cases';
 import { validateWarrantyText } from '../../../screens/customer/customer-warranty';
 export const PRIVATE_ATTACHMENT_NOTICE = 'Đính kèm ảnh đang chờ hỗ trợ lưu trữ riêng tư.';
@@ -64,12 +64,15 @@ export function normalizeReview(value: unknown, orderId: string, customerId: str
   if (!uuid4(r.id) || r.serviceOrderId !== orderId || r.customerId !== customerId || !validTimestamp(r.createdAt)) throw Error('Đánh giá chưa xác định.');
   return { id: r.id, serviceOrderId: orderId, customerId, rating: dto.rating, comment: dto.comment ?? null, createdAt: r.createdAt };
 }
-export interface ClaimDto { warrantyCoverageId: string; description: string; evidenceRefs?: string[] }
+export interface ClaimDto { warrantyCoverageId: string; description: string; evidenceRefs?: string[]; preferredDate?: string; preferredSlot?: 'morning' | 'afternoon' | 'evening' }
 export interface ResponseDto { decision: 'agree' | 'dispute'; note?: string }
 export function claimPayload(value: unknown, refs: readonly string[]): ClaimDto {
-  const r = record(value, ['warrantyCoverageId', 'description', 'evidenceRefs']); if (!uuid4(r.warrantyCoverageId)) throw Error('Hạng mục bảo hành chưa hợp lệ.');
+  const r = record(value, ['warrantyCoverageId', 'description', 'evidenceRefs', 'preferredDate', 'preferredSlot']); if (!uuid4(r.warrantyCoverageId)) throw Error('Hạng mục bảo hành chưa hợp lệ.');
+  // The server requires the session the customer picked; the form does not let a claim go out without one.
+  const session = r.preferredDate === undefined && r.preferredSlot === undefined ? null : r;
+  if (session && (typeof session.preferredDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(session.preferredDate) || !['morning', 'afternoon', 'evening'].includes(String(session.preferredSlot)))) throw Error('Buổi hẹn kiểm tra bảo hành chưa hợp lệ.');
   const evidenceRefs = existingRefs(r.evidenceRefs, refs);
-  return { warrantyCoverageId: r.warrantyCoverageId, description: warrantyText(r.description), ...(evidenceRefs ? { evidenceRefs } : {}) };
+  return { warrantyCoverageId: r.warrantyCoverageId, description: warrantyText(r.description), ...(session ? { preferredDate: session.preferredDate as string, preferredSlot: session.preferredSlot as ClaimDto['preferredSlot'] } : {}), ...(evidenceRefs ? { evidenceRefs } : {}) };
 }
 export function responsePayload(value: unknown): ResponseDto {
   const r = record(value, ['decision', 'note']); if (r.decision !== 'agree' && r.decision !== 'dispute') throw Error('Phản hồi chưa hợp lệ.');
@@ -89,6 +92,18 @@ function inspectionOf(value: unknown): WarrantyClaimView['inspection'] {
   return { result: i.result, reasonCode: optText(i.reasonCode), findings: optText(i.findings), evidenceRefs: photoUrls(i.evidenceRefs),
     reServiceNotes: optText(i.reServiceNotes), reServiceEvidenceRefs: photoUrls(i.reServiceEvidenceRefs), completedAt: validTimestamp(i.completedAt) ? i.completedAt : null };
 }
+function customerProofOf(value: unknown): WarrantyCustomerProof | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const p = value as Record<string, unknown>;
+  return {
+    enRouteAt: validTimestamp(p.enRouteAt) ? p.enRouteAt : null,
+    arrivedAt: validTimestamp(p.arrivedAt) ? p.arrivedAt : null,
+    distanceMeters: typeof p.distanceMeters === 'number' && Number.isFinite(p.distanceMeters) ? p.distanceMeters : null,
+    faceVerified: p.faceVerified === true,
+    beforePhotos: photoUrls(p.beforePhotos) ?? [],
+    afterPhotos: photoUrls(p.afterPhotos) ?? [],
+  };
+}
 export function normalizeClaim(value: unknown, orderId?: string): WarrantyClaimView {
   const r = record(value);
   if (!uuid4(r.id) || !uuid4(r.serviceOrderId) || !uuid4(r.warrantyCoverageId) || (orderId && r.serviceOrderId !== orderId)
@@ -107,7 +122,9 @@ export function normalizeClaim(value: unknown, orderId?: string): WarrantyClaimV
     ...(validTimestamp(r.inspectionScheduledAt) ? { inspectionScheduledAt: r.inspectionScheduledAt } : {}),
     ...(r.inspection ? { inspection: inspectionOf(r.inspection) } : {}),
     ...(['fixed', 'unfixed', 'rejected'].includes(r.outcomeCode as never) ? { outcomeCode: r.outcomeCode as 'fixed' | 'unfixed' | 'rejected' } : {}),
-    ...(typeof r.refundAmount === 'number' && Number.isFinite(r.refundAmount) ? { refundAmount: r.refundAmount } : {}) };
+    ...(typeof r.refundAmount === 'number' && Number.isFinite(r.refundAmount) ? { refundAmount: r.refundAmount } : {}),
+    ...(r.proof !== undefined ? { proof: customerProofOf(r.proof) } : {}),
+    ...(typeof r.preferredDate === 'string' && ['morning', 'afternoon', 'evening'].includes(r.preferredSlot as never) ? { preferredDate: r.preferredDate.slice(0, 10), preferredSlot: r.preferredSlot as 'morning' | 'afternoon' | 'evening' } : {}) };
 }
 export function normalizeCoverage(value: unknown, orderId: string): WarrantyCoverageItem {
   const r = record(value);
@@ -119,28 +136,50 @@ export function normalizeCoverage(value: unknown, orderId: string): WarrantyCove
     ...(r.itemType === 'labor' || r.itemType === 'parts_equipment' ? { itemType: r.itemType } : {}),
     ...(typeof r.itemDescription === 'string' && r.itemDescription.trim() ? { itemDescription: r.itemDescription.trim() } : {}) };
 }
-export type WarrantyCommand = 'accept' | 'decline' | 'check-in' | 'propose' | 'complete';
+export type WarrantyCommand = 'accept' | 'decline' | 'en-route' | 'check-in' | 'propose' | 'complete';
 export type InspectionResult = 'covered_workmanship' | 'covered_part' | 'not_covered';
-export interface WarrantyCommandDto { scheduledAt?: string; reasonCode?: 'busy' | 'on_leave' | 'out_of_area' | 'other'; note?: string; lat?: number; lng?: number; result?: InspectionResult; findings?: string; notCoveredReasonCode?: string; evidenceRefs?: string[]; faultyInvoiceItemIds?: string[]; faultyQuantities?: Record<string, number>; notes?: string }
-export function warrantyCommandPayload(op: WarrantyCommand, value: unknown, refs: readonly string[]): WarrantyCommandDto {
-  const fields = { accept: ['scheduledAt'], decline: ['reasonCode', 'note'], 'check-in': ['lat', 'lng'], propose: ['result', 'findings', 'notCoveredReasonCode', 'evidenceRefs', 'faultyInvoiceItemIds', 'faultyQuantities'], complete: ['notes', 'evidenceRefs'] };
+export interface WarrantyCommandDto { scheduledAt?: string; reasonCode?: 'busy' | 'on_leave' | 'out_of_area' | 'other'; note?: string; lat?: number; lng?: number; accuracyMeters?: number; deviceInfo?: string; result?: InspectionResult; findings?: string; notCoveredReasonCode?: string; evidenceRefs?: string[]; faultyInvoiceItemIds?: string[]; faultyQuantities?: Record<string, number>; notes?: string }
+function validCoords(r: Record<string, unknown>) {
+  for (const [key, bound] of [['lat', 90], ['lng', 180]] as const) if (r[key] !== undefined && (typeof r[key] !== 'number' || !Number.isFinite(r[key]) || Math.abs(r[key] as number) > bound)) throw Error('Vị trí chưa hợp lệ.');
+  if (r.accuracyMeters !== undefined && (typeof r.accuracyMeters !== 'number' || !Number.isFinite(r.accuracyMeters) || r.accuracyMeters < 0)) throw Error('Độ chính xác GPS chưa hợp lệ.');
+  return {
+    ...(r.lat === undefined ? {} : { lat: r.lat as number }),
+    ...(r.lng === undefined ? {} : { lng: r.lng as number }),
+    ...(r.accuracyMeters === undefined ? {} : { accuracyMeters: r.accuracyMeters as number }),
+  };
+}
+export function warrantyCommandPayload(op: WarrantyCommand, value: unknown, refs: readonly string[], options: { proofRequired?: boolean } = {}): WarrantyCommandDto {
+  const proof = !!options.proofRequired;
+  const fields = {
+    accept: ['scheduledAt'],
+    decline: ['reasonCode', 'note'],
+    'en-route': [],
+    'check-in': proof ? ['lat', 'lng', 'accuracyMeters', 'deviceInfo'] : ['lat', 'lng'],
+    propose: ['result', 'findings', 'notCoveredReasonCode', 'evidenceRefs', 'faultyInvoiceItemIds', 'faultyQuantities'],
+    complete: proof ? ['notes', 'evidenceRefs', 'lat', 'lng', 'accuracyMeters'] : ['notes', 'evidenceRefs'],
+  };
   if (!Object.prototype.hasOwnProperty.call(fields, op)) throw Error('Thao tác bảo hành chưa hợp lệ.');
-  const r = record(value, fields[op]);
-  if (op === 'accept') { if (!validTimestamp(r.scheduledAt)) throw Error('Hãy chọn lịch kiểm tra trước khi nhận.'); return { scheduledAt: r.scheduledAt as string }; }
+  const r = record(value ?? {}, fields[op]);
+  if (op === 'en-route') return {};
+  // A claim whose customer chose the session is accepted as it is; older claims still need a time from the technician.
+  if (op === 'accept') { if (r.scheduledAt === undefined) return {}; if (!validTimestamp(r.scheduledAt)) throw Error('Hãy chọn lịch kiểm tra trước khi nhận.'); return { scheduledAt: r.scheduledAt as string }; }
   if (op === 'decline') {
     if (!['busy', 'on_leave', 'out_of_area', 'other'].includes(String(r.reasonCode))) throw Error('Lý do chưa hợp lệ.');
     const note = r.reasonCode === 'other' || r.note !== undefined ? warrantyText(r.note) : undefined;
     return { reasonCode: r.reasonCode as WarrantyCommandDto['reasonCode'], ...(note === undefined ? {} : { note }) };
   }
   if (op === 'check-in') {
-    for (const [key, bound] of [['lat', 90], ['lng', 180]] as const) if (r[key] !== undefined && (typeof r[key] !== 'number' || !Number.isFinite(r[key]) || Math.abs(r[key] as number) > bound)) throw Error('Vị trí chưa hợp lệ.');
-    return { ...(r.lat === undefined ? {} : { lat: r.lat as number }), ...(r.lng === undefined ? {} : { lng: r.lng as number }) };
+    if (proof && (typeof r.lat !== 'number' || typeof r.lng !== 'number' || typeof r.accuracyMeters !== 'number')) {
+      throw Error('Cần tọa độ GPS để xác nhận đã đến.');
+    }
+    const deviceInfo = r.deviceInfo === undefined ? undefined : boundedText(r.deviceInfo, 1, 160);
+    return { ...validCoords(r), ...(deviceInfo === undefined ? {} : { deviceInfo }) };
   }
   const evidenceRefs = existingRefs(r.evidenceRefs, refs);
-  if (op === 'complete') return { notes: warrantyText(r.notes), ...(evidenceRefs ? { evidenceRefs } : {}) };
+  if (op === 'complete') return { notes: warrantyText(r.notes), ...(evidenceRefs ? { evidenceRefs } : {}), ...validCoords(r) };
   if (!['covered_workmanship', 'covered_part', 'not_covered'].includes(String(r.result))) throw Error('Kết luận chưa hợp lệ.');
   const reasons = ['customer_misuse', 'normal_wear', 'other_component', 'not_workmanship_related', 'expired', 'cannot_reproduce', 'customer_unavailable', 'third_party_repair', 'force_majeure', 'transport_damage', 'other'];
-  if ((r.notCoveredReasonCode !== undefined && !reasons.includes(String(r.notCoveredReasonCode))) || (r.result === 'not_covered' && !r.notCoveredReasonCode) || ((r.result === 'not_covered' || r.result === 'covered_part') && !evidenceRefs?.length)) throw Error(PRIVATE_ATTACHMENT_NOTICE);
+  if ((r.notCoveredReasonCode !== undefined && !reasons.includes(String(r.notCoveredReasonCode))) || (r.result === 'not_covered' && !r.notCoveredReasonCode) || (!proof && (r.result === 'not_covered' || r.result === 'covered_part') && !evidenceRefs?.length)) throw Error(PRIVATE_ATTACHMENT_NOTICE);
   // A part fault must say which part lines of the original job are faulty: FixHome supplies exactly those.
   const faulty = r.faultyInvoiceItemIds;
   if (r.result === 'covered_part' && (!Array.isArray(faulty) || !faulty.length || faulty.length > 20 || faulty.some(id => !uuid4(id)))) throw Error('Chọn ít nhất một linh kiện bị hỏng.');

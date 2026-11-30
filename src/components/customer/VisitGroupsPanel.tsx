@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { Clock, MapPin, User, Wrench } from 'lucide-react-native';
+import { ChevronRight, Clock, MapPin, User, Wrench } from 'lucide-react-native';
 import { isHistoricalOrder, ordersApi, type ServiceOrderItem, type TechnicianOrderItem } from '../../api/orders.api';
 import { visitGroupsApi, type VisitGroupPageItem, type VisitGroupReadStatus, type VisitGroupsPage } from '../../api/visit-groups.api';
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
@@ -218,30 +218,29 @@ export default function VisitGroupsPanel({ search, onOpen, bottomInset = 0, term
           >
             <View style={styles.badgeRow}>
               <StatusBadge view={{ label: status.label, tone: status.tone, icon: TONE_ICON[status.tone] ?? 'Minus' }} />
-              {!!code && <Text style={styles.code}>#{code}</Text>}
+              {!!code && (
+                <View style={styles.codeChip}>
+                  <Text style={styles.code}>#{code}</Text>
+                </View>
+              )}
             </View>
             <Text style={styles.title}>Lượt sửa · {item.items.length} thiết bị</Text>
-            {(!!when || money > 0) && (
-              <View style={styles.splitRow}>
-                {!!when && (
-                  <View style={styles.iconRowFit}>
-                    <Clock size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
-                    <Text style={styles.whenText}>{when}</Text>
-                  </View>
-                )}
-                {money > 0 && <Text style={styles.amount}>{moneyLabel}: {formatVnd(money)}</Text>}
+            {!!when && (
+              <View style={styles.iconRow}>
+                <Clock size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
+                <Text style={styles.whenText}>{when}</Text>
               </View>
             )}
             {!assigned && !!lead?.technician?.fullName && (
               <View style={styles.iconRow}>
                 <User size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
-                <Text style={styles.hint} numberOfLines={2} accessibilityLabel={`Kỹ thuật viên: ${lead.technician.fullName}`}>{lead.technician.fullName}</Text>
+                <Text style={styles.hint} numberOfLines={1} accessibilityLabel={`Kỹ thuật viên: ${lead.technician.fullName}`}>Kỹ thuật viên: {lead.technician.fullName}</Text>
               </View>
             )}
             {assigned && !!lead?.customerName && (
               <View style={styles.iconRow}>
                 <User size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
-                <Text style={styles.hint}>Khách: {lead.customerName}{lead.customerPhone ? ` · ${lead.customerPhone}` : ''}</Text>
+                <Text style={styles.hint} numberOfLines={1}>Khách: {lead.customerName}{lead.customerPhone ? ` · ${lead.customerPhone}` : ''}</Text>
               </View>
             )}
             {!!lead?.addressSummary && (
@@ -250,17 +249,33 @@ export default function VisitGroupsPanel({ search, onOpen, bottomInset = 0, term
                 <Text style={styles.hint} numberOfLines={2}>{lead.addressSummary}</Text>
               </View>
             )}
-            {item.items.map((device, i) => {
-              const order = deviceOrders[i];
-              const step = device.outcome ? OUTCOME_TEXT[device.outcome] : order ? stepLabel(order) : '';
-              return (
-                <View key={device.itemId} style={styles.iconRow}>
-                  <Wrench size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
-                  <Text style={styles.device} numberOfLines={1}>Máy {device.sequence} · {device.serviceName || device.deviceLabel || 'Thiết bị'}</Text>
-                  {!!step && <Text style={styles.outcome}>{step}</Text>}
+            <View style={styles.devicesBox}>
+              {item.items.map((device, i) => {
+                const order = deviceOrders[i];
+                const step = device.outcome ? OUTCOME_TEXT[device.outcome] : order ? stepLabel(order) : '';
+                return (
+                  <View key={device.itemId} style={[styles.deviceRow, i < item.items.length - 1 && styles.deviceRowBorder]}>
+                    <Wrench size={14} color={colors.textSecondary} strokeWidth={iconStroke} />
+                    <Text style={styles.device} numberOfLines={1}>Máy {device.sequence} · {device.serviceName || device.deviceLabel || 'Thiết bị'}</Text>
+                    {!!step && <Text style={styles.outcome}>{step}</Text>}
+                  </View>
+                );
+              })}
+            </View>
+            <View style={styles.cardFooter}>
+              {money > 0 ? (
+                <View style={styles.priceBlock}>
+                  <Text style={styles.priceLabel}>{moneyLabel}</Text>
+                  <Text style={styles.amount}>{formatVnd(money)}</Text>
                 </View>
-              );
-            })}
+              ) : (
+                <View />
+              )}
+              <View style={styles.detailCue}>
+                <Text style={styles.detailCueText}>Xem chi tiết</Text>
+                <ChevronRight size={iconSize.sm} strokeWidth={iconStroke} color={colors.primaryStrong} />
+              </View>
+            </View>
           </TouchableOpacity>
         );
       }}
@@ -274,23 +289,30 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
   pad: { padding: 16, gap: 12 },
   pillScroll: { flexGrow: 0, flexShrink: 0 },
   pillRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 8, alignItems: 'center' },
-  pill: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 22, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  pillActive: { backgroundColor: colors.primarySoft, borderColor: colors.primary },
+  pill: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 20, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  pillActive: { backgroundColor: colors.primarySoft ?? '#EFF6FF', borderColor: colors.primary },
   pillText: { fontSize: 13, fontWeight: '600', color: colors.textSecondary },
   pillTextActive: { fontSize: 13, fontWeight: '700', color: colors.primaryStrong ?? colors.primary },
   card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 14, padding: 16, gap: 6, marginBottom: 12 },
   badgeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  code: { fontSize: 12, lineHeight: 16, fontWeight: '600', color: colors.textSecondary },
-  amount: { fontSize: 14, lineHeight: 20, fontWeight: '700', color: colors.primaryStrong },
+  codeChip: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: colors.background ?? '#F8FAFC', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  code: { fontSize: 12, lineHeight: 16, fontWeight: '600', color: colors.textSecondary, fontVariant: ['tabular-nums'] },
   title: { fontSize: 16, lineHeight: 24, fontWeight: '700', color: colors.text },
   hint: { flex: 1, fontSize: 14, lineHeight: 20, color: colors.textSecondary },
   iconRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  splitRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 },
-  iconRowFit: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, flexShrink: 1 },
-  whenText: { fontSize: 14, lineHeight: 20, color: colors.textSecondary },
+  whenText: { flex: 1, fontSize: 14, lineHeight: 20, color: colors.textSecondary },
   rowIcon: { marginTop: 2 },
-  device: { flex: 1, fontSize: 14, lineHeight: 20, color: colors.text },
-  outcome: { fontSize: 12, lineHeight: 20, fontWeight: '600', color: colors.textSecondary },
+  devicesBox: { marginTop: 4, borderRadius: 12, backgroundColor: colors.background ?? '#F8FAFC', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, paddingHorizontal: 10 },
+  deviceRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8 },
+  deviceRowBorder: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  device: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '500', color: colors.text },
+  outcome: { fontSize: 12, lineHeight: 17, fontWeight: '600', color: colors.textSecondary },
+  cardFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 8, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider ?? colors.border },
+  priceBlock: { gap: 1 },
+  priceLabel: { fontSize: 11, lineHeight: 15, fontWeight: '500', color: colors.textSecondary },
+  amount: { fontSize: 16, lineHeight: 22, fontWeight: '700', color: colors.primaryStrong, fontVariant: ['tabular-nums'] },
+  detailCue: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  detailCueText: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: colors.primaryStrong },
   empty: { alignItems: 'center', gap: 8, paddingVertical: 48 },
   error: { gap: 8, marginBottom: 12 },
   retry: { fontSize: 14, fontWeight: '600', color: colors.primaryStrong },

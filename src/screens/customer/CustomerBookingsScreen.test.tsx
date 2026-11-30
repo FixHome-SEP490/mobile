@@ -529,3 +529,43 @@ it('reveals Booking management options only on expansion and only when permissio
     historyMock.resolveBookingsView = originalResolve;
   }
 });
+
+it('opens confirmation modal when pressing stale cancel button, cancels stale bookings, and surfaces server errors', async () => {
+  const historyMock = jest.requireMock('./customer-bookings-history') as { resolveBookingsView: jest.Mock };
+  const apiMock = jest.requireMock('../../api/bookings.api') as { bookingsApi: { cancelBooking: jest.Mock } };
+  const originalResolve = historyMock.resolveBookingsView;
+  const oldCreatedAt = new Date(Date.now() - 48 * 3600_000).toISOString();
+  const staleA = { ...booking, id: 'stale-a', status: 'CLOSED', createdAt: oldCreatedAt };
+  const staleB = { ...booking, id: 'stale-b', status: 'SUBMITTED', createdAt: oldCreatedAt };
+  mockBookingManageAllowed = true;
+  historyMock.resolveBookingsView = jest.fn(() => ({
+    cards: [{ kind: 'booking', booking: staleA, order: null }, { kind: 'booking', booking: staleB, order: null }],
+    filtered: [{ kind: 'booking', booking: staleA, order: null }, { kind: 'booking', booking: staleB, order: null }],
+    showList: true, emptyNote: null, showLoadMore: false, showLoadMoreOrders: false, ordersCoverageText: null, ordersCoverageComplete: true,
+  }));
+  apiMock.bookingsApi.cancelBooking.mockResolvedValueOnce({ ...staleA, status: 'CANCELLED' }).mockRejectedValueOnce(new Error('Không thể hủy'));
+
+  let tree!: ReactTestRenderer;
+  await act(async () => { tree = create(screenElement()); await Promise.resolve(); });
+  try {
+    act(() => tree.root.findAllByProps({ testID: 'activity-kind-request' }).find((node) => node.props.accessibilityRole === 'tab')!.props.onPress());
+    const cancelBtn = tree.root.findByProps({ testID: 'stale-requests-cancel-btn' });
+    act(() => cancelBtn.props.onPress());
+
+    const confirmBtn = tree.root.findByProps({ testID: 'stale-requests-confirm-btn' });
+    await act(async () => {
+      await confirmBtn.props.onPress();
+      await Promise.resolve();
+    });
+
+    expect(apiMock.bookingsApi.cancelBooking).toHaveBeenCalledTimes(2);
+    expect(apiMock.bookingsApi.cancelBooking).toHaveBeenCalledWith('stale-a', 'Khách hàng huỷ yêu cầu chờ quá 24 giờ');
+    expect(apiMock.bookingsApi.cancelBooking).toHaveBeenCalledWith('stale-b', 'Khách hàng huỷ yêu cầu chờ quá 24 giờ');
+    const texts = tree.root.findAllByType(Text).map((n) => String(n.props.children ?? ''));
+    expect(texts).toContain('Không thể hủy một số yêu cầu. Vui lòng thử lại.');
+  } finally {
+    mockBookingManageAllowed = false;
+    act(() => tree.unmount());
+    historyMock.resolveBookingsView = originalResolve;
+  }
+});

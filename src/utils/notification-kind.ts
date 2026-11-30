@@ -2,7 +2,7 @@
 // One place decides the tone and the icon family so the customer and technician lists agree with web.
 import type { ToneName } from '../constants/theme';
 
-export type NotificationIconKey = 'check' | 'close' | 'truck' | 'cash' | 'package' | 'people' | 'clipboard';
+export type NotificationIconKey = 'check' | 'close' | 'truck' | 'cash' | 'package' | 'people' | 'clipboard' | 'shield';
 
 export interface NotificationKind {
   tone: ToneName;
@@ -33,6 +33,18 @@ export function notificationKind(type?: string | null): NotificationKind | null 
       return { tone: 'info', icon: 'package' };
     default:
       break;
+  }
+  if (t.startsWith('WARRANTY')) {
+    if (t.includes('REJECT') || t.includes('DECLIN') || t.includes('EXPIRED')) return { tone: 'danger', icon: 'close' };
+    if (t.includes('ARRIVED')) return { tone: 'success', icon: 'check' };
+    if (t.includes('EN_ROUTE')) return { tone: 'info', icon: 'truck' };
+    if (t.includes('RESPONSE') || t.includes('ACTION') || t.includes('AWAITING') || t.includes('DISPUT')) {
+      return { tone: 'warning', icon: 'shield' };
+    }
+    if (t.includes('ACCEPTED') || t.includes('APPROVED') || t.includes('RESOLVED')) {
+      return { tone: 'success', icon: 'shield' };
+    }
+    return { tone: 'info', icon: 'shield' };
   }
   if (t.startsWith('QUOTATION') || t.startsWith('ADDITIONAL_COST')) return { tone: 'info', icon: 'cash' };
   return null;

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Text } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import LoginScreen from './LoginScreen';
 const mockBack = jest.fn(), mockReset = jest.fn();
@@ -35,4 +35,18 @@ test('Back from role entry goes to Guest and form accurately accepts backend ide
   expect(mockReset).toHaveBeenCalledWith({ index: 0, routes: [{ name: 'CustomerGuestHome' }] });
   expect(tree.root.findByProps({ accessibilityLabel: 'Email hoặc Số điện thoại' })).toBeDefined();
   await act(async () => tree.unmount());
+});
+test('Uses native ScrollView keyboard insets on iOS so Keychain autofill cannot collapse KeyboardAvoidingView', async () => {
+  const originalOs = Platform.OS;
+  Platform.OS = 'ios';
+  try {
+    const tree = await render();
+    const kav = tree.root.findByType(KeyboardAvoidingView);
+    const scroll = tree.root.findByType(ScrollView);
+    expect(kav.props.enabled).toBe(false);
+    expect(scroll.props.automaticallyAdjustKeyboardInsets).toBe(true);
+    await act(async () => tree.unmount());
+  } finally {
+    Platform.OS = originalOs;
+  }
 });

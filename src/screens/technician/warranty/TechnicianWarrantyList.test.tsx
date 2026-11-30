@@ -23,6 +23,7 @@ jest.mock('@react-navigation/native', () => ({
   }),
 }));
 jest.mock('../../../hooks/useLiveRefresh', () => ({ useLiveRefresh: jest.fn() }));
+jest.mock('../../../components/customer/CustomerSkeleton', () => ({ __esModule: true, default: () => null }));
 jest.mock('../../../api/technician-warranty.api', () => ({ technicianWarrantyApi: { listMine: jest.fn() } }));
 const listMine = technicianWarrantyApi.listMine as unknown as jest.Mock;
 
@@ -46,6 +47,8 @@ describe('TechnicianWarrantyList', () => {
     expect(all).toContain('#FH-a');
     expect(all).toContain('Chờ bạn nhận');
     expect(all).toContain('Sửa máy giặt');
+    expect(all).toContain('Hạng mục: Tụ khởi động');
+    expect(all).not.toContain('Hạn BH');
     expect(all).toContain('Khách A');
     expect(all).toContain('Khách mô tả');
     expect(all).toContain('Nhận yêu cầu');

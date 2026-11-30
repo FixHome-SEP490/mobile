@@ -83,3 +83,73 @@ it('releases a stale propose lock the server never applied so it can be sent aga
   await f.c.verify(); now.mockRestore();
   expect(f.c.getState().phase).toBe('resolved'); expect(f.c.availableCommands()).toContain('propose');
 });
+
+it('walks through the proofRequired task chain TW02b -> TW03 -> TW03b -> TW03c -> TW04 -> TW05 -> TW06', async () => {
+  const f = setup();
+  const baseProof = () => ({
+    proofRequired: true, enRouteAt: null as string | null, departAvailableAt: null,
+    arrivalVerifiedAt: null as string | null, arrivalResult: null as 'on_site' | 'too_far' | 'poor_accuracy' | null, distanceMeters: null as number | null,
+    faceStatus: null as 'pending' | 'approved' | 'rejected' | null, faceClearedAt: null as string | null,
+    beforeCount: 0, afterCount: 0, completeDistanceMeters: null,
+  });
+  f.row()!.status = 'accepted';
+  f.row()!.visit = { ...visitRow(), proof: baseProof() };
+  await f.c.restoredMarkers();
+  await f.c.refreshClaim();
+  expect(f.c.getState().task).toBe('TW02b');
+  expect(f.c.availableCommands()).toEqual(['en-route']);
+
+  f.transport.command.mockImplementationOnce(async () => {
+    f.row()!.visit!.proof!.enRouteAt = '2026-11-28T08:00:00.000Z';
+    return f.row()!;
+  });
+  await f.c.depart();
+  expect(f.c.getState().task).toBe('TW03');
+  expect(f.c.availableCommands()).toEqual(['check-in']);
+
+  // Server rejects GPS as too_far -> stays on TW03 and leaves check-in retryable
+  f.transport.command.mockImplementationOnce(async () => {
+    f.row()!.visit!.proof!.arrivalResult = 'too_far';
+    f.row()!.visit!.proof!.distanceMeters = 450;
+    return f.row()!;
+  });
+  await f.c.prepare('check-in', { lat: 10.77, lng: 106.7, accuracyMeters: 12 });
+  await f.c.submitConfirmation();
+  expect(f.c.getState().task).toBe('TW03');
+  expect(f.c.getState().phase).toBe('idle');
+  expect(f.c.availableCommands()).toEqual(['check-in']);
+
+  // GPS succeeds -> moves to TW03b face verification
+  f.transport.command.mockImplementationOnce(async () => {
+    f.row()!.visit!.proof!.arrivalResult = 'on_site';
+    f.row()!.visit!.proof!.arrivalVerifiedAt = '2026-11-28T08:15:00.000Z';
+    return f.row()!;
+  });
+  await f.c.prepare('check-in', { lat: 10.77, lng: 106.7, accuracyMeters: 10 });
+  await f.c.submitConfirmation();
+  expect(f.c.getState().task).toBe('TW03b');
+
+  // Face clears & visit becomes checked_in -> moves to TW03c until beforeCount >= 1
+  f.row()!.visit!.status = 'checked_in';
+  f.row()!.visit!.checkedInAt = '2026-11-28T08:16:00.000Z';
+  f.row()!.visit!.proof!.faceClearedAt = '2026-11-28T08:16:00.000Z';
+  await f.c.refreshClaim();
+  expect(f.c.getState().task).toBe('TW03c');
+  expect(f.c.availableCommands()).toEqual([]);
+
+  // Before photo uploaded -> unlocks TW04 propose
+  f.row()!.visit!.proof!.beforeCount = 1;
+  await f.c.refreshClaim();
+  expect(f.c.getState().task).toBe('TW04');
+  expect(f.c.availableCommands()).toEqual(['propose']);
+
+  // In progress requires afterCount >= 1 before complete is allowed
+  f.row()!.status = 'in_progress';
+  f.row()!.visit!.status = 'inspected';
+  await f.c.refreshClaim();
+  expect(f.c.getState().task).toBe('TW05');
+  expect(f.c.availableCommands()).toEqual([]);
+  f.row()!.visit!.proof!.afterCount = 1;
+  await f.c.refreshClaim();
+  expect(f.c.availableCommands()).toEqual(['complete']);
+});

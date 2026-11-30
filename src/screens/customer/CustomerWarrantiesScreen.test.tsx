@@ -214,4 +214,73 @@ describe('CustomerWarrantiesScreen', () => {
       expect(mockRespondWarrantyClaim).not.toHaveBeenCalled();
     } finally { act(() => tree.unmount()); }
   });
+
+  it('routes open or single claims from summary directly to CustomerWarrantyClaimDetail and opens history sheet for multiple closed claims', async () => {
+    const SECOND_ORDER_ID = '55555555-5555-4555-8555-555555555555';
+    mockGetRepairHistory.mockResolvedValue({
+      data: [
+        {
+          orderId: ORDER_ID, bookingId: 'b1', code: 'FH-OPEN', status: 'completed',
+          serviceName: 'Sửa máy giặt', technicianName: 'Thợ A',
+          laborTotal: 0, partsTotal: 0, grandTotal: 0, completedAt: '2026-11-28T00:00:00.000Z',
+        },
+        {
+          orderId: SECOND_ORDER_ID, bookingId: 'b2', code: 'FH-CLOSED', status: 'completed',
+          serviceName: 'Sửa tủ lạnh', technicianName: 'Thợ B',
+          laborTotal: 0, partsTotal: 0, grandTotal: 0, completedAt: '2026-11-27T00:00:00.000Z',
+        },
+      ],
+      total: 2,
+    });
+    mockGetOrderWarranties.mockImplementation((id: string) => Promise.resolve([{
+      id: id === ORDER_ID ? COVERAGE_ID : '66666666-6666-4666-8666-666666666666',
+      serviceOrderId: id,
+      itemDescription: id === ORDER_ID ? 'Thay van xả' : 'Thay block',
+      warrantyDaysSnapshot: 30,
+      startsAt: '2026-11-20T00:00:00.000Z',
+      expiresAt: '2099-12-30T00:00:00.000Z',
+      status: 'ACTIVE',
+    }]));
+    mockGetOrderWarrantyClaims.mockImplementation((id: string) => Promise.resolve(
+      id === ORDER_ID
+        ? [{
+            id: CLAIM_ID, serviceOrderId: ORDER_ID, warrantyCoverageId: COVERAGE_ID,
+            status: 'awaiting_customer', description: 'Vẫn còn rò nước', evidenceRefs: null,
+            submittedAfterExpiry: false, customerResponse: null, awaitingPrompt: 'completion',
+            resolutionNotes: null, submittedAt: '2026-11-28T01:00:00.000Z', resolvedAt: null, technician: null,
+          }]
+        : [
+            {
+              id: '77777777-7777-4777-8777-777777777777', serviceOrderId: SECOND_ORDER_ID,
+              warrantyCoverageId: '66666666-6666-4666-8666-666666666666',
+              status: 'resolved', description: 'Lần 1 đã xử lý', evidenceRefs: null,
+              submittedAfterExpiry: false, customerResponse: 'agreed', awaitingPrompt: null,
+              resolutionNotes: null, submittedAt: '2026-11-25T01:00:00.000Z', resolvedAt: '2026-11-26T01:00:00.000Z', technician: null,
+            },
+            {
+              id: '88888888-8888-4888-8888-888888888888', serviceOrderId: SECOND_ORDER_ID,
+              warrantyCoverageId: '66666666-6666-4666-8666-666666666666',
+              status: 'rejected', description: 'Lần 2 ngoài phạm vi', evidenceRefs: null,
+              submittedAfterExpiry: false, customerResponse: null, awaitingPrompt: null,
+              resolutionNotes: null, submittedAt: '2026-11-27T01:00:00.000Z', resolvedAt: '2026-11-27T05:00:00.000Z', technician: null,
+            },
+          ],
+    ));
+
+    const tree = await mountScreen();
+    try {
+      // Open/awaiting claim summary routes directly to CustomerWarrantyClaimDetail
+      const openSummary = tree.root.findByProps({ testID: `warranty-claims-summary-${ORDER_ID}` });
+      act(() => openSummary.props.onPress());
+      expect(mockNavigate).toHaveBeenCalledWith('CustomerWarrantyClaimDetail', { claimId: CLAIM_ID });
+
+      // Multiple closed claims open the history modal instead of navigating immediately
+      mockNavigate.mockClear();
+      const closedSummary = tree.root.findByProps({ testID: `warranty-claims-summary-${SECOND_ORDER_ID}` });
+      act(() => closedSummary.props.onPress());
+      expect(mockNavigate).not.toHaveBeenCalled();
+      const texts = tree.root.findAllByType(Text).map((n) => String(Array.isArray(n.props.children) ? n.props.children.join('') : (n.props.children ?? '')));
+      expect(texts.some((t) => t.includes('Lịch sử yêu cầu bảo hành (2)'))).toBe(true);
+    } finally { act(() => tree.unmount()); }
+  });
 });

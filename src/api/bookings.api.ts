@@ -38,6 +38,8 @@ export interface CustomerBookingInvitation {
 export interface BookingItem {
   id: string;
   customerId: string;
+  /** Only bookings made from an AI chat have one; the technician who took the job reads it. */
+  aiSummary?: AiBookingSummary | null;
   serviceOrderId?: string | null;
   /** Set when this booking is one device of a multi-device visit. */
   visitGroupId?: string | null;

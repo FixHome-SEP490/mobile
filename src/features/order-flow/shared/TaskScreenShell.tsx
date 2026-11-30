@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useRef } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View, type StyleProp, type ViewStyle } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useKeyboardInset } from '../../../hooks/useKeyboardInset';
 import BackButton, { HomeButton } from '../../../components/BackButton';
@@ -13,6 +13,7 @@ export interface TaskAction {
   label: string;
   onPress?: () => void;
   disabled?: boolean;
+  loading?: boolean;
   accessibilityHint?: string;
   testID?: string;
   /** An action that cannot be undone (stopping the work): the button is red, not the usual blue. */
@@ -31,9 +32,16 @@ export function FixedActionFooter({ primary, secondary, summary, bottomInset, ke
         <Text style={styles.secondaryText}>{secondary.label}</Text>
       </TouchableOpacity>}
       {primary && <TouchableOpacity testID={primary.testID} accessibilityRole="button" accessibilityHint={primary.accessibilityHint}
-        accessibilityState={{ disabled: !!primary.disabled }}
+        accessibilityState={{ disabled: !!primary.disabled, busy: !!primary.loading }}
         disabled={primary.disabled} onPress={primary.onPress} style={[styles.primaryButton, primary.destructive && styles.destructiveButton, secondary && styles.primarySlot, primary.disabled && styles.disabled]}>
-        <Text style={styles.primaryText}>{primary.label}</Text>
+        {primary.loading ? (
+          <View style={styles.loadingRow}>
+            <ActivityIndicator size="small" color={colors.surface} />
+            <Text style={styles.primaryText}>{primary.label}</Text>
+          </View>
+        ) : (
+          <Text style={styles.primaryText}>{primary.label}</Text>
+        )}
       </TouchableOpacity>}
     </View>
   </View>;
@@ -141,6 +149,7 @@ const styles = StyleSheet.create({
   secondarySlot: { flex: 1 },
   primarySlot: { flex: 2 },
   primaryButton: { flex: 1, minHeight: 52, backgroundColor: colors.primaryStrong, paddingHorizontal: spacing.md, paddingVertical: 12, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  loadingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   destructiveButton: { backgroundColor: colors.tone.danger.fg },
   primaryText: { color: colors.surface, fontSize: 16, fontWeight: '700', textAlign: 'center' },
   secondaryButton: { flex: 1, minHeight: 52, paddingHorizontal: spacing.md, paddingVertical: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
