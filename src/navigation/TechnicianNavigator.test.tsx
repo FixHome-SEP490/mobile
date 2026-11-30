@@ -24,5 +24,6 @@ test('five Technician tabs expose Notifications fourth and retain Home/Invitatio
   const tabs = tree.root.findAll(item => item.type === ('tab-screen' as unknown));
   expect(tabs.map(item => item.props.name)).toEqual(['Home', 'Invitations', 'Jobs', 'Notifications', 'Profile']);
   expect(tabs[3].props.options.title).toBe('Thông báo');
+  expect(tabs[1].props.options.tabBarBadgeStyle).toBeUndefined();
   await act(async () => tree.unmount());
 });

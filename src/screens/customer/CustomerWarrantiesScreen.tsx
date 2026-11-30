@@ -528,8 +528,8 @@ export default function CustomerWarrantiesScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.centerState}>
-          <Text style={styles.helperText}>Đang tải bảo hành...</Text>
+        <View style={styles.loadingWrap} accessibilityRole="progressbar" accessibilityLabel="Đang tải bảo hành">
+          <Text style={styles.loadingHint}>Đang tải bảo hành...</Text>
           <CustomerSkeleton variant="booking" rows={3} />
         </View>
       ) : (
@@ -743,6 +743,8 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) =>
     },
     searchScopeNote: { fontSize: 12, lineHeight: 18, color: colors.textSecondary, paddingHorizontal: 4, paddingBottom: 8 },
     content: { padding: 16, paddingBottom: 72, flexGrow: 1, gap: 12 },
+    loadingWrap: { flex: 1, paddingTop: 4 },
+    loadingHint: { fontSize: 12, lineHeight: 17, color: colors.textSecondary, paddingHorizontal: 16, paddingTop: 8 },
     centerState: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 32 },
     emptyState: { alignItems: 'center', paddingHorizontal: 16, paddingVertical: 40, gap: 8 },
     retryButton: {

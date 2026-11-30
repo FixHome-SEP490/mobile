@@ -141,6 +141,8 @@ export default function CustomerSkeleton({ variant, rows }: CustomerSkeletonProp
 const getStyles = (colors: any) =>
   StyleSheet.create({
     list: {
+      width: '100%',
+      alignSelf: 'stretch',
       padding: 16,
       gap: 12,
     },
@@ -166,6 +168,7 @@ const getStyles = (colors: any) =>
     },
     body: {
       flex: 1,
+      minWidth: 0,
       gap: 8,
     },
     topRow: {
