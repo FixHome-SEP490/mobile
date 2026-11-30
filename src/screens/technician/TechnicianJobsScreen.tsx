@@ -33,10 +33,13 @@ import { historicalSummaryDates, isHistoricalOrder, resolveJobsView, techOrderDe
 import { findChatForBooking } from './technician-chat-shortcut';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
+import { useReduceMotion } from '../../hooks/useReduceMotion';
+import { useScrollHideTabBar } from '../../hooks/useScrollHideTabBar';
 import { listsNeedRead } from '../../services/live-kinds';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../types';
 import { useAuthStore } from '../../store/auth.store';
+import { useUIStore } from '../../store/ui.store';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
 import {
@@ -74,6 +77,9 @@ export default function TechnicianJobsScreen() {
   const styles = getStyles(colors);
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const reduceMotion = useReduceMotion();
+  const handleScroll = useScrollHideTabBar();
+  const setTabBarVisible = useUIStore((s) => s.setTabBarVisible);
   const [activeTab, setActiveTab] = useState<JobTab>('all');
   // Visits of several devices are listed apart (the single-order list leaves their devices out).
   const route = useRoute<{ key: string; name: string; params?: { mode?: 'warranty' } }>();
@@ -346,6 +352,7 @@ export default function TechnicianJobsScreen() {
               testID={`jobs-mode-${mode}`}
               style={[styles.segment, selected && styles.segmentActive]}
               onPress={() => {
+                setTabBarVisible(true);
                 setWarrantyMode(mode === 'warranty');
                 setVisitMode(mode === 'visits');
                 if (mode === 'visits') setVisitSeen(true);
@@ -361,13 +368,15 @@ export default function TechnicianJobsScreen() {
         })}
       </ScrollView>
 
-      {warrantyMode ? <TechnicianWarrantyList search={codeQuery} bottomInset={TAB_BAR_CLEARANCE + Math.max(insets.bottom, 16)} /> : null}
+      {warrantyMode ? <TechnicianWarrantyList search={codeQuery} bottomInset={TAB_BAR_CLEARANCE + Math.max(insets.bottom, 16)} onScroll={reduceMotion ? undefined : handleScroll} /> : null}
 
       {visitSeen && (
         <View style={[styles.container, (!visitMode || warrantyMode) && styles.hidden]}>
           <VisitGroupsPanel
             assigned
             search={codeQuery}
+            bottomInset={TAB_BAR_CLEARANCE + Math.max(insets.bottom, 16)}
+            onScroll={reduceMotion ? undefined : handleScroll}
             emptyTitle="Chưa có lượt sửa nhiều thiết bị được phân công"
             onOpen={(visit) => {
               // The device still to do first; when every device has its result, the first one.
@@ -429,6 +438,8 @@ export default function TechnicianJobsScreen() {
             ]}
             style={styles.listScroll}
             alwaysBounceVertical
+            onScroll={reduceMotion ? undefined : handleScroll}
+            scrollEventThrottle={16}
             refreshControl={<RefreshControl refreshing={manualRefreshing} onRefresh={onRefresh} />}
           >
             {error && (

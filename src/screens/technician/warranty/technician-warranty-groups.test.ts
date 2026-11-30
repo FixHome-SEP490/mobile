@@ -3,11 +3,13 @@ import { claimsOfFilter, filterCounts, groupOfClaim, isWarrantyInvitation, nextW
 const claim = (status: string, extra: Record<string, unknown> = {}) => ({ id: status, status, visit: null, customerResponse: null, ...extra }) as any;
 const all = ['resolved', 'submitted', 'inspected', 'accepted', 'rejected', 'awaiting_customer', 'in_progress', 'disputed'].map(status => claim(status));
 
-it('puts every status in the same group as the web, and counts them', () => {
-  expect(['submitted', 'accepted', 'in_progress'].map(groupOfClaim)).toEqual(['todo', 'todo', 'todo']);
+it('groups every warranty status cleanly without overlapping labels, and counts each filter', () => {
+  expect(groupOfClaim('submitted')).toBe('submitted');
+  expect(groupOfClaim('accepted')).toBe('accepted');
+  expect(groupOfClaim('in_progress')).toBe('in_progress');
   expect(['inspected', 'awaiting_customer', 'disputed'].map(groupOfClaim)).toEqual(['waiting', 'waiting', 'waiting']);
   expect(['resolved', 'rejected'].map(groupOfClaim)).toEqual(['closed', 'closed']);
-  expect(filterCounts(all)).toEqual({ all: 8, todo: 3, waiting: 3, closed: 2 });
+  expect(filterCounts(all)).toEqual({ all: 8, submitted: 1, accepted: 1, in_progress: 1, waiting: 3, closed: 2 });
 });
 
 it('lists "all" with the claims to do first and keeps the server order inside a group', () => {

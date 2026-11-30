@@ -37,6 +37,7 @@ import { bookingsApi, type InvitationItem } from '../../api/bookings.api';
 import { ordersApi } from '../../api/orders.api';
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
 import { useReduceMotion } from '../../hooks/useReduceMotion';
+import { useScrollHideTabBar } from '../../hooks/useScrollHideTabBar';
 import { useTechnicianAvailability } from '../../hooks/useTechnicianAvailability';
 import { sessionLabel } from '../../utils/booking-session';
 import { isSameVnDay, vnDateTimeString, vnTimeString } from '../../utils/vn-time';
@@ -73,6 +74,7 @@ export default function TechnicianInvitationsScreen() {
   const navigation = useNavigation<NavProp>();
   const availability = useTechnicianAvailability();
   const reduceMotion = useReduceMotion();
+  const handleScroll = useScrollHideTabBar();
   const setPendingInvitations = useBadgeStore((s) => s.setPendingInvitations);
   const [state, setState] = useState(initialInboxState);
   const controllerRef = useRef<ReturnType<typeof createInvitationInbox> | null>(null);
@@ -413,6 +415,8 @@ export default function TechnicianInvitationsScreen() {
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
         extraData={[now, reviewingInvitationId]}
+        onScroll={reduceMotion ? undefined : handleScroll}
+        scrollEventThrottle={16}
         contentContainerStyle={[
           (loading || error ? true : isFocused ? !focusedInvitation : sorted.length === 0) ? styles.emptyFlex : styles.listContent,
           { paddingBottom: TAB_BAR_CLEARANCE + Math.max(insets.bottom, 16) },

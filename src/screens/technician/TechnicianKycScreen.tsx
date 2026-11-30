@@ -25,6 +25,7 @@ import {
 } from '../../api/technician-verification.api';
 import type { RootStackParamList } from '../../types';
 import BackButton from '../../components/BackButton';
+import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import ToneNote from '../../components/ToneNote';
 import { extractApiErrorMessage } from '../../utils/input-validation';
 
@@ -264,10 +265,9 @@ export function TechnicianKycForm({ onChanged }: { onChanged?: () => void }) {
     <>
         <Text style={styles.bodySmall}>Theo dõi hồ sơ và cung cấp ảnh để xác minh danh tính của bạn.</Text>
         {loading ? (
-          <View style={styles.centerBlock} accessibilityLiveRegion="polite" accessibilityState={{ busy: true }}>
-            <ActivityIndicator color={colors.primaryStrong} />
+          <View accessibilityRole="progressbar" accessibilityLabel="Đang kiểm tra trạng thái hồ sơ" accessibilityLiveRegion="polite" accessibilityState={{ busy: true }}>
             <Text style={styles.bodySmall}>Đang tải…</Text>
-            <Text style={styles.bodySmall}>Đang kiểm tra trạng thái hồ sơ của bạn.</Text>
+            <CustomerSkeleton variant="orderDetail" rows={3} />
           </View>
         ) : loadError ? (
           <View style={styles.centerBlock}>

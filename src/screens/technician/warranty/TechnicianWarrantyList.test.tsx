@@ -54,35 +54,40 @@ describe('TechnicianWarrantyList', () => {
     expect(all).toContain('Nhận yêu cầu');
     expect(all).toContain('Xem chi tiết');
     expect(listMine).toHaveBeenCalledWith({ page: 1, pageSize: 20 });
+    await act(async () => { r.unmount(); });
   });
 
-  it('filters into the three groups with their counts, and opens a claim on a tap', async () => {
+  it('filters into distinct stage groups with consistent counts, and opens a claim on a tap', async () => {
     listMine.mockResolvedValue(page([claim('a', 'submitted'), claim('b', 'inspected'), claim('c', 'resolved'), claim('d', 'accepted')]));
     const r = await mount(<TechnicianWarrantyList />);
     const labels = r.root.findAll(n => n.type === TouchableOpacity && n.props.accessibilityRole === 'radio').map(n => n.props.accessibilityLabel);
-    expect(labels).toEqual(['Tất cả, 4', 'Cần xử lý, 2', 'Đang chờ phản hồi, 1', 'Đã đóng, 1']);
+    expect(labels).toEqual(['Tất cả, 4', 'Chờ nhận, 1', 'Cần kiểm tra, 1', 'Đang bảo hành, 0', 'Chờ duyệt · Khách, 1', 'Đã đóng, 1']);
 
     await pressByTestId(r, 'warranty-filter-closed');
     expect(texts(r).join('|')).toContain('#FH-c');
     expect(texts(r).join('|')).not.toContain('#FH-a');
 
-    await pressByTestId(r, 'warranty-filter-todo');
+    await pressByTestId(r, 'warranty-filter-submitted');
     await pressByTestId(r, 'warranty-claim-a');
     expect(mockNavigate).toHaveBeenCalledWith('TechnicianWarrantyTask', { claimId: 'a' });
+    await act(async () => { r.unmount(); });
   });
 
   it('searches by order code and says so when nothing matches, and shows an empty and an error state', async () => {
     listMine.mockResolvedValue(page([claim('a', 'submitted')]));
     const found = await mount(<TechnicianWarrantyList search="zzz" />);
     expect(texts(found).join('|')).toContain('Không có yêu cầu bảo hành ở mục này');
+    await act(async () => { found.unmount(); });
 
     listMine.mockResolvedValue(page([]));
     const empty = await mount(<TechnicianWarrantyList />);
     expect(texts(empty).join('|')).toContain('Chưa có yêu cầu bảo hành');
+    await act(async () => { empty.unmount(); });
 
     listMine.mockRejectedValue(new Error('network'));
     const failed = await mount(<TechnicianWarrantyList />);
     expect(texts(failed).join('|')).toContain('Không thể tải danh sách bảo hành');
+    await act(async () => { failed.unmount(); });
   });
 
   it('re-reads the list when the screen gains focus again', async () => {
@@ -97,6 +102,7 @@ describe('TechnicianWarrantyList', () => {
     expect(after).toContain('Bạn đã nhận');
     expect(after).not.toContain('Chờ bạn nhận');
     expect(listMine).toHaveBeenCalledTimes(2);
+    await act(async () => { r.unmount(); });
   });
 });
 

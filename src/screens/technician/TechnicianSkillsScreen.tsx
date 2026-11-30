@@ -8,6 +8,7 @@ import { ChevronDown, ChevronRight, ChevronUp, FileText, Search } from 'lucide-r
 import { servicesApi, type CategoryItem, type ServiceItem } from '../../api/services.api';
 import { technicianProfileApi, type TechnicianServiceOffering } from '../../api/technician-profile.api';
 import BackButton from '../../components/BackButton';
+import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import PillText from '../../components/PillText';
 import StatusBadge from '../../components/StatusBadge';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
@@ -161,7 +162,9 @@ export default function TechnicianSkillsScreen() {
         </View>
 
         {loading ? (
-          <ActivityIndicator style={styles.loader} color={colors.primaryStrong} />
+          <View style={{ flex: 1, paddingTop: 8 }} accessibilityRole="progressbar" accessibilityLabel="Đang tải kỹ năng và dịch vụ">
+            <CustomerSkeleton variant="service" rows={4} />
+          </View>
         ) : error ? (
           <View style={styles.errorBlock} accessibilityRole="alert">
             <Text style={styles.hint}>{error}</Text>

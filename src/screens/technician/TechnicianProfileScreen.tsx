@@ -49,6 +49,7 @@ import {
 } from '../../api/technician-profile.api';
 import { technicianVerificationApi, type MyVerification } from '../../api/technician-verification.api';
 import { useReduceMotion } from '../../hooks/useReduceMotion';
+import { useScrollHideTabBar } from '../../hooks/useScrollHideTabBar';
 import { useAppTheme } from '../../constants/theme';
 import { formatVnd } from '../../utils/format';
 import StatusBadge from '../../components/StatusBadge';
@@ -102,6 +103,7 @@ export default function TechnicianProfileScreen() {
   const styles = getStyles(colors);
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
+  const handleScroll = useScrollHideTabBar();
   const logout = useAuthStore((state) => state.logout);
   const { user, sessionGeneration } = useAuthStore();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -301,6 +303,8 @@ export default function TechnicianProfileScreen() {
           styles.scrollContent,
           { paddingBottom: TAB_BAR_CLEARANCE + Math.max(insets.bottom, 16) },
         ]}
+        onScroll={reduceMotion ? undefined : handleScroll}
+        scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.pageHeading}>
