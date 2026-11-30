@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-11-29 23:04 (UTC+7) · Người cập nhật (git): Hgnv11 · Nhánh: dev
+> Cập nhật lần cuối: 2026-11-30 23:00 (UTC+7) · Người cập nhật (git): Lạc Vỹ · Nhánh: vy
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -470,6 +470,10 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-11-30 23:00 (UTC+7) | Lạc Vỹ | vy | Thêm vuốt kéo chuyển tab cho dock khách, đổi sang skeleton loading ở 13 màn hình đang tải của khách/thợ và thêm hiệu ứng đóng mở cho thẻ bảo hành
+- 2026-11-30 22:21 (UTC+7) | Lạc Vỹ | vy | Làm gọn giao diện chi tiết bảo hành khách, bổ sung skeleton loading và sửa lỗi skeleton bị co thành một hàng ô vuông ở danh sách bảo hành
+- 2026-11-30 21:04 (UTC+7) | Lạc Vỹ | vy | Đồng bộ badge đỏ cho tab Lời mời và ẩn dock khi cuộn cho các tab thợ; thu gọn chữ ở chi tiết bảo hành thợ và đưa 11 lý do không bảo hành vào bottom sheet
+- 2026-11-30 19:50 (UTC+7) | Lạc Vỹ | vy | Tách 6 bộ lọc theo bước ở tab Bảo hành của thợ, ưu tiên thẻ đang thao tác lên đầu và sửa lỗi kẹt bấm nút xác nhận hoàn tất ở bước 6
 - 2026-11-29 23:04 (UTC+7) | Hgnv11 | dev | Màn Thông tin đơn của thợ hiện lại tóm tắt AI sau khi nhận đơn, lấy từ `GET /bookings/:id` như web (thẻ `AiSummaryCard` dùng chung với lời mời)
 - 2026-11-29 15:42 (UTC+7) | ToanAltF4 | fix/push-system-heads-up | Cuộc gọi đến khi app tắt/chạy nền đổ chuông như cuộc gọi thật (CallStyle, nút Nghe/Từ chối, chuông lặp, màn khoá); thông báo đơn/báo giá nổi banner (fh_updates); icon thông báo là ngôi nhà FixHome
 - 2026-11-29 12:40 (UTC+7) | ToanAltF4 | fix/push-discard | Vá react-native-onesignal (patch-package): push bị giữ khi app đang mở được bỏ hẳn, không còn bật lên sau 30 giây khi app ra nền
@@ -506,10 +510,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-11-25 19:06 (UTC+7) | Hgnv11 | feat/skill-evidence-metadata | Bước 3 hiện lại giấy tờ đã nộp (ảnh, loại, nhóm áp dụng) khi quay lại; cần backend có GET /technicians/me/skill-evidence; CHƯA KIỂM CHỨNG trên thiết bị
 - 2026-11-25 18:55 (UTC+7) | Hgnv11 | feat/skill-evidence-metadata | Giấy tờ bước 3: xem ảnh đã chọn ở khung 4:3 và toàn màn hình, ảnh nhỏ ở mục đã thêm; bỏ khung lồng của form; CHƯA KIỂM CHỨNG trên thiết bị
 - 2026-11-25 17:37 (UTC+7) | Hgnv11 | feat/skill-evidence-metadata | Giấy tờ ở bước 3 áp dụng cho các nhóm thợ tự tick (mặc định không tick), danh sách loại giấy tờ và nhóm thu gọn 4 mục có nút xem đầy đủ; CHƯA KIỂM CHỨNG trên thiết bị
-- 2026-11-25 11:12 (UTC+7) | Hgnv11 | feat/skill-evidence-metadata | Bước 3 đăng ký thợ: danh sách nhóm dịch vụ phẳng hơn (đường kẻ mảnh, ô tick đặc, bỏ huy hiệu và nền xanh từng hàng) cho bớt cứng
-- 2026-11-25 11:04 (UTC+7) | Hgnv11 | feat/skill-evidence-metadata | Bước 3 đăng ký thợ: bỏ khung lồng nhau (phần không còn khung riêng) để nội dung không bị hẹp
-- 2026-11-25 10:45 (UTC+7) | Hgnv11 | feat/skill-evidence-metadata | Làm lại giao diện bước 3 đăng ký thợ: thẻ theo phần, dịch vụ theo nhóm gập mở có tick, cấp độ dạng radio; không đổi logic
-- 2026-11-24 23:41 (UTC+7) | Hgnv11 | feat/skill-evidence-metadata | Giấy tờ chứng minh tay nghề ở bước 3 áp dụng cho tất cả dịch vụ đã chọn, thợ không chọn nhóm nữa
 
 
 ### Lịch sử giữ lại khi tích hợp

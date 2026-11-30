@@ -13,6 +13,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { supportCasesApi, type MySupportCase, type SupportCaseType } from '../../api/support-cases.api';
+import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { useAppTheme } from '../../constants/theme';
 import { extractApiErrorMessage } from '../../utils/input-validation';
 import {
@@ -229,9 +230,8 @@ export default function CustomerSupportCasesSection({
         )}
 
         {loading ? (
-          <View style={styles.inlineLoading}>
-            <ActivityIndicator size="small" color={colors.primary} />
-            <Text style={styles.helper}>Đang tải khiếu nại...</Text>
+          <View accessibilityRole="progressbar" accessibilityLabel="Đang tải khiếu nại">
+            <CustomerSkeleton variant="booking" rows={3} />
           </View>
         ) : loadError ? (
           <View style={styles.errorBox}>

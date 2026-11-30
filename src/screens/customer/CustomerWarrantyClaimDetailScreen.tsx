@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   Image,
+  LayoutAnimation,
   Pressable,
   ScrollView,
   StatusBar,
@@ -35,6 +36,7 @@ import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import WarrantyNextStepBanner from '../../components/customer/WarrantyNextStepBanner';
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
 import { useLiveRefresh, type LiveBatch } from '../../hooks/useLiveRefresh';
+import { useReduceMotion } from '../../hooks/useReduceMotion';
 import { formatVnd } from '../../utils/format';
 import { extractApiErrorMessage } from '../../utils/input-validation';
 import { vnDateTimeString } from '../../utils/vn-time';
@@ -685,6 +687,7 @@ function SectionAccordion({
   children: React.ReactNode;
 }) {
   const { colors } = useAppTheme();
+  const reduceMotion = useReduceMotion();
   const [override, setOverride] = useState<{ defaultOpen: boolean; open: boolean } | null>(null);
   const open = override?.defaultOpen === defaultOpen ? override.open : defaultOpen;
 
@@ -694,7 +697,12 @@ function SectionAccordion({
         accessibilityRole="button"
         accessibilityLabel={`${title}${summary ? `, ${summary}` : ''}`}
         accessibilityState={{ expanded: open }}
-        onPress={() => setOverride({ defaultOpen, open: !open })}
+        onPress={() => {
+          if (!reduceMotion && typeof LayoutAnimation?.configureNext === 'function') {
+            LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+          }
+          setOverride({ defaultOpen, open: !open });
+        }}
         style={styles.accordionHeader}
       >
         <Text style={[styles.cardHeading, { color: colors.text, flex: 1 }]}>{title}</Text>

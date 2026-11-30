@@ -267,3 +267,78 @@ it('keeps the primary footer button visible with a loading label during verifyin
   expect(primary.findAllByType(Text).map(t => t.props.children)).toContain('Đang gửi…');
   await act(async () => renderer.unmount());
 });
+
+it('shows Step 6 completion requirements and triggers submitConfirmation on "Xác nhận hoàn tất bảo hành"', async () => {
+  mockState.claim.data.status = 'in_progress';
+  mockState.claim.data.visit = { id: 'visit-1', status: 'inspected', proof: { proofRequired: true, enRouteAt: 'x', departAvailableAt: null, arrivalVerifiedAt: 'x', arrivalResult: 'on_site', distanceMeters: 10, faceStatus: 'approved', faceClearedAt: 'x', beforeCount: 1, afterCount: 0, completeDistanceMeters: null } };
+  mockState.task = 'TW05';
+  mockState.phase = 'idle';
+  mockState.confirmation = null;
+  mockController.availableCommands.mockReturnValue(['complete']);
+  mockController.submitConfirmation.mockClear();
+
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><TechnicianWarrantyTaskScreen /></SafeAreaProvider>); });
+  expect(renderer.root.findByProps({ testID: 'technician-warranty-primary-action' }).props.disabled).toBe(true);
+  expect(renderer.root.findAllByType(Text).some(t => String(t.props.children).includes('Cần chụp ít nhất 1 ảnh sau bảo hành'))).toBe(true);
+
+  mockState.claim.data.visit.proof.afterCount = 1;
+  mockState.phase = 'confirming';
+  mockState.confirmation = { operation: 'complete' };
+  await act(async () => { renderer.update(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><TechnicianWarrantyTaskScreen /></SafeAreaProvider>); });
+  const confirmBtn = renderer.root.findByProps({ testID: 'technician-warranty-primary-action' });
+  expect(confirmBtn.props.disabled).toBe(false);
+  expect(confirmBtn.findAllByType(Text).map(t => t.props.children)).toContain('Xác nhận hoàn tất bảo hành');
+  expect(renderer.root.findAllByType(Text).some(t => String(t.props.children).includes('Xác nhận trước khi gửi'))).toBe(true);
+  act(() => confirmBtn.props.onPress());
+  expect(mockController.submitConfirmation).toHaveBeenCalledTimes(1);
+
+  mockState.claim.data.status = 'resolved';
+  mockState.claim.data.visit = null;
+  mockState.confirmation = null;
+  mockState.phase = 'idle';
+  await act(async () => renderer.unmount());
+});
+
+it('uses a single reason selector + bottom sheet for TW04 not_covered and collapses secondary cards while working', async () => {
+  mockState.claim.data.status = 'in_progress';
+  mockState.claim.data.visit = { id: 'visit-1', status: 'checked_in', proof: null };
+  mockState.task = 'TW04';
+  mockState.phase = 'idle';
+  mockState.confirmation = null;
+  mockController.availableCommands.mockReturnValue(['propose']);
+
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><TechnicianWarrantyTaskScreen /></SafeAreaProvider>); });
+
+  // Secondary reference card "Thời hạn bảo hành" starts collapsed during active step TW04
+  expect(renderer.root.findAllByType(Text).some(t => String(t.props.children).includes('Công sửa · Thay tụ'))).toBe(false);
+
+  // Pick "Không được bảo hành"
+  const notCoveredRadio = renderer.root.findAllByProps({ accessibilityRole: 'radio' }).find(node =>
+    node.findAllByType(Text).some(t => String(t.props.children).includes('Không được bảo hành')),
+  );
+  expect(notCoveredRadio).toBeDefined();
+  await act(async () => { notCoveredRadio!.props.onPress(); });
+
+  // Shows 1 selector trigger button instead of 11 inline radios
+  const trigger = renderer.root.findByProps({ testID: 'warranty-not-covered-reason-trigger' });
+  expect(trigger.findAllByType(Text).map(t => t.props.children)).toContain('Sử dụng không đúng cách');
+  expect(renderer.root.findAllByType(Text).some(t => String(t.props.children) === 'Hao mòn thông thường')).toBe(false);
+  await act(async () => { trigger.props.onPress(); });
+
+  // Pick another reason inside the bottom sheet modal
+  const wearRadio = renderer.root.findAllByProps({ accessibilityRole: 'radio' }).find(node =>
+    node.findAllByType(Text).some(t => String(t.props.children) === 'Hao mòn thông thường'),
+  );
+  expect(wearRadio).toBeDefined();
+  await act(async () => { wearRadio!.props.onPress(); });
+  expect(renderer.root.findByProps({ testID: 'warranty-not-covered-reason-trigger' }).findAllByType(Text).map(t => t.props.children)).toContain('Hao mòn thông thường');
+  expect(renderer.root.findAllByType(Text).some(t => String(t.props.children) === 'Sử dụng không đúng cách')).toBe(false);
+
+  mockState.claim.data.status = 'resolved';
+  mockState.claim.data.visit = null;
+  mockState.task = 'TW06';
+  mockController.availableCommands.mockReturnValue([]);
+  await act(async () => renderer.unmount());
+});

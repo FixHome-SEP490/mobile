@@ -1,10 +1,11 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, KeyboardAvoidingView, RefreshControl, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View,
+  FlatList, KeyboardAvoidingView, RefreshControl, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import BackButton from '../../components/BackButton';
+import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { vouchersApi, type GeneralVoucher, type VoucherClaim } from '../../api/vouchers.api';
 import { useAppTheme } from '../../constants/theme';
 import { extractApiErrorMessage } from '../../utils/input-validation';
@@ -173,7 +174,9 @@ export default function CustomerVouchersScreen() {
             </View>
           )}
           ListEmptyComponent={loading ? (
-            <View style={styles.center}><ActivityIndicator color={colors.primary} /></View>
+            <View style={{ width: '100%' }} accessibilityRole="progressbar" accessibilityLabel="Đang tải ưu đãi">
+              <CustomerSkeleton variant="booking" rows={3} />
+            </View>
           ) : error ? (
             <View style={styles.center}>
               <Text style={styles.error} accessibilityRole="alert">{error}</Text>

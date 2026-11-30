@@ -7,6 +7,7 @@ import { useNavigation, useRoute, type RouteProp } from '@react-navigation/nativ
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import BackButton from '../../components/BackButton';
 import BookingSessionPicker from '../../components/BookingSessionPicker';
+import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { servicesApi, type ServiceItem } from '../../api/services.api';
 import { usersApi, type AddressData } from '../../api/users.api';
 import { mediaApi } from '../../api/media.api';
@@ -210,8 +211,11 @@ export default function CustomerVisitCreateScreen() {
         <BackButton />
         <Text accessibilityRole="header" style={styles.headerTitle}>Đặt nhiều thiết bị</Text>
       </View>
-      {enabled === null ? <View style={styles.center}><ActivityIndicator color={colors.primary} /></View>
-        : enabled === false ? (
+      {enabled === null ? (
+        <View style={{ flex: 1, paddingTop: 8 }} accessibilityRole="progressbar" accessibilityLabel="Đang tải">
+          <CustomerSkeleton variant="orderDetail" rows={3} />
+        </View>
+      ) : enabled === false ? (
           <View style={styles.center}>
             <Text style={styles.hint}>Hiện chưa đặt được nhiều thiết bị trong một lượt. Bạn có thể đặt từng thiết bị.</Text>
             <TouchableOpacity style={styles.secondary} onPress={() => navigation.goBack()} accessibilityRole="button"><Text style={styles.secondaryText}>Quay lại</Text></TouchableOpacity>
