@@ -1,11 +1,12 @@
 // src/api/orders.api.ts
 import { Platform } from 'react-native';
 import apiClient from './client';
+import type { SessionOption } from './bookings.api';
 import { readFailedWorkFinance, type FailedWorkFinance } from './order-work-stopped';
 import type { CheckInDto, UpdateLocationDto, EvidenceUploadMetadata, CompletionRequestDto, OrderStatusHistoryResponse } from '../types/api.types';
 
 // Browsers need a real Blob; the {uri,name,type} shape only works in React Native.
-async function appendImage(form: FormData, image: { uri: string; name: string; type: string }, field = 'file') {
+export async function appendImage(form: FormData, image: { uri: string; name: string; type: string }, field = 'file') {
   if (Platform.OS !== 'web') { form.append(field, { uri: image.uri, name: image.name, type: image.type } as unknown as Blob); return; }
   const blob = await (await fetch(image.uri)).blob();
   form.append(field, blob.type ? blob : new Blob([blob], { type: image.type }), image.name);
@@ -14,7 +15,7 @@ async function appendImage(form: FormData, image: { uri: string; name: string; t
 // Backend's Cloudinary round-trip for evidence photos is observed at 30s+
 // (see service-orders.service.ts uploadEvidence comment); the shared 15s
 // client default aborts these before the server finishes, so override it here.
-const EVIDENCE_UPLOAD_TIMEOUT = 60000;
+export const EVIDENCE_UPLOAD_TIMEOUT = 60000;
 
 function unwrap<T>(payload: { data: T } | T): T {
   if (payload && typeof payload === 'object' && 'data' in payload) {
@@ -87,6 +88,9 @@ export interface HistoricalOrderItem {
   createdAt: string;
   completedAt?: string | null;
   cancelledAt?: string | null;
+  /** Kept for a technician released after stopping on site: the status itself stays EN_ROUTE / UNDER_REPAIR. */
+  workStopped?: boolean;
+  operationalDisposition?: string | null;
   historical: true;
 }
 
@@ -375,6 +379,20 @@ export interface WarrantyCoverageItem {
   status: string;
 }
 
+export interface WarrantyCustomerProof {
+  enRouteAt: string | null;
+  arrivedAt: string | null;
+  distanceMeters: number | null;
+  faceVerified: boolean;
+  beforePhotos: string[];
+  afterPhotos: string[];
+}
+
+export interface WarrantyTrackingResponse {
+  technicianLocation: { lat: number; lng: number; updatedAt: string | null } | null;
+  destination: { lat: number; lng: number } | null;
+}
+
 export interface WarrantyClaimView {
   id: string;
   serviceOrderId: string;
@@ -396,6 +414,17 @@ export interface WarrantyClaimView {
   outcomeCode?: 'fixed' | 'unfixed' | 'rejected' | null;
   /** Whole VND refunded to the wallet when the item could not be fixed. */
   refundAmount?: number | null;
+  proof?: WarrantyCustomerProof | null;
+  /** The visit session the customer picked from the technician's calendar; null on older claims. */
+  preferredDate?: string | null;
+  preferredSlot?: 'morning' | 'afternoon' | 'evening' | null;
+  rescheduleCount?: number;
+  /** When the technician checked in; the only arrival signal of a visit without field proof. */
+  visitCheckedInAt?: string | null;
+  /** The customer may still move the visit. */
+  canReschedule?: boolean;
+  /** Only on the single-claim read. */
+  order?: { id: string; code: string } | null;
 }
 
 export interface WarrantyInspectionResult {
@@ -412,6 +441,8 @@ export interface CreateWarrantyClaimPayload {
   warrantyCoverageId: string;
   description: string;
   evidenceRefs?: string[];
+  preferredDate?: string;
+  preferredSlot?: 'morning' | 'afternoon' | 'evening';
 }
 
 /**
@@ -454,13 +485,15 @@ function normalizeTechnicianOrder(order: TechnicianOrderItem): TechnicianOrderIt
       status: String(order.status).toUpperCase() as CanonicalOrderStatus,
       createdAt: order.createdAt, completedAt: order.completedAt ?? null,
       cancelledAt: order.cancelledAt ?? null, historical: true,
+      ...(order.workStopped === true ? { workStopped: true } : {}),
+      ...(typeof order.operationalDisposition === 'string' ? { operationalDisposition: order.operationalDisposition } : {}),
     };
   }
   return normalizeOrder(order);
 }
 
-const get = async <T>(url: string): Promise<T> =>
-  unwrap<T>((await apiClient.get(url)).data);
+const get = async <T>(url: string, config?: { params?: Record<string, unknown> }): Promise<T> =>
+  unwrap<T>((await (config ? apiClient.get(url, config) : apiClient.get(url))).data);
 
 const post = async (
   url: string,
@@ -531,6 +564,14 @@ export const ordersApi = {
     return { data: rows.map(normalizeOrder), total };
   },
 
+  /** Technician: orders left before arrival (withdrawn or cancelled); the server returns summaries only. */
+  async getWithdrawnOrders(page = 1, pageSize = 50): Promise<ServiceOrderItem[]> {
+    const body = (await apiClient.get('/service-orders/my', { params: { page, pageSize, history: 'withdrawn' } })).data as { data?: ServiceOrderItem[] } | ServiceOrderItem[] | null | undefined;
+    const rows = Array.isArray(body) ? body : body?.data;
+    if (!Array.isArray(rows)) throw new Error('Invalid withdrawn orders response');
+    return rows.map(normalizeOrder);
+  },
+
   async getOrder(id: string): Promise<ServiceOrderItem> {
     return normalizeOrder(
       await get<ServiceOrderItem>(`/service-orders/${id}`),
@@ -592,6 +633,11 @@ export const ordersApi = {
   /** BE 31/10/2026: tell the customer of the upcoming order it will start late; the customer then waits, picks another technician or cancels. */
   async sendDelayNotice(id: string, notice: DelayNoticePayload) {
     return post(`/service-orders/${id}/delay-notice`, notice);
+  },
+
+  /** BE 31/10/2026: the technician leaves the upcoming order (no points lost); the customer picks another technician. */
+  async releaseForOverrun(id: string, report: DelayReportPayload) {
+    return post(`/service-orders/${id}/overrun-release`, report);
   },
 
   /** The customer's answer to a delay notice. */
@@ -791,12 +837,25 @@ export const ordersApi = {
     return get<WarrantyCoverageItem[]>(`/service-orders/${id}/warranties`);
   },
 
-  async getWarranties(id: string): Promise<WarrantyCoverageItem[]> {
-    return this.getOrderWarranties(id);
-  },
-
   async getOrderWarrantyClaims(id: string): Promise<WarrantyClaimView[]> {
     return get<WarrantyClaimView[]>(`/service-orders/${id}/warranty-claims`);
+  },
+
+  async getWarrantyClaim(claimId: string): Promise<WarrantyClaimView> {
+    return get<WarrantyClaimView>(`/customer/warranty-claims/${claimId}`);
+  },
+
+  /** Free and busy sessions of the technician who did the job (same shape as a booking calendar). */
+  async getWarrantySlots(orderId: string, excludeClaimId?: string): Promise<{ technicianId: string | null; sessions: SessionOption[] }> {
+    return get<{ technicianId: string | null; sessions: SessionOption[] }>(`/service-orders/${orderId}/warranty-claims/available-slots`, { params: { days: 14, ...(excludeClaimId ? { excludeClaimId } : {}) } });
+  },
+
+  async rescheduleWarrantyClaim(claimId: string, payload: { date: string; slot: 'morning' | 'afternoon' | 'evening' }): Promise<WarrantyClaimView> {
+    return unwrap<WarrantyClaimView>((await apiClient.post(`/customer/warranty-claims/${claimId}/reschedule`, payload)).data);
+  },
+
+  async getWarrantyClaimTracking(claimId: string): Promise<WarrantyTrackingResponse> {
+    return get<WarrantyTrackingResponse>(`/warranty-claims/${claimId}/tracking`);
   },
 
   async createWarrantyClaim(

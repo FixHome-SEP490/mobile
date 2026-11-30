@@ -38,6 +38,8 @@ export interface CustomerBookingInvitation {
 export interface BookingItem {
   id: string;
   customerId: string;
+  /** Only bookings made from an AI chat have one; the technician who took the job reads it. */
+  aiSummary?: AiBookingSummary | null;
   serviceOrderId?: string | null;
   /** Set when this booking is one device of a multi-device visit. */
   visitGroupId?: string | null;
@@ -333,8 +335,10 @@ export const bookingsApi = {
   },
 
   /** The interrupted devices a manager closed, read back as a draft for a fresh booking (customer only). */
-  async getInterruptionDraft(anchorBookingId: string): Promise<unknown> {
-    const res = await apiClient.get(`/bookings/${encodeURIComponent(anchorBookingId)}/interruption-draft`);
+  async getInterruptionDraft(anchorBookingId: string, sourceBookingIds?: string[]): Promise<unknown> {
+    // Without a list the server offers every stopped device of the visit; with one it must contain the anchor.
+    const res = await apiClient.get(`/bookings/${encodeURIComponent(anchorBookingId)}/interruption-draft`,
+      sourceBookingIds ? { params: { sourceBookingIds: sourceBookingIds.join(',') } } : undefined);
     return unwrap<unknown>(res.data);
   },
 

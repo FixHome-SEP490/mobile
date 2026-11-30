@@ -19,7 +19,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { ChevronDown, ChevronUp, Clock, MapPin, User } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, ChevronUp, Clock, Hourglass, MapPin, User } from 'lucide-react-native';
 import StatusBadge from '../../components/StatusBadge';
 import { bookingStatusView, serviceOrderDisplayView } from '../technician/technician-status';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -49,6 +49,8 @@ import {
   type HistoryCard,
 } from './customer-bookings-history';
 import { orderDetailTarget } from './customer-order-detail';
+import { staleWaitingRequests } from './customer-stale-requests';
+import { extractApiErrorMessage } from '../../utils/input-validation';
 import BookingRescheduleSheet from '../../components/BookingRescheduleSheet';
 import type { BookingSchedule } from '../../utils/booking-session';
 import {
@@ -72,6 +74,8 @@ export default function CustomerBookingsScreen() {
   const [rescheduleSchedule, setRescheduleSchedule] = useState<BookingSchedule | null>(null);
   const [manageBusy, setManageBusy] = useState(false);
   const [manageError, setManageError] = useState<string | null>(null);
+  const [staleConfirmOpen, setStaleConfirmOpen] = useState(false);
+  const [staleError, setStaleError] = useState<string | null>(null);
   const [activityTab, setActivityTab] = useState<BookingsTab>('in_progress');
   // Repairs and booking requests are two lists, one shown at a time (as on the web), so nobody scrolls past one to reach the other.
   const [kindTab, setKindTab] = useState<'repair' | 'request' | null>(null);
@@ -256,6 +260,39 @@ export default function CustomerBookingsScreen() {
     card.kind === 'booking' && !card.order && resumeTargetFor(card.booking, !requestView.ordersCoverageComplete) !== null,
   ).length;
   // Always opens on the repairs (no jump to the requests tab); what needs the customer stays flagged on the requests tab, never by switching tab for them.
+  // eslint-disable-next-line react-hooks/purity -- the 24 hour mark is read at render, like the other age checks of this list
+  const now = Date.now();
+  const staleRequests = staleWaitingRequests(
+    requestCards.flatMap((card) => (card.kind === 'booking' && !card.order ? [card.booking] : [])), now);
+  const cancelStale = () => {
+    if (manageBusy || staleRequests.length === 0) return;
+    setStaleError(null);
+    setStaleConfirmOpen(true);
+  };
+  const confirmCancelStale = async () => {
+    if (manageBusy) return;
+    const targets = [...staleRequests];
+    if (targets.length === 0) {
+      setStaleConfirmOpen(false);
+      return;
+    }
+    setManageBusy(true);
+    setStaleError(null);
+    try {
+      const results = await Promise.allSettled(
+        targets.map((b) => bookingsApi.cancelBooking(b.id, 'Khách hàng huỷ yêu cầu chờ quá 24 giờ')),
+      );
+      const rejected = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+      await loader.refresh(true);
+      if (rejected) {
+        setStaleError(extractApiErrorMessage(rejected.reason, 'Không thể hủy một số yêu cầu. Vui lòng thử lại.'));
+        return;
+      }
+      setStaleConfirmOpen(false);
+    } finally {
+      setManageBusy(false);
+    }
+  };
   const activeKind = kindTab ?? 'repair';
   const view = activeKind === 'request' ? requestView : repairView;
   const shownRequests = requestCards.filter((card) => requestFilter === 'all' || requestStage(card) === requestFilter);
@@ -298,38 +335,51 @@ export default function CustomerBookingsScreen() {
     bookingId: string | null,
   ) => {
     const dateStr = activityCardWhen(order.scheduledAt, order.createdAt, 'Gần đây');
+    const showTotal = typeof order.grandTotal === 'number' && order.status !== 'CANCELLED';
     return (
       <View style={styles.card}>
-        <View style={styles.cardHeader}>
-          <View style={styles.cardInfo}>
-            <View style={styles.badgeRow}>
-              <StatusBadge view={serviceOrderDisplayView(order)} />
-              {!!order.code && <Text style={styles.cardCode}>#{order.code}</Text>}
-            </View>
-            <Text style={styles.title} numberOfLines={1}>
-              {order.serviceName || `Đơn #${order.code}`}
-            </Text>
-            <View style={styles.metaSplitRow}>
-              <View style={styles.metaRowFit}>
-                <Clock size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
-                <Text style={[styles.metaRowText, { flex: 0 }]}>{dateStr}</Text>
-              </View>
-              {typeof order.grandTotal === "number" && order.status !== "CANCELLED" && (
-                <Text style={styles.amount}>Tổng thanh toán: {formatVnd(order.grandTotal)}</Text>
-              )}
-            </View>
-            {!!order.technician?.fullName && (
-              <View style={styles.metaRow}>
-                <User size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
-                <Text style={styles.metaRowText} numberOfLines={2}>Kỹ thuật viên: {order.technician.fullName}</Text>
+        <View style={styles.cardInfo}>
+          <View style={styles.badgeRow}>
+            <StatusBadge view={serviceOrderDisplayView(order)} />
+            {!!order.code && (
+              <View style={styles.orderCodeChip}>
+                <Text style={styles.cardCode}>#{order.code}</Text>
               </View>
             )}
-            {!!order.addressSummary && (
-              <View style={styles.metaRow}>
-                <MapPin size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
-                <Text style={styles.metaRowText} numberOfLines={2}>{order.addressSummary}</Text>
-              </View>
-            )}
+          </View>
+          <Text style={styles.title} numberOfLines={2}>
+            {order.serviceName || `Đơn #${order.code}`}
+          </Text>
+          <View style={styles.metaRow}>
+            <Clock size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
+            <Text style={styles.metaRowText}>{dateStr}</Text>
+          </View>
+          {!!order.technician?.fullName && (
+            <View style={styles.metaRow}>
+              <User size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
+              <Text style={styles.metaRowText} numberOfLines={1}>Kỹ thuật viên: {order.technician.fullName}</Text>
+            </View>
+          )}
+          {!!order.addressSummary && (
+            <View style={styles.metaRow}>
+              <MapPin size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
+              <Text style={styles.metaRowText} numberOfLines={2}>{order.addressSummary}</Text>
+            </View>
+          )}
+        </View>
+
+        <View style={styles.orderFooter}>
+          {showTotal ? (
+            <View style={styles.orderPriceBlock}>
+              <Text style={styles.orderPriceLabel}>Tổng thanh toán</Text>
+              <Text style={styles.amount}>{formatVnd(order.grandTotal)}</Text>
+            </View>
+          ) : (
+            <View />
+          )}
+          <View style={styles.orderDetailCue}>
+            <Text style={styles.orderDetailCueText}>Xem chi tiết</Text>
+            <ChevronRight size={iconSize.sm} strokeWidth={iconStroke} color={colors.primaryStrong ?? colors.primary} />
           </View>
         </View>
       </View>
@@ -526,7 +576,7 @@ export default function CustomerBookingsScreen() {
     const detailId = orderDetailTarget(order.id);
     const dateStr = activityCardWhen(booking.preferredStartAt, booking.createdAt, 'Chưa có thời gian');
     const message = replacement === 'waiting'
-      ? 'Đang tìm kỹ thuật viên thay thế; đang chờ kỹ thuật viên phản hồi; làm mới để cập nhật'
+      ? 'Đang tìm kỹ thuật viên thay thế; đang chờ kỹ thuật viên phản hồi'
       : 'Lượt mời kỹ thuật viên thay thế đã kết thúc. Xem khả năng chọn lại; hệ thống sẽ kiểm tra trước khi gửi.';
     return (
       <View style={styles.card}>
@@ -781,14 +831,34 @@ export default function CustomerBookingsScreen() {
             </View>
           )}
           {activeKind === 'repair' && repairCards.map(renderActiveCard)}
+          {activeKind === 'request' && staleRequests.length > 0 && (
+            <View style={styles.staleCard} testID="stale-requests-banner">
+              <View style={styles.staleHead}>
+                <View style={styles.staleIcon}><Hourglass size={iconSize.md} strokeWidth={iconStroke} color={colors.tone.warning.text} /></View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.staleTitle} accessibilityLiveRegion="polite">{`${staleRequests.length} yêu cầu chờ thợ quá 24 giờ`}</Text>
+                  <Text style={styles.staleDesc}>Chưa có thợ nhận. Bạn có thể tiếp tục chờ, đặt lại lịch hoặc hủy để ngừng tìm thợ.</Text>
+                </View>
+              </View>
+              <Pressable
+                testID="stale-requests-cancel-btn"
+                accessibilityRole="button"
+                accessibilityLabel={`Hủy ${staleRequests.length} yêu cầu chờ quá 24 giờ`}
+                accessibilityState={{ disabled: manageBusy }}
+                disabled={manageBusy}
+                hitSlop={6}
+                onPress={cancelStale}
+                style={({ pressed }) => [styles.staleBtn, manageBusy && { opacity: 0.5 }, pressed && !manageBusy && { opacity: 0.8 }]}
+              >
+                <Text style={styles.staleBtnText}>{manageBusy ? 'Đang hủy…' : `Hủy ${staleRequests.length} yêu cầu`}</Text>
+              </Pressable>
+            </View>
+          )}
           {activeKind === 'request' && shownRequests.map(renderActiveCard)}
           {filteredCards.length > 0 && (activeKind === 'repair' ? repairCards.length === 0 : shownRequests.length === 0) && (
             <View style={styles.kindEmpty} testID="activity-kind-empty">
               <Ionicons name={activeKind === 'repair' ? 'construct-outline' : 'calendar-outline'} size={40} color={colors.muted} />
               <Text style={styles.emptyTitle}>{kindEmptyText}</Text>
-              <Text style={styles.emptyDesc}>
-                {activeKind === 'repair' ? 'Xem tab Yêu cầu đặt lịch để theo dõi các yêu cầu của bạn.' : 'Xem tab Đơn sửa chữa để theo dõi các đơn đang được thực hiện.'}
-              </Text>
             </View>
           )}
           {(loadingMore || loadingMoreOrders) && (
@@ -816,6 +886,53 @@ export default function CustomerBookingsScreen() {
         </View>
       )}
       </View>
+      {staleConfirmOpen && (
+        <Modal
+          visible
+          transparent
+          animationType={reduceMotion ? 'none' : 'slide'}
+          onRequestClose={() => { if (!manageBusy) setStaleConfirmOpen(false); }}
+        >
+          <View style={styles.manageModalBackdrop}>
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => { if (!manageBusy) setStaleConfirmOpen(false); }}
+              accessibilityLabel="Đóng"
+              accessibilityRole="button"
+            />
+            <View style={[styles.manageModalSheet, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Text style={styles.manageTitle}>
+                {`Hủy ${staleRequests.length} yêu cầu đã chờ quá 24 giờ?`}
+              </Text>
+              <Text style={styles.meta}>
+                Hệ thống sẽ ngừng tìm thợ cho các yêu cầu này.
+              </Text>
+              {!!staleError && <Text accessibilityRole="alert" style={styles.manageError}>{staleError}</Text>}
+              <View style={styles.manageActions}>
+                <TouchableOpacity
+                  style={[styles.secondaryBtn, { borderColor: colors.border, flex: 1, marginTop: 0 }]}
+                  onPress={() => setStaleConfirmOpen(false)}
+                  disabled={manageBusy}
+                  accessibilityRole="button"
+                >
+                  <Text style={[styles.secondaryText, { color: colors.text }]}>Quay lại</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  testID="stale-requests-confirm-btn"
+                  style={[styles.resumeBtn, { backgroundColor: colors.error, flex: 1, marginTop: 0 }, manageBusy && { opacity: 0.6 }]}
+                  onPress={() => { void confirmCancelStale(); }}
+                  disabled={manageBusy}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.resumeText}>
+                    {manageBusy ? 'Đang hủy…' : 'Hủy yêu cầu'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
+      )}
     </SafeAreaView>
   );
 }
@@ -1029,6 +1146,13 @@ const getStyles = (colors: any, spacing: any, fontSize: any) => StyleSheet.creat
     gap: 8,
     marginTop: 8,
   },
+  staleCard: { padding: 14, borderRadius: 16, borderWidth: 1, borderColor: colors.tone.warning.fg, backgroundColor: colors.tone.warning.bg, gap: 12 },
+  staleHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  staleIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
+  staleTitle: { fontSize: 15, fontWeight: '700', color: colors.tone.warning.text },
+  staleDesc: { marginTop: 2, fontSize: 13, lineHeight: 18, color: colors.textSecondary },
+  staleBtn: { minHeight: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.tone.warning.fg },
+  staleBtnText: { fontSize: 14, fontWeight: '600', color: colors.tone.warning.text },
   pillBtn: {
     paddingHorizontal: 16,
     paddingVertical: 12,
@@ -1115,8 +1239,30 @@ const getStyles = (colors: any, spacing: any, fontSize: any) => StyleSheet.creat
   metaSplitRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 },
   metaRowFit: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, flexShrink: 1 },
   badgeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  cardCode: { fontSize: 12, lineHeight: 16, fontWeight: '600', color: colors.textSecondary },
-  amount: { fontSize: 14, lineHeight: 20, fontWeight: '700', color: colors.primaryStrong },
+  orderCodeChip: {
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    backgroundColor: colors.background,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  cardCode: { fontSize: 12, lineHeight: 16, fontWeight: '600', color: colors.textSecondary, fontVariant: ['tabular-nums'] },
+  orderFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.divider,
+  },
+  orderPriceBlock: { gap: 1 },
+  orderPriceLabel: { fontSize: 11, lineHeight: 15, color: colors.textSecondary, fontWeight: '500' },
+  amount: { fontSize: 16, lineHeight: 22, fontWeight: '700', color: colors.primaryStrong ?? colors.primary, fontVariant: ['tabular-nums'] },
+  orderDetailCue: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  orderDetailCueText: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: colors.primaryStrong ?? colors.primary },
   metaRowText: {
     flex: 1,
     fontSize: 14,

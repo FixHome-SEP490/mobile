@@ -21,7 +21,7 @@ function usageView(usage: Item['usageStatus'], received: boolean): { label: stri
   return received ? { label: 'Chưa ghi dùng/trả', tone: 'warning' } : null;
 }
 
-function Stepper({ value, min, max, label, onChange }: { value: number; min: number; max: number; label: string; onChange: (value: number) => void }) {
+export function Stepper({ value, min, max, label, onChange }: { value: number; min: number; max: number; label: string; onChange: (value: number) => void }) {
   return (
     <View style={styles.stepper}>
       <Pressable accessibilityRole="button" accessibilityLabel={`Giảm ${label}`} accessibilityState={{ disabled: value <= min }} disabled={value <= min}
@@ -51,18 +51,26 @@ function ActionButton({ testID, label, primary, disabled, onPress }: { testID: s
  * given back). With one (the quantities FixHome issued) they record the exact used quantity, e.g. issued 3,
  * used 1, return 2, and declare what they hand back; the Service Manager confirms at the counter.
  */
-export function PartItemRow({ item, received, canMarkUsage, frozen, record, busy, quotedQty, maxUsed, onWhole, onSaveUsed, onDeclare }: {
+export function PartItemRow({ item, received, canMarkUsage, frozen, record, busy, quotedQty, maxUsed, wholeOnly, onWhole, onSaveUsed, onDeclare, onUsageDraft, closeSignal }: {
+  /** Reports the quantity of this line's open usage editor (null when closed) so one screen-level button can save them all. */
+  onUsageDraft?: (itemId: string, quantity: number | null) => void;
+  /** Changes when the screen saved every open editor: close this one. */
+  closeSignal?: number;
   item: Item; received: boolean; canMarkUsage: boolean; frozen: boolean; record?: PartCustodyReturnRecord; busy: boolean;
   /** Quantity of this SKU on the approved quotation; undefined when there is no approved quotation line for it. */
   quotedQty?: number;
   /** Approved quotation quantity left for this SKU; the Backend rejects more. Undefined when not limited or not known. */
   maxUsed?: number;
+  /** Home delivery: the Backend only records the whole quantity as used and does not accept a return, so show a single "Đã dùng" action. */
+  wholeOnly?: boolean;
   onWhole: (status: 'used' | 'returned') => void;
   onSaveUsed: (quantity: number) => Promise<boolean>;
   onDeclare: (quantity: number) => Promise<boolean>;
 }) {
   const [mode, setMode] = useState<'usage' | 'declare' | null>(null);
   const [qty, setQty] = useState(0);
+  const [seenClose, setSeenClose] = useState(closeSignal);
+  if (seenClose !== closeSignal) { setSeenClose(closeSignal); setMode(null); }
   // Everything issued is declared back and nothing was used: there is no usage left to ask for, so settle it as "used 0"
   // right away. The manager's receipt is a separate step and never holds up the handover.
   const fullyReturned = !!record && record.issuedQty > 0 && record.usedQty === 0 && record.declaredQty >= record.issuedQty;
@@ -90,6 +98,7 @@ export function PartItemRow({ item, received, canMarkUsage, frozen, record, busy
     settled.current = true;
     void onSaveUsed(0);
   });
+  useEffect(() => { onUsageDraft?.(item.id, mode === 'usage' ? qty : null); }, [mode, qty, item.id, onUsageDraft]);
   const open = (next: 'usage' | 'declare') => { setQty(next === 'usage' ? record!.usedQty : quickDeclare ? declareMax : 1); setMode(next); };
 
   return (
@@ -101,14 +110,14 @@ export function PartItemRow({ item, received, canMarkUsage, frozen, record, busy
       <Text style={styles.meta}>
         {record
           ? [quotedQty === undefined ? null : `Báo giá duyệt ${quotedQty}`, `Số lượng ${record.issuedQty}`, record.usageRecorded ? `Đã dùng ${record.usedQty}` : null, record.usageRecorded && record.outstandingQty > 0 ? `Còn phải trả ${record.outstandingQty}` : null].filter(Boolean).join(' · ')
-          : [quotedQty === undefined ? null : `Báo giá duyệt ${quotedQty}`, `Số lượng ${item.quantity}`].filter(Boolean).join(' · ')}
+          : [quotedQty === undefined ? null : `Báo giá duyệt ${quotedQty}`, `Số lượng ${item.quantity}`, wholeOnly && item.usageStatus === 'used' ? `Đã dùng ${item.quantity}` : null].filter(Boolean).join(' · ')}
       </Text>
       {note ? <Text style={[styles.meta, { color: colors.tone[note.tone].text }]}>{note.text}</Text> : null}
 
       {received && canMarkUsage && !record && (
         <View style={styles.actions}>
           <ActionButton testID={`parts-usage-used-${item.id}`} label="Đã dùng" primary={item.usageStatus === 'used'} disabled={locked || item.usageStatus === 'used'} onPress={() => onWhole('used')} />
-          <ActionButton testID={`parts-usage-returned-${item.id}`} label="Hoàn trả" primary={item.usageStatus === 'returned'} disabled={locked || item.usageStatus === 'returned'} onPress={() => onWhole('returned')} />
+          {!wholeOnly && <ActionButton testID={`parts-usage-returned-${item.id}`} label="Hoàn trả" primary={item.usageStatus === 'returned'} disabled={locked || item.usageStatus === 'returned'} onPress={() => onWhole('returned')} />}
         </View>
       )}
 

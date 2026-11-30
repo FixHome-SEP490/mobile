@@ -1,9 +1,12 @@
 import type { WarrantyClaimView, WarrantyCoverageItem } from '../../api/orders.api';
 import {
   busyWarrantyCoverageIds,
+  claimNeedsCustomerResponse,
+  customerNextStep,
   formatWarrantyDate,
   isOpenWarrantyClaim,
   isWarrantyCoverageClaimable,
+  sortWarrantyClaimsByPriority,
   validateWarrantyText,
   warrantyClaimDisplayMeta,
   warrantyCoverageLabel,
@@ -115,5 +118,25 @@ describe('customer warranty helpers', () => {
     const now = Date.parse('2026-10-01T00:00:00.000Z');
     expect(warrantyCoverageTerm(coverage(), now)).toBe('Bảo hành 30 ngày · đến 30/10/2026 · còn 29 ngày');
     expect(warrantyCoverageTerm(coverage({ status: 'EXPIRED' }), now)).toBe('Hết hạn 30/10/2026');
+  });
+
+  it('prioritizes claims awaiting customer response over open and closed claims', () => {
+    const closed = claim({ id: 'closed', status: 'resolved', submittedAt: '2026-11-28T00:00:00.000Z' });
+    const open = claim({ id: 'open', status: 'in_progress', submittedAt: '2026-11-27T00:00:00.000Z' });
+    const waiting = claim({ id: 'waiting', status: 'awaiting_customer', customerResponse: null, submittedAt: '2026-11-26T00:00:00.000Z' });
+    expect(claimNeedsCustomerResponse(waiting)).toBe(true);
+    expect(claimNeedsCustomerResponse(claim({ status: 'awaiting_customer', customerResponse: 'agreed' }))).toBe(false);
+    expect(sortWarrantyClaimsByPriority([closed, open, waiting]).map((c) => c.id)).toEqual(['waiting', 'open', 'closed']);
+  });
+
+  it('produces Web-aligned next-step guidance for customer claims', () => {
+    expect(customerNextStep(claim({ status: 'awaiting_customer', awaitingPrompt: 'completion' }))).toMatchObject({
+      urgent: true,
+      tone: 'warning',
+    });
+    expect(customerNextStep(claim({ status: 'resolved' }))).toMatchObject({
+      done: true,
+      tone: 'success',
+    });
   });
 });

@@ -1,7 +1,7 @@
 import { useAppTheme } from '../../constants/theme';
 // src/screens/auth/LoginScreen.tsx
 import React, { useState, useRef } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, ActivityIndicator, StatusBar, Image, TextInputInstance } from 'react-native';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Keyboard, Platform, ActivityIndicator, StatusBar, Image, TextInputInstance } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useNavigation } from '@react-navigation/native';
@@ -51,6 +51,7 @@ export default function LoginScreen() {
 
   const handleLogin = async () => {
     if (authAttemptInFlight.current || loading || googleLoading) return;
+    Keyboard.dismiss();
     if (!email.trim() || !password) {
       setError('Vui lòng nhập email hoặc số điện thoại và mật khẩu.');
       return;
@@ -120,11 +121,18 @@ export default function LoginScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
-      <KeyboardAvoidingView 
-        style={{ flex: 1 }} 
+      <KeyboardAvoidingView
+        style={styles.keyboardAvoiding}
         behavior={KEYBOARD_AVOIDING_BEHAVIOR}
+        enabled={Platform.OS !== 'ios'}
       >
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          style={styles.scrollView}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+        >
 
           <View style={styles.brandBar}><BackButton onPress={goGuestHome} /><View style={styles.brandRow}><Image source={require('../../../assets/icon.png')} style={styles.brandLogo} /><Text style={styles.brandText}>Fix<Text style={styles.accent}>Home</Text></Text></View></View>
           <View style={styles.header}>
@@ -147,6 +155,7 @@ export default function LoginScreen() {
                   accessibilityLabel="Email hoặc Số điện thoại"
                   editable={!(loading || googleLoading)}
                   autoCorrect={false}
+                  spellCheck={false}
                   autoComplete="username"
                   style={styles.input}
                   value={email}
@@ -170,6 +179,7 @@ export default function LoginScreen() {
                   accessibilityLabel="Mật khẩu"
                   editable={!(loading || googleLoading)}
                   autoCorrect={false}
+                  spellCheck={false}
                   autoComplete="current-password"
                   style={styles.input}
                   value={password}
@@ -248,6 +258,8 @@ export default function LoginScreen() {
 
 const getStyles = (colors: any, spacing: any, fontSize: any) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
+  keyboardAvoiding: { flex: 1, backgroundColor: colors.background },
+  scrollView: { flex: 1, backgroundColor: colors.background },
   scrollContent: { flexGrow: 1, padding: spacing.lg, paddingTop: spacing.md, paddingBottom: 40, width: '100%', maxWidth: 480, alignSelf: 'center' },
   brandBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.lg, minHeight: 44 },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },

@@ -1,5 +1,5 @@
-import React, { useContext } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View, type StyleProp, type ViewStyle } from 'react-native';
+import React, { useContext, useEffect, useRef } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View, type StyleProp, type ViewStyle } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useKeyboardInset } from '../../../hooks/useKeyboardInset';
 import BackButton, { HomeButton } from '../../../components/BackButton';
@@ -13,8 +13,11 @@ export interface TaskAction {
   label: string;
   onPress?: () => void;
   disabled?: boolean;
+  loading?: boolean;
   accessibilityHint?: string;
   testID?: string;
+  /** An action that cannot be undone (stopping the work): the button is red, not the usual blue. */
+  destructive?: boolean;
 }
 
 export function FixedActionFooter({ primary, secondary, summary, bottomInset, keyboardInset }: {
@@ -29,9 +32,16 @@ export function FixedActionFooter({ primary, secondary, summary, bottomInset, ke
         <Text style={styles.secondaryText}>{secondary.label}</Text>
       </TouchableOpacity>}
       {primary && <TouchableOpacity testID={primary.testID} accessibilityRole="button" accessibilityHint={primary.accessibilityHint}
-        accessibilityState={{ disabled: !!primary.disabled }}
-        disabled={primary.disabled} onPress={primary.onPress} style={[styles.primaryButton, secondary && styles.primarySlot, primary.disabled && styles.disabled]}>
-        <Text style={styles.primaryText}>{primary.label}</Text>
+        accessibilityState={{ disabled: !!primary.disabled, busy: !!primary.loading }}
+        disabled={primary.disabled} onPress={primary.onPress} style={[styles.primaryButton, primary.destructive && styles.destructiveButton, secondary && styles.primarySlot, primary.disabled && styles.disabled]}>
+        {primary.loading ? (
+          <View style={styles.loadingRow}>
+            <ActivityIndicator size="small" color={colors.surface} />
+            <Text style={styles.primaryText}>{primary.label}</Text>
+          </View>
+        ) : (
+          <Text style={styles.primaryText}>{primary.label}</Text>
+        )}
       </TouchableOpacity>}
     </View>
   </View>;
@@ -47,7 +57,7 @@ export function StageHeader({ stage }: { stage: 1 | 2 | 3 | 4 | null }) {
   </View>;
 }
 
-export function TaskScreenShell({ title, stage, children, primary, secondary, summary, onBack, contentStyle, hideVisitPanel }: {
+export function TaskScreenShell({ title, stage, children, primary, secondary, summary, onBack, contentStyle, hideVisitPanel, scrollToTopKey }: {
   title: string;
   stage?: 1 | 2 | 3 | 4 | null;
   children: React.ReactNode;
@@ -59,7 +69,11 @@ export function TaskScreenShell({ title, stage, children, primary, secondary, su
   contentStyle?: StyleProp<ViewStyle>;
   /** For screens that are not about the devices of the visit (a warranty claim). */
   hideVisitPanel?: boolean;
+  /** Scrolls to the top whenever this changes (a form opened above the part of the list that was tapped). */
+  scrollToTopKey?: unknown;
 }) {
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  useEffect(() => { if (scrollToTopKey) scrollRef.current?.scrollTo({ y: 0, animated: true }); }, [scrollToTopKey]);
   const insets = useSafeAreaInsets();
   const keyboardInset = useKeyboardInset();
   const slot = useContext(OrderContextSlot);
@@ -73,7 +87,7 @@ export function TaskScreenShell({ title, stage, children, primary, secondary, su
       {closeSheet ? <View style={{ width: 44 }} /> : <HomeButton onPress={leaveFlowToHome} />}
     </View>
     {stage !== undefined && !closeSheet && (slot ? <slot.Stepper /> : <StageHeader stage={stage} />)}
-    <ScrollView style={styles.scroll} contentContainerStyle={[styles.scrollContent, contentStyle]} keyboardShouldPersistTaps="handled">
+    <ScrollView ref={scrollRef} style={styles.scroll} contentContainerStyle={[styles.scrollContent, contentStyle]} keyboardShouldPersistTaps="handled">
       {stage !== undefined && !closeSheet && slot && <slot.Summary />}
       {children}
       {hideVisitPanel ? null : <VisitCustomerPanel />}
@@ -135,6 +149,8 @@ const styles = StyleSheet.create({
   secondarySlot: { flex: 1 },
   primarySlot: { flex: 2 },
   primaryButton: { flex: 1, minHeight: 52, backgroundColor: colors.primaryStrong, paddingHorizontal: spacing.md, paddingVertical: 12, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  loadingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  destructiveButton: { backgroundColor: colors.tone.danger.fg },
   primaryText: { color: colors.surface, fontSize: 16, fontWeight: '700', textAlign: 'center' },
   secondaryButton: { flex: 1, minHeight: 52, paddingHorizontal: spacing.md, paddingVertical: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   secondaryText: { color: colors.text, fontSize: 15, fontWeight: '600', textAlign: 'center' },

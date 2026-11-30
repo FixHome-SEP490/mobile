@@ -451,10 +451,10 @@ describe('technician notifications real UI (T-RUI5)', () => {
     expect(notificationRows(renderer)[0].isRead).toBe(true);
     expect(mockUnreadCount).toBe(4);
     await act(async () => newCount.resolve(6));
-    expect(visibleText(renderer)).toContain('6 chưa đọc');
-    await act(async () => oldCount.resolve(9));
-    expect(visibleText(renderer)).toContain('6 chưa đọc');
     expect(mockUnreadCount).toBe(6);
+    await act(async () => oldCount.resolve(9));
+    expect(mockUnreadCount).toBe(6);
+    expect(visibleText(renderer)).not.toContain('chưa đọc');
     await act(async () => renderer.unmount());
   });
 
@@ -466,7 +466,6 @@ describe('technician notifications real UI (T-RUI5)', () => {
     await act(async () => refreshInbox(renderer));
     await act(async () => newCount.resolve(3));
     await act(async () => oldCount.resolve(10));
-    expect(visibleText(renderer)).toContain('3 chưa đọc');
     expect(mockUnreadCount).toBe(3);
     await act(async () => renderer.unmount());
   });
@@ -495,7 +494,7 @@ describe('technician notifications real UI (T-RUI5)', () => {
     mockNotificationsApi.getCountUnread.mockResolvedValueOnce(2);
     await act(async () => read.resolve());
     expect(notificationRows(renderer)[0].isRead).toBe(true);
-    expect(visibleText(renderer)).toContain('2 chưa đọc');
+    expect(mockUnreadCount).toBe(2);
     await act(async () => renderer.unmount());
   });
 
@@ -505,7 +504,6 @@ describe('technician notifications real UI (T-RUI5)', () => {
     mockNotificationsApi.getCountUnread.mockRejectedValueOnce(new Error('offline'));
     await act(async () => inboxButton(renderer, 'Chưa đọc. Cập nhật đơn. Nội dung').props.onPress());
     expect(notificationRows(renderer)[0].isRead).toBe(true);
-    expect(visibleText(renderer)).toContain('4 chưa đọc');
     expect(mockUnreadCount).toBe(4);
     await act(async () => renderer.unmount());
   });
@@ -651,6 +649,17 @@ describe('technician notifications real UI (T-RUI5)', () => {
     await act(async () => renderer.unmount());
   });
 
+  it('opens the Skills page from the notices of a skill review, approved or refused', async () => {
+    for (const [type, title] of [['SKILL_VERIFICATION_REJECTED', 'Kỹ năng chưa được duyệt'], ['SKILL_VERIFICATION_APPROVED', 'Kỹ năng đã được duyệt']]) {
+      mockNavigate.mockClear();
+      mockNotificationsPage([{ ...unreadItem, title, type, referenceType: 'technician_skill', referenceId: '550e8400-e29b-41d4-a716-446655440002' }], 1);
+      const renderer = await renderNotifications();
+      await act(async () => { inboxButton(renderer, `Chưa đọc. ${title}. Nội dung`).props.onPress(); });
+      expect(mockNavigate).toHaveBeenLastCalledWith('TechnicianSkills');
+      await act(async () => renderer.unmount());
+    }
+  });
+
   it('shows loading copy with no fake rows while fetching', async () => {
     (mockNotificationsApi.getNotifications as jest.Mock).mockImplementation(
       () => new Promise(() => undefined),
@@ -682,7 +691,7 @@ describe('technician notifications real UI (T-RUI5)', () => {
     expect(row).toBeDefined();
     await act(async () => row.props.onPress());
     expect(mockNotificationsApi.readNotification).toHaveBeenCalledTimes(1);
-    expect(visibleText(renderer)).toContain('1 chưa đọc');
+    expect(mockUnreadCount).toBe(1);
     expect(mockSetUnreadNotifications).not.toHaveBeenCalledWith(0);
     await act(async () => finishRead());
     expect(renderer.root.findAll(
@@ -734,7 +743,7 @@ describe('technician notifications real UI (T-RUI5)', () => {
     const readAll = deferred<void>();
     mockNotificationsApi.readAll.mockReturnValueOnce(readAll.promise);
     const renderer = await renderNotifications();
-    expect(visibleText(renderer)).toContain('2 chưa đọc');
+    expect(visibleText(renderer)).not.toContain('chưa đọc');
     const markAll = renderer.root.findAll(
       (node) => node.type === TouchableOpacity && node.props.accessibilityLabel === 'Đánh dấu đã đọc tất cả',
     );
@@ -838,10 +847,11 @@ describe('T14A REAL Technician notifications Codex header/card visual fidelity',
     await act(async () => r.unmount());
   });
 
-  it('shows only actual server unread count after load without marking read on mount', async () => {
+  it('shows only actual server unread state after load without marking read on mount', async () => {
     mockNotificationsPage([unreadItem], 2);
     const r = await renderNotifications();
-    expect(visibleText(r)).toContain('2 chưa đọc');
+    expect(mockUnreadCount).toBe(2);
+    expect(visibleText(r)).not.toContain('2 chưa đọc');
     expect(mockNotificationsApi.readAll).not.toHaveBeenCalled();
     expect(mockNotificationsApi.readNotification).not.toHaveBeenCalled();
     await act(async () => r.unmount());

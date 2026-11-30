@@ -1,4 +1,5 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { NOT_OPENABLE, LOADING } from './notice-copy';
 import { Alert, Pressable, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
@@ -24,6 +25,8 @@ import { sessionLabel } from '../../../utils/booking-session';
 import { findChatForBooking } from '../../../screens/technician/technician-chat-shortcut';
 import { backFromFlow } from '../navigation/resume-order';
 import BookingMediaViewer from '../../../components/technician/BookingMediaViewer';
+import { AiSummaryCard } from '../../../components/technician/InvitationJobDetails';
+import { bookingsApi, type AiBookingSummary } from '../../../api/bookings.api';
 
 const PRICING_LABELS: Record<string, string> = {
   FIXED_PRICE: 'Giá cố định',
@@ -43,6 +46,15 @@ export default function OrderInformationScreen() {
   const [stopOpen, setStopOpen] = useState(false);
   const [rescheduleOpen, setRescheduleOpen] = useState(false);
   const [copyMessage, setCopyMessage] = useState('');
+  // Like the web job page: the order carries no AI summary, the booking does.
+  const [aiSummary, setAiSummary] = useState<AiBookingSummary | null>(null);
+  const aiBookingId = snapshot?.key.role === 'technician' ? order?.bookingId : undefined;
+  useEffect(() => {
+    if (!aiBookingId) return;
+    let cancelled = false;
+    bookingsApi.getBooking(aiBookingId).then((b) => { if (!cancelled) setAiSummary(b.aiSummary ?? null); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [aiBookingId]);
   const canRebook = snapshot?.key.role === 'customer' && !!order?.bookingId && ['COMPLETED', 'CANCELLED'].includes(String(order.status).toUpperCase());
   const openRebookSheet = useCallback(() => setRebookOpen(true), []);
   const rebook = useRebookAction({ bookingId: canRebook ? order?.bookingId : null, orderId: order?.id, status: order?.status, openSheet: openRebookSheet });
@@ -85,7 +97,7 @@ export default function OrderInformationScreen() {
   return <TaskScreenShell title="Thông tin đơn" onBack={() => backFromFlow(navigation)}
     secondary={{ label: 'Làm mới dữ liệu', testID: 'readonly-detail-refresh', disabled: !canRefresh || refreshing,
       onPress: () => { if (canRefresh && !refreshing) void refresh('manual'); } }}>
-    {!order && <ReadOnlyNotice>{snapshot?.access === 'revoked' ? 'Quyền truy cập đã thay đổi; dữ liệu đơn đã được xóa.' : 'Đang tải hoặc chưa có quyền xem dữ liệu đơn.'}</ReadOnlyNotice>}
+    {!order && <ReadOnlyNotice>{snapshot?.access === 'revoked' ? NOT_OPENABLE : LOADING}</ReadOnlyNotice>}
     {historicalOrder && <Section title="Đơn lịch sử">
       <DetailRow label="Mã đơn" value={historicalOrder.code} />
       <DetailRow label="Trạng thái" value={serviceOrderStatusView(historicalOrder.status).label} />
@@ -128,7 +140,7 @@ export default function OrderInformationScreen() {
       {String(order.pricingMode ?? '').toUpperCase() === 'FIXED_PRICE' ? <>
         <DetailRow label="Giá đã chốt" value={formatVnd(order.fixedUnitPrice)} />
         <DetailRow label="Số lượng" value={order.quantity ?? 'Chưa có dữ liệu'} />
-        {snapshot?.key.role === 'customer' ? <Text style={{ color: colors.textSecondary, fontSize: 13, paddingVertical: 8 }}>Tiền công chưa gồm linh kiện FixHome hoặc tiền công phát sinh ngoài phạm vi. Kỹ thuật viên cần gửi báo giá; bạn duyệt trước khi thực hiện.</Text> : null}
+        {snapshot?.key.role === 'customer' ? <Text style={{ color: colors.textSecondary, fontSize: 13, paddingVertical: 8 }}>Tiền công chưa gồm linh kiện FixHome hoặc tiền công phát sinh ngoài phạm vi. Phần phát sinh, nếu có, bạn duyệt trước khi thực hiện.</Text> : null}
       </> : null}
       {order.laborWarrantyDays ?<DetailRow label="Bảo hành tiền công" value={`${order.laborWarrantyDays} ngày`} /> : null}
       <DetailRow label="Tổng tiền" value={formatVnd(typeof order.grandTotal === 'number' ? order.grandTotal : Number.isFinite(Number(order.grandTotal)) ? Number(order.grandTotal) : undefined)} />
@@ -137,6 +149,7 @@ export default function OrderInformationScreen() {
         {order.bookingDescription?.trim() ? <Text selectable testID="order-booking-description" style={{ color: colors.text, fontSize: 15, lineHeight: 22, paddingVertical: 8 }}>{order.bookingDescription.trim()}</Text> : null}
         {order.bookingMedia?.length ? <BookingMediaViewer bookingId={order.bookingId} media={order.bookingMedia} /> : null}
       </Section> : null}
+      {aiSummary ? <AiSummaryCard ai={aiSummary} /> : null}
       {order.scopeDescription ? <Section title="Phạm vi ban đầu"><DetailRow label="Nội dung" value={order.scopeDescription} /></Section> : null}
     </>}
     {order && !history ? <OrderCostHistory /> : null}
