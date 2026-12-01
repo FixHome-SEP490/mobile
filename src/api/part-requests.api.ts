@@ -24,12 +24,23 @@ export interface PartRequestItem {
 export interface PartRequest {
   id: string;
   serviceOrderId: string;
+  serviceOrderCode?: string | null;
   technicianId: string;
+  technicianName?: string | null;
+  technicianPhone?: string | null;
   requestType: PartRequestType;
   fulfillmentMethod: FulfillmentMethod;
   status: PartRequestStatus;
   reason?: string | null;
   shippingFee: number;
+  deliveryFeeStatus?: 'not_needed' | 'pending_consent' | 'agreed' | 'rejected' | null;
+  deliveryProposedShippingFee?: number | null;
+  deliveryShippingNote?: string | null;
+  deliveryCustomerConsentedAt?: string | null;
+  deliveryTechnicianConsentedAt?: string | null;
+  hasDeliveryDispatchPhoto?: boolean;
+  deliveryCourierReference?: string | null;
+  deliveryDispatchedAt?: string | null;
   additionalCostId?: string | null;
   /** Set on a `quotation` request: the approved quotation whose missing FixHome parts it supplies (BE P013). */
   quotationId?: string | null;
@@ -46,6 +57,12 @@ export interface PartRequest {
   w3DeliveryStage?: string | null;
 }
 
+export type WarehouseSelectionMode =
+  | 'tech_gps_plus_customer'
+  | 'customer_round_trip'
+  | 'customer_only'
+  | 'stable_fallback';
+
 export type WarehouseAllocationStatus = 'manual_assistance' | 'stock_unavailable' | 'reserved' | 'ready' | 'handed_over' | 'received' | 'released' | null;
 export interface WarehouseAllocation {
   partRequestId: string;
@@ -54,6 +71,13 @@ export interface WarehouseAllocation {
   warehouseId?: string | null;
   warehouseName?: string | null;
   warehouseAddress?: string | null;
+  warehouseResponsibleName?: string | null;
+  warehouseResponsiblePhone?: string | null;
+  originToWarehouseKm?: number | null;
+  warehouseToCustomerKm?: number | null;
+  totalEstimatedKm?: number | null;
+  selectionMode?: WarehouseSelectionMode | null;
+  distanceMethod?: 'haversine_straight_line' | null;
   estimatedStraightLineKm?: number | null;
   distanceReference?: 'booking_snapshot' | null;
   reviewRequired?: boolean;
@@ -86,6 +110,41 @@ export function canReceivePickup(request: Pick<PartRequest, 'fulfillmentMethod' 
 /** Straight-line km line for the allocated warehouse; never a road distance or ETA. */
 export function warehouseDistanceText(allocation: WarehouseAllocation | null | undefined): string | null {
   if (!allocation || allocation.mode !== 'warehouse') return null;
+  const origin = typeof allocation.originToWarehouseKm === 'number' && Number.isFinite(allocation.originToWarehouseKm)
+    ? allocation.originToWarehouseKm
+    : null;
+  const toCustomer = typeof allocation.warehouseToCustomerKm === 'number' && Number.isFinite(allocation.warehouseToCustomerKm)
+    ? allocation.warehouseToCustomerKm
+    : null;
+  const total = typeof allocation.totalEstimatedKm === 'number' && Number.isFinite(allocation.totalEstimatedKm)
+    ? allocation.totalEstimatedKm
+    : null;
+
+  switch (allocation.selectionMode) {
+    case 'customer_round_trip':
+      if (toCustomer !== null && total !== null) {
+        return `Đang ở nhà khách · Khứ hồi ~${total.toFixed(1)} km (ước tính đường chim bay).`;
+      }
+      break;
+    case 'tech_gps_plus_customer':
+      if (origin !== null && toCustomer !== null && total !== null) {
+        return `Thợ→Kho ~${origin.toFixed(1)} km · Kho→Khách ~${toCustomer.toFixed(1)} km · Tổng ~${total.toFixed(1)} km (đường chim bay).`;
+      }
+      if (origin !== null) {
+        return `Thợ→Kho ~${origin.toFixed(1)} km (ước tính đường chim bay).`;
+      }
+      break;
+    case 'customer_only':
+      if (toCustomer !== null) {
+        return `Thiếu GPS thợ · Kho→Khách ~${toCustomer.toFixed(1)} km (ước tính đường chim bay).`;
+      }
+      break;
+    case 'stable_fallback':
+      return allocation.warehouseId ? 'Chưa đủ tọa độ để ước tính khoảng cách đường chim bay.' : null;
+    default:
+      break;
+  }
+
   if (allocation.distanceReference === 'booking_snapshot' && typeof allocation.estimatedStraightLineKm === 'number'
     && Number.isFinite(allocation.estimatedStraightLineKm)) {
     return `Khoảng cách đường thẳng ước tính từ vị trí đặt lịch: ~${allocation.estimatedStraightLineKm.toFixed(1)} km (chưa tính đường đi).`;
@@ -96,7 +155,8 @@ export function warehouseDistanceText(allocation: WarehouseAllocation | null | u
 export function warehouseStatusText(allocation: WarehouseAllocation | null | undefined): string | null {
   switch (allocation?.mode === 'warehouse' ? allocation.status : null) {
     case 'stock_unavailable': return 'Không có kho FixHome nào đủ toàn bộ linh kiện yêu cầu. Bạn tự chuẩn bị linh kiện; hệ thống không tự tính phí linh kiện tự mua.';
-    case 'reserved': case 'ready': return 'Kho đã giữ linh kiện. Đang chờ quản lý bàn giao trực tiếp tại kho.';
+    case 'reserved': return 'Kho đã giữ đủ linh kiện và đang chuẩn bị. Vui lòng chờ thông báo sẵn sàng.';
+    case 'ready': return 'Linh kiện đã sẵn sàng tại kho. Đến kho gặp quản lý để bàn giao trực tiếp và quét QR xác nhận.';
     case 'handed_over': return 'Quản lý đã bàn giao. Nhập hoặc quét mã nhận do quản lý đưa (hiệu lực 48 giờ) để xác nhận đã nhận.';
     case 'received': return 'Đã xác nhận nhận linh kiện tại kho.';
     case 'released': return 'Kho đã bỏ giữ linh kiện cho yêu cầu này.';
@@ -161,6 +221,21 @@ export const partRequestsApi = {
     const res = await apiClient.post<{ data: PartRequest } | PartRequest>(
       `/part-requests/${requestId}/receive`,
       { qrToken },
+    );
+    return unwrap(res.data);
+  },
+
+  async consentDeliveryFee(requestId: string, payload: { accepted: boolean; expectedFee: number }): Promise<PartRequest> {
+    const res = await apiClient.post<{ data: PartRequest } | PartRequest>(
+      `/part-requests/${requestId}/delivery/fee-consent`,
+      payload,
+    );
+    return unwrap(res.data);
+  },
+
+  async getDeliveryDispatchPhoto(requestId: string): Promise<{ url: string }> {
+    const res = await apiClient.get<{ data: { url: string } } | { url: string }>(
+      `/part-requests/${requestId}/delivery/dispatch-photo`,
     );
     return unwrap(res.data);
   },

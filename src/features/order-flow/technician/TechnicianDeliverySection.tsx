@@ -39,7 +39,9 @@ export default function TechnicianDeliverySection({ orderId, refreshKey, onChang
     const token = ++generation.current;
     setLoading(true);
     try {
-      const requests = (await partRequestsApi.getByOrderId(orderId)).filter(isW3DeliveryRequest);
+      const requests = (await partRequestsApi.getByOrderId(orderId)).filter(
+        (request) => isW3DeliveryRequest(request) && !!request.w3DeliveryStage,
+      );
       const next = await Promise.all(requests.map(async (request): Promise<Row> => {
         try {
           return { request, state: await readState(request), error: null };

@@ -93,6 +93,15 @@ export interface OrderPartReadModel {
   quotationId?: string | null;
   additionalCostId?: string | null;
   receivedAt?: string | null;
+  shippingFee?: number;
+  deliveryFeeStatus?: PartRequest['deliveryFeeStatus'];
+  deliveryProposedShippingFee?: PartRequest['deliveryProposedShippingFee'];
+  deliveryShippingNote?: PartRequest['deliveryShippingNote'];
+  deliveryCustomerConsentedAt?: PartRequest['deliveryCustomerConsentedAt'];
+  deliveryTechnicianConsentedAt?: PartRequest['deliveryTechnicianConsentedAt'];
+  hasDeliveryDispatchPhoto?: PartRequest['hasDeliveryDispatchPhoto'];
+  deliveryCourierReference?: PartRequest['deliveryCourierReference'];
+  deliveryDispatchedAt?: PartRequest['deliveryDispatchedAt'];
   /** W3 delivery path: latest warehouse delivery event. */
   w3DeliveryStage?: string | null;
   items: (Pick<PartRequestItem, 'id' | 'partNameSnapshot' | 'quantity' | 'usageStatus'> & Partial<Pick<PartRequestItem, 'partCatalogId' | 'partSource'>>)[];

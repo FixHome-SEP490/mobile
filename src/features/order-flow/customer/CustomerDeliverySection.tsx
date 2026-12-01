@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { View, Text, Switch, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
+import DeliveryFeeConsentCard from '../shared/DeliveryFeeConsentCard';
 import { partRequestsApi, type PartRequest } from '../../../api/part-requests.api';
 import { w3DeliveryApi, type CustomerDeliveryState } from '../../../api/w3-delivery.api';
 import { useAppTheme } from '../../../constants/theme';
@@ -14,6 +15,7 @@ export default function CustomerDeliverySection({ orderId, refreshKey }: { order
   const { colors } = useAppTheme();
   const styles = getStyles(colors);
   const [rows, setRows] = useState<Row[]>([]);
+  const [simplifiedRows, setSimplifiedRows] = useState<PartRequest[]>([]);
   const [loading, setLoading] = useState(false);
   const [accepted, setAccepted] = useState<Record<string, boolean>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -24,7 +26,11 @@ export default function CustomerDeliverySection({ orderId, refreshKey }: { order
     const token = ++generation.current;
     setLoading(true);
     try {
-      const requests = (await partRequestsApi.getByOrderId(orderId)).filter(isW3DeliveryRequest);
+      const all = await partRequestsApi.getByOrderId(orderId);
+      const simplified = all.filter(
+        (request) => request.fulfillmentMethod === 'delivery' && request.requestType !== 'warranty' && request.status !== 'cancelled' && !request.w3DeliveryStage,
+      );
+      const requests = all.filter((request) => isW3DeliveryRequest(request) && !!request.w3DeliveryStage);
       const next = await Promise.all(requests.map(async (request): Promise<Row> => {
         try {
           let state = deliveryKind(request) === 'free'
@@ -41,9 +47,15 @@ export default function CustomerDeliverySection({ orderId, refreshKey }: { order
           return { request, state: null, error: status === 404 || status === 403 || status === 503 ? null : 'Chưa tải được thông tin giao linh kiện.' };
         }
       }));
-      if (token === generation.current) setRows(next);
+      if (token === generation.current) {
+        setSimplifiedRows(simplified);
+        setRows(next);
+      }
     } catch {
-      if (token === generation.current) setRows([]);
+      if (token === generation.current) {
+        setSimplifiedRows([]);
+        setRows([]);
+      }
     } finally {
       if (token === generation.current) setLoading(false);
     }
@@ -67,11 +79,14 @@ export default function CustomerDeliverySection({ orderId, refreshKey }: { order
     }
   };
 
-  if (!rows.length) return loading ? <ActivityIndicator style={{ marginVertical: 8 }} color={colors.primary} /> : null;
+  if (!rows.length && !simplifiedRows.length) return loading ? <ActivityIndicator style={{ marginVertical: 8 }} color={colors.primary} /> : null;
 
   return (
     <View style={styles.card} testID="customer-delivery-section">
       <Text style={styles.title}>Giao linh kiện</Text>
+      {simplifiedRows.map((request) => (
+        <DeliveryFeeConsentCard key={request.id} request={request} role="customer" onChanged={() => void load()} />
+      ))}
       {rows.map((row) => {
         const { request, state } = row;
         const preview = state ? splitPreview(state) : null;

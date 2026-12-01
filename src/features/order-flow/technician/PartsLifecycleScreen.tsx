@@ -1,4 +1,5 @@
 import TechnicianDeliverySection from './TechnicianDeliverySection';
+import DeliveryFeeConsentCard from '../shared/DeliveryFeeConsentCard';
 import { NOT_OPENABLE } from '../shared/notice-copy';
 import WarehouseAllocationCard, { useWarehouseAllocations } from './WarehouseAllocationCard';
 import { canReceivePickup, displayPartRequestStatus } from '../../../api/part-requests.api';
@@ -221,8 +222,13 @@ export default function PartsLifecycleScreen() {
           </View>
         </View>
 
-        {req.fulfillmentMethod === 'pickup' && <WarehouseAllocationCard allocation={allocations[req.id]} requestId={req.id} />}
-        {req.fulfillmentMethod === 'delivery' && req.requestType !== 'additional' && (
+        {(req.fulfillmentMethod === 'pickup' || (req.fulfillmentMethod === 'delivery' && !req.w3DeliveryStage && req.requestType !== 'warranty')) && (
+          <WarehouseAllocationCard allocation={allocations[req.id]} requestId={req.id} />
+        )}
+        {req.fulfillmentMethod === 'delivery' && !req.w3DeliveryStage && req.requestType !== 'warranty' && (
+          <DeliveryFeeConsentCard request={req} role="technician" onChanged={() => void refresh('manual')} />
+        )}
+        {req.fulfillmentMethod === 'delivery' && !!req.w3DeliveryStage && req.requestType !== 'additional' && (
           <Text style={styles.requestMeta} testID={`parts-delivery-hint-${req.id}`}>
             Giao tận nơi cho phiếu này chưa có bước xác nhận nhận hàng trên ứng dụng. Liên hệ quản lý kho để nhận linh kiện hoặc đặt lại để nhận tại kho.
           </Text>
@@ -339,7 +345,7 @@ export default function PartsLifecycleScreen() {
           <Text style={styles.modalSubtext}>
             {qrModal.fulfillmentMethod === 'delivery'
               ? 'Linh kiện đang giao. Nhập mã QR từ nhân viên giao hàng để xác nhận nhận.'
-              : 'Linh kiện đã sẵn sàng tại kho. Nhập mã QR tại điểm nhận để xác nhận.'}
+              : 'Quét hoặc nhập mã QR nhận hàng riêng (hiệu lực 48 giờ) do quản lý kho cấp khi bàn giao.'}
           </Text>
           <TextInput
             testID="parts-qr-input"

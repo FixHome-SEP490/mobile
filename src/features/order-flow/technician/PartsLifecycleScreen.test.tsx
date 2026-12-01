@@ -308,13 +308,33 @@ describe('PartsLifecycleScreen (T12)', () => {
     } finally { mockWarehouseStatus = null; }
   });
 
-  it('explains that a delivery request that is not an extra cost has no in-app receipt', () => {
-    const { key, snapshot } = createBaseSnapshot([{ id: 'pr-del-1', serviceOrderId: 'order-1', technicianId: 'tech-1', status: 'requested', fulfillmentMethod: 'delivery', requestType: 'pre_repair', items: [{ id: 'item-1', partNameSnapshot: 'Van ga', quantity: 1, usageStatus: 'pending' }] }]);
+  it('shows simplified delivery consent card and warehouse allocation for pre_repair delivery without w3DeliveryStage', () => {
+    const { key, snapshot } = createBaseSnapshot([{
+      id: 'pr-del-1',
+      serviceOrderId: 'order-1',
+      technicianId: 'tech-1',
+      status: 'requested',
+      fulfillmentMethod: 'delivery',
+      requestType: 'pre_repair',
+      deliveryFeeStatus: 'pending_consent',
+      deliveryProposedShippingFee: 25000,
+      items: [{ id: 'item-1', partNameSnapshot: 'Van ga', quantity: 1, usageStatus: 'pending' }],
+    }]);
     mockKey = key;
     mockSnapshot = snapshot;
     let tree: any;
     act(() => { tree = create(<PartsLifecycleScreen />); });
-    expect(tree.root.findByProps({ testID: 'parts-delivery-hint-pr-del-1' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'delivery-fee-consent-pr-del-1' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'delivery-fee-accept-pr-del-1' })).toBeTruthy();
+  });
+
+  it('explains that a legacy W3 delivery request that is not an extra cost has no in-app receipt', () => {
+    const { key, snapshot } = createBaseSnapshot([{ id: 'pr-del-legacy', serviceOrderId: 'order-1', technicianId: 'tech-1', status: 'requested', fulfillmentMethod: 'delivery', requestType: 'pre_repair', w3DeliveryStage: 'ENROLLED', items: [{ id: 'item-1', partNameSnapshot: 'Van ga', quantity: 1, usageStatus: 'pending' }] }]);
+    mockKey = key;
+    mockSnapshot = snapshot;
+    let tree: any;
+    act(() => { tree = create(<PartsLifecycleScreen />); });
+    expect(tree.root.findByProps({ testID: 'parts-delivery-hint-pr-del-legacy' })).toBeTruthy();
   });
 
   it('updates item usage (used / returned) when request is received and order is under repair', () => {

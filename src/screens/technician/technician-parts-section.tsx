@@ -16,7 +16,7 @@ import {
   Modal,
   Alert,
 } from 'react-native';
-import { AlertCircle, CheckCircle2, Minus, Plus, QrCode, RefreshCw, Send, Trash2, X, Package } from 'lucide-react-native';
+import { AlertCircle, CheckCircle2, Minus, Navigation, Phone, Plus, QrCode, RefreshCw, Send, Trash2, X, Package } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { useAppTheme } from '../../constants/theme';
@@ -29,6 +29,8 @@ import { extractApiErrorMessage } from '../../utils/input-validation';
 import { formatVnd } from '../../utils/format';
 
 import { vnDateTimeString } from '../../utils/vn-time';
+import { mapsUrl, openExternal, telUrl } from '../../utils/external-links';
+import DeliveryFeeConsentCard from '../../features/order-flow/shared/DeliveryFeeConsentCard';
 import PillText from '../../components/PillText';
 
 const VN_DATETIME = { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' } as const;
@@ -121,9 +123,11 @@ export default function TechnicianPartsSection({ orderId, orderStatus, refreshKe
   const [allocationTicket] = useState(() => ({ current: 0 }));
   const loadAllocations = async (records: PartRequest[]) => {
     const mine = ++allocationTicket.current;
-    const pickups = records.filter((pr) => pr.fulfillmentMethod === 'pickup' && pr.status !== 'cancelled');
-    setAllocations(Object.fromEntries(pickups.map((pr) => [pr.id, null])));
-    const entries = await Promise.all(pickups.map(async (pr) => {
+    const routed = records.filter((pr) =>
+      (pr.fulfillmentMethod === 'pickup' || (pr.fulfillmentMethod === 'delivery' && !pr.w3DeliveryStage && pr.requestType !== 'warranty'))
+      && pr.status !== 'cancelled');
+    setAllocations(Object.fromEntries(routed.map((pr) => [pr.id, null])));
+    const entries = await Promise.all(routed.map(async (pr) => {
       try { return [pr.id, await partRequestsApi.getWarehouseAllocation(pr.id)] as const; } catch { return [pr.id, 'error' as const] as const; }
     }));
     if (mine === allocationTicket.current) setAllocations(Object.fromEntries(entries));
@@ -357,6 +361,7 @@ export default function TechnicianPartsSection({ orderId, orderStatus, refreshKe
       await loadPartRequests();
     } catch (err) {
       setActionError(errorMessage(err, 'Mã QR không hợp lệ hoặc không khớp.'));
+      void loadPartRequests();
     }
   };
 
@@ -636,6 +641,8 @@ export default function TechnicianPartsSection({ orderId, orderStatus, refreshKe
             const shownStatus = displayPartRequestStatus(pr);
             const warehouseNote = warehouseStatusText(allocation);
             const distance = warehouseDistanceText(allocation);
+            const directions = mapsUrl(allocation?.warehouseAddress);
+            const smTel = telUrl(allocation?.warehouseResponsiblePhone);
             return (
               <View key={pr.id} style={styles.requestCard}>
                 <View style={styles.requestHeader}>
@@ -647,12 +654,49 @@ export default function TechnicianPartsSection({ orderId, orderStatus, refreshKe
                 </View>
                 {!!pr.reason && <Text style={styles.jobMeta}>Lý do: {pr.reason}</Text>}
                 {pr.shippingFee > 0 && <Text style={styles.jobMeta}>Phí giao hàng: {formatVnd(pr.shippingFee)}</Text>}
-                {pr.fulfillmentMethod === 'pickup' && pr.status !== 'cancelled' && (allocations[pr.id] === 'error' ? (
+                {pr.fulfillmentMethod === 'delivery' && !pr.w3DeliveryStage && pr.requestType !== 'warranty' && (
+                  <DeliveryFeeConsentCard request={pr} role="technician" onChanged={() => void loadPartRequests(true)} />
+                )}
+                {(pr.fulfillmentMethod === 'pickup' || (pr.fulfillmentMethod === 'delivery' && !pr.w3DeliveryStage && pr.requestType !== 'warranty')) && pr.status !== 'cancelled' && (allocations[pr.id] === 'error' ? (
                   <Text style={styles.jobMeta}>Chưa kiểm tra được kho được phân bổ. Không xác nhận nhận hàng cho tới khi đối chiếu được.</Text>
                 ) : allocation?.mode === 'warehouse' ? (
                   <View style={styles.receiveBox} testID={`tech-warehouse-${pr.id}`}>
-                    <Text style={styles.resultName}>{allocation.warehouseName || (allocation.status === 'stock_unavailable' ? 'Chưa có kho phân bổ' : 'Kho linh kiện')}</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <Text style={[styles.resultName, { flex: 1 }]}>{allocation.warehouseName || (allocation.status === 'stock_unavailable' ? 'Chưa có kho phân bổ' : 'Kho linh kiện')}</Text>
+                      {!!directions && (
+                        <TouchableOpacity
+                          accessibilityRole="button"
+                          accessibilityLabel="Chỉ đường tới kho"
+                          onPress={() => openExternal(directions, 'Không thể mở bản đồ', 'Không mở được ứng dụng bản đồ trên thiết bị này.')}
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: colors.primarySoft }}
+                          testID={`tech-warehouse-directions-${pr.id}`}
+                        >
+                          <Navigation size={14} color={colors.primaryStrong} strokeWidth={1.75} />
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: colors.primaryStrong }}>Chỉ đường</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
                     {!!allocation.warehouseAddress && <Text style={styles.jobMeta}>{allocation.warehouseAddress}</Text>}
+                    {(!!allocation.warehouseResponsibleName || !!smTel) && (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <Text style={[styles.jobMeta, { flex: 1 }]}>
+                          Quản lý kho: {allocation.warehouseResponsibleName || 'Quản lý dịch vụ'}
+                          {allocation.warehouseResponsiblePhone ? ` · ${allocation.warehouseResponsiblePhone}` : ''}
+                        </Text>
+                        {!!smTel && (
+                          <TouchableOpacity
+                            accessibilityRole="button"
+                            accessibilityLabel="Gọi quản lý kho"
+                            onPress={() => openExternal(smTel, 'Không thể gọi', 'Thiết bị này không thể thực hiện cuộc gọi.')}
+                            style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: colors.primarySoft }}
+                            testID={`tech-warehouse-call-${pr.id}`}
+                          >
+                            <Phone size={14} color={colors.primaryStrong} strokeWidth={1.75} />
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: colors.primaryStrong }}>Gọi quản lý</Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    )}
                     {!!distance && <Text style={styles.jobMeta} testID={`tech-warehouse-km-${pr.id}`}>{distance}</Text>}
                     {!!warehouseNote && <Text style={[styles.jobMeta, allocation.status === 'stock_unavailable' && { color: colors.tone.warning.text }]} testID={`tech-warehouse-status-${pr.id}`}>{warehouseNote}</Text>}
                     {pr.requestType === 'pre_repair' && pr.status === 'requested' && allocation.status === 'stock_unavailable' && (

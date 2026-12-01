@@ -23,6 +23,13 @@ describe('notificationKind', () => {
     expect(notificationKind('WARRANTY_TECHNICIAN_EN_ROUTE')).toEqual({ tone: 'info', icon: 'truck' });
   });
 
+  it('covers part request notifications cleanly', () => {
+    expect(notificationKind('PART_REQUEST_READY')).toEqual({ tone: 'success', icon: 'package' });
+    expect(notificationKind('PART_REQUEST_STOCK_UNAVAILABLE')).toEqual({ tone: 'warning', icon: 'package' });
+    expect(notificationKind('PART_REQUEST_RECEIVED')).toEqual({ tone: 'info', icon: 'package' });
+    expect(notificationKind('PART_REQUEST_NEW')).toEqual({ tone: 'info', icon: 'package' });
+  });
+
   it('leaves unknown or empty types to the caller default', () => {
     expect(notificationKind('SOMETHING_NEW')).toBeNull();
     expect(notificationKind(undefined)).toBeNull();

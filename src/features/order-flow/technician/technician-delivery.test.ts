@@ -105,6 +105,8 @@ describe('TECH 57/64/65: W2 pickup warehouse', () => {
   });
   it('no warehouse with stock tells the technician to prepare the parts', () => {
     expect(warehouseStatusText(wh({ status: 'stock_unavailable' }))).toContain('tự chuẩn bị');
+    expect(warehouseStatusText(wh({ status: 'reserved' }))).toContain('đang chuẩn bị');
+    expect(warehouseStatusText(wh({ status: 'ready' }))).toContain('sẵn sàng tại kho');
     expect(warehouseStatusText(wh({ status: 'handed_over' }))).toContain('48 giờ');
   });
 });

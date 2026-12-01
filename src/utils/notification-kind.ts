@@ -31,9 +31,14 @@ export function notificationKind(type?: string | null): NotificationKind | null 
       return { tone: 'warning', icon: 'people' };
     case 'PART_RETURN_DECLARED':
       return { tone: 'info', icon: 'package' };
+    case 'PART_REQUEST_STOCK_UNAVAILABLE':
+      return { tone: 'warning', icon: 'package' };
+    case 'PART_REQUEST_READY':
+      return { tone: 'success', icon: 'package' };
     default:
       break;
   }
+  if (t.startsWith('PART_REQUEST')) return { tone: 'info', icon: 'package' };
   if (t.startsWith('WARRANTY')) {
     if (t.includes('REJECT') || t.includes('DECLIN') || t.includes('EXPIRED')) return { tone: 'danger', icon: 'close' };
     if (t.includes('ARRIVED')) return { tone: 'success', icon: 'check' };
