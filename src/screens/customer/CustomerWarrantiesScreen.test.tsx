@@ -1,5 +1,5 @@
 import React from 'react';
-import { Text, TextInput, TouchableOpacity } from 'react-native';
+import { StyleSheet, Text, TextInput, TouchableOpacity } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 const ORDER_ID = '11111111-1111-4111-8111-111111111111';
@@ -281,6 +281,19 @@ describe('CustomerWarrantiesScreen', () => {
       expect(mockNavigate).not.toHaveBeenCalled();
       const texts = tree.root.findAllByType(Text).map((n) => String(Array.isArray(n.props.children) ? n.props.children.join('') : (n.props.children ?? '')));
       expect(texts.some((t) => t.includes('Lịch sử yêu cầu bảo hành (2)'))).toBe(true);
+    } finally { act(() => tree.unmount()); }
+  });
+
+  it('renders loading skeleton inside a full-width container without alignItems center shrink-wrap', async () => {
+    mockGetRepairHistory.mockReturnValue(new Promise(() => undefined));
+    let tree!: ReactTestRenderer;
+    await act(async () => {
+      tree = create(screenElement());
+    });
+    try {
+      const loadingBar = tree.root.findByProps({ accessibilityRole: 'progressbar' });
+      const flat = StyleSheet.flatten(loadingBar.props.style);
+      expect(flat.alignItems).not.toBe('center');
     } finally { act(() => tree.unmount()); }
   });
 });

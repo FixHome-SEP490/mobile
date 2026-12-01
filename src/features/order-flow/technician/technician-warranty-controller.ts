@@ -33,7 +33,7 @@ export interface TechnicianWarrantyState { phase: M6Phase; access: 'unverified' 
   claim: Resource<TechnicianWarrantyClaim | null>; inbox: Resource<WarrantyMinePage>; confirmation: WarrantyConfirmation | null; message: string | null }
 type Marker = Extract<EntryAttempt, { kind: 'warranty-command' }>;
 export function createTechnicianWarrantyController(deps: TechnicianWarrantyDependencies) {
-  let busy = false, epoch = 0, seq = 0;
+  let busy = false, refreshQueued = false, epoch = 0, seq = 0;
   // Photos the technician uploaded in this session (PO 05/11/2026), allowed as evidence next to the order's own.
   let uploaded: string[] = [];
   const empty = (id: string | null = null): TechnicianWarrantyState => ({ phase: 'idle', access: 'unverified', task: 'TW01', selectedClaimId: id, claim: { status: 'unloaded', requestSeq: seq }, inbox: { status: 'unloaded', requestSeq: seq }, confirmation: null, message: null });
@@ -44,7 +44,7 @@ export function createTechnicianWarrantyController(deps: TechnicianWarrantyDepen
   const currentClaim = (o: AftercareOwner, id: string) => same(o, id) && state.claim.status === 'ready' && state.claim.data?.id === id && state.claim.data.technician?.id === o.userId ? state.claim.data : null;
   const refs = (c: TechnicianWarrantyClaim) => [...new Set([...(c.evidenceRefs ?? []), ...(c.visit?.evidenceRefs ?? []), ...(c.visit?.reServiceEvidenceRefs ?? []), ...uploaded])];
   const pending = (o: AftercareOwner, id: string) => deps.journal.list(o.userId).filter((m): m is Marker => m.kind === 'warranty-command' && m.claimId === id && !m.resolved);
-  function purge(access: TechnicianWarrantyState['access'] = 'unverified') { epoch++; seq++; uploaded = []; const id = state.selectedClaimId; state = empty(id); publish({ access }); }
+  function purge(access: TechnicianWarrantyState['access'] = 'unverified') { epoch++; seq++; refreshQueued = false; uploaded = []; const id = state.selectedClaimId; state = empty(id); publish({ access }); }
   function allowed(c: TechnicianWarrantyClaim, op: WarrantyCommand) {
     if (op === 'accept' || op === 'decline') return c.status === 'submitted';
     const p = c.visit?.proof;
@@ -69,7 +69,13 @@ export function createTechnicianWarrantyController(deps: TechnicianWarrantyDepen
       const raw = await deps.transport.findMine(id, () => same(o, id) && generation === epoch); if (!same(o, id) || generation !== epoch) return;
       const c = raw ? normalizeTechnicianWarrantyClaim(raw) : null;
       if (c && (c.id !== id || c.technician?.id !== o.userId)) { purge('revoked'); return; }
-      publish({ access: c ? 'assigned' : 'not-assigned', task: technicianWarrantyTask(c), claim: { status: 'ready', data: c, requestSeq, fetchedAt: Date.now() } });
+      const staleConfirmation = quiet && !!state.confirmation && (!c || !allowed(c, state.confirmation.operation) || signature(c) !== state.confirmation.signature);
+      publish({
+        access: c ? 'assigned' : 'not-assigned',
+        task: technicianWarrantyTask(c),
+        claim: { status: 'ready', data: c, requestSeq, fetchedAt: Date.now() },
+        ...(staleConfirmation ? { confirmation: null, phase: 'idle' as const } : {}),
+      });
     } catch (e) { if (!same(o, id) || generation !== epoch) return; if (deniedRead(e)) purge('revoked'); else publish({ access: 'unverified', claim: { status: 'error', requestSeq, error: 'unavailable' } }); }
   }
   function resolved(o: AftercareOwner, id: string, m: Marker) {
@@ -107,7 +113,22 @@ export function createTechnicianWarrantyController(deps: TechnicianWarrantyDepen
     registerUploadedPhotos(urls: readonly string[]) { uploaded = urls.filter(url => /^https:\/\//i.test(url)).slice(0, 10); },
     cancelConfirmation() { epoch++; publish({ confirmation: null, ...(busy ? {} : { phase: 'idle' as const }) }); },
     revalidateConfirmation() { if (state.confirmation && !matches(state.confirmation)) { epoch++; publish({ confirmation: null, ...(busy ? {} : { phase: 'idle' as const }) }); } },
-    async refreshClaim() { const o = deps.getOwner(), id = state.selectedClaimId; if (!o || !id || !same(o, id) || busy) return; busy = true; try { await readClaim(o, id, true); } finally { busy = false; publish({}); } },
+    async refreshClaim() {
+      const o = deps.getOwner(), id = state.selectedClaimId;
+      if (!o || !id || !same(o, id)) return;
+      if (busy) { refreshQueued = true; return; }
+      busy = true;
+      try {
+        do {
+          refreshQueued = false;
+          await readClaim(o, id, true);
+        } while (refreshQueued && same(o, id) && !state.confirmation);
+      } finally {
+        refreshQueued = false;
+        busy = false;
+        publish({});
+      }
+    },
     async loadInbox(query: WarrantyMineQuery = {}) {
       const o = deps.getOwner(); if (!o || !sameOwner(o) || busy) return; busy = true; const generation = epoch, requestSeq = ++seq; publish({ inbox: { status: 'loading', requestSeq } });
       try { const page = await deps.transport.listMine(query); if (!sameOwner(o) || generation !== epoch) return;
@@ -131,7 +152,12 @@ export function createTechnicianWarrantyController(deps: TechnicianWarrantyDepen
       finally { busy = false; }
     },
     async submitConfirmation() {
-      const t = state.confirmation; if (!t || busy || state.phase !== 'confirming' || !matches(t)) return;
+      const t = state.confirmation;
+      if (!t || busy || state.phase !== 'confirming') return;
+      if (!matches(t)) {
+        if (same(t.owner, t.claimId)) publish({ phase: 'failed-known', confirmation: null, message: 'Thông tin bảo hành vừa thay đổi. Vui lòng kiểm tra và xác nhận lại.' });
+        return;
+      }
       busy = true; let intentId: string | null = null; publish({ phase: 'submitting' });
       try {
         intentId = deps.newIntentId();

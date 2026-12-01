@@ -3,11 +3,30 @@ import { canDepartNow } from '../../../utils/booking-session';
 
 export interface WarrantyStepperStep { n: number; label: string; state: 'done' | 'current' | 'todo' }
 
-/** The seven steps of a warranty visit, the same chain and words as the technician web page; the first one not done is current. */
+/** The steps of a warranty visit matching the technician web flow; rejected claims keep only occurred steps without marking skipped steps done. */
 export function warrantyStepperSteps(claim: TechnicianWarrantyClaim, now: number = Date.now()): WarrantyStepperStep[] {
   const proof = claim.visit?.proof ?? null;
   const needsProof = !!proof?.proofRequired;
-  const stepLast = ['resolved', 'rejected'].includes(claim.status);
+  if (claim.status === 'rejected') {
+    const occurred: WarrantyStepperStep[] = [
+      { n: 1, label: 'Đã nhận yêu cầu', state: 'done' },
+    ];
+    if (proof?.enRouteAt) occurred.push({ n: occurred.length + 1, label: 'Di chuyển', state: 'done' });
+    if (claim.visit?.checkedInAt || proof?.arrivalVerifiedAt) {
+      occurred.push({ n: occurred.length + 1, label: needsProof ? 'Đến nơi (GPS + khuôn mặt)' : 'Đến nơi', state: 'done' });
+    }
+    if (claim.visit?.proposedResult) {
+      occurred.push({ n: occurred.length + 1, label: needsProof ? 'Ảnh trước và đề xuất kết luận' : 'Kiểm tra và đề xuất kết luận', state: 'done' });
+    }
+    occurred.push({ n: occurred.length + 1, label: 'Quản lý dịch vụ kết luận', state: 'done' });
+    if (claim.customerResponse) {
+      occurred.push({ n: occurred.length + 1, label: 'Khách xác nhận', state: 'done' });
+    }
+    occurred.push({ n: occurred.length + 1, label: 'Không được bảo hành', state: 'done' });
+    return occurred;
+  }
+
+  const stepLast = claim.status === 'resolved';
   const stepAfter = stepLast || ['awaiting_customer', 'disputed'].includes(claim.status);
   const stepWait = stepAfter || claim.status === 'in_progress';
   const stepInspect = stepWait || claim.status === 'inspected';

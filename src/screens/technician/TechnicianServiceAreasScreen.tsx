@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAppTheme } from '../../constants/theme';
@@ -8,6 +8,7 @@ import { technicianProfileApi } from '../../api/technician-profile.api';
 import { areasChanged, initialProvince, keysToServiceAreas, serviceAreasToKeys, toAreaKey } from './technician-service-areas';
 import TechnicianLocationEditor from './TechnicianLocationEditor';
 import BackButton from '../../components/BackButton';
+import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
 import PillText from '../../components/PillText';
 
@@ -88,7 +89,9 @@ export default function TechnicianServiceAreasScreen() {
         <View style={styles.iconBtn} />
       </View>
       {loading ? (
-        <ActivityIndicator style={styles.loader} color={colors.primary} />
+        <View style={{ flex: 1, paddingTop: 8 }} accessibilityRole="progressbar" accessibilityLabel="Đang tải khu vực hoạt động">
+          <CustomerSkeleton variant="orderDetail" rows={3} />
+        </View>
       ) : (
         <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 32 + insets.bottom }]} keyboardShouldPersistTaps="handled">
           <TechnicianLocationEditor />

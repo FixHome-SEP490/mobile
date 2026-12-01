@@ -4,6 +4,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { servicesApi, type CategoryItem, type ServiceItem } from '../../api/services.api';
 import { technicianProfileApi, type TechnicianServiceOffering } from '../../api/technician-profile.api';
 import BackButton from '../../components/BackButton';
+import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
 import { extractApiErrorMessage } from '../../utils/input-validation';
 import { useAppTheme } from '../../constants/theme';
@@ -82,7 +83,9 @@ export default function TechnicianEvidenceScreen() {
           <View style={styles.headerSpacer} />
         </View>
         {loading ? (
-          <ActivityIndicator style={styles.loader} color={colors.primaryStrong} />
+          <View style={{ flex: 1, paddingTop: 8 }} accessibilityRole="progressbar" accessibilityLabel="Đang tải giấy tờ chứng minh">
+            <CustomerSkeleton variant="booking" rows={3} />
+          </View>
         ) : error ? (
           <View style={styles.errorBlock} accessibilityRole="alert">
             <Text style={styles.hint}>{error}</Text>

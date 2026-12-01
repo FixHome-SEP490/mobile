@@ -23,7 +23,7 @@ export interface TaskAction {
 export function FixedActionFooter({ primary, secondary, summary, bottomInset, keyboardInset }: {
   primary?: TaskAction; secondary?: TaskAction; summary?: React.ReactNode; bottomInset: number; keyboardInset: number;
 }) {
-  return <View testID="order-flow-fixed-footer" style={[styles.footer, { paddingBottom: Math.max(12, keyboardInset > 0 ? 0 : bottomInset), transform: [{ translateY: -keyboardInset }] }]}>
+  return <View testID="order-flow-fixed-footer" style={[styles.footer, { paddingBottom: Math.max(12, keyboardInset > 0 ? 12 : bottomInset) }]}>
     {summary}
     <View style={styles.actionRow}>
       {secondary && <TouchableOpacity testID={secondary.testID} accessibilityRole="button" accessibilityHint={secondary.accessibilityHint}
@@ -92,8 +92,8 @@ export function TaskScreenShell({ title, stage, children, primary, secondary, su
       {children}
       {hideVisitPanel ? null : <VisitCustomerPanel />}
     </ScrollView>
-    {keyboardInset > 0 && <View testID="order-flow-keyboard-spacer" style={{ height: keyboardInset }} />}
     {(primary || secondary) && <FixedActionFooter primary={primary} secondary={secondary} summary={summary} bottomInset={insets.bottom} keyboardInset={keyboardInset} />}
+    {keyboardInset > 0 && <View testID="order-flow-keyboard-spacer" style={{ height: keyboardInset }} />}
   </SafeAreaView>;
 }
 

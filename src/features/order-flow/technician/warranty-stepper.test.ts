@@ -22,4 +22,10 @@ describe('warranty stepper (same chain as the technician web page)', () => {
     expect(current(early, Date.parse('2030-01-05T09:00:00.000Z'))).toBe(1);
     expect(current(early, Date.parse('2030-01-05T10:00:00.000Z'))).toBe(2);
   });
+
+  it('omits skipped repair and customer steps when a claim is rejected directly', () => {
+    const rejectedSteps = warrantyStepperSteps(claim('rejected', null));
+    expect(rejectedSteps.map(s => s.label)).toEqual(['Đã nhận yêu cầu', 'Quản lý dịch vụ kết luận', 'Không được bảo hành']);
+    expect(rejectedSteps.every(s => s.state === 'done')).toBe(true);
+  });
 });

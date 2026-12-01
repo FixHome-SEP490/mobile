@@ -20,6 +20,7 @@ import { FontAwesome5 } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useUIStore } from '../../store/ui.store';
 import { useReduceMotion } from '../../hooks/useReduceMotion';
+import { useAppTheme } from '../../constants/theme';
 import {
   GLASS_TAB_BAR_ACTION_CIRCLE_SIZE,
   GLASS_TAB_BAR_GAP,
@@ -48,6 +49,7 @@ const AnimatedTabIcon = ({
   tabWidth: number; 
   options: any; 
 }) => {
+  const { colors } = useAppTheme();
   const whiteOpacityStyle = useAnimatedStyle(() => {
     // Distance from the indicator's center to this tab's center
     const indicatorCenter = translateX.value + tabWidth / 2;
@@ -78,7 +80,7 @@ const AnimatedTabIcon = ({
         {options.tabBarIcon ? options.tabBarIcon({ focused: true, color: '#FFFFFF', size: 26 }) : null}
       </Animated.View>
       {options.tabBarBadge !== undefined && options.tabBarBadge > 0 && (
-        <View style={[styles.badge, options.tabBarBadgeStyle?.backgroundColor ? { backgroundColor: options.tabBarBadgeStyle.backgroundColor } : null]}>
+        <View style={[styles.badge, { backgroundColor: colors.error }, options.tabBarBadgeStyle?.backgroundColor ? { backgroundColor: options.tabBarBadgeStyle.backgroundColor } : null]}>
           <PillText style={styles.badgeText}>
             {options.tabBarBadge > 99 ? '99+' : options.tabBarBadge}
           </PillText>
@@ -496,7 +498,7 @@ const styles = StyleSheet.create({
     minWidth: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: '#EF4444',
+    backgroundColor: '#DC2626',
     borderWidth: 1.5,
     borderColor: '#FFF',
     justifyContent: 'center',

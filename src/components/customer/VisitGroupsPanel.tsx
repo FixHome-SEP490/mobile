@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, type FlatListProps, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { ChevronRight, Clock, MapPin, User, Wrench } from 'lucide-react-native';
 import { isHistoricalOrder, ordersApi, type ServiceOrderItem, type TechnicianOrderItem } from '../../api/orders.api';
@@ -50,7 +50,7 @@ const OUTCOME_TEXT = {
 } as const;
 
 /** Multi-device visits of the customer, paged by the server (web "Lượt sửa nhiều thiết bị" tab). */
-export default function VisitGroupsPanel({ search, onOpen, bottomInset = 0, terminalOnly = false, assigned = false, emptyTitle }: {
+export default function VisitGroupsPanel({ search, onOpen, onScroll, bottomInset = 0, terminalOnly = false, assigned = false, emptyTitle }: {
   search: string;
   /** Technician view: visits assigned to the signed-in technician (`assigned-page`). */
   assigned?: boolean;
@@ -58,6 +58,7 @@ export default function VisitGroupsPanel({ search, onOpen, bottomInset = 0, term
   /** Only visits that are over (history). ponytail: newest 100 of each status, no further pages. */
   terminalOnly?: boolean;
   onOpen: (visit: VisitGroupPageItem) => void;
+  onScroll?: FlatListProps<VisitGroupPageItem>['onScroll'];
   bottomInset?: number;
 }) {
   const { colors } = useAppTheme();
@@ -172,6 +173,8 @@ export default function VisitGroupsPanel({ search, onOpen, bottomInset = 0, term
       data={shown}
       keyExtractor={(row) => row.id}
       contentContainerStyle={[styles.pad, { paddingBottom: bottomInset + 16 }]}
+      onScroll={onScroll}
+      scrollEventThrottle={onScroll ? 16 : undefined}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void read(1, 'refresh')} />}
       onEndReached={loadMore}
       onEndReachedThreshold={0.5}

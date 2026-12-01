@@ -1,10 +1,11 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import BackButton from '../../components/BackButton';
 import BookingSessionPicker from '../../components/BookingSessionPicker';
+import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { bookingsApi } from '../../api/bookings.api';
 import { createIdempotencyKey } from '../../api/part-requests.api';
 import { useAppTheme } from '../../constants/theme';
@@ -101,7 +102,9 @@ export default function CustomerFailedRepairRebookScreen() {
         <Text accessibilityRole="header" style={styles.headerTitle}>{kind === 'interruption' ? 'Đặt lịch mới' : 'Đặt lại máy không sửa được'}</Text>
       </View>
       {loading ? (
-        <View style={styles.center}><ActivityIndicator color={colors.primary} /></View>
+        <View style={{ flex: 1, paddingTop: 8 }} accessibilityRole="progressbar" accessibilityLabel="Đang tải">
+          <CustomerSkeleton variant="orderDetail" rows={3} />
+        </View>
       ) : !draft ? (
         <View style={styles.center}>
           <Text style={styles.error} accessibilityRole="alert">{loadError}</Text>
