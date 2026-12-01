@@ -25,6 +25,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../types';
 import { iconSize, iconStroke, useAppTheme, type ThemeColors } from '../../constants/theme';
 import { useAuthStore } from '../../store';
+import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { geoApi, type Province } from '../../api/geo.api';
 import { servicesApi, type CategoryItem, type ServiceItem } from '../../api/services.api';
 import { technicianProfileApi } from '../../api/technician-profile.api';
@@ -1022,7 +1023,13 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
   );
 
   const renderBody = () => {
-    if (loading) return <ActivityIndicator style={{ marginTop: 48 }} color={colors.primary} />;
+    if (loading) {
+      return (
+        <View style={{ flex: 1, paddingTop: 8 }} accessibilityRole="progressbar" accessibilityLabel="Đang tải hồ sơ">
+          <CustomerSkeleton variant="orderDetail" rows={3} />
+        </View>
+      );
+    }
     if (!status) {
       return renderStateCard(
         'cloud-offline-outline',

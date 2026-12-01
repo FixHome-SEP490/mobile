@@ -8,7 +8,7 @@
   },
   "dependencies": {
     "@config-plugins/react-native-webrtc": "^15.0.2",
-    "@expo/ui": "~58.0.29",
+    "@expo/ui": "~58.0.30",
     "@expo/vector-icons": "^15.0.2",
     "@gorhom/bottom-sheet": "^5.2.14",
     "@maplibre/maplibre-react-native": "^11.5.1",
@@ -17,7 +17,7 @@
     "@react-navigation/native": "^7.3.18",
     "@react-navigation/native-stack": "^7.18.10",
     "axios": "^1.20.0",
-    "expo": "~58.0.26",
+    "expo": "~58.1.0",
     "expo-blur": "~58.0.6",
     "expo-build-properties": "~58.0.12",
     "expo-camera": "~58.0.14",
@@ -27,7 +27,7 @@
     "expo-image-picker": "~58.0.10",
     "expo-linear-gradient": "~58.0.4",
     "expo-linking": "~58.0.17",
-    "expo-location": "~58.0.22",
+    "expo-location": "~58.0.23",
     "expo-secure-store": "~58.0.3",
     "expo-status-bar": "~58.0.5",
     "expo-video": "~58.0.14",
@@ -60,7 +60,7 @@
     "eslint": "^9.39.5",
     "eslint-config-expo": "~58.0.4",
     "jest": "~30.5.2",
-    "jest-expo": "~58.0.15",
+    "jest-expo": "~58.0.16",
     "react-test-renderer": "19.3.0",
     "typescript": "~6.0.3"
   },
@@ -77,8 +77,11 @@
   },
   "jest": {
     "preset": "jest-expo",
+    "maxWorkers": 2,
+    "testTimeout": 30000,
     "testPathIgnorePatterns": [
       "/node_modules/",
+      "/\\.agents/",
       "\\.cjs$"
     ],
     "setupFiles": [

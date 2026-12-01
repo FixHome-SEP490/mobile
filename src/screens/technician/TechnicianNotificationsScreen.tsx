@@ -34,6 +34,8 @@ import {
 import { notificationKind, type NotificationIconKey } from '../../utils/notification-kind';
 import { useNavigation } from '@react-navigation/native';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
+import { useReduceMotion } from '../../hooks/useReduceMotion';
+import { useScrollHideTabBar } from '../../hooks/useScrollHideTabBar';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../types';
 import { useAppTheme, type ToneName } from '../../constants/theme';
@@ -111,6 +113,8 @@ function pageItems(res: Awaited<ReturnType<typeof notificationsApi.getNotificati
 
 export default function TechnicianNotificationsScreen({ route }: { route?: { name: string } }) {
   const isTab = route?.name === 'Notifications';
+  const reduceMotion = useReduceMotion();
+  const handleScroll = useScrollHideTabBar();
   const { colors, isDark } = useAppTheme();
   const styles = getStyles(colors);
   const insets = useSafeAreaInsets();
@@ -508,6 +512,8 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
             <Text style={styles.sectionTitle} accessibilityRole="header">{section.title}</Text>
           )}
           stickySectionHeadersEnabled={false}
+          onScroll={isTab && !reduceMotion ? handleScroll : undefined}
+          scrollEventThrottle={isTab ? 16 : undefined}
           ListEmptyComponent={renderEmpty}
           ListFooterComponent={loadingMore ? <ActivityIndicator style={styles.footerSpinner} color={colors.primaryStrong} /> : undefined}
           onEndReached={onEndReached}

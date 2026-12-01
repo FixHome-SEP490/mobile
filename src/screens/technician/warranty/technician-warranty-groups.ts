@@ -1,32 +1,52 @@
 import type { TechnicianWarrantyClaim } from '../../../api/technician-warranty.api';
 
-/** The same split as the web "Bảo hành" page of the technician. */
-export type WarrantyGroupKey = 'todo' | 'waiting' | 'closed';
+/** Clear stage-based filters mirroring the job list tabs so no action vs waiting status sounds ambiguous. */
+export type WarrantyGroupKey = 'submitted' | 'accepted' | 'in_progress' | 'waiting' | 'closed';
 export type WarrantyFilter = 'all' | WarrantyGroupKey;
 export type WarrantyTone = 'info' | 'warning' | 'repair' | 'success' | 'neutral';
 
 export const warrantyGroupStatuses: Record<WarrantyGroupKey, string[]> = {
-  todo: ['submitted', 'accepted', 'in_progress'],
+  submitted: ['submitted'],
+  accepted: ['accepted'],
+  in_progress: ['in_progress'],
   waiting: ['inspected', 'awaiting_customer', 'disputed'],
   closed: ['resolved', 'rejected'],
 };
-export const warrantyGroupTitles: Record<WarrantyGroupKey, string> = { todo: 'Cần xử lý', waiting: 'Đang chờ phản hồi', closed: 'Đã đóng' };
+export const warrantyGroupTitles: Record<WarrantyGroupKey, string> = {
+  submitted: 'Chờ nhận',
+  accepted: 'Cần kiểm tra',
+  in_progress: 'Đang bảo hành',
+  waiting: 'Chờ duyệt · Khách',
+  closed: 'Đã đóng',
+};
 export const warrantyFilters: { key: WarrantyFilter; label: string }[] = [
-  { key: 'all', label: 'Tất cả' }, { key: 'todo', label: warrantyGroupTitles.todo }, { key: 'waiting', label: warrantyGroupTitles.waiting }, { key: 'closed', label: warrantyGroupTitles.closed },
+  { key: 'all', label: 'Tất cả' },
+  { key: 'submitted', label: warrantyGroupTitles.submitted },
+  { key: 'accepted', label: warrantyGroupTitles.accepted },
+  { key: 'in_progress', label: warrantyGroupTitles.in_progress },
+  { key: 'waiting', label: warrantyGroupTitles.waiting },
+  { key: 'closed', label: warrantyGroupTitles.closed },
 ];
 
 export function groupOfClaim(status: string): WarrantyGroupKey {
   return (Object.keys(warrantyGroupStatuses) as WarrantyGroupKey[]).find(key => warrantyGroupStatuses[key].includes(status)) ?? 'waiting';
 }
 
-/** The claims of one filter. "All" keeps the order of the groups (to do first), and the server order inside a group. */
+/** The claims of one filter. "All" keeps actionable stages first, then waiting and closed, preserving server order within each stage. */
 export function claimsOfFilter<T extends { status: string }>(claims: T[], filter: WarrantyFilter): T[] {
-  const keys: WarrantyGroupKey[] = filter === 'all' ? ['todo', 'waiting', 'closed'] : [filter];
+  const keys: WarrantyGroupKey[] = filter === 'all' ? ['submitted', 'accepted', 'in_progress', 'waiting', 'closed'] : [filter];
   return keys.flatMap(key => claims.filter(claim => groupOfClaim(claim.status) === key));
 }
 
 export function filterCounts(claims: { status: string }[]): Record<WarrantyFilter, number> {
-  return { all: claims.length, todo: claimsOfFilter(claims, 'todo').length, waiting: claimsOfFilter(claims, 'waiting').length, closed: claimsOfFilter(claims, 'closed').length };
+  return {
+    all: claims.length,
+    submitted: claimsOfFilter(claims, 'submitted').length,
+    accepted: claimsOfFilter(claims, 'accepted').length,
+    in_progress: claimsOfFilter(claims, 'in_progress').length,
+    waiting: claimsOfFilter(claims, 'waiting').length,
+    closed: claimsOfFilter(claims, 'closed').length,
+  };
 }
 
 /** A claim waiting for the technician to take it (the "invitation"). */

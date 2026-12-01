@@ -1,3 +1,4 @@
+"use no memo";
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BackHandler,
@@ -11,12 +12,16 @@ import {
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import type { NavigationProp } from '@react-navigation/native';
 import * as Haptics from 'expo-haptics';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import {
   BottomSheetBackdrop,
   BottomSheetModal,
   BottomSheetView,
 } from '@gorhom/bottom-sheet';
 import Animated, {
+  Extrapolation,
+  interpolate,
+  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -70,6 +75,14 @@ const CUSTOMER_TABS: CustomerTabName[] = [
   'Profile',
 ];
 
+const COLUMN_TO_TAB: (CustomerTabName | null)[] = [
+  'Home',
+  'Bookings',
+  null,
+  'Notifications',
+  'Profile',
+];
+
 const GUEST_LABELS: Record<CustomerTabName, string> = {
   Home: 'Trang chủ',
   Bookings: 'Hoạt động',
@@ -93,6 +106,8 @@ export default function CustomerAnimatedBottomBar(props: CustomerAnimatedBottomB
   const [positionsWidth, setPositionsWidth] = useState(0);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const indicatorX = useSharedValue(0);
+  const indicatorScaleX = useSharedValue(1);
+  const indicatorScaleY = useSharedValue(1);
   const bookingActionScale = useSharedValue(1);
   const renderBackdrop = useCallback((backdropProps: React.ComponentProps<typeof BottomSheetBackdrop>) => (
     <BottomSheetBackdrop {...backdropProps} appearsOnIndex={0} disappearsOnIndex={-1} pressBehavior="close" opacity={0.48} />
@@ -103,21 +118,30 @@ export default function CustomerAnimatedBottomBar(props: CustomerAnimatedBottomB
     : props.state.routes[props.state.index]?.name;
   const activeTabIndex = CUSTOMER_TABS.indexOf(activeRouteName as CustomerTabName);
   const activeColumn = sheetOpen ? 2 : activeTabIndex >= 2 ? activeTabIndex + 1 : Math.max(0, activeTabIndex);
+  const hoveredColumn = useSharedValue(activeColumn);
+  const isDragging = useSharedValue(false);
   const slotWidth = positionsWidth / 5;
   const indicatorWidth = slotWidth;
   const indicatorTargetX = activeColumn * slotWidth;
   const indicatorStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: indicatorX.value }],
+    transform: [
+      { translateX: indicatorX.value },
+      { scaleX: indicatorScaleX.value },
+      { scaleY: indicatorScaleY.value },
+    ],
   }));
   const bookingActionStyle = useAnimatedStyle(() => ({
     transform: [{ scale: bookingActionScale.value }],
   }));
 
   useEffect(() => {
-    indicatorX.value = reduceMotion
-      ? withTiming(indicatorTargetX, { duration: 0 })
-      : withSpring(indicatorTargetX, { damping: 14, stiffness: 130, mass: 0.8 });
-  }, [activeRouteName, indicatorTargetX, indicatorX, reduceMotion]);
+    hoveredColumn.value = activeColumn;
+    if (!isDragging.value) {
+      indicatorX.value = reduceMotion
+        ? withTiming(indicatorTargetX, { duration: 0 })
+        : withSpring(indicatorTargetX, { damping: 14, stiffness: 130, mass: 0.8 });
+    }
+  }, [activeColumn, activeRouteName, hoveredColumn, indicatorTargetX, indicatorX, isDragging, reduceMotion]);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -207,6 +231,83 @@ export default function CustomerAnimatedBottomBar(props: CustomerAnimatedBottomB
     }
   };
 
+  const triggerDragHaptic = useCallback(() => {
+    void Haptics.selectionAsync();
+  }, []);
+
+  const commitColumnNavigation = useCallback((column: number) => {
+    const tabName = COLUMN_TO_TAB[column];
+    if (!tabName) return;
+    if (props.mode === 'guest') {
+      if (tabName !== props.activeRouteName) {
+        props.onGuestTabPress(tabName);
+      }
+      return;
+    }
+    const route = props.state.routes.find((candidate) => candidate.name === tabName);
+    if (!route) return;
+    const isFocused = props.state.routes[props.state.index]?.key === route.key;
+    const event = props.navigation.emit({
+      type: 'tabPress',
+      target: route.key,
+      canPreventDefault: true,
+    });
+    if (!isFocused && !event.defaultPrevented) {
+      props.navigation.navigate(route.name, route.params);
+    }
+  }, [props]);
+
+  const panGesture = Gesture.Pan()
+    .activeOffsetX([-8, 8])
+    .onBegin(() => {
+      if (positionsWidth <= 0 || sheetOpen || reduceMotion) return;
+      isDragging.value = true;
+      hoveredColumn.value = activeColumn;
+      indicatorScaleX.value = withSpring(1.12, { damping: 14, stiffness: 200 });
+      indicatorScaleY.value = withSpring(1.08, { damping: 14, stiffness: 200 });
+    })
+    .onUpdate((event) => {
+      if (positionsWidth <= 0 || slotWidth <= 0 || sheetOpen) return;
+      const maxX = Math.max(0, positionsWidth - slotWidth);
+      const clampedX = Math.max(0, Math.min(event.x - slotWidth / 2, maxX));
+      indicatorX.value = clampedX;
+
+      if (!reduceMotion) {
+        const stretch = interpolate(Math.abs(event.velocityX), [0, 1500], [1, 1.32], Extrapolation.CLAMP);
+        const squish = interpolate(Math.abs(event.velocityX), [0, 1500], [1, 0.88], Extrapolation.CLAMP);
+        indicatorScaleX.value = withSpring(stretch, { damping: 15, stiffness: 200 });
+        indicatorScaleY.value = withSpring(squish, { damping: 15, stiffness: 200 });
+      }
+
+      const nextCol = Math.max(0, Math.min(4, Math.round(clampedX / slotWidth)));
+      if (nextCol !== 2 && nextCol !== hoveredColumn.value) {
+        hoveredColumn.value = nextCol;
+        runOnJS(triggerDragHaptic)();
+      }
+    })
+    .onEnd((event) => {
+      if (positionsWidth <= 0 || slotWidth <= 0 || sheetOpen) return;
+      const rawCol = Math.max(0, Math.min(4, Math.floor(event.x / slotWidth)));
+      const commits = rawCol !== 2;
+      const targetCol = commits ? rawCol : activeColumn;
+      const snapX = targetCol * slotWidth;
+
+      indicatorX.value = reduceMotion
+        ? withTiming(snapX, { duration: 0 })
+        : withSpring(snapX, { damping: 14, stiffness: 150, mass: 0.8 });
+      indicatorScaleX.value = reduceMotion ? withTiming(1, { duration: 0 }) : withSpring(1, { damping: 12, stiffness: 150 });
+      indicatorScaleY.value = reduceMotion ? withTiming(1, { duration: 0 }) : withSpring(1, { damping: 12, stiffness: 150 });
+
+      if (commits && targetCol !== activeColumn) {
+        runOnJS(commitColumnNavigation)(targetCol);
+      }
+    })
+    .onFinalize(() => {
+      isDragging.value = false;
+      indicatorScaleX.value = reduceMotion ? withTiming(1, { duration: 0 }) : withSpring(1, { damping: 12, stiffness: 150 });
+      indicatorScaleY.value = reduceMotion ? withTiming(1, { duration: 0 }) : withSpring(1, { damping: 12, stiffness: 150 });
+    });
+
   const openSheet = () => {
     setSheetOpen(true);
     sheetRef.current?.present();
@@ -280,32 +381,34 @@ export default function CustomerAnimatedBottomBar(props: CustomerAnimatedBottomB
 
   return (
     <View style={styles.container} testID="customer-animated-bottom-bar">
-      <BlurView intensity={70} tint="light"
-        accessibilityRole="tablist"
-        style={styles.positions}
-        testID="customer-bottom-bar-positions"
-        onLayout={(event) => {
-          const width = event.nativeEvent.layout.width;
-          setPositionsWidth((current) => current === width ? current : width);
-        }}
-      >
-        <Animated.View
-          testID="customer-tab-indicator"
-          style={[
-            styles.indicator,
-            { width: indicatorWidth },
-            indicatorStyle,
-          ]}
+      <GestureDetector gesture={panGesture}>
+        <BlurView intensity={70} tint="light"
+          accessibilityRole="tablist"
+          style={styles.positions}
+          testID="customer-bottom-bar-positions"
+          onLayout={(event) => {
+            const width = event.nativeEvent.layout.width;
+            setPositionsWidth((current) => current === width ? current : width);
+          }}
         >
-          <View style={styles.indicatorSurface} />
-        </Animated.View>
+          <Animated.View
+            testID="customer-tab-indicator"
+            style={[
+              styles.indicator,
+              { width: indicatorWidth },
+              indicatorStyle,
+            ]}
+          >
+            <View style={styles.indicatorSurface} />
+          </Animated.View>
 
-        {tabs.slice(0, 2).map(renderTab)}
+          {tabs.slice(0, 2).map(renderTab)}
 
-        <View style={styles.centerSlot} />
+          <View style={styles.centerSlot} />
 
-        {tabs.slice(2).map(renderTab)}
-      </BlurView>
+          {tabs.slice(2).map(renderTab)}
+        </BlurView>
+      </GestureDetector>
 
       <View testID="customer-booking-action-layer" pointerEvents="box-none" style={styles.centerActionLayer}>
         <Animated.View pointerEvents="box-none" style={[styles.actionScale, bookingActionStyle]}>

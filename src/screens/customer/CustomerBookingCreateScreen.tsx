@@ -1,6 +1,6 @@
 import BookingActionBar from '../../components/BookingActionBar';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions, TextInputInstance, ScrollViewInstance } from 'react-native';
+import { Alert, Image, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions, TextInputInstance, ScrollViewInstance } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import {
   BottomSheetModal,
@@ -28,6 +28,7 @@ import { mediaApi, type MediaUploadImage } from '../../api/media.api';
 import { servicesApi, type ServiceItem, type CategoryItem } from '../../api/services.api';
 import { servicePriceSummaryText } from '../../utils/service-price-summary';
 import ServiceDeviceDetails from '../../components/customer/ServiceDeviceDetails';
+import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import {
   isCatalogV2PreviewReady, isCatalogV2ServiceCode, type BookingDeviceAttributes, type CatalogPricingPreview,
 } from '../../api/catalog-pricing.api';
@@ -1441,9 +1442,8 @@ export default function CustomerBookingCreateScreen() {
           </View>
         )}
         {loading && (
-          <View style={styles.loadingRow} accessible accessibilityLabel="Đang tải dịch vụ và địa chỉ">
-            <ActivityIndicator color={colors.primary} accessibilityLabel="Đang tải dịch vụ và địa chỉ" />
-            <Text style={[styles.note, { color: colors.textSecondary }]}>Đang tải dịch vụ và địa chỉ đã lưu…</Text>
+          <View accessibilityRole="progressbar" accessibilityLabel="Đang tải dịch vụ và địa chỉ">
+            <CustomerSkeleton variant="service" rows={3} />
           </View>
         )}
         {!!loadError && (

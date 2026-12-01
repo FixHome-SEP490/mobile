@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, type FlatListProps, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import {
   AlertTriangle,
@@ -97,30 +97,30 @@ export function WarrantyClaimRow({ claim, onOpen }: { claim: TechnicianWarrantyC
         </View>
       </View>
 
-      <View style={styles.saidBox}>
-        <Text style={styles.saidLabel}>Khách mô tả</Text>
+      <View style={styles.saidQuote}>
+        <Text style={styles.saidLabel}>Khách mô tả: </Text>
         <Text style={styles.saidText} numberOfLines={2}>{claim.description}</Text>
       </View>
 
-      <View style={styles.cardFooter}>
-        {next ? (
+      {next ? (
+        <View style={styles.cardFooter}>
           <View style={styles.primaryBtn}>
             <PillText style={styles.primaryText}>{next.label}</PillText>
             <ChevronRight size={16} color="#FFFFFF" strokeWidth={iconStroke} />
           </View>
-        ) : (
-          <View style={styles.detailCue}>
-            <PillText style={styles.detailCueText}>Xem chi tiết</PillText>
-            <ChevronRight size={iconSize.sm} color={colors.primaryStrong} strokeWidth={iconStroke} />
-          </View>
-        )}
-      </View>
+        </View>
+      ) : (
+        <View style={styles.detailCue}>
+          <PillText style={styles.detailCueText}>Xem chi tiết</PillText>
+          <ChevronRight size={iconSize.sm} color={colors.primaryStrong} strokeWidth={iconStroke} />
+        </View>
+      )}
     </TouchableOpacity>
   );
 }
 
-/** The warranty part of the Jobs tab: pills for the three groups, a card per claim, paged and pull to refresh. */
-export function TechnicianWarrantyList({ search = '', bottomInset = 96 }: { search?: string; bottomInset?: number }) {
+/** The warranty part of the Jobs tab: stage-based filter pills, a clean card per claim, paged and pull to refresh. */
+export function TechnicianWarrantyList({ search = '', bottomInset = 96, onScroll }: { search?: string; bottomInset?: number; onScroll?: FlatListProps<TechnicianWarrantyClaim>['onScroll'] }) {
   const { colors } = useAppTheme();
   const styles = useMemo(() => getStyles(colors), [colors]);
   const navigation = useNavigation<any>();
@@ -150,7 +150,7 @@ export function TechnicianWarrantyList({ search = '', bottomInset = 96 }: { sear
               hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
             >
               <PillText style={active ? styles.chipTextActive : styles.chipText}>
-                {label}{key === 'all' || counts[key] > 0 ? ` (${counts[key]})` : ''}
+                {loading ? label : `${label} (${counts[key]})`}
               </PillText>
             </TouchableOpacity>
           );
@@ -180,6 +180,8 @@ export function TechnicianWarrantyList({ search = '', bottomInset = 96 }: { sear
           keyExtractor={claim => claim.id}
           renderItem={({ item }) => <WarrantyClaimRow claim={item} onOpen={() => open(item)} />}
           contentContainerStyle={[styles.list, { paddingBottom: bottomInset }, rows.length === 0 && styles.emptyList]}
+          onScroll={onScroll}
+          scrollEventThrottle={onScroll ? 16 : undefined}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
           onEndReached={() => void loadMore()}
           onEndReachedThreshold={0.4}
@@ -234,13 +236,13 @@ const getStyles = (colors: AppColors) => StyleSheet.create({
   rowIcon: { marginTop: 2 },
   infoText: { flex: 1, fontSize: 14, lineHeight: 20, color: colors.text },
   infoMuted: { flex: 1, fontSize: 14, lineHeight: 20, color: colors.textSecondary },
-  saidBox: { backgroundColor: colors.background, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, paddingHorizontal: 12, paddingVertical: 10, gap: 3, marginTop: 2 },
-  saidLabel: { fontSize: 11, lineHeight: 15, fontWeight: '700', color: colors.textSecondary },
+  saidQuote: { borderLeftWidth: 2, borderLeftColor: colors.primaryTint, paddingLeft: 10, paddingVertical: 2, marginTop: 2 },
+  saidLabel: { fontSize: 12, lineHeight: 16, fontWeight: '700', color: colors.textSecondary },
   saidText: { fontSize: 14, lineHeight: 20, color: colors.text },
   cardFooter: { marginTop: 4, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider },
   primaryBtn: { minHeight: 44, borderRadius: 12, backgroundColor: colors.primaryStrong, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   primaryText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14, lineHeight: 18 },
-  detailCue: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 2 },
+  detailCue: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 2, paddingTop: 4 },
   detailCueText: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: colors.primaryStrong },
   errorWrap: { padding: 16 },
   errorBanner: { padding: 16, borderRadius: 14, alignItems: 'center', gap: 10 },

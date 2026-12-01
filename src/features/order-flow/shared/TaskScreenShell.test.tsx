@@ -30,7 +30,7 @@ it('keeps the compact action footer outside the scroll region with a wrapping, a
   await act(async () => renderer.unmount());
 });
 
-it('moves the compact footer above the keyboard using one separate spacer', async () => {
+it('moves the compact footer above the keyboard using one layout spacer below the footer', async () => {
   mockKeyboardInset = 300;
   let renderer!: ReturnType<typeof create>;
   await act(async () => {
@@ -38,11 +38,18 @@ it('moves the compact footer above the keyboard using one separate spacer', asyn
   });
   const tree = renderer.toJSON() as any;
   const children: any[] = tree?.children ?? [];
-  const spacer = children.find(child => child?.props?.testID === 'order-flow-keyboard-spacer');
-  const footer = children.find(child => child?.props?.testID === 'order-flow-fixed-footer');
+  const footerIndex = children.findIndex(child => child?.props?.testID === 'order-flow-fixed-footer');
+  const spacerIndex = children.findIndex(child => child?.props?.testID === 'order-flow-keyboard-spacer');
+  const spacer = children[spacerIndex];
+  const footer = children[footerIndex];
+  expect(footerIndex).toBeGreaterThan(-1);
+  expect(spacerIndex).toBeGreaterThan(footerIndex);
   expect(spacer?.props?.style).toEqual({ height: 300 });
   expect(footer?.props?.style).toEqual(expect.arrayContaining([
-    expect.objectContaining({ paddingBottom: 12, transform: [{ translateY: -300 }] }),
+    expect.objectContaining({ paddingBottom: 12 }),
+  ]));
+  expect(footer?.props?.style).not.toEqual(expect.arrayContaining([
+    expect.objectContaining({ transform: expect.anything() }),
   ]));
   await act(async () => renderer.unmount());
   mockKeyboardInset = 0;

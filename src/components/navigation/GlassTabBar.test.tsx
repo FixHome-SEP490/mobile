@@ -160,4 +160,25 @@ describe('GlassTabBar visible labels', () => {
     ]);
     expect(tabsByLabel.get('Hoạt động')?.props.accessibilityActions).toEqual([{ name: 'activate' }]);
   });
+
+  it('uses unified error red (#DC2626) for default tab badges such as Invitations and Notifications', () => {
+    const props = createProps(technicianRouteNames, technicianTitles);
+    props.state.routes.forEach((route, idx) => {
+      if (route.name === 'Invitations' || route.name === 'Notifications') {
+        props.descriptors[route.key].options.tabBarBadge = idx === 1 ? 1 : 12;
+      }
+    });
+    let tree!: TestRenderer.ReactTestRenderer;
+    act(() => {
+      tree = TestRenderer.create(<GlassTabBar {...props} showAssistant={false} />);
+    });
+    const badges = tree.root.findAllByType(View).filter((node) => {
+      const flat = StyleSheet.flatten(node.props.style);
+      return flat && flat.borderRadius === 8 && flat.minWidth === 16;
+    });
+    expect(badges).toHaveLength(2);
+    for (const badge of badges) {
+      expect(StyleSheet.flatten(badge.props.style)).toMatchObject({ backgroundColor: '#DC2626' });
+    }
+  });
 });

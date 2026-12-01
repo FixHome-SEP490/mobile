@@ -153,3 +153,30 @@ it('walks through the proofRequired task chain TW02b -> TW03 -> TW03b -> TW03c -
   await f.c.refreshClaim();
   expect(f.c.availableCommands()).toEqual(['complete']);
 });
+
+it('queues concurrent refreshClaim reads and reports stale confirmation instead of returning silently', async () => {
+  const f = setup();
+  f.row()!.status = 'accepted';
+  f.row()!.visit = { ...visitRow(), status: 'checked_in', proof: { proofRequired: true, enRouteAt: 'x', departAvailableAt: null, arrivalVerifiedAt: 'x', arrivalResult: 'on_site', distanceMeters: 10, faceStatus: 'approved', faceClearedAt: 'x', beforeCount: 0, afterCount: 0, completeDistanceMeters: null } };
+  await f.c.refreshClaim();
+
+  let releaseFirst!: () => void;
+  f.transport.findMine
+    .mockImplementationOnce(() => new Promise(resolve => { releaseFirst = () => resolve(f.row()); }))
+    .mockImplementationOnce(async () => {
+      f.row()!.visit!.proof!.beforeCount = 1;
+      return f.row();
+    });
+  const firstRead = f.c.refreshClaim();
+  const secondRead = f.c.refreshClaim();
+  releaseFirst();
+  await Promise.all([firstRead, secondRead]);
+  expect(f.c.getState().task).toBe('TW04');
+
+  await f.c.prepare('propose', { result: 'covered_workmanship', findings: 'Kiểm tra thực tế xong' });
+  const stale = f.c.getState().claim;
+  if (stale.status === 'ready' && stale.data) stale.data.status = 'inspected';
+  await f.c.submitConfirmation();
+  expect(f.c.getState().phase).toBe('failed-known');
+  expect(f.c.getState().message).toContain('Thông tin bảo hành vừa thay đổi');
+});

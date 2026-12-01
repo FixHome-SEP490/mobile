@@ -44,6 +44,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../types';
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
 import { useAuthStore } from '../../store/auth.store';
+import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
@@ -1656,9 +1657,9 @@ export default function TechnicianOrderDetailScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.centerLoading}>
-          <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={styles.loadingText}>Đang tải chi tiết công việc…</Text>
+        <View style={{ flex: 1, paddingTop: 8 }} accessibilityRole="progressbar" accessibilityLabel="Đang tải chi tiết công việc">
+          <Text style={[styles.loadingText, { paddingHorizontal: 16, paddingBottom: 4 }]}>Đang tải chi tiết công việc…</Text>
+          <CustomerSkeleton variant="orderDetail" rows={4} />
         </View>
       ) : !order ? (
         <View style={styles.emptyContainer}>

@@ -6,6 +6,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { CalendarCheck, Info, MapPin, Phone } from 'lucide-react-native';
 import { useAppTheme } from '../../constants/theme';
 import BackButton from '../../components/BackButton';
+import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import ToneNote from '../../components/ToneNote';
 import CalendarDateField from '../../components/CalendarDateField';
 import { technicianOfficeVisitApi, type MyOfficeVisit } from '../../api/technician-office-visit.api';
@@ -80,7 +81,13 @@ export default function TechnicianOfficeVisitScreen() {
   );
 
   const body = () => {
-    if (loading) return <ActivityIndicator style={{ marginTop: 48 }} color={colors.primary} />;
+    if (loading) {
+      return (
+        <View style={{ flex: 1, paddingTop: 8 }} accessibilityRole="progressbar" accessibilityLabel="Đang tải lịch hẹn">
+          <CustomerSkeleton variant="orderDetail" rows={3} />
+        </View>
+      );
+    }
     if (!data) {
       return <ToneNote tone="danger" icon={Info} alert>{error ?? 'Không tải được lịch hẹn.'}</ToneNote>;
     }

@@ -14,7 +14,6 @@ import { AvatarTabIcon } from '../components/navigation/AvatarTabIcon';
 import { useAuthStore } from '../store';
 import { useBadgeStore } from '../store/badge.store';
 import { useInvitationCount } from '../hooks/useInvitationCount';
-import { useAppTheme } from '../constants/theme';
 import { notificationsApi } from '../api/notifications.api';
 import { useFocusEffect } from '@react-navigation/native';
 import { useLiveRefresh } from '../hooks/useLiveRefresh';
@@ -24,7 +23,6 @@ const Tab = createBottomTabNavigator<TechnicianTabParamList>();
 export default function TechnicianNavigator() {
   const user = useAuthStore((state) => state.user);
   useTechnicianLocationPing(!!user);
-  const { colors } = useAppTheme();
   const setUnreadCount = useBadgeStore((state) => state.setUnreadNotifications);
   const invitationCount = useInvitationCount();
   const unreadCount = useBadgeStore((state) => state.unreadNotifications);
@@ -34,14 +32,14 @@ export default function TechnicianNavigator() {
       let mounted = true;
       notificationsApi.getCountUnread().then((count) => {
         if (mounted) setUnreadCount(count);
-      }).catch(() => {});
+      }).catch(() => { });
       return () => { mounted = false; };
     }, [setUnreadCount])
   );
 
   // PO 18/10/2026: the unread count on the tab follows `notification:new` instead of waiting for a refocus.
   useLiveRefresh(['notification:new'], () => {
-    notificationsApi.getCountUnread().then(setUnreadCount).catch(() => {});
+    notificationsApi.getCountUnread().then(setUnreadCount).catch(() => { });
   }, undefined, { pollMs: 60_000 });
 
   return (
@@ -71,10 +69,10 @@ export default function TechnicianNavigator() {
       <Tab.Screen
         name="Home"
         component={TechnicianHomeScreen}
-        options={{ 
+        options={{
           title: 'Trang chủ',
           headerShown: false,
-         }}
+        }}
       />
       <Tab.Screen
         name="Invitations"
@@ -83,28 +81,26 @@ export default function TechnicianNavigator() {
           title: 'Lời mời',
           headerShown: false,
           tabBarBadge: invitationCount,
-          // warning.text, not .fg: white badge digits need >= 4.5:1
-          tabBarBadgeStyle: { backgroundColor: colors.tone.warning.text },
           tabBarAccessibilityLabel: invitationCount > 0 ? `Lời mời, ${invitationCount} chờ xác nhận` : 'Lời mời',
         }}
       />
       <Tab.Screen
         name="Jobs"
         component={TechnicianJobsScreen}
-        options={{ 
+        options={{
           title: 'Công việc',
           headerShown: false,
-         }}
+        }}
       />
       <Tab.Screen
         name="Notifications"
         component={TechnicianNotificationsScreen}
-        options={{ 
+        options={{
           title: 'Thông báo',
           tabBarBadge: unreadCount > 0 ? unreadCount : undefined,
           headerShown: false,
           tabBarAccessibilityLabel: unreadCount > 0 ? `Thông báo, ${unreadCount} chưa đọc` : 'Thông báo',
-         }}
+        }}
       />
       <Tab.Screen
         name="Profile"

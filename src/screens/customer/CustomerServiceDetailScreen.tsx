@@ -9,7 +9,6 @@ import {
   TouchableOpacity,
   ScrollView,
   StatusBar,
-  ActivityIndicator,
   Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -29,6 +28,7 @@ import {
 import { getServicePresentation } from '../../constants/service-presentation';
 import { useAuthStore } from '../../store/auth.store';
 import BackButton from '../../components/BackButton';
+import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import PillText from '../../components/PillText';
 
 type DetailRoute = RouteProp<RootStackParamList, 'CustomerServiceDetail'>;
@@ -106,11 +106,8 @@ export default function CustomerServiceDetailScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.centerState}>
-          <ActivityIndicator size="large" color={colors.primaryStrong} />
-          <Text style={styles.stateText} accessibilityLiveRegion="polite">
-            Đang tải chi tiết dịch vụ...
-          </Text>
+        <View style={{ flex: 1, paddingTop: 8 }} accessibilityRole="progressbar" accessibilityLabel="Đang tải chi tiết dịch vụ">
+          <CustomerSkeleton variant="orderDetail" rows={3} />
         </View>
       ) : !service ? (
         <View style={styles.centerState}>

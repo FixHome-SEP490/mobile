@@ -26,3 +26,26 @@ jest.mock('@gorhom/bottom-sheet', () => {
   });
   return { BottomSheetBackdrop: () => null, BottomSheetModal, BottomSheetScrollView: Native.ScrollView, BottomSheetTextInput: Native.TextInput };
 });
+
+// Reanimated 4 worklets require a native runtime; provide inert stand-ins unless a test mocks it explicitly.
+jest.mock('react-native-reanimated', () => {
+  const Native = jest.requireActual<typeof import('react-native')>('react-native');
+  return {
+    __esModule: true,
+    default: { View: Native.View, Text: Native.Text },
+    Easing: { cubic: 'cubic', linear: 'linear', out: (v: unknown) => v, bezier: () => (v: unknown) => v },
+    Extrapolation: { CLAMP: 'clamp' },
+    ReduceMotion: { System: 'system', Always: 'always', Never: 'never' },
+    cancelAnimation: () => undefined,
+    interpolate: (value: number, input: number[], output: number[]) => {
+      const progress = Math.max(0, Math.min(1, (value - input[0]) / (input[1] - input[0])));
+      return output[0] + (output[1] - output[0]) * progress;
+    },
+    runOnJS: (fn: (...args: unknown[]) => void) => fn,
+    useAnimatedStyle: (factory: () => object) => factory(),
+    useSharedValue: (value: number) => ({ value }),
+    withRepeat: (value: number) => value,
+    withSpring: (value: number) => value,
+    withTiming: (value: number) => value,
+  };
+});
