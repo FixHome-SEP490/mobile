@@ -1,4 +1,3 @@
-import TechnicianDeliverySection from './TechnicianDeliverySection';
 import { NOT_OPENABLE } from '../shared/notice-copy';
 import WarehouseAllocationCard, { useWarehouseAllocations } from './WarehouseAllocationCard';
 import { canReceivePickup, displayPartRequestStatus } from '../../../api/part-requests.api';
@@ -102,11 +101,10 @@ export default function PartsLifecycleScreen() {
   }, []);
   const latest = useRef({ key, current, frozen, partsList, canUse, qrModal, cancelModal, usageModal });
   useLayoutEffect(() => { latest.current = { key, current, frozen, partsList, canUse, qrModal, cancelModal, usageModal }; });
-  // W2 pickup: the receipt code only after the SM's physical handover; a W3 delivery is received in the delivery section.
+  // W2 pickup: the receipt code only after the SM's physical handover.
   const receiveEligible = (pr: OrderPartReadModel) => {
     const a = allocations[pr.id];
-    return (pr.fulfillmentMethod === 'pickup' && canReceivePickup({ fulfillmentMethod: 'pickup', status: pr.status }, a && a !== 'error' ? a : null))
-      || (pr.fulfillmentMethod === 'delivery' && pr.status === 'delivering' && !pr.w3DeliveryStage);
+    return pr.fulfillmentMethod === 'pickup' && canReceivePickup({ fulfillmentMethod: 'pickup', status: pr.status }, a && a !== 'error' ? a : null);
   };
   const onOpenReceive = (pr: OrderPartReadModel) => {
     if (!key || !current || frozen || !latest.current.current || latest.current.frozen || !sameOrderSession(latest.current.key, key) || !receiveEligible(pr)) return;
@@ -208,7 +206,7 @@ export default function PartsLifecycleScreen() {
     const isReceived = req.status === 'received';
     const shown = displayPartRequestStatus({ status: req.status, w3DeliveryStage: req.w3DeliveryStage });
     const tone = colors.tone[statusTone(shown)];
-    const method = req.fulfillmentMethod === 'delivery' ? 'Giao tận nơi' : req.fulfillmentMethod === 'pickup' ? 'Tự lấy tại kho' : 'Chưa có hình thức nhận';
+    const method = req.fulfillmentMethod === 'delivery' ? 'Giao tận nơi (cũ)' : req.fulfillmentMethod === 'pickup' ? 'Tự lấy tại kho' : 'Chưa có hình thức nhận';
     return (
       <View key={req.id} style={styles.requestCard} testID={`parts-request-${req.id}`}>
         <View style={styles.requestHeader}>
@@ -222,11 +220,6 @@ export default function PartsLifecycleScreen() {
         </View>
 
         {req.fulfillmentMethod === 'pickup' && <WarehouseAllocationCard allocation={allocations[req.id]} requestId={req.id} />}
-        {req.fulfillmentMethod === 'delivery' && req.requestType !== 'additional' && (
-          <Text style={styles.requestMeta} testID={`parts-delivery-hint-${req.id}`}>
-            Giao tận nơi cho phiếu này chưa có bước xác nhận nhận hàng trên ứng dụng. Liên hệ quản lý kho để nhận linh kiện hoặc đặt lại để nhận tại kho.
-          </Text>
-        )}
         {(req.items ?? []).map(it => (
           <PartItemRow
             key={it.id}
@@ -401,7 +394,6 @@ export default function PartsLifecycleScreen() {
       )}
       {partsResource?.status === 'error' && <ReadOnlyNotice tone="error">Không tải được yêu cầu linh kiện. Kiểm tra kết nối, ứng dụng sẽ tự tải lại.</ReadOnlyNotice>}
       {partsResource?.status === 'loading' && <ReadOnlyNotice>Đang tải yêu cầu linh kiện…</ReadOnlyNotice>}
-      {<TechnicianDeliverySection orderId={order.id} refreshKey={partsResource?.status === 'ready' ? partsResource.requestSeq : 0} onChanged={() => void refresh('manual')} />}
       {partsList.length > 0 ? (
         groups.map(group => (
             <View key={group.type} style={styles.group} testID={`parts-group-${group.type}`}>

@@ -22,7 +22,7 @@ import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'ex
 import { useAppTheme } from '../../constants/theme';
 import {
   partRequestsApi, partReturnsApi, canReceivePickup, displayPartRequestStatus, warehouseDistanceText, warehouseStatusText, type WarehouseAllocation, canDeclareMoreQty, createIdempotencyKey, isPartReturnsUnavailableError, partReturnStatusText, pendingDeclaredQty, usedQtyRange,
-  type PartRequest, type FulfillmentMethod, type PartCustodyReturnRecord,
+  type PartRequest, type PartCustodyReturnRecord,
 } from '../../api/part-requests.api';
 import { partsCatalogApi, type FixHomePart } from '../../api/parts-catalog.api';
 import { extractApiErrorMessage } from '../../utils/input-validation';
@@ -100,7 +100,6 @@ export default function TechnicianPartsSection({ orderId, orderStatus, refreshKe
   const hasActivePreRepair = partRequests.some((pr) => pr.requestType === 'pre_repair' && pr.status !== 'cancelled');
 
   const [showCreateForm, setShowCreateForm] = useState(false);
-  const [fulfillmentMethod, setFulfillmentMethod] = useState<FulfillmentMethod>('pickup');
   const [requestReason, setRequestReason] = useState('');
   const [selectedItems, setSelectedItems] = useState<SelectedPartItem[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -327,7 +326,7 @@ export default function TechnicianPartsSection({ orderId, orderStatus, refreshKe
     try {
       await partRequestsApi.createPreRepair(orderId, {
         items: selectedItems.map((i) => ({ partCatalogId: i.partCatalogId, quantity: i.quantity, note: i.note || undefined })),
-        fulfillmentMethod,
+        fulfillmentMethod: 'pickup',
         reason: requestReason.trim() || 'Linh kiện dự kiến trước khi đi kiểm tra',
       });
       setActionSuccess('Đã gửi yêu cầu linh kiện dự kiến tới Quản lý dịch vụ!');
@@ -449,20 +448,7 @@ export default function TechnicianPartsSection({ orderId, orderStatus, refreshKe
           ) : (
             <>
               <Text style={styles.fieldLabel}>Phương thức nhận linh kiện</Text>
-              <View style={styles.chipRow}>
-                <TouchableOpacity accessibilityRole="button"
-                  style={[styles.chip, fulfillmentMethod === 'pickup' && styles.chipActive]}
-                  onPress={() => setFulfillmentMethod('pickup')}
-                >
-                  <PillText style={[styles.chipText, fulfillmentMethod === 'pickup' && styles.chipTextActive]}>Tự lấy tại kho</PillText>
-                </TouchableOpacity>
-                <TouchableOpacity accessibilityRole="button"
-                  style={[styles.chip, fulfillmentMethod === 'delivery' && styles.chipActive]}
-                  onPress={() => setFulfillmentMethod('delivery')}
-                >
-                  <PillText style={[styles.chipText, fulfillmentMethod === 'delivery' && styles.chipTextActive]}>🚚 Giao hàng</PillText>
-                </TouchableOpacity>
-              </View>
+              <Text style={styles.jobMeta}>Tự lấy tại kho FixHome</Text>
 
               <Text style={styles.fieldLabel}>Lý do yêu cầu linh kiện</Text>
               <TextInput accessibilityLabel="Lý do cần linh kiện"
@@ -631,8 +617,7 @@ export default function TechnicianPartsSection({ orderId, orderStatus, refreshKe
           {partRequests.map((pr) => {
             const rawAllocation = allocations[pr.id];
             const allocation = rawAllocation && rawAllocation !== 'error' ? rawAllocation : null;
-            const showReceive = canReceivePickup(pr, allocation) ||
-              (pr.fulfillmentMethod === 'delivery' && pr.status === 'delivering' && !pr.w3DeliveryStage);
+            const showReceive = canReceivePickup(pr, allocation);
             const shownStatus = displayPartRequestStatus(pr);
             const warehouseNote = warehouseStatusText(allocation);
             const distance = warehouseDistanceText(allocation);
@@ -643,7 +628,7 @@ export default function TechnicianPartsSection({ orderId, orderStatus, refreshKe
                     <PillText style={[styles.statusBadgeText, { color: statusColor(shownStatus, colors) }]}>{statusLabel(shownStatus)}</PillText>
                   </View>
                   <PillText style={styles.typeTag}>{pr.requestType === 'pre_repair' ? 'Trước sửa chữa' : pr.requestType === 'quotation' ? 'Theo báo giá' : 'Phát sinh khi sửa'}</PillText>
-                  <Text style={styles.jobMeta}>{pr.fulfillmentMethod === 'delivery' ? 'Giao hàng' : 'Tự lấy'}</Text>
+                  <Text style={styles.jobMeta}>{pr.fulfillmentMethod === 'delivery' ? 'Giao tận nơi (cũ)' : 'Tự lấy'}</Text>
                 </View>
                 {!!pr.reason && <Text style={styles.jobMeta}>Lý do: {pr.reason}</Text>}
                 {pr.shippingFee > 0 && <Text style={styles.jobMeta}>Phí giao hàng: {formatVnd(pr.shippingFee)}</Text>}

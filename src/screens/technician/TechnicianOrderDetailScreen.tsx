@@ -25,7 +25,6 @@ import {
   ChevronDown,
   ChevronUp,
   Circle,
-  CircleDot,
   Clock,
   MapPin,
   MessageCircle,
@@ -100,7 +99,6 @@ import {
 } from './technician-request-completion';
 import { createTechOrderDetailLoader } from './technician-order-detail';
 import TechnicianPartsSection from './technician-parts-section';
-import TechnicianDeliverySection from '../../features/order-flow/technician/TechnicianDeliverySection';
 import PartsSourcingNote from '../../components/PartsSourcingNote';
 import { canReviseUnsourcedQuote, type PartsSourcing } from '../../api/parts-sourcing.api';
 import {
@@ -212,8 +210,6 @@ export default function TechnicianOrderDetailScreen() {
   useEffect(() => {
     if (proposalState.sent) {
       setAcExtraParts([]);
-      setAcFulfillment('pickup');
-      setAcShippingFee('');
     }
   }, [proposalState.sent]);
   const [invoiceState, setInvoiceState] = useState(initialInvoiceState);
@@ -423,11 +419,9 @@ export default function TechnicianOrderDetailScreen() {
   // additive deps that keep the controller's own tested labor-line payload
   // byte-identical when no parts are picked).
   const [acExtraParts, setAcExtraParts] = useState<CreateAdditionalCostItem[]>([]);
-  const [acFulfillment, setAcFulfillment] = useState<'pickup' | 'delivery'>('pickup');
-  const [acShippingFee, setAcShippingFee] = useState('');
-  const acStateRef = useRef({ acExtraParts, acFulfillment, acShippingFee });
+  const acStateRef = useRef({ acExtraParts });
   useEffect(() => {
-    acStateRef.current = { acExtraParts, acFulfillment, acShippingFee };
+    acStateRef.current = { acExtraParts };
   });
   const [acPartQuery, setAcPartQuery] = useState('');
   const [acPartResults, setAcPartResults] = useState<FixHomePart[]>([]);
@@ -480,8 +474,8 @@ export default function TechnicianOrderDetailScreen() {
         notify: (title, message) => Alert.alert(title, message),
         getExtraPartItems: () => acStateRef.current.acExtraParts,
         getFulfillment: () => ({
-          method: acStateRef.current.acFulfillment,
-          shippingFee: Number(acStateRef.current.acShippingFee) || 0,
+          method: 'pickup',
+          shippingFee: 0,
         }),
       },
       setProposalState,
@@ -2145,9 +2139,6 @@ export default function TechnicianOrderDetailScreen() {
 {order.historical !== true && (
             <TechnicianPartsSection orderId={order.id} orderStatus={order.status} refreshKey={partsRefreshKey} />
           )}
-{order.historical !== true && (
-            <TechnicianDeliverySection orderId={order.id} refreshKey={partsRefreshKey} onChanged={() => setPartsRefreshKey((key) => key + 1)} />
-          )}
 </View>
 
           <View style={!(showAll) ? styles.sceneHidden : undefined} accessibilityElementsHidden={!(showAll)} importantForAccessibility={!(showAll) ? 'no-hide-descendants' : 'auto'}>
@@ -2764,24 +2755,7 @@ export default function TechnicianOrderDetailScreen() {
                       <Package size={16} color={colors.primaryStrong} strokeWidth={1.75} />
                       <Text style={[styles.fieldLabel, { marginTop: 0 }]}>Phương thức nhận linh kiện FixHome:</Text>
                     </View>
-                    <TouchableOpacity accessibilityRole="radio" accessibilityState={{ checked: acFulfillment === 'pickup' }} style={styles.radioRow} onPress={() => setAcFulfillment('pickup')}>
-                      {acFulfillment === 'pickup' ? <CircleDot size={20} color={colors.primaryStrong} strokeWidth={1.75} /> : <Circle size={20} color={colors.primaryStrong} strokeWidth={1.75} />}
-                      <Text style={styles.jobMeta}>Nhận tại kho FixHome (Tự đến lấy — 0đ)</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity accessibilityRole="radio" accessibilityState={{ checked: acFulfillment === 'delivery' }} style={styles.radioRow} onPress={() => setAcFulfillment('delivery')}>
-                      {acFulfillment === 'delivery' ? <CircleDot size={20} color={colors.primaryStrong} strokeWidth={1.75} /> : <Circle size={20} color={colors.primaryStrong} strokeWidth={1.75} />}
-                      <Text style={styles.jobMeta}>Giao đến tận nơi</Text>
-                    </TouchableOpacity>
-                    {acFulfillment === 'delivery' && (
-                      <TextInput accessibilityLabel="Phí giao hàng"
-                        style={styles.fieldInput}
-                        value={acShippingFee}
-                        onChangeText={setAcShippingFee}
-                        keyboardType="numeric"
-                        placeholder="Phí giao hàng (đ)"
-                        placeholderTextColor={colors.muted}
-                      />
-                    )}
+                    <Text style={styles.jobMeta}>Nhận tại kho FixHome (Tự đến lấy — 0đ)</Text>
                   </View>
                 )}
 

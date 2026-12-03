@@ -24,7 +24,6 @@ import {
   type CostItemFieldErrors,
   type CostItemRow,
 } from '../shared/CostItemEditor';
-import { FulfillmentMethodPicker } from '../shared/FulfillmentMethodPicker';
 import { ConfirmSummary } from '../shared/ConfirmSummary';
 import { EVIDENCE_MAX, EvidencePhotoPicker } from './EvidencePhotoPicker';
 import { PartPickerRow } from '../shared/PartPickerRow';
@@ -76,8 +75,6 @@ export default function ExtraProposalScreen() {
   const [rows, setRows] = useState<CostItemRow[]>([initialRow]);
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
-  const [fulfillmentMethod, setFulfillmentMethod] = useState<'pickup' | 'delivery'>('pickup');
-  const [shippingFee, setShippingFee] = useState('');
   const [evidenceRefs, setEvidenceRefs] = useState<string[]>([]);
   const [expandedKey, setExpandedKey] = useState<string | null>(initialRow.key);
   const [catalog, setCatalog] = useState<CostItemCatalogPanel>({ status: 'idle', parts: [], error: null });
@@ -106,8 +103,6 @@ export default function ExtraProposalScreen() {
     setDraftScope({ key, revision: revisingCostId, current, hydrated: !!target });
     setRows(next); setExpandedKey(next[0].key); setReason(target?.reason ?? '');
     setNote((target as (CostRequest & { note?: string }) | null)?.note ?? '');
-    setFulfillmentMethod(target?.fulfillmentMethod ?? 'pickup');
-    setShippingFee(target?.shippingFee == null ? '' : String(target.shippingFee));
     setEvidenceRefs(target?.evidenceUrls ?? []);
     setConfirmation(null); setSubmitted(null); setFormError(null); setRowErrors({}); setReasonError(null); setCatalog({ status: 'idle', parts: [], error: null }); setPicked([]); setPickError(null);
   }
@@ -135,20 +130,15 @@ export default function ExtraProposalScreen() {
     if (!trimmedReason || trimmedReason.length > EXTRA_REASON_MAX) throw new Error('Vui lòng nhập lý do phát sinh, tối đa 2000 ký tự.');
     if (rows.some(row => row.partNameSnapshot.length > 255 || row.partSku.length > 100 || row.warrantyPolicy.length > 255)) throw new Error('Thông tin linh kiện vượt giới hạn cho phép. Hãy chọn lại danh mục.');
     const valid = validateQuotationPayload({ items: rows.map(costItemRowToPayloadItem), note });
-    // Use the frozen M4 money validator for the shipping DTO's identical integer bounds.
-    const fee = hasFixHome && fulfillmentMethod === 'delivery' ? validateQuotationPayload({ items: [{ type: 'labor', description: 'Phí giao linh kiện', quantity: 1, unitPrice: shippingFee }] }).items[0].unitPrice : 0;
     if (evidenceRefs.some(ref => !evidence.some(e => evidenceAsset(e.mediaUrl) === evidenceAsset(ref)))) throw new Error('Ảnh đã chọn không còn khả dụng. Hãy tải lại ảnh.');
     const evidenceUrls = evidence.filter(e => evidenceRefs.some(ref => evidenceAsset(e.mediaUrl) === evidenceAsset(ref))).map(e => e.mediaUrl);
     if (evidenceUrls.length > 10) throw new Error('Chọn tối đa 10 ảnh bằng chứng.');
-    return { reason: trimmedReason, ...valid, ...(hasFixHome ? { fulfillmentMethod, shippingFee: fee } : {}), ...(evidenceUrls.length ? { evidenceUrls } : {}) };
+    return { reason: trimmedReason, ...valid, ...(hasFixHome ? { fulfillmentMethod: 'pickup', shippingFee: 0 } : {}), ...(evidenceUrls.length ? { evidenceUrls } : {}) };
   };
-  // Unknown is never zero: any row (or the delivery fee) that is not a valid integer makes the whole estimate unknown.
   const rowSubtotals = rows.map(costItemRowSubtotal);
-  const shippingNeeded = hasFixHome && fulfillmentMethod === 'delivery';
-  const shippingValue = !shippingNeeded ? 0 : /^\d+$/.test(shippingFee.trim()) ? Number(shippingFee) : null;
-  const estimatedTotal: number | null = rowSubtotals.some(v => v === null) || shippingValue === null
+  const estimatedTotal: number | null = rowSubtotals.some(v => v === null)
     ? null
-    : (rowSubtotals as number[]).reduce((sum, v) => sum + v, 0) + shippingValue;
+    : (rowSubtotals as number[]).reduce((sum, v) => sum + v, 0);
   const missingForTotal = rowSubtotals.filter(v => v === null).length;
   const mountedRef = useRef(true);
   useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
@@ -464,11 +454,11 @@ export default function ExtraProposalScreen() {
           }))}
           lines={[
             { label: 'Lý do', value: shown.payload.reason },
-            ...(shown.payload.fulfillmentMethod ? [{ label: 'Nhận linh kiện', value: shown.payload.fulfillmentMethod === 'delivery' ? `Giao tận nơi (phí ${formatVnd(shown.payload.shippingFee ?? 0)})` : 'Tự lấy tại kho' }] : []),
+            ...(shown.payload.fulfillmentMethod ? [{ label: 'Nhận linh kiện', value: 'Tự lấy tại kho' }] : []),
             ...(shown.payload.note ? [{ label: 'Ghi chú', value: shown.payload.note }] : []),
             { label: 'Ảnh bằng chứng', value: `${shown.payload.evidenceUrls?.length ?? 0} ảnh` },
           ]}
-          total={{ label: 'Tổng ước tính', value: formatVnd(shown.payload.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, shown.payload.shippingFee ?? 0)) }}
+          total={{ label: 'Tổng ước tính', value: formatVnd(shown.payload.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0)) }}
         />
       ) : (
         <>
@@ -536,19 +526,7 @@ export default function ExtraProposalScreen() {
           {hasFixHome && (
             <Section title="Hình thức nhận linh kiện">
               <View style={styles.pad}>
-                <FulfillmentMethodPicker
-                  testIDPrefix="proposal-method"
-                  value={fulfillmentMethod}
-                  disabled={!canEdit}
-                  onChange={method => { if (canEdit) setFulfillmentMethod(method); }}
-                />
-                {fulfillmentMethod === 'delivery' && (
-                  <View style={styles.shipping}>
-                    <Text style={styles.inputLabel}>Phí giao linh kiện (đ) <Text style={{ color: colors.error }}>*</Text></Text>
-                    <TextInput testID="proposal-shipping-fee" accessibilityLabel="Phí giao linh kiện" keyboardType="number-pad" placeholder="25000" placeholderTextColor={colors.muted} value={shippingFee} editable={canEdit} onChangeText={text => { if (canEdit) setShippingFee(text); }} style={[styles.reasonInput, styles.singleLine]} />
-                    <Text style={styles.infoText}>{shippingValue !== null && shippingNeeded ? `Khách sẽ thấy phí giao ${formatVnd(shippingValue)}.` : 'Nhập số nguyên, đơn vị đồng (nhập 0 nếu không thu phí).'}</Text>
-                  </View>
-                )}
+                <Text style={styles.infoText}>Tự lấy tại kho FixHome (0đ).</Text>
               </View>
             </Section>
           )}
@@ -644,7 +622,6 @@ const styles = StyleSheet.create({
   singleLine: { minHeight: 48, textAlignVertical: 'center' },
   inputError: { borderColor: colors.error, borderWidth: 2 },
   fieldError: { color: colors.error, fontSize: 13, lineHeight: 19, marginTop: 4 },
-  shipping: { marginTop: spacing.sm, gap: 4 },
   charCount: {
     fontSize: 12,
     color: colors.textSecondary,

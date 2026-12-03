@@ -24,7 +24,6 @@ import {
 } from '../shared/CostItemEditor';
 import { PartPickerRow, partLineTotal } from '../shared/PartPickerRow';
 import { formatVnd } from '../../../utils/format';
-import { FulfillmentMethodPicker } from '../shared/FulfillmentMethodPicker';
 import { ConfirmSummary } from '../shared/ConfirmSummary';
 import { ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
@@ -78,18 +77,18 @@ export default function AcceptedPartsScreen() {
   const [picked, setPicked] = useState<CostItemRow[]>([]);
   const [rows, setRows] = useState<CostItemRow[]>([]);
   const [reason, setReason] = useState('');
-  const [fulfillmentMethod, setFulfillmentMethod] = useState<'pickup' | 'delivery'>('pickup');
+  const fulfillmentMethod = 'pickup' as const;
   const [catalog, setCatalog] = useState<CostItemCatalogPanel>({ status: 'idle', parts: [], error: null });
   const [formError, setFormError] = useState<string | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
   // The old request is cancelled first; its lines come back into the form once the server shows it cancelled.
-  const [reorder, setReorder] = useState<{ method: 'pickup' | 'delivery'; items: { partCatalogId: string; quantity: number }[] } | null>(null);
+  const [reorder, setReorder] = useState<{ items: { partCatalogId: string; quantity: number }[] } | null>(null);
   const [confirmation, setConfirmation] = useState<{ key: NonNullable<typeof key>; payload: CreatePartRequestPayload } | null>(null);
   const confirming = !!confirmation && current && !!key && sameOrderSession(confirmation.key, key);
   const [draftKey, setDraftKey] = useState(key);
   const [draftCurrent, setDraftCurrent] = useState(current);
   if (draftCurrent !== current || !(draftKey === key || !!key && sameOrderSession(draftKey, key))) {
-    setDraftCurrent(current); setDraftKey(key); setRows([]); setPicked([]); setReason(''); setFulfillmentMethod('pickup'); setConfirmation(null); setCatalog({ status: 'idle', parts: [], error: null }); setPickError(null); setFormError(null);
+    setDraftCurrent(current); setDraftKey(key); setRows([]); setPicked([]); setReason(''); setConfirmation(null); setCatalog({ status: 'idle', parts: [], error: null }); setPickError(null); setFormError(null);
   }
 
   const recovery = useMemo(
@@ -216,7 +215,7 @@ export default function AcceptedPartsScreen() {
   const onReorder = () => {
     if (!activePreRepair || !canModifyPreRepair || !current || !key || frozen || reorder) return;
     const items = activePreRepair.items.flatMap(item => item.partCatalogId ? [{ partCatalogId: item.partCatalogId, quantity: Math.min(PART_QUANTITY_MAX, Math.max(1, item.quantity)) }] : []);
-    setReorder({ method: activePreRepair.fulfillmentMethod === 'delivery' ? 'delivery' : 'pickup', items });
+    setReorder({ items });
     void controller.cancelPartRequest(key, activePreRepair.id, 'Kỹ thuật viên hủy phiếu để bổ sung linh kiện trước khi xuất phát.');
   };
   // Once the server shows the old request cancelled, its lines return to the form (price and name from the strict read).
@@ -225,7 +224,6 @@ export default function AcceptedPartsScreen() {
     const pending = reorder;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the server read-back (cancelled) is the external event that releases the reorder
     setReorder(null);
-    setFulfillmentMethod(pending.method);
     void Promise.all(pending.items.map(item => fetchStrictPartById(item.partCatalogId).then(
       part => ({ ...newPartRow(), partCatalogId: part.id, unitPrice: String(part.sellingPrice), partNameSnapshot: part.name, partSku: part.sku ?? '', warrantyPolicy: part.warrantyPolicy ?? '', quantity: String(item.quantity) }),
       () => null,
@@ -368,7 +366,7 @@ export default function AcceptedPartsScreen() {
             amount: `× ${item.quantity}`,
           }))}
           lines={[
-            { label: 'Hình thức nhận', value: fulfillmentMethod === 'delivery' ? 'Giao tận nơi' : 'Tự lấy tại kho' },
+            { label: 'Hình thức nhận', value: 'Tự lấy tại kho' },
             { label: 'Số loại linh kiện', value: String(rows.length) },
             ...(confirmation?.payload.reason ? [{ label: 'Lý do', value: confirmation.payload.reason }] : []),
           ]}
@@ -378,12 +376,7 @@ export default function AcceptedPartsScreen() {
         <>
           <View style={styles.card}>
             <Text accessibilityRole="header" style={styles.sectionTitle}>Hình thức nhận linh kiện</Text>
-            <FulfillmentMethodPicker
-              testIDPrefix="pre-parts-method"
-              value={fulfillmentMethod}
-              disabled={!canCreate}
-              onChange={method => { if (canCreate) setFulfillmentMethod(method); }}
-            />
+            <Text style={styles.itemMeta}>Tự lấy tại kho FixHome. Sau khi quản lý kho chuẩn bị xong, bạn quét hoặc nhập mã QR nhận tại kho.</Text>
           </View>
 
           <View style={styles.card}>
