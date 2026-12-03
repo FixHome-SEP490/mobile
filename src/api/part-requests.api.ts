@@ -206,6 +206,60 @@ export interface PartCustodyReturnRecord {
   blocksNewWork?: boolean;
   trackingOnly?: boolean;
   usageRecorded?: boolean;
+  returnDueQty?: number;
+  compensatedQty?: number;
+  returnDueAt?: string | null;
+  isOverdue?: boolean;
+  warehouseName?: string | null;
+}
+
+export type PartReturnRequestStatus = 'PENDING' | 'ACCEPTED' | 'PARTIALLY_ACCEPTED' | 'REJECTED';
+export type PartReturnConditionType = 'GOOD' | 'SCRATCHED' | 'DAMAGED';
+
+export interface PartReturnRequestRecord {
+  id: string;
+  custodyId: string;
+  serviceOrderId: string;
+  partRequestId: string;
+  partRequestCode: string;
+  partRequestItemId: string;
+  warehouseId: string | null;
+  warehouseName: string | null;
+  technicianId: string;
+  partNameSnapshot: string;
+  issuedQty: number;
+  usedQty: number;
+  returnDueQty: number;
+  declaredQty: number;
+  acceptedQty: number;
+  rejectedQty: number;
+  status: PartReturnRequestStatus;
+  condition: PartReturnConditionType | null;
+  rejectionReason: string | null;
+  technicianNote: string | null;
+  reviewNote: string | null;
+  evidenceUrls: string[];
+  reviewedByUserId: string | null;
+  reviewedByName: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  custodyOutstandingQty: number;
+  custodyVersion: number;
+  returnDueAt: string | null;
+  isOverdue: boolean;
+}
+
+export interface TechnicianRestrictionStatus {
+  restricted: boolean;
+  canAcceptNewJobs: boolean;
+  canWithdraw: boolean;
+  activeOrdersAffected: boolean;
+  walletAutoDeducted: boolean;
+  blockReasons: string[];
+  openViolationsCount: number;
+  overdueCustodyCount: number;
+  totalOutstandingQty: number;
+  nextDueAt: string | null;
 }
 
 export type PartReturnStatus = 'outstanding' | 'declared' | 'partially_received' | 'exception' | 'received' | 'not_required';
@@ -268,5 +322,29 @@ export const partReturnsApi = {
 
   async declare(requestId: string, itemId: string, payload: DeclareReturnPayload): Promise<void> {
     await apiClient.post(`/part-requests/${requestId}/items/${itemId}/declare-return`, payload);
+  },
+
+  async submitReturnRequest(payload: {
+    partRequestId: string;
+    partRequestItemId: string;
+    quantity: number;
+    condition?: PartReturnConditionType;
+    note?: string;
+    evidenceUrls?: string[];
+    idempotencyKey: string;
+  }): Promise<PartReturnRequestRecord | null> {
+    const res = await apiClient.post<{ data: PartReturnRequestRecord } | PartReturnRequestRecord>('/part-returns/requests', payload);
+    return unwrap(res.data) ?? null;
+  },
+
+  async getReturnRequests(params?: { status?: PartReturnRequestStatus | 'ALL'; pageSize?: number }): Promise<PartReturnRequestRecord[]> {
+    const res = await apiClient.get<{ data: PartReturnRequestRecord[] } | PartReturnRequestRecord[]>('/part-returns/requests', { params });
+    const result = unwrap(res.data);
+    return Array.isArray(result) ? result : [];
+  },
+
+  async getMyRestrictions(): Promise<TechnicianRestrictionStatus | null> {
+    const res = await apiClient.get<{ data: TechnicianRestrictionStatus } | TechnicianRestrictionStatus>('/part-returns/restrictions/me');
+    return unwrap(res.data) ?? null;
   },
 };

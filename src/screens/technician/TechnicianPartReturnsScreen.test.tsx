@@ -3,6 +3,7 @@ import { act, create } from 'react-test-renderer';
 import { Text, TouchableOpacity } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import TechnicianPartReturnsScreen from './TechnicianPartReturnsScreen';
+import { partReturnsApi } from '../../api/part-requests.api';
 
 const mockNavigate = jest.fn();
 const mockListMine = jest.fn();
@@ -56,4 +57,45 @@ it('keeps the empty message when nothing is owed', async () => {
   const text = textOf(await render());
   expect(text).not.toContain('Linh kiện hỏng cần nộp');
   expect(text).toContain('Bạn không còn linh kiện nào cần trả');
+});
+
+it('displays restriction banner and lightweight return history with rejection reason', async () => {
+  (partReturnsApi as Record<string, unknown>).getMyRestrictions = jest.fn().mockResolvedValue({
+    restricted: true,
+    canAcceptNewJobs: false,
+    canWithdraw: false,
+    activeOrdersAffected: false,
+    walletAutoDeducted: false,
+    blockReasons: ['Bạn đang có 1 vi phạm hoàn trả linh kiện quá hạn chưa giải quyết.'],
+    openViolationsCount: 1,
+    overdueCustodyCount: 1,
+    totalOutstandingQty: 2,
+    nextDueAt: null,
+  });
+  partReturnsApi.getReturnRequests = jest.fn().mockResolvedValue([
+    {
+      id: 'rr-mob-1',
+      partRequestId: 'req-mob-1',
+      partRequestCode: 'PR-MOB11111',
+      partRequestItemId: 'item-mob-1',
+      partNameSnapshot: 'Tụ đề 30uF',
+      declaredQty: 2,
+      acceptedQty: 1,
+      rejectedQty: 1,
+      status: 'PARTIALLY_ACCEPTED',
+      rejectionReason: '1 tụ bị nứt vỏ',
+      reviewedByName: 'SM Quận 1',
+      reviewedAt: '2026-12-02T10:00:00.000Z',
+      createdAt: '2026-12-02T09:00:00.000Z',
+    },
+  ]);
+  mockListMine.mockResolvedValue({ data: [] });
+
+  const tree = await render();
+  const text = textOf(tree);
+  expect(text).toContain('Đang tạm hạn chế nhận đơn mới & rút tiền');
+  expect(text).toContain('Tụ đề 30uF');
+  expect(text).toContain('Nhận một phần');
+  expect(text).toContain('1 tụ bị nứt vỏ');
+  await act(async () => tree.unmount());
 });

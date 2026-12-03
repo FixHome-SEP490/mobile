@@ -157,7 +157,7 @@ describe('AcceptedPartsScreen (T02a)', () => {
     };
   });
 
-  it('renders pre-repair parts screen with fulfillment methods', () => {
+  it('renders pre-repair parts screen locked to warehouse pickup only (no delivery picker)', () => {
     const { key, snapshot } = createBaseSnapshot();
     mockKey = key;
     mockSnapshot = snapshot;
@@ -168,29 +168,10 @@ describe('AcceptedPartsScreen (T02a)', () => {
     });
 
     const root = tree.root;
-    expect(root.findByProps({ testID: 'pre-parts-method-pickup' })).toBeTruthy();
-    expect(root.findByProps({ testID: 'pre-parts-method-delivery' })).toBeTruthy();
+    expect(root.findAllByProps({ testID: 'pre-parts-method-pickup' })).toHaveLength(0);
+    expect(root.findAllByProps({ testID: 'pre-parts-method-delivery' })).toHaveLength(0);
+    expect(JSON.stringify(tree.toJSON())).toContain('Tự lấy tại kho FixHome');
     expect(root.findByProps({ testID: 'pre-parts-submit' })).toBeTruthy();
-  });
-
-  it('toggles fulfillment method between pickup and delivery', () => {
-    const { key, snapshot } = createBaseSnapshot();
-    mockKey = key;
-    mockSnapshot = snapshot;
-
-    let tree: any;
-    act(() => {
-      tree = create(<AcceptedPartsScreen />);
-    });
-
-    const root = tree.root;
-    const deliveryBtn = root.findByProps({ testID: 'pre-parts-method-delivery' });
-
-    act(() => {
-      deliveryBtn.props.onPress();
-    });
-
-    expect(deliveryBtn.props.accessibilityState.selected).toBe(true);
   });
 
   it('blocks submission when part is not selected from catalog', () => {

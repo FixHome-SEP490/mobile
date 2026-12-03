@@ -28,10 +28,8 @@ import {
 } from 'lucide-react-native';
 import { useAuthStore } from '../../store';
 import { ordersApi, type ServiceOrderItem } from '../../api/orders.api';
-import {
-  technicianOnboardingApi,
-  type OnboardingStatusResponse,
-} from '../../api/technician-onboarding.api';
+import { technicianOnboardingApi, type OnboardingStatusResponse } from '../../api/technician-onboarding.api';
+import { partReturnsApi, type TechnicianRestrictionStatus } from '../../api/part-requests.api';
 import { resolveOnboardingView } from './technician-onboarding';
 import { createHomeOrdersReadGuard, pickPriorityJob, weeklyStats } from './technician-home';
 import { serviceOrderDisplayView } from './technician-status';
@@ -107,6 +105,7 @@ export default function TechnicianHomeScreen() {
   const [loadError, setLoadError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [onboarding, setOnboarding] = useState<OnboardingStatusResponse | null>(null);
+  const [restriction, setRestriction] = useState<TechnicianRestrictionStatus | null>(null);
   const onboardingView = onboarding ? resolveOnboardingView(onboarding) : 'approved';
   const banner = onboardingBanner(onboarding, onboardingView);
   // Reduced motion: keep content static (no auto-hide tab bar on scroll).
@@ -135,6 +134,7 @@ export default function TechnicianHomeScreen() {
   // Hồ sơ chưa được duyệt thì nhắc hoàn tất, giống banner ở bản web.
   const loadOnboarding = React.useCallback(() => {
     technicianOnboardingApi.getStatus().then(setOnboarding).catch(() => {});
+    partReturnsApi.getMyRestrictions?.().then(setRestriction).catch(() => {});
   }, []);
   useFocusEffect(loadOnboarding);
   // Admin xác nhận danh tính, đã gặp, duyệt hồ sơ... đều bắn thông báo: đọc lại trạng thái ngay, không đợi mở lại màn.
@@ -276,6 +276,27 @@ export default function TechnicianHomeScreen() {
         onScroll={reduceMotion ? undefined : handleScroll}
         scrollEventThrottle={16}
       >
+        {restriction?.restricted && (
+          <TouchableOpacity
+            style={[styles.card, styles.noticeCard, { backgroundColor: colors.tone.danger.bg }]}
+            onPress={() => rootNavigation.navigate('TechnicianPartReturns')}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Tài khoản đang bị hạn chế do linh kiện quá hạn"
+          >
+            <ShieldAlert size={22} color={colors.tone.danger.fg} strokeWidth={1.75} />
+            <View style={styles.flex1}>
+              <Text style={[styles.rowTitle, { color: colors.tone.danger.text }]}>
+                Tạm hạn chế nhận đơn mới và rút tiền
+              </Text>
+              <Text style={[styles.rowBody, { color: colors.tone.danger.text }]}>
+                {restriction.blockReasons[0] || 'Bạn có linh kiện FixHome quá hạn chưa hoàn trả.'} (Đơn đang làm và ví không bị ảnh hưởng.)
+              </Text>
+            </View>
+            <ChevronRight size={18} color={colors.tone.danger.text} strokeWidth={1.75} />
+          </TouchableOpacity>
+        )}
+
         {/* Blocker đứng trước availability theo shift-cockpit owner lock. */}
         {onboardingView !== 'approved' && (
           <TouchableOpacity
