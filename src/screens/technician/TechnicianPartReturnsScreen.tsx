@@ -4,7 +4,6 @@ import {
   Alert,
   KeyboardAvoidingView,
   Modal,
-  Platform,
   RefreshControl,
   ScrollView,
   StatusBar,
@@ -19,6 +18,7 @@ import { AlertTriangle, ChevronRight, Clock, PackageCheck, PackageOpen, ShieldAl
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../types';
+import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
 import {
   createIdempotencyKey,
@@ -409,7 +409,7 @@ export default function TechnicianPartReturnsScreen() {
 
       {/* Lightweight Return Declaration Modal */}
       <Modal visible={!!declareTarget} transparent animationType="fade" onRequestClose={() => { if (!submittingDeclare) setDeclareTarget(null); }}>
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalBackdrop}>
+        <KeyboardAvoidingView behavior={KEYBOARD_AVOIDING_BEHAVIOR} style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <View style={styles.modalHead}>
               <Text style={styles.modalTitle}>Khai báo hoàn trả linh kiện</Text>

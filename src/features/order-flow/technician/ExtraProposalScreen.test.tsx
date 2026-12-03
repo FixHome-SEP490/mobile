@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, create } from 'react-test-renderer';
+import { act, create as renderCreate } from 'react-test-renderer';
 import type { OrderSessionKey, OrderSessionSnapshot } from '../domain/order-session.types';
 import { createOrderSessionSnapshot, readyResource } from '../domain/order-session.types';
 import ExtraProposalScreen from './ExtraProposalScreen';
@@ -7,6 +7,19 @@ import { PartPickerRow } from '../shared/PartPickerRow';
 import { HeldPartCard, LaborCard } from './QuotationItemCards';
 import { fetchStrictPartById } from './parts-catalog-adapter';
 jest.mock('./parts-catalog-adapter', () => ({ fetchStrictCatalog: jest.fn(async () => ({ data: [] })), fetchStrictPartById: jest.fn() }));
+
+const mountedTrees: ReturnType<typeof renderCreate>[] = [];
+const create: typeof renderCreate = (...args) => {
+  const tree = renderCreate(...args);
+  mountedTrees.push(tree);
+  return tree;
+};
+
+afterEach(async () => {
+  await act(async () => {
+    mountedTrees.splice(0).forEach((tree) => tree.unmount());
+  });
+});
 
 let mockKey: OrderSessionKey;
 let mockSnapshot: OrderSessionSnapshot;
@@ -109,7 +122,7 @@ describe('ExtraProposalScreen (T10)', () => {
       .mockImplementationOnce(() => new Promise(r => { first = r; }))
       .mockImplementationOnce(() => new Promise((_r, reject) => { fail = reject; }));
     let tree: any;
-    act(() => { tree = create(<ExtraProposalScreen />); });
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
     act(() => { picker(tree).props.onToggle({ id: PART_A }); });
     act(() => { picker(tree).props.onToggle({ id: PART_A }); });
     act(() => { picker(tree).props.onToggle({ id: PART_B }); });
@@ -125,11 +138,11 @@ describe('ExtraProposalScreen (T10)', () => {
     let fail!: (error: Error) => void;
     jest.mocked(fetchStrictPartById).mockImplementationOnce(() => new Promise((_r, reject) => { fail = reject; }));
     let tree: any;
-    act(() => { tree = create(<ExtraProposalScreen />); });
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
     act(() => { picker(tree).props.onToggle({ id: PART_A }); });
     mockKey = { ...mockKey, sessionGeneration: 2 };
     mockSnapshot = { ...mockSnapshot, key: mockKey };
-    act(() => { tree.update(<ExtraProposalScreen />); });
+    await act(async () => { tree.update(<ExtraProposalScreen />); });
     await act(async () => { fail(new Error('Old session')); });
     expect(tree.root.findByType(LaborCard).props.row.description).toBe('');
     expect(JSON.stringify(tree.toJSON())).not.toContain('Không tải được linh kiện đã chọn');
@@ -144,7 +157,7 @@ describe('ExtraProposalScreen (T10)', () => {
       { id: 'public', serviceOrderId: 'order-1', uploaderId: 'tech-1', type: 'AFTER', mediaUrl: 'https://public.example/photo.jpg', createdAt: '' },
     ], 1, 1);
     let tree: any;
-    act(() => { tree = create(<ExtraProposalScreen />); });
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
     act(() => { tree.root.findByProps({ testID: 'proposal-reason-input' }).props.onChangeText('Thay linh kiện'); });
     await addStockPart(tree, part(PART_A, 'Van', 100000), '2');
     expect(tree.root.findAllByProps({ testID: 'proposal-method-delivery' })).toHaveLength(0);
@@ -162,7 +175,7 @@ describe('ExtraProposalScreen (T10)', () => {
   it('a late part response cannot change a captured confirmation payload', async () => {
     ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
     let tree: any;
-    act(() => { tree = create(<ExtraProposalScreen />); });
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
     act(() => { tree.root.findByProps({ testID: 'proposal-reason-input' }).props.onChangeText('Thay van'); });
     await addStockPart(tree, part(PART_A, 'Van gốc', 100000));
     let resolve!: (value: any) => void;
@@ -174,10 +187,10 @@ describe('ExtraProposalScreen (T10)', () => {
     expect(mockCreateProposal).toHaveBeenCalledWith(mockKey, expect.objectContaining({ items: [expect.objectContaining({ unitPrice: 100000, partCatalogId: PART_A })] }));
   });
 
-  it('a confirmed payload cannot be sent into a new session scope', () => {
+  it('a confirmed payload cannot be sent into a new session scope', async () => {
     ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
     let tree: any;
-    act(() => { tree = create(<ExtraProposalScreen />); });
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
     act(() => { tree.root.findByProps({ testID: 'proposal-reason-input' }).props.onChangeText('Công phát sinh'); });
     const labor = tree.root.findByType(LaborCard);
     act(() => { labor.props.onChange({ ...labor.props.row, description: 'Công', quantity: '1', unitPrice: '0' }); });
@@ -185,32 +198,32 @@ describe('ExtraProposalScreen (T10)', () => {
     const stale = tree.root.findByProps({ testID: 'proposal-confirm-submit' }).props.onPress;
     mockKey = { ...mockKey, sessionGeneration: 2 };
     mockSnapshot = { ...mockSnapshot, key: mockKey };
-    act(() => { tree.update(<ExtraProposalScreen />); });
+    await act(async () => { tree.update(<ExtraProposalScreen />); });
     act(() => { stale(); });
     expect(mockCreateProposal).not.toHaveBeenCalled();
     expect(tree.root.findByProps({ testID: 'proposal-reason-input' }).props.value).toBe('');
   });
-  it('a settled creation marker does not freeze a fresh proposal', () => {
+  it('a settled creation marker does not freeze a fresh proposal', async () => {
     ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
     mockJournalList = [{ userId: 'tech-1', role: 'technician', serviceOrderId: 'order-1', operation: 'extra-create', intentId: 'old', entityId: 'order-1', status: 'resolved' }];
     let tree: any;
-    act(() => { tree = create(<ExtraProposalScreen />); });
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
     expect(tree.root.findByProps({ testID: 'proposal-reason-input' }).props.editable).toBe(true);
     expect(tree.root.findAllByProps({ testID: 'proposal-verify' })).toHaveLength(0);
   });
 
-  it('keeps only digits in the labor price field', () => {
+  it('keeps only digits in the labor price field', async () => {
     ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
     let tree: any;
-    act(() => { tree = create(<ExtraProposalScreen />); });
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
     act(() => { tree.root.findByProps({ accessibilityLabel: 'Đơn giá' }).props.onChangeText('1.5e3'); });
     expect(tree.root.findByProps({ accessibilityLabel: 'Đơn giá' }).props.value).toBe('153');
   });
 
-  it.each(['', '1000000000'])('rejects invalid money %p without creating a confirm', price => {
+  it.each(['', '1000000000'])('rejects invalid money %p without creating a confirm', async price => {
     ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
     let tree: any;
-    act(() => { tree = create(<ExtraProposalScreen />); });
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
     act(() => { tree.root.findByProps({ testID: 'proposal-reason-input' }).props.onChangeText('Cần thay'); });
     act(() => { tree.root.findByProps({ accessibilityLabel: 'Nội dung công việc' }).props.onChangeText('Tiền công'); });
     act(() => { tree.root.findByProps({ accessibilityLabel: 'Đơn giá' }).props.onChangeText(price); });
@@ -219,33 +232,33 @@ describe('ExtraProposalScreen (T10)', () => {
     expect(mockCreateProposal).not.toHaveBeenCalled();
   });
 
-  it('prefills only the exact revision and preserves valid metadata', () => {
+  it('prefills only the exact revision and preserves valid metadata', async () => {
     mockRouteParams = { proposalId: 'cost-exact' };
     ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot([{ id: 'cost-exact', serviceOrderId: 'order-1', technicianId: 'tech-1', status: 'PENDING_APPROVAL', expiresAt: '2099-01-01', reason: 'Lý do gốc', items: [{ id: 'line', type: 'labor', description: 'Tiền công gốc', quantity: 2, unitPrice: 150000, warrantyDays: 90 }] }]));
     let tree: any;
-    act(() => { tree = create(<ExtraProposalScreen />); });
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
     expect(tree.root.findByProps({ testID: 'proposal-reason-input' }).props.value).toBe('Lý do gốc');
     expect(tree.root.findByProps({ accessibilityLabel: 'Nội dung công việc' }).props.value).toBe('Tiền công gốc');
   });
 
-  it('keeps non-FixHome parts of an older proposal read-only and out of the form', () => {
+  it('keeps non-FixHome parts of an older proposal read-only and out of the form', async () => {
     mockRouteParams = { proposalId: 'cost-legacy' };
     ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot([{ id: 'cost-legacy', serviceOrderId: 'order-1', technicianId: 'tech-1', status: 'PENDING_APPROVAL', expiresAt: '2099-01-01', reason: 'Lý do gốc', items: [
       { id: 'l1', type: 'labor', description: 'Tiền công gốc', quantity: 1, unitPrice: 100000, lineTotal: 100000 },
       { id: 'p1', type: 'PARTS', description: 'Tụ thợ mang', quantity: 2, unitPrice: 50000, lineTotal: 100000, partSource: 'technician' },
     ] }]));
     let tree: any;
-    act(() => { tree = create(<ExtraProposalScreen />); });
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
     expect(tree.root.findByProps({ accessibilityLabel: 'Nội dung công việc' }).props.value).toBe('Tiền công gốc');
     expect(tree.root.findAllByType(LaborCard)).toHaveLength(1);
     expect(JSON.stringify(tree.toJSON())).toContain('Tụ thợ mang × 2');
   });
 
-  it('a missing revision target never becomes an editable blank revision', () => {
+  it('a missing revision target never becomes an editable blank revision', async () => {
     mockRouteParams = { proposalId: 'missing' };
     ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
     let tree: any;
-    act(() => { tree = create(<ExtraProposalScreen />); });
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
     expect(tree.root.findAllByProps({ testID: 'proposal-reason-input' })).toHaveLength(0);
   });
   beforeEach(() => {
@@ -263,13 +276,13 @@ describe('ExtraProposalScreen (T10)', () => {
     };
   });
 
-  it('renders extra proposal form with initial labor row and estimate', () => {
+  it('renders extra proposal form with initial labor row and estimate', async () => {
     const { key, snapshot } = createBaseSnapshot();
     mockKey = key;
     mockSnapshot = snapshot;
 
     let tree: any;
-    act(() => {
+    await act(async () => {
       tree = create(<ExtraProposalScreen />);
     });
 
@@ -279,13 +292,13 @@ describe('ExtraProposalScreen (T10)', () => {
     expect(root.findByProps({ testID: 'proposal-estimate-total' })).toBeTruthy();
   });
 
-  it('validates empty reason and blocks submission', () => {
+  it('validates empty reason and blocks submission', async () => {
     const { key, snapshot } = createBaseSnapshot();
     mockKey = key;
     mockSnapshot = snapshot;
 
     let tree: any;
-    act(() => {
+    await act(async () => {
       tree = create(<ExtraProposalScreen />);
     });
 
@@ -301,13 +314,13 @@ describe('ExtraProposalScreen (T10)', () => {
     expect(mockCreateProposal).not.toHaveBeenCalled();
   });
 
-  it('submits new proposal after confirming', () => {
+  it('submits new proposal after confirming', async () => {
     const { key, snapshot } = createBaseSnapshot();
     mockKey = key;
     mockSnapshot = snapshot;
 
     let tree: any;
-    act(() => {
+    await act(async () => {
       tree = create(<ExtraProposalScreen />);
     });
 
@@ -356,7 +369,7 @@ describe('ExtraProposalScreen (T10)', () => {
     );
   });
 
-  it('submits revision when route param has proposalId and target is valid', () => {
+  it('submits revision when route param has proposalId and target is valid', async () => {
     const existingCost = {
       id: 'cost-pending-1',
       serviceOrderId: 'order-1',
@@ -372,7 +385,7 @@ describe('ExtraProposalScreen (T10)', () => {
     mockRouteParams = { proposalId: 'cost-pending-1' };
 
     let tree: any;
-    act(() => {
+    await act(async () => {
       tree = create(<ExtraProposalScreen />);
     });
 
@@ -410,7 +423,7 @@ describe('ExtraProposalScreen (T10)', () => {
     );
   });
 
-  it('blocks revision if target cost is expired or not pending', () => {
+  it('blocks revision if target cost is expired or not pending', async () => {
     const expiredCost = {
       id: 'cost-expired-1',
       serviceOrderId: 'order-1',
@@ -426,7 +439,7 @@ describe('ExtraProposalScreen (T10)', () => {
     mockRouteParams = { proposalId: 'cost-expired-1' };
 
     let tree: any;
-    act(() => {
+    await act(async () => {
       tree = create(<ExtraProposalScreen />);
     });
 
@@ -434,13 +447,13 @@ describe('ExtraProposalScreen (T10)', () => {
     expect(root.findAllByProps({ testID: 'proposal-submit' }).length).toBe(0);
   });
 
-  it('cancels confirmation without sending', () => {
+  it('cancels confirmation without sending', async () => {
     const { key, snapshot } = createBaseSnapshot();
     mockKey = key;
     mockSnapshot = snapshot;
 
     let tree: any;
-    act(() => {
+    await act(async () => {
       tree = create(<ExtraProposalScreen />);
     });
 
@@ -470,12 +483,12 @@ describe('ExtraProposalScreen (T10)', () => {
     expect(mockCreateProposal).not.toHaveBeenCalled();
   });
 
-  it('after-capture entry carries typed proposal mode and reloads owned evidence on return', () => {
+  it('after-capture entry carries typed proposal mode and reloads owned evidence on return', async () => {
     mockRouteParams = {};
     ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
     mockSnapshot.resources.evidence = readyResource([], 1, 1);
     let tree: any;
-    act(() => { tree = create(<ExtraProposalScreen />); });
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
     act(() => { tree.root.findByProps({ testID: 'proposal-reason-input' }).props.onChangeText('Thay van sau sửa chữa'); });
     act(() => { tree.root.findByProps({ testID: 'proposal-capture-after' }).props.onPress(); });
     expect(mockNavigate).toHaveBeenCalledWith('AfterEvidence', { fromProposal: true });
@@ -484,14 +497,14 @@ describe('ExtraProposalScreen (T10)', () => {
     mockLoadResource.mockClear();
     mockSetParams.mockClear();
     mockRouteParams = { capturedAfter: true };
-    act(() => { tree.update(<ExtraProposalScreen />); });
+    await act(async () => { tree.update(<ExtraProposalScreen />); });
     expect(mockLoadResource).toHaveBeenCalledWith('evidence');
     expect(mockSetParams).toHaveBeenCalledWith({ capturedAfter: undefined });
     expect(tree.root.findByProps({ testID: 'proposal-reason-input' }).props.value).toBe('Thay van sau sửa chữa');
     expect(mockCreateProposal).not.toHaveBeenCalled();
   });
 
-  it('returned evidence admits only authorized before/after server assets', () => {
+  it('returned evidence admits only authorized before/after server assets', async () => {
     mockRouteParams = { capturedAfter: true };
     ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
     mockSnapshot.resources.evidence = readyResource([
@@ -499,7 +512,7 @@ describe('ExtraProposalScreen (T10)', () => {
       { id: 'face', serviceOrderId: 'order-1', uploaderId: 'tech-1', type: 'CHECKIN_FACE', mediaUrl: 'https://res.cloudinary.com/fixture/image/authenticated/s--signature--/v1/face.jpg', createdAt: '' },
     ], 1, 1);
     let tree: any;
-    act(() => { tree = create(<ExtraProposalScreen />); });
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
     expect(tree.root.findByProps({ testID: 'proposal-evidence-new-after' })).toBeTruthy();
     expect(tree.root.findAllByProps({ testID: 'proposal-evidence-face' })).toHaveLength(0);
   });
@@ -513,10 +526,10 @@ describe('ExtraProposalScreen UX', () => {
     mockState = { phase: 'idle', operation: null, targetId: null, revisingId: null, error: null, actionSuccess: null, resolvedEntityId: null };
   });
 
-  it('shows the missing reason and bad rows inline and keeps the total unknown until rows are valid', () => {
+  it('shows the missing reason and bad rows inline and keeps the total unknown until rows are valid', async () => {
     ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
     let tree: any;
-    act(() => { tree = create(<ExtraProposalScreen />); });
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
     expect(tree.root.findByProps({ testID: 'proposal-estimate-total' }).props.accessibilityLabel).toContain('chưa xác định');
     act(() => { tree.root.findByProps({ testID: 'proposal-submit' }).props.onPress(); });
     expect(tree.root.findByProps({ testID: 'proposal-reason-error' })).toBeTruthy();
@@ -524,10 +537,10 @@ describe('ExtraProposalScreen UX', () => {
     expect(tree.root.findAllByProps({ testID: 'proposal-confirm-sheet' })).toHaveLength(0);
   });
 
-  it('total follows the rows and the confirmation reads back every line', () => {
+  it('total follows the rows and the confirmation reads back every line', async () => {
     ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
     let tree: any;
-    act(() => { tree = create(<ExtraProposalScreen />); });
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
     act(() => { tree.root.findByProps({ testID: 'proposal-reason-input' }).props.onChangeText('Thay tụ'); });
     act(() => { tree.root.findByProps({ accessibilityLabel: 'Nội dung công việc' }).props.onChangeText('Công thay tụ'); });
     act(() => { tree.root.findByProps({ accessibilityLabel: 'Đơn giá' }).props.onChangeText('150000'); });
@@ -539,7 +552,7 @@ describe('ExtraProposalScreen UX', () => {
     expect(tree.root.findAllByProps({ testID: 'proposal-reason-input' })).toHaveLength(0);
   });
 
-  it('lists received FixHome parts that are not used yet, and hides used or returned ones', () => {
+  it('lists received FixHome parts that are not used yet, and hides used or returned ones', async () => {
     ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
     mockSnapshot.resources.parts = readyResource([
       { id: 'pr-1', serviceOrderId: 'order-1', technicianId: 'tech-1', requestType: 'pre_repair', status: 'received', items: [
@@ -553,7 +566,7 @@ describe('ExtraProposalScreen UX', () => {
     ] as any, 1, 1);
     mockSnapshot.resources.quotations = readyResource([], 1, 1);
     let tree: any;
-    act(() => { tree = create(<ExtraProposalScreen />); });
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
     const rows = tree.root.findAllByProps({ testID: 'held-part-row' }).filter((n: any) => typeof n.type === 'string' || n.props.accessibilityLabel);
     const labels = JSON.stringify(tree.toJSON());
     expect(labels).toContain('Co đồng 90° Φ10');
@@ -563,7 +576,7 @@ describe('ExtraProposalScreen UX', () => {
     expect(rows.length).toBeGreaterThan(0);
   });
 
-  it('shows what is left after the approved quotation but does not let it be ticked into the proposal', () => {
+  it('shows what is left after the approved quotation but does not let it be ticked into the proposal', async () => {
     const PART_A = '99999999-8888-4777-8666-000000000001';
     ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
     mockSnapshot.resources.parts = readyResource([
@@ -575,16 +588,16 @@ describe('ExtraProposalScreen UX', () => {
       { id: 'q-1', serviceOrderId: 'order-1', status: 'APPROVED', items: [{ type: 'PARTS', description: 'x', quantity: 1, unitPrice: 1, partSource: 'fixhome', partCatalogId: PART_A }] },
     ] as any, 1, 1);
     let tree: any;
-    act(() => { tree = create(<ExtraProposalScreen />); });
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
     expect(tree.root.findByType(HeldPartCard).props.available).toBe(1);
     expect(tree.root.findByType(HeldPartCard).props.readOnly).toBe(true);
     expect(tree.root.findAllByProps({ accessibilityRole: 'checkbox' })).toHaveLength(0);
   });
 
-  it('adds labor rows in the list and opens the stock picker for parts', () => {
+  it('adds labor rows in the list and opens the stock picker for parts', async () => {
     ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
     let tree: any;
-    act(() => { tree = create(<ExtraProposalScreen />); });
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
     expect(tree.root.findAllByType(LaborCard)).toHaveLength(1);
     act(() => { tree.root.findByProps({ testID: 'proposal-add-labor' }).props.onPress(); });
     expect(tree.root.findAllByType(LaborCard)).toHaveLength(2);
