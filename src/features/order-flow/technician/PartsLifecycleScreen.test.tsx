@@ -308,13 +308,14 @@ describe('PartsLifecycleScreen (T12)', () => {
     } finally { mockWarehouseStatus = null; }
   });
 
-  it('explains that a delivery request that is not an extra cost has no in-app receipt', () => {
+  it('labels historical delivery requests as Giao tận nơi (cũ) without mounting delivery action UI', () => {
     const { key, snapshot } = createBaseSnapshot([{ id: 'pr-del-1', serviceOrderId: 'order-1', technicianId: 'tech-1', status: 'requested', fulfillmentMethod: 'delivery', requestType: 'pre_repair', items: [{ id: 'item-1', partNameSnapshot: 'Van ga', quantity: 1, usageStatus: 'pending' }] }]);
     mockKey = key;
     mockSnapshot = snapshot;
     let tree: any;
     act(() => { tree = create(<PartsLifecycleScreen />); });
-    expect(tree.root.findByProps({ testID: 'parts-delivery-hint-pr-del-1' })).toBeTruthy();
+    expect(tree.root.findAllByProps({ testID: 'parts-delivery-hint-pr-del-1' })).toHaveLength(0);
+    expect(JSON.stringify(tree.toJSON())).toContain('Giao tận nơi (cũ)');
   });
 
   it('updates item usage (used / returned) when request is received and order is under repair', () => {

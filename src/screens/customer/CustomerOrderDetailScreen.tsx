@@ -14,7 +14,6 @@ import { useAppTheme } from '../../constants/theme';
 import { OrderWarrantyClaims } from './OrderWarrantyClaims';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import CustomerSupportCasesSection from './CustomerSupportCasesSection';
-import CustomerDeliverySection from '../../features/order-flow/customer/CustomerDeliverySection';
 import { useAuthStore } from '../../store/auth.store';
 import { ordersApi, type CanonicalOrderStatus } from '../../api/orders.api';
 import { AWAITING_REPLACEMENT_MESSAGE, AWAITING_REPLACEMENT_TITLE, isAwaitingReplacement } from '../../api/order-work-stopped';
@@ -1973,10 +1972,6 @@ export default function CustomerOrderDetailScreen() {
                 </TouchableOpacity>
               </View>
             )}
-          </View>
-
-          <View style={detailView?.orderId === serviceOrderId ? detailSectionStyle('cost') : undefined}>
-            <CustomerDeliverySection orderId={serviceOrderId} refreshKey={order.status} />
           </View>
 
           <View style={detailSectionStyle('support')}>

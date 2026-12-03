@@ -135,7 +135,7 @@ describe('ExtraProposalScreen (T10)', () => {
     expect(JSON.stringify(tree.toJSON())).not.toContain('Không tải được linh kiện đã chọn');
   });
 
-  it('FixHome delivery rejects blank shipping and sends numeric fee and only owned private evidence', async () => {
+  it('FixHome extra parts lock to pickup with 0 shipping and send only owned private evidence', async () => {
     ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
     mockSnapshot.resources.evidence = readyResource([
       { id: 'own', serviceOrderId: 'order-1', uploaderId: 'tech-1', type: 'BEFORE', mediaUrl: 'https://res.cloudinary.com/fixture/image/authenticated/s--signature--/v1/own.jpg', createdAt: '' },
@@ -147,18 +147,16 @@ describe('ExtraProposalScreen (T10)', () => {
     act(() => { tree = create(<ExtraProposalScreen />); });
     act(() => { tree.root.findByProps({ testID: 'proposal-reason-input' }).props.onChangeText('Thay linh kiện'); });
     await addStockPart(tree, part(PART_A, 'Van', 100000), '2');
-    act(() => { tree.root.findByProps({ testID: 'proposal-method-delivery' }).props.onPress(); });
-    act(() => { tree.root.findByProps({ testID: 'proposal-submit' }).props.onPress(); });
-    expect(tree.root.findAllByProps({ testID: 'proposal-confirm-sheet' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 'proposal-method-delivery' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 'proposal-shipping-fee' })).toHaveLength(0);
     expect(tree.root.findAllByProps({ testID: 'proposal-evidence-face' })).toHaveLength(0);
     expect(tree.root.findAllByProps({ testID: 'proposal-evidence-foreign' })).toHaveLength(0);
     expect(tree.root.findAllByProps({ testID: 'proposal-evidence-public' })).toHaveLength(0);
-    act(() => { tree.root.findByProps({ testID: 'proposal-shipping-fee' }).props.onChangeText('25000'); });
     act(() => { tree.root.findByProps({ testID: 'proposal-evidence-own' }).props.onPress(); });
     act(() => { tree.root.findByProps({ testID: 'proposal-submit' }).props.onPress(); });
     expect(tree.root.findByProps({ testID: 'proposal-confirm-submit' }).props.disabled).toBe(false);
     act(() => { tree.root.findByProps({ testID: 'proposal-confirm-submit' }).props.onPress(); });
-    expect(mockCreateProposal).toHaveBeenCalledWith(mockKey, expect.objectContaining({ fulfillmentMethod: 'delivery', shippingFee: 25000, evidenceUrls: [mockSnapshot.resources.evidence.status === 'ready' ? mockSnapshot.resources.evidence.data[0].mediaUrl : ''] }));
+    expect(mockCreateProposal).toHaveBeenCalledWith(mockKey, expect.objectContaining({ fulfillmentMethod: 'pickup', shippingFee: 0, evidenceUrls: [mockSnapshot.resources.evidence.status === 'ready' ? mockSnapshot.resources.evidence.data[0].mediaUrl : ''] }));
   });
 
   it('a late part response cannot change a captured confirmation payload', async () => {

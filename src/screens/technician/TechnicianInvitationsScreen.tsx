@@ -35,6 +35,7 @@ import { invitationClosedLabel, invitationCountdown, invitationDistanceText, sor
 import { type StatusView } from './technician-status';
 import { bookingsApi, type InvitationItem } from '../../api/bookings.api';
 import { ordersApi } from '../../api/orders.api';
+import { partReturnsApi, type TechnicianRestrictionStatus } from '../../api/part-requests.api';
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
 import { useReduceMotion } from '../../hooks/useReduceMotion';
 import { useScrollHideTabBar } from '../../hooks/useScrollHideTabBar';
@@ -99,8 +100,10 @@ export default function TechnicianInvitationsScreen() {
   const warrantyWaiting = useBadgeStore((badge) => badge.pendingWarranty);
   // Spinner only for a user pull; focus/poll reloads are silent (controller `refreshing` would shift the list).
   const [pulling, setPulling] = useState(false);
+  const [restriction, setRestriction] = useState<TechnicianRestrictionStatus | null>(null);
   useFocusEffect(useCallback(() => {
     void controller.focus();
+    void partReturnsApi.getMyRestrictions?.().then(setRestriction).catch(() => {});
     return () => controller.blur();
   }, [controller]));
 
@@ -425,7 +428,21 @@ export default function TechnicianInvitationsScreen() {
         ListHeaderComponent={
           isFocused ? (
             <View style={styles.headerStack}>
-              {availability.isAvailable === false && (
+              {restriction?.restricted && (
+              <TouchableOpacity
+                style={[styles.banner, { backgroundColor: colors.tone.danger.bg }]}
+                onPress={() => navigation.navigate('TechnicianPartReturns')}
+                accessibilityRole="button"
+                accessibilityLabel="Xem linh kiện hoàn trả đang bị hạn chế"
+              >
+                <AlertTriangle size={18} color={colors.tone.danger.fg} strokeWidth={1.75} />
+                <Text style={[styles.bannerText, { color: colors.tone.danger.text }]}>
+                  Đang tạm khóa nhận đơn mới: {restriction.blockReasons[0] || 'có linh kiện quá hạn chưa hoàn trả.'}
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            {availability.isAvailable === false && (
                 <View style={[styles.banner, { backgroundColor: colors.tone.warning.bg }]}>
                   <AlertTriangle size={18} color={colors.tone.warning.fg} strokeWidth={1.75} />
                   <Text style={[styles.bannerText, { color: colors.tone.warning.text }]}>
@@ -500,6 +517,20 @@ export default function TechnicianInvitationsScreen() {
                   accessibilityLabel="Tự nhận việc"
                 />
               </View>
+            )}
+
+            {restriction?.restricted && (
+              <TouchableOpacity
+                style={[styles.banner, { backgroundColor: colors.tone.danger.bg }]}
+                onPress={() => navigation.navigate('TechnicianPartReturns')}
+                accessibilityRole="button"
+                accessibilityLabel="Xem linh kiện hoàn trả đang bị hạn chế"
+              >
+                <AlertTriangle size={18} color={colors.tone.danger.fg} strokeWidth={1.75} />
+                <Text style={[styles.bannerText, { color: colors.tone.danger.text }]}>
+                  Đang tạm khóa nhận đơn mới: {restriction.blockReasons[0] || 'có linh kiện quá hạn chưa hoàn trả.'}
+                </Text>
+              </TouchableOpacity>
             )}
 
             {availability.isAvailable === false && (

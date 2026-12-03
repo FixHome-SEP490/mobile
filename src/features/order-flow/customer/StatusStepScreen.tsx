@@ -5,7 +5,6 @@ import { isHistoricalOrder } from '../../../api/orders.api';
 import { AWAITING_REPLACEMENT_MESSAGE, AWAITING_REPLACEMENT_TITLE, isAwaitingReplacement, isOldFinanceReview, isOrderWorkStopped, STOPPED_WORK_MESSAGE, STOPPED_WORK_TITLE } from '../../../api/order-work-stopped';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
-import CustomerDeliverySection from './CustomerDeliverySection';
 import { NOT_OPENABLE } from '../shared/notice-copy';
 import CustomerContinuationCard, { StoppedCaseGuide, StoppedWorkFinanceNote } from './CustomerContinuationCard';
 import { actionableExtras } from '../domain/order-task-resolver';
@@ -49,8 +48,6 @@ export default function StatusStepScreen({ title, stage, message }: { title: str
       )}
       {!revoked && isOldFinanceReview(order) && <StoppedWorkFinanceNote />}
       {!revoked && <CustomerContinuationCard order={order} />}
-      {/* W3 part delivery: consent and progress happen while the repair is running. */}
-      {!revoked && !stopped && stage === 3 && <CustomerDeliverySection orderId={order.id} refreshKey={order.status} />}
     </TaskScreenShell>
   );
 }

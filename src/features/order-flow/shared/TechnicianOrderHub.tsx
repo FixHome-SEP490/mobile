@@ -94,7 +94,7 @@ export default function TechnicianOrderHub() {
   const parts = snapshot?.resources.parts;
   const waiting = parts?.status === 'ready' && Array.isArray(parts.data)
     ? parts.data.filter(pr => pr.serviceOrderId === key?.serviceOrderId && pr.technicianId === key?.userId
-      && ((pr.fulfillmentMethod === 'pickup' && pr.status === 'ready') || (pr.fulfillmentMethod === 'delivery' && pr.status === 'delivering'))).length
+      && pr.fulfillmentMethod === 'pickup' && pr.status === 'ready').length
     : 0;
   const repairing = order?.status === 'UNDER_REPAIR' && !order.completionRequestedAt;
   // The report needs photos of this job, which Backend only takes while it is under repair.

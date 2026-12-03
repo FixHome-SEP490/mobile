@@ -38,10 +38,10 @@ it('lists the delay-report page only while Backend has a next order to report la
   expect(mockNavigate).toHaveBeenCalledWith('DelayReport');
 });
 
-it('counts only parts the technician can receive now and opens the parts screen', async () => {
+it('counts only pickup parts the technician can receive now and opens the parts screen', async () => {
   mockSnapshot = snapshotWith('EN_ROUTE', [part('delivery', 'delivering'), part('pickup', 'ready'), part('pickup', 'requested'), part('delivery', 'received')]);
   const r = await render();
-  expect(JSON.stringify(r.toJSON())).toMatch(/2 chờ nhận/);
+  expect(JSON.stringify(r.toJSON())).toMatch(/1 chờ nhận/);
   await act(async () => r.root.findByProps({ testID: 'task-link-PartsLifecycle' }).props.onPress());
   expect(mockNavigate).toHaveBeenCalledWith('PartsLifecycle');
 });
