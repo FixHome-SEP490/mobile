@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { UNKNOWN_RESULT } from '../shared/notice-copy';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { ArrowLeft, FileText } from 'lucide-react-native';
+import { ArrowLeft, Camera, FileText, RotateCcw, X } from 'lucide-react-native';
 import { useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
@@ -13,7 +13,7 @@ import { ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { LinkRow, Section } from './QuotationItemCards';
 import PhotoDraftGallery from '../../../components/technician/PhotoDraftGallery';
 import SentEvidenceGallery from './SentEvidenceGallery';
-import { lightTheme as colors, spacing } from '../../../constants/theme';
+import { iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import { backFromFlow } from '../navigation/resume-order';
 import PillText from '../../../components/PillText';
@@ -51,6 +51,9 @@ export default function AfterEvidenceScreen() {
   const [capturing, setCapturing] = useState(false);
   const [sentIndex, setSentIndex] = useState(0);
   const [sending, setSending] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  // While photos go up the page shows what it showed before the press; everything changes together when the send ends.
+  const [frozenAfter, setFrozenAfter] = useState<readonly { id: string }[] | null>(null);
   const sendRef = useRef(false);
 
   const fromProposal = route.params?.fromProposal === true;
@@ -66,10 +69,12 @@ export default function AfterEvidenceScreen() {
   const owner = key ? `${key.userId}/${key.sessionGeneration}/${key.serviceOrderId}` : null;
   const evidenceReady = snapshot?.resources.evidence.status === 'ready';
   const evidenceLoading = snapshot?.resources.evidence.status === 'loading';
-  const ownAfter = evidenceReady && snapshot?.resources.evidence.status === 'ready'
+  const ownAfterLive = evidenceReady && snapshot?.resources.evidence.status === 'ready'
     ? snapshot.resources.evidence.data.filter(e => e.serviceOrderId === key?.serviceOrderId && e.uploaderId === key?.userId
       && e.type === 'AFTER' && AUTHENTICATED_AFTER.test(e.mediaUrl))
     : [];
+  const ownAfter = (frozenAfter as typeof ownAfterLive | null) ?? ownAfterLive;
+  const evidenceShown = evidenceReady || !!frozenAfter;
   const assets = !revoked && focused && draft.owner === owner ? draft.assets : [];
   const index = !revoked && draft.owner === owner ? Math.min(draft.index, Math.max(0, assets.length - 1)) : 0;
   // A draft of another order/session is dropped the moment this one writes.
@@ -118,8 +123,10 @@ export default function AfterEvidenceScreen() {
         const next = replace && base.assets.length > 0 ? base.assets.map((x, k) => (k === at ? result.asset : x)) : [...base.assets, result.asset];
         return { ...base, assets: next, index: replace && base.assets.length > 0 ? at : next.length - 1, error: null, confirmDeleteId: null };
       });
-    } catch {
-      setDraft((dr) => ({ ...current(dr), error: 'Chưa chụp được ảnh. Hãy thử lại.' }));
+    } catch (e) {
+      // ponytail: dev-only detail so a camera failure on a device can be read; remove once the cause is known.
+      const detail = __DEV__ && e instanceof Error ? ` (${e.message})` : '';
+      setDraft((dr) => ({ ...current(dr), error: `Chưa chụp được ảnh. Hãy thử lại.${detail}` }));
     } finally {
       setCapturing(false);
     }
@@ -130,6 +137,9 @@ export default function AfterEvidenceScreen() {
     sendRef.current = true;
     setSending(true);
     const pressOwner = owner;
+    // The photos stay on screen while they go up and leave the draft together, so the page does not jump photo by photo.
+    const sent: typeof assets = [];
+    setFrozenAfter(ownAfter);
     try {
       if (!(await confirmCameraPermission())) {
         if (live.current.owner === pressOwner) {
@@ -139,6 +149,7 @@ export default function AfterEvidenceScreen() {
       }
       // One photo at a time through the frozen command guards; the first failure stops the queue and keeps the rest.
       const queue = assets;
+      setProgress({ done: 0, total: queue.length });
       for (const item of queue) {
         const liveState = live.current;
         if (!liveState.focused || liveState.revoked || liveState.owner !== pressOwner
@@ -148,15 +159,21 @@ export default function AfterEvidenceScreen() {
         }
         await controller.uploadAfter(item);
         if (controller.getState().phase !== 'resolved') return;
+        sent.push(item);
+        setProgress({ done: sent.length, total: queue.length });
+      }
+    } finally {
+      if (sent.length) {
         setDraft((dr) => {
           const base = current(dr);
-          const rest = base.assets.filter((x) => x !== item);
+          const rest = base.assets.filter((x) => !sent.includes(x));
           return { ...base, assets: rest, index: Math.min(base.index, Math.max(0, rest.length - 1)) };
         });
       }
-    } finally {
       sendRef.current = false;
       setSending(false);
+      setProgress(null);
+      setFrozenAfter(null);
     }
   };
 
@@ -190,7 +207,7 @@ export default function AfterEvidenceScreen() {
   const primaryLabel = capturing
     ? 'Đang mở camera…'
       : sending
-      ? 'Đang gửi ảnh…'
+      ? (progress ? `Đang gửi ảnh ${Math.min(progress.done + 1, progress.total)}/${progress.total}` : 'Đang gửi ảnh…')
       : canVerify
         ? 'Kiểm tra lại'
         : assets.length > 1
@@ -221,6 +238,7 @@ export default function AfterEvidenceScreen() {
         label: primaryLabel,
         testID: canVerify ? 'after-verify' : assets.length ? 'after-send' : 'after-capture',
         disabled: canVerify ? false : assets.length ? !canSend : !canCapture,
+        loading: capturing || sending,
         onPress: () => {
           if (revoked || busy || sendRef.current) return;
           if (canVerify) {
@@ -233,17 +251,12 @@ export default function AfterEvidenceScreen() {
       }}
     >
       <View style={styles.summary}>
-        <View>
-          <Text style={styles.caption}>Mã đơn</Text>
-          <Text selectable style={styles.code}>{order?.code || 'Chưa có thông tin'}</Text>
-        </View>
-        <View style={styles.countRow}>
-          <Text style={styles.count} accessibilityLabel={evidenceReady ? `${ownAfter.length} ảnh đã xác nhận` : 'Đang tải số ảnh'}>{evidenceReady ? String(ownAfter.length) : '…'}</Text>
-          <View style={styles.countText}>
-            <Text style={styles.countTitle}>Ảnh sau sửa chữa đã xác nhận</Text>
-            {knownMinimum !== null ? <Text style={styles.caption}>Cần tối thiểu {knownMinimum} ảnh</Text> : null}
+        <View style={styles.summaryHead}>
+          <View style={styles.codeBlock}>
+            <Text style={styles.caption}>Mã đơn</Text>
+            <Text selectable style={styles.code}>{order?.code || 'Chưa có thông tin'}</Text>
           </View>
-          {evidenceReady ? (
+          {evidenceShown ? (
             <View style={[styles.chip, { backgroundColor: colors.tone[knownInsufficient ? 'warning' : ownAfter.length ? 'success' : 'neutral'].bg }]}>
               <PillText style={[styles.chipText, { color: colors.tone[knownInsufficient ? 'warning' : ownAfter.length ? 'success' : 'neutral'].text }]}>
                 {knownInsufficient ? 'Cần thêm ảnh' : ownAfter.length ? 'Đã có ảnh' : 'Chưa có ảnh'}
@@ -251,16 +264,68 @@ export default function AfterEvidenceScreen() {
             </View>
           ) : null}
         </View>
+        <View style={styles.countRow}>
+          <View
+            style={[
+              styles.countBadge,
+              {
+                backgroundColor: colors.tone[evidenceShown && knownInsufficient ? 'warning' : evidenceShown && ownAfter.length ? 'success' : 'info'].bg,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.count,
+                {
+                  color: colors.tone[evidenceShown && knownInsufficient ? 'warning' : evidenceShown && ownAfter.length ? 'success' : 'info'].text,
+                },
+              ]}
+              accessibilityLabel={evidenceShown ? `${ownAfter.length} ảnh đã xác nhận` : 'Đang tải số ảnh'}
+            >
+              {evidenceShown ? String(ownAfter.length) : '…'}
+            </Text>
+          </View>
+          <View style={styles.countText}>
+            <Text style={styles.countTitle}>Ảnh sau sửa chữa đã xác nhận</Text>
+            {knownMinimum !== null ? (
+              <View style={styles.progressWrap}>
+                <View style={styles.progressTrack} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                  <View
+                    style={[
+                      styles.progressFill,
+                      {
+                        width: `${Math.min(100, Math.round((ownAfter.length / knownMinimum) * 100))}%`,
+                        backgroundColor: colors.tone[knownInsufficient ? 'warning' : 'success'].fg,
+                      },
+                    ]}
+                  />
+                </View>
+                <Text style={styles.caption}>Cần tối thiểu {knownMinimum} ảnh</Text>
+              </View>
+            ) : null}
+          </View>
+        </View>
       </View>
       {revoked ? (
         <ReadOnlyNotice>Đơn đã qua bước sửa chữa hoặc không còn thuộc về bạn.</ReadOnlyNotice>
       ) : snapshot?.resources.evidence.status === 'error' ? (
         <ReadOnlyNotice tone="error">Chưa tải được danh sách ảnh từ máy chủ. Kiểm tra kết nối, ứng dụng sẽ tự tải lại.</ReadOnlyNotice>
-      ) : !evidenceReady ? (
+      ) : !evidenceShown ? (
         <ReadOnlyNotice>Đang tải ảnh…</ReadOnlyNotice>
       ) : null}
       {knownInsufficient ? (
         <ReadOnlyNotice tone="warning">Số ảnh sau sửa chữa chưa đạt yêu cầu đã biết của đợt kiểm tra. Hãy chụp và gửi thêm trước khi sang bàn giao.</ReadOnlyNotice>
+      ) : null}
+      {!revoked && evidenceShown && assets.length === 0 && ownAfter.length === 0 ? (
+        <View style={styles.emptyCard}>
+          <View style={styles.emptyIconPlate} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Camera size={26} strokeWidth={iconStroke} color={colors.primaryStrong} />
+          </View>
+          <Text style={styles.emptyTitle}>Chưa có ảnh sau sửa chữa</Text>
+          <Text style={styles.emptyDesc}>
+            Chụp rõ tình trạng thiết bị sau khi sửa chữa hoàn tất để gửi khách hàng nghiệm thu và mở bước bàn giao.
+          </Text>
+        </View>
       ) : null}
       {assets.length ? (
         <Section title={assets.length > 1 ? `Ảnh vừa chụp (${assets.length}/${MAX_AFTER_DRAFTS})` : 'Ảnh vừa chụp'} >
@@ -276,12 +341,14 @@ export default function AfterEvidenceScreen() {
               {assets.length < MAX_AFTER_DRAFTS ? (
                 <Pressable testID="after-add" accessibilityRole="button" accessibilityLabel="Chụp thêm ảnh" disabled={busy}
                   onPress={() => { void capture(); }} style={({ pressed }) => [styles.action, busy && styles.dim, pressed && styles.pressed]}>
-                  <Text style={styles.actionText}>Chụp thêm</Text>
+                  <Camera size={15} strokeWidth={iconStroke} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                  <Text numberOfLines={1} style={styles.actionText}>Chụp thêm</Text>
                 </Pressable>
               ) : null}
               <Pressable testID="after-retake" accessibilityRole="button" accessibilityLabel="Chụp lại ảnh" disabled={busy}
                 onPress={() => { void capture(true); }} style={({ pressed }) => [styles.action, busy && styles.dim, pressed && styles.pressed]}>
-                <Text style={styles.actionText}>Chụp lại</Text>
+                <RotateCcw size={15} strokeWidth={iconStroke} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                <Text numberOfLines={1} style={styles.actionText}>Chụp lại</Text>
               </Pressable>
               <Pressable testID="after-cancel" accessibilityRole="button" accessibilityLabel="Hủy ảnh vừa chụp" disabled={busy}
                 onPress={() => {
@@ -292,7 +359,8 @@ export default function AfterEvidenceScreen() {
                     return { ...base, assets: rest, index: Math.min(at, Math.max(0, rest.length - 1)), error: null, confirmDeleteId: null };
                   });
                 }} style={({ pressed }) => [styles.action, busy && styles.dim, pressed && styles.pressed]}>
-                <Text style={styles.actionTextMuted}>Hủy ảnh</Text>
+                <X size={15} strokeWidth={iconStroke} color={colors.textSecondary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                <Text numberOfLines={1} style={styles.actionTextMuted}>Hủy ảnh</Text>
               </Pressable>
             </View>
           </View>
@@ -332,30 +400,30 @@ export default function AfterEvidenceScreen() {
 }
 
 const styles = StyleSheet.create({
-  summary: { backgroundColor: colors.surface, borderRadius: 14, borderWidth: 1, borderColor: colors.border, padding: spacing.md, gap: spacing.md },
+  summary: { backgroundColor: colors.surface, borderRadius: 14, borderWidth: 1, borderColor: colors.border, padding: spacing.md, gap: 12 },
+  summaryHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
+  codeBlock: { flex: 1, minWidth: 0, gap: 2 },
   caption: { color: colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: '500' },
-  code: { color: colors.text, fontSize: 16, lineHeight: 24, fontWeight: '700' },
-  countRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  count: { minWidth: 44, color: colors.primaryStrong, fontSize: 32, lineHeight: 40, fontWeight: '700' },
-  countText: { flex: 1, minWidth: 0, gap: 2 },
-  countTitle: { color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600' },
-  chip: { flexShrink: 0, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2, minHeight: 24, justifyContent: 'center' },
+  code: { color: colors.text, fontSize: 16, lineHeight: 22, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  countRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  countBadge: { width: 48, height: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  count: { fontSize: 22, lineHeight: 28, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  countText: { flex: 1, minWidth: 0, gap: 6 },
+  countTitle: { color: colors.text, fontSize: 15, lineHeight: 21, fontWeight: '600' },
+  progressWrap: { gap: 4 },
+  progressTrack: { height: 6, borderRadius: 999, backgroundColor: colors.divider, overflow: 'hidden' },
+  progressFill: { height: '100%', borderRadius: 999 },
+  chip: { flexShrink: 0, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, minHeight: 26, justifyContent: 'center' },
   chipText: { fontSize: 12, lineHeight: 16, fontWeight: '600' },
+  emptyCard: { backgroundColor: colors.surface, borderRadius: 14, borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing.lg, paddingVertical: 24, alignItems: 'center', gap: 8 },
+  emptyIconPlate: { width: 56, height: 56, borderRadius: 16, backgroundColor: colors.primarySoft, borderWidth: 1, borderColor: colors.primaryTint, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
+  emptyTitle: { color: colors.text, fontSize: 16, lineHeight: 22, fontWeight: '700', textAlign: 'center' },
+  emptyDesc: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, textAlign: 'center', maxWidth: 280 },
   previewWrap: { padding: spacing.md, gap: 12 },
   actions: { flexDirection: 'row', gap: 8 },
-  action: { flex: 1, minHeight: 48, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.md },
-  actionText: { color: colors.primaryStrong, fontSize: 14, lineHeight: 20, fontWeight: '600', textAlign: 'center' },
-  actionTextMuted: { color: colors.textSecondary, fontSize: 14, lineHeight: 20, fontWeight: '600', textAlign: 'center' },
-  danger: { backgroundColor: colors.tone.danger.bg, borderColor: colors.error },
-  dangerText: { color: colors.tone.danger.text, fontSize: 14, lineHeight: 20, fontWeight: '700', textAlign: 'center' },
-  photoRow: { padding: spacing.md, gap: 12 },
-  photoMain: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  tile: { width: 36, height: 36, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primarySoft },
-  photoText: { flex: 1, minWidth: 0 },
-  photoTitle: { color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '600' },
-  iconBtn: { width: 44, height: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  confirm: { backgroundColor: colors.background, borderRadius: 12, padding: spacing.md, gap: 8 },
-  confirmText: { color: colors.text, fontSize: 14, lineHeight: 20 },
+  action: { flex: 1, minHeight: 48, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: spacing.sm },
+  actionText: { color: colors.primaryStrong, fontSize: 13, lineHeight: 18, fontWeight: '600', textAlign: 'center' },
+  actionTextMuted: { color: colors.textSecondary, fontSize: 13, lineHeight: 18, fontWeight: '600', textAlign: 'center' },
   dim: { opacity: 0.5 },
   pressed: { opacity: 0.7 },
 });

@@ -144,6 +144,29 @@ it('confirmed upload clears the local asset so the same photo cannot resubmit', 
   await act(async () => renderer.unmount());
 });
 
+it('while the photos go up the page does not change; the sent list appears only when the send ends', async () => {
+  mockSnapshot.resources.evidence = readyResource([] as any, 1, 1);
+  mockCaptureCameraPhoto.mockResolvedValue({ ok: true, asset: { source: 'camera', uri: 'file://after.jpg', name: 'after.jpg', type: 'image/jpeg', sizeBytes: 1024 } });
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<AfterEvidenceScreen />); });
+  await act(async () => { renderer.root.findByProps({ testID: 'after-capture' }).props.onPress(); });
+  await act(async () => {});
+  let finish!: () => void;
+  mockUploadAfter.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = () => { mockCompletionState = { ...idleState, phase: 'resolved', confirmedUpload: { ...afterRow } }; resolve(); }; }));
+  await act(async () => { renderer.root.findByProps({ testID: 'after-send' }).props.onPress(); });
+  await act(async () => {});
+  // The server list already holds the photo (the controller refreshed it), but the screen keeps showing the draft only.
+  mockSnapshot.resources.evidence = readyResource([afterRow] as any, 2, 2);
+  await act(async () => { renderer.update(<AfterEvidenceScreen />); });
+  expect(renderer.root.findAllByProps({ testID: 'after-preview' }).length).toBeGreaterThan(0);
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('Ảnh đã gửi');
+  await act(async () => { finish(); });
+  await act(async () => { renderer.update(<AfterEvidenceScreen />); });
+  expect(renderer.root.findAllByProps({ testID: 'after-preview' }).length).toBe(0);
+  expect(JSON.stringify(renderer.toJSON())).toContain('Ảnh đã gửi (1)');
+  await act(async () => renderer.unmount());
+});
+
 it('double-tap during the permission await sends only once', async () => {
   let release!: (value: boolean) => void;
   mockConfirmCameraPermission.mockImplementation(() => new Promise<boolean>(resolve => { release = resolve; }));
