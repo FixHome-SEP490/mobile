@@ -56,15 +56,24 @@ beforeEach(() => { mockGetMyOrders.mockResolvedValue([]); });
 afterEach(() => { jest.useRealTimers(); jest.resetAllMocks(); });
 
 it('shows each visit with its devices and status, and opens it', async () => {
-  mockGetMyPage.mockResolvedValue({ data: [row('v1', 'matching', '2026-10-25T01:00:00.000Z')], total: 1 });
+  mockGetMyPage.mockResolvedValue({ data: [row('v1', 'accepted', '2026-10-25T01:00:00.000Z')], total: 1 });
   const { tree, onOpen } = await mount();
   const all = texts(tree);
   expect(all).toContain('Lượt sửa · 2 thiết bị');
-  expect(all).toContain('Đang tìm thợ');
   expect(all).toContain('Máy 2 · Tủ lạnh');
   expect(mockGetMyPage).toHaveBeenCalledWith(1, 20, { q: '' });
   act(() => { tree.root.findAllByType(TouchableOpacity).find((b) => b.props.testID === 'visit-group-v1')!.props.onPress(); });
   expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 'v1' }));
+});
+
+it('keeps visits still waiting for a technician out of this list, and lists only them in the requests tab', async () => {
+  mockGetMyPage.mockImplementation(async (_p: number, _s: number, f?: { status?: string }) => {
+    const data = [row('v1', 'matching', '2026-10-25T01:00:00.000Z')].filter((r) => !f?.status || r.status === f.status);
+    return { data, total: data.length };
+  });
+  expect(texts((await mount()).tree)).not.toContain('Lượt sửa · 2 thiết bị');
+  expect(texts((await mount({ pendingOnly: true })).tree)).toContain('Lượt sửa · 2 thiết bị');
+  expect(mockGetMyPage).toHaveBeenCalledWith(1, 100, { status: 'matching', q: '' });
 });
 
 it('says so when there is no visit, and when a search finds none', async () => {
