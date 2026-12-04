@@ -84,6 +84,20 @@ it('arrival status after the technician checked in no longer says the technician
   await act(async () => renderer.unmount());
 });
 
+it('arrival status after the quote is approved confirms the approval instead of saying the technician is still checking', async () => {
+  mockSnapshot = customerSnapshot('EN_ROUTE');
+  (mockSnapshot.order as any).data.arrivalVerified = true;
+  (mockSnapshot.resources as any).quotations = readyResource([{ id: 'q1', serviceOrderId: 'order-1', status: 'APPROVED' }], 1, 1);
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => {
+    renderer = create(<ArrivalStatusScreen />);
+  });
+  const text = JSON.stringify(renderer.toJSON());
+  expect(text).toContain('Đã duyệt báo giá');
+  expect(text).not.toContain('đang kiểm tra tại nhà bạn');
+  await act(async () => renderer.unmount());
+});
+
 it('withdrawn technician: says a replacement is being sought and opens the booking instead of calling', async () => {
   mockSnapshot = customerSnapshot('ACCEPTED');
   (mockSnapshot.order as any).data.technician = undefined;
