@@ -206,26 +206,26 @@ export default function BookingSessionPicker({
 
   return (
     <View style={styles.wrap}>
-      <View style={styles.modes} accessibilityRole="radiogroup">
-        <Pressable
-          testID="mode-scheduled"
-          accessibilityRole="radio"
-          accessibilityState={{ checked: !isUrgent }}
-          onPress={() => {
-            setModeOverride({ valueKey, mode: 'scheduled' });
-            if (value?.mode === 'scheduled' && sessions.some((session) => session.date === value.date && session.slot === value.slot)) {
-              if (selectedDay !== value.date) setDayOverride({ valueKey, date: value.date });
-            } else {
-              emit(null);
-            }
-          }}
-          style={card(!isUrgent)}
-        >
-          <CalendarDays size={16} color={colors.primaryStrong} strokeWidth={1.75} />
-          <Text style={[styles.cardTitle, { color: colors.text }]}>Đặt trước theo buổi</Text>
-          <Text style={[styles.cardHint, { color: colors.textSecondary }]}>Chọn ngày và khung giờ</Text>
-        </Pressable>
-        {allowUrgent && (
+      {allowUrgent && (
+        <View style={styles.modes} accessibilityRole="radiogroup">
+          <Pressable
+            testID="mode-scheduled"
+            accessibilityRole="radio"
+            accessibilityState={{ checked: !isUrgent }}
+            onPress={() => {
+              setModeOverride({ valueKey, mode: 'scheduled' });
+              if (value?.mode === 'scheduled' && sessions.some((session) => session.date === value.date && session.slot === value.slot)) {
+                if (selectedDay !== value.date) setDayOverride({ valueKey, date: value.date });
+              } else {
+                emit(null);
+              }
+            }}
+            style={card(!isUrgent)}
+          >
+            <CalendarDays size={16} color={colors.primaryStrong} strokeWidth={1.75} />
+            <Text style={[styles.cardTitle, { color: colors.text }]}>Đặt trước theo buổi</Text>
+            <Text style={[styles.cardHint, { color: colors.textSecondary }]}>Chọn ngày và khung giờ</Text>
+          </Pressable>
           <Pressable
             testID="mode-urgent"
             accessibilityRole="radio"
@@ -240,8 +240,8 @@ export default function BookingSessionPicker({
             <Text style={[styles.cardTitle, { color: colors.text }]}>Tới ngay</Text>
             <Text style={[styles.cardHint, { color: colors.textSecondary }]}>Thợ gần bạn đang rảnh tới trong khoảng 2 giờ</Text>
           </Pressable>
-        )}
-      </View>
+        </View>
+      )}
 
       {!isUrgent && (
         <>
