@@ -189,7 +189,7 @@ describe('T-NATIVE-06A authorized native BEFORE overview', () => {
     expect(textOf(panel[0])).toContain('Tình trạng trước sửa');
     expect(textOf(panel[0])).toContain('BEFORE');
     expect(textOf(panel[0])).toContain('Chưa ghi nhận ảnh trước sửa');
-    expect(textOf(renderer.root)).toContain('Đang di chuyển');
+    expect(textOf(renderer.root)).toContain('Đã đến nơi');
     expect(byId(renderer, 'checkin-prearrival')).toHaveLength(0);
     expect(button(renderer, 'Check-in tại nhà khách')).toHaveLength(0);
     expect(button(renderer, 'Chụp ảnh trước sửa chữa ngay')).toHaveLength(1);

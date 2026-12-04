@@ -84,6 +84,8 @@ jest.mock('../../constants/theme', () => ({
         danger: { bg: '#FEECEB', text: '#B42318' },
         info: { bg: '#EAF1FE', text: '#175CD3' },
         neutral: { bg: '#EFECE7', text: '#5C554C' },
+        repair: { bg: '#EAF1FE', text: '#175CD3' },
+        violet: { bg: '#F1EBFE', text: '#5B34B3' },
       },
     },
   }),

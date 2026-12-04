@@ -21,7 +21,7 @@ import { ordersApi, type ServiceOrderItem } from '../../api/orders.api';
 import { technicianProfileApi, type TechnicianTimeOff } from '../../api/technician-profile.api';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import StatusBadge from '../../components/StatusBadge';
-import { serviceOrderStatusView } from './technician-status';
+import { serviceOrderDisplayView } from './technician-status';
 import { fetchAllOrders } from './technician-earnings';
 import { buildWeek, dayKeyVn } from './technician-schedule';
 
@@ -237,7 +237,7 @@ export default function TechnicianScheduleScreen() {
                 accessibilityLabel={`Xem chi tiết công việc ${order.code || ''} ${order.serviceName || ''}`.trim()}
               >
                 <View style={styles.rowBetween}>
-                  <StatusBadge view={serviceOrderStatusView(order.status)} />
+                  <StatusBadge view={serviceOrderDisplayView(order)} />
                   {!!order.code && <Text style={styles.caption}>#{order.code}</Text>}
                 </View>
                 <Text style={styles.cardTitle}>{order.serviceName || 'Dịch vụ sửa chữa'}</Text>

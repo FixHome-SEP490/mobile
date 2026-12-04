@@ -113,7 +113,7 @@ import { technicianWorkflowStages, type TechnicianStageId } from './technician-w
 import StatusBadge from '../../components/StatusBadge';
 import ContactActions from '../../components/ContactActions';
 import OrderNoteCard from '../../components/OrderNoteCard';
-import { serviceOrderStatusView } from './technician-status';
+import { serviceOrderDisplayView } from './technician-status';
 import { formatVnd, vndText } from '../../utils/format';
 import { findChatForBooking } from './technician-chat-shortcut';
 import {
@@ -1155,7 +1155,7 @@ export default function TechnicianOrderDetailScreen() {
   const repairOpen = st === 'UNDER_REPAIR' && !order?.completionRequestedAt;
   const completionOpen = st === 'COMPLETED' ||
     (st === 'UNDER_REPAIR' && (!!order?.completionRequestedAt || completionState.requested));
-  const statusView = order ? serviceOrderStatusView(order.status) : null;
+  const statusView = order ? serviceOrderDisplayView(order) : null;
   const beforeEvidenceStep = selectEvidenceDisplayPriority({
     needsVerify: uploadState.needsVerify,
     hasPendingPhoto: !!uploadState.pending,

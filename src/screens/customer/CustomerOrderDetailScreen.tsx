@@ -1,4 +1,5 @@
 import { orderWarrantyRoute } from './customer-warranty';
+import { serviceOrderDisplayView } from '../technician/technician-status';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { quoteStatusLabel } from '../../utils/quote-status';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, StatusBar, Image, Modal, Alert, TextInput, Linking, AppState, type LayoutChangeEvent, ScrollViewInstance } from 'react-native';
@@ -15,7 +16,7 @@ import { OrderWarrantyClaims } from './OrderWarrantyClaims';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import CustomerSupportCasesSection from './CustomerSupportCasesSection';
 import { useAuthStore } from '../../store/auth.store';
-import { ordersApi, type CanonicalOrderStatus } from '../../api/orders.api';
+import { ordersApi } from '../../api/orders.api';
 import { AWAITING_REPLACEMENT_MESSAGE, AWAITING_REPLACEMENT_TITLE, isAwaitingReplacement } from '../../api/order-work-stopped';
 import { customerBookingsUserId } from './customer-bookings-history';
 import {
@@ -867,23 +868,10 @@ export default function CustomerOrderDetailScreen() {
     )
     : null;
 
-  const getStatusBadge = (status: CanonicalOrderStatus) => {
-    const s = String(status).toUpperCase();
-    switch (s) {
-      case 'ACCEPTED':
-        return { label: 'Đã nhận đơn', bg: '#E0E7FF', color: '#4F46E5' };
-      case 'EN_ROUTE':
-        return { label: 'Đang di chuyển', bg: '#FEF3C7', color: '#D97706' };
-      case 'UNDER_REPAIR':
-      case 'IN_PROGRESS':
-        return { label: 'Đang sửa chữa', bg: colors.primaryTint, color: colors.primary };
-      case 'COMPLETED':
-        return { label: 'Hoàn thành', bg: '#DCFCE7', color: '#16A34A' };
-      case 'CANCELLED':
-        return { label: 'Đã hủy', bg: '#FEE2E2', color: colors.error };
-      default:
-        return { label: s, bg: colors.divider, color: colors.textSecondary };
-    }
+  // Same label and tone as the activity list and the order information page.
+  const getStatusBadge = (o: NonNullable<typeof order>) => {
+    const view = serviceOrderDisplayView(o);
+    return { label: view.label, bg: colors.tone[view.tone].bg, color: colors.tone[view.tone].text };
   };
 
   return (
@@ -940,9 +928,9 @@ export default function CustomerOrderDetailScreen() {
           )}
 
           <View style={styles.card}>
-            <View style={[styles.badge, { backgroundColor: getStatusBadge(order.status).bg }]}>
-              <PillText style={[styles.badgeText, { color: getStatusBadge(order.status).color }]}>
-                {getStatusBadge(order.status).label}
+            <View style={[styles.badge, { backgroundColor: getStatusBadge(order).bg }]}>
+              <PillText style={[styles.badgeText, { color: getStatusBadge(order).color }]}>
+                {getStatusBadge(order).label}
               </PillText>
             </View>
             <Text style={styles.title} accessibilityRole="header">{order.serviceName || 'Dịch vụ sửa chữa'}</Text>
@@ -1142,17 +1130,17 @@ export default function CustomerOrderDetailScreen() {
             )}
             {sections.fixedUnitPriceText !== null && (
               <View style={styles.row}>
-                <Text style={styles.meta}>Đơn giá cố định</Text>
+                <Text style={styles.meta}>Giá đã chốt</Text>
                 <Text style={styles.meta}>{sections.fixedUnitPriceText}</Text>
               </View>
             )}
             {sections.totalText !== null ? (
               <View style={styles.row}>
-                <Text style={styles.totalLabel}>Tổng cộng</Text>
+                <Text style={styles.totalLabel}>Tổng tiền</Text>
                 <Text style={styles.totalValue}>{sections.totalText}</Text>
               </View>
             ) : (
-              <Text style={styles.meta}>Chưa có thông tin giá</Text>
+              <Text style={styles.meta}>{String(order.pricingMode ?? '').toUpperCase() === 'INSPECTION_REQUIRED' ? 'Chưa có báo giá' : 'Chưa có thông tin giá'}</Text>
             )}
           </View>
 

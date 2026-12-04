@@ -37,10 +37,13 @@ export function serviceOrderStatusView(status: unknown): StatusView {
  * What to show for an order: the server keeps UNDER_REPAIR until the visit is paid, but once the technician has handed over
  * (`completionRequestedAt`) the work is done and only the payment is awaited.
  */
-export function serviceOrderDisplayView(order: { status?: unknown; completionRequestedAt?: string | null; workStopped?: boolean; operationalDisposition?: string | null }): StatusView {
+export function serviceOrderDisplayView(order: { status?: unknown; completionRequestedAt?: string | null; arrivalVerified?: boolean; workStopped?: boolean; operationalDisposition?: string | null }): StatusView {
   // Stopped on site: the server keeps EN_ROUTE / UNDER_REPAIR for history, so say what happened instead.
   if (isOrderWorkStopped(order)) return { label: STOPPED_WORK_TITLE, tone: 'neutral', icon: 'XCircle' };
-  return String(order.status ?? '').toUpperCase() === 'UNDER_REPAIR' && order.completionRequestedAt
+  const status = String(order.status ?? '').toUpperCase();
+  // One check-in covers the order: it stays EN_ROUTE until the photo and quote are done, but the technician is already there.
+  if (status === 'EN_ROUTE' && order.arrivalVerified) return { label: 'Đã đến nơi', tone: 'warning', icon: 'Navigation' };
+  return status === 'UNDER_REPAIR' && order.completionRequestedAt
     ? { label: 'Chờ thanh toán', tone: 'warning', icon: 'Clock' }
     : serviceOrderStatusView(order.status);
 }
