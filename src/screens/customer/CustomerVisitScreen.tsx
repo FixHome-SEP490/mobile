@@ -15,6 +15,7 @@ import { customerWalletApi, wholeVnd } from '../../api/customer-wallet.api';
 import { ordersApi } from '../../api/orders.api';
 import { visitGroupsApi, type Visit, type VisitCheckout, type VisitDeviceState } from '../../api/visit-groups.api';
 import { useAppTheme, type ToneName } from '../../constants/theme';
+import { serviceOrderDisplayView, type StatusView } from '../technician/technician-status';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { useReduceMotion } from '../../hooks/useReduceMotion';
 import type { RootStackParamList } from '../../types';
@@ -57,6 +58,7 @@ export default function CustomerVisitScreen() {
   const [visit, setVisit] = useState<Visit | null>(null);
   const [checkout, setCheckout] = useState<VisitCheckout | null>(null);
   const [orderStatuses, setOrderStatuses] = useState<Record<string, string> | null>(null);
+  const [orderViews, setOrderViews] = useState<Record<string, StatusView>>({});
   const [orderReadIncomplete, setOrderReadIncomplete] = useState(false);
   const [technician, setTechnician] = useState<{ fullName: string; phoneNumber?: string } | null>(null);
   const [openingChat, setOpeningChat] = useState(false);
@@ -103,12 +105,13 @@ export default function CustomerVisitScreen() {
       // Each device order tells whether repair has started and whether a quotation waits for the customer.
       const orderIds = [...new Set((nextCheckout?.devices ?? []).flatMap((d) => (d.serviceOrderId?.trim() ? [d.serviceOrderId.trim()] : [])))].slice(0, 3);
       if (orderIds.length === 0) {
-        setOrderStatuses({}); setQuoteOrderBySequence({}); setOrderReadIncomplete(false); setTechnician(null);
+        setOrderStatuses({}); setOrderViews({}); setQuoteOrderBySequence({}); setOrderReadIncomplete(false); setTechnician(null);
         return;
       }
       const results = await Promise.allSettled(orderIds.map((id) => ordersApi.getOrder(id)));
       if (mine !== generation.current) return;
       const statuses: Record<string, string> = {};
+      const views: Record<string, StatusView> = {};
       const quotes: Record<number, string> = {};
       let incomplete = false;
       let tech: { fullName: string; phoneNumber?: string } | null = null;
@@ -116,10 +119,11 @@ export default function CustomerVisitScreen() {
         const device = nextCheckout!.devices.find((d) => d.serviceOrderId?.trim() === orderIds[index]);
         if (result.status !== 'fulfilled' || result.value?.id !== orderIds[index]) { incomplete = true; return; }
         statuses[orderIds[index]] = result.value.status;
+        views[orderIds[index]] = serviceOrderDisplayView(result.value);
         if (!tech && result.value.technician?.fullName) tech = { fullName: result.value.technician.fullName, phoneNumber: result.value.technician.phoneNumber };
         if (device && needsQuoteDecision(result.value)) quotes[device.sequence] = orderIds[index];
       });
-      setOrderStatuses(statuses); setQuoteOrderBySequence(quotes); setOrderReadIncomplete(incomplete); setTechnician(tech);
+      setOrderStatuses(statuses); setOrderViews(views); setQuoteOrderBySequence(quotes); setOrderReadIncomplete(incomplete); setTechnician(tech);
     } catch (error) {
       if (mine === generation.current) setLoadError(extractApiErrorMessage(error, 'Không tải được lượt sửa. Vui lòng thử lại.'));
     } finally {
@@ -161,11 +165,13 @@ export default function CustomerVisitScreen() {
   // Stopped on site: the customer books them again, each alone or all together (the stop notification promises this).
   const stoppedIds = failedBookingIds(devices, checkout?.devices.filter((d) => !d.rebooked), 'interrupted');
   const deviceOf = (bookingId: string | undefined) => checkout?.devices.find((d) => d.bookingId === bookingId) ?? null;
+  const orderViewOf = (device: { serviceOrderId?: string | null } | null) => (device?.serviceOrderId?.trim() ? orderViews[device.serviceOrderId.trim()] : undefined);
   const statusOf = (item: Visit['items'][number]) => {
     const device = deviceOf(item.booking?.id);
     return visitDeviceStatusText({
       visit: visit!, deviceState: device?.state, hasOrder: !!device?.serviceOrderId,
       quoteWaiting: !!quoteOrderBySequence[item.sequence], leadStatus: lead?.status,
+      orderLabel: orderViewOf(device)?.label,
     });
   };
 
@@ -358,7 +364,7 @@ export default function CustomerVisitScreen() {
           <Text style={styles.section}>Thiết bị trong lượt ({devices.length})</Text>
           {devices.map((item) => {
             const device = deviceOf(item.booking?.id);
-            const t = tone(DEVICE_TONE[device?.state ?? 'open']);
+            const t = tone(device?.state && device.state !== 'open' ? DEVICE_TONE[device.state] : (!quoteOrderBySequence[item.sequence] && orderViewOf(device)?.tone) || DEVICE_TONE.open);
             const description = item.booking?.description?.trim();
             const open = expanded[item.id] === true;
             return (

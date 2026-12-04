@@ -91,13 +91,15 @@ export function visitDeviceStatusText(args: {
   hasOrder: boolean;
   quoteWaiting: boolean;
   leadStatus: string | undefined;
+  /** What the device's own order shows ("Đang sửa chữa", "Đã đến nơi"…), the same label as everywhere else. */
+  orderLabel?: string;
 }): string {
-  const { visit, deviceState, hasOrder, quoteWaiting, leadStatus } = args;
+  const { visit, deviceState, hasOrder, quoteWaiting, leadStatus, orderLabel } = args;
   // The child outcome is more specific than the parent: a failed repair is not a customer cancellation.
   if (deviceState && deviceState !== 'open') return VISIT_DEVICE_STATE_LABEL[deviceState];
   if (deviceState === 'open' && quoteWaiting) return 'Chờ bạn duyệt báo giá';
   if (visit.status === 'cancelled') return 'Đã hủy';
-  if (hasOrder) return VISIT_DEVICE_STATE_LABEL.open;
+  if (hasOrder) return orderLabel ?? VISIT_DEVICE_STATE_LABEL.open;
   const state = String(leadStatus ?? 'SUBMITTED').toUpperCase();
   if (state === 'MATCHING') return 'Đang chờ thợ nhận';
   if (state === 'MATCHED') return 'Đã ghép kỹ thuật viên cho lượt';

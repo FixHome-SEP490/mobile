@@ -73,6 +73,10 @@ describe('visitDeviceStatusText', () => {
     expect(visitDeviceStatusText({ ...base, deviceState: 'interrupted' })).toBe('Đã dừng sửa · Tiền cũ cần đối soát');
     expect(visitDeviceStatusText({ ...base, deviceState: 'quote_declined', visit: visit({ status: 'cancelled' }) })).toBe('Bạn không duyệt báo giá, không tính tiền');
   });
+  it('shows the order\'s own label for an open device, and the generic one when the order is unread', () => {
+    expect(visitDeviceStatusText({ ...base, deviceState: 'open', hasOrder: true, orderLabel: 'Đang sửa chữa' })).toBe('Đang sửa chữa');
+    expect(visitDeviceStatusText({ ...base, deviceState: 'open', hasOrder: true })).toBe('Đang xử lý');
+  });
   it('flags a quotation waiting for the customer', () => {
     expect(visitDeviceStatusText({ ...base, deviceState: 'open', quoteWaiting: true, hasOrder: true })).toBe('Chờ bạn duyệt báo giá');
   });
