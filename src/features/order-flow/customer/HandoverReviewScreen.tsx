@@ -103,7 +103,7 @@ export default function HandoverReviewScreen() {
         <M6InvoiceSummary invoice={invoice} />
       ) : null}
       {visitGroupId ? (
-        <ReadOnlyNotice>Thiết bị này thuộc một lượt sửa nhiều máy: bạn thanh toán một lần cho cả lượt, sau khi mọi thiết bị đã có kết quả, và chỉ trả cho máy đã sửa xong.</ReadOnlyNotice>
+        <ReadOnlyNotice>Máy này thuộc một lượt nhiều máy, bạn thanh toán một lần cho cả lượt.</ReadOnlyNotice>
       ) : null}
       {visitGroupId ? <VisitDevicesSummary groupId={visitGroupId} stateLabel={(state) => VISIT_DEVICE_STATE_LABEL[state]} /> : null}
       <HubSection title="Xem thêm" items={LINKS.map(link => ({ ...link, disabled: revoked }))} onOpen={screen => { if (!revoked) navigation.navigate(screen as never); }} />
