@@ -1,8 +1,8 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Check, ChevronRight, Minus, Plus, ShieldCheck, Trash2, type LucideIcon } from 'lucide-react-native';
+import { Check, ChevronRight, Minus, Plus, ShieldCheck, Trash2, Wrench, type LucideIcon } from 'lucide-react-native';
 import { costItemRowSubtotal, type CostItemFieldErrors, type CostItemRow } from '../shared/CostItemEditor';
-import { lightTheme as colors, spacing, type ToneName } from '../../../constants/theme';
+import { iconStroke, lightTheme as colors, spacing, type ToneName } from '../../../constants/theme';
 import { formatVnd } from '../../../utils/format';
 import PillText from '../../../components/PillText';
 
@@ -54,7 +54,9 @@ export function AddRow({ label, testID, hint, disabled, onPress }: { label: stri
   return (
     <Pressable testID={testID} accessibilityRole="button" accessibilityHint={hint} accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress}
       style={({ pressed }) => [styles.addRow, pressed && styles.pressedRow, disabled && styles.disabled]}>
-      <Plus size={20} strokeWidth={1.75} color={colors.primaryStrong} />
+      <View style={styles.addIconTile} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Plus size={18} strokeWidth={iconStroke} color={colors.primaryStrong} />
+      </View>
       <Text style={styles.addText}>{label}</Text>
     </Pressable>
   );
@@ -74,10 +76,19 @@ export function LinkRow({ label, testID, Icon, onPress, disabled }: { label: str
 function Field({ label, error, children }: { label: string; error?: string; children: React.ReactNode }) {
   return (
     <View style={styles.field}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={styles.fieldLabel}>{label}</Text>
       {children}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     </View>
+  );
+}
+
+function StepButton({ label, testID, disabled, onPress, children }: { label: string; testID: string; disabled?: boolean; onPress: () => void; children: React.ReactNode }) {
+  return (
+    <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress}
+      style={({ pressed }) => [styles.stepBtn, pressed && styles.pressed, disabled && styles.disabled]}>
+      {children}
+    </Pressable>
   );
 }
 
@@ -98,22 +109,41 @@ export function LaborCard({ row, index, errors, disabled, onChange, onRemove }: 
   return (
     <View testID={`quote-labor-${row.key}`} style={styles.item}>
       <View style={styles.cardHead}>
+        <View style={styles.addIconTile} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Wrench size={15} strokeWidth={iconStroke} color={colors.primaryStrong} />
+        </View>
         <Text style={styles.cardTitle}>Công việc {index + 1}</Text>
-        <IconButton testID={id('remove')} label={`Xóa công việc ${index + 1}`} disabled={disabled} onPress={onRemove}><Trash2 size={20} strokeWidth={1.75} color={colors.error} /></IconButton>
+        <IconButton testID={id('remove')} label={`Xóa công việc ${index + 1}`} disabled={disabled} onPress={onRemove}>
+          <Trash2 size={18} strokeWidth={iconStroke} color={colors.error} />
+        </IconButton>
       </View>
       <Field label="Nội dung" error={errors?.description}>
         <TextInput testID={id('description')} accessibilityLabel="Nội dung công việc" editable={!disabled} value={row.description} maxLength={2000}
-          onChangeText={description => onChange({ ...row, description })} placeholder="Ví dụ: Vệ sinh dàn lạnh" placeholderTextColor={colors.muted} style={styles.input} />
+          onChangeText={description => onChange({ ...row, description })} placeholder="Ví dụ: Vệ sinh dàn lạnh" placeholderTextColor={colors.muted}
+          style={[styles.input, !!errors?.description && styles.inputError]} />
       </Field>
-      <Field label="Đơn giá (đ)" error={errors?.unitPrice}>
-        <TextInput testID={id('unitprice')} accessibilityLabel="Đơn giá" editable={!disabled} value={row.unitPrice} keyboardType="number-pad" maxLength={9}
-          onChangeText={unitPrice => onChange({ ...row, unitPrice: unitPrice.replace(/\D/g, '') })} placeholder="150000" placeholderTextColor={colors.muted} style={styles.input} />
-      </Field>
-      <Field label="Bảo hành công (ngày, tùy chọn)" error={errors?.laborWarrantyDays}>
-        <TextInput testID={id('warranty')} accessibilityLabel="Số ngày bảo hành tiền công" editable={!disabled} value={row.laborWarrantyDays} keyboardType="number-pad" maxLength={4}
-          onChangeText={laborWarrantyDays => onChange({ ...row, laborWarrantyDays: laborWarrantyDays.replace(/\D/g, '') })} placeholder="Để trống: theo mặc định của bạn" placeholderTextColor={colors.muted} style={styles.input} />
-      </Field>
-      {subtotal !== null ? <Text style={styles.subtotal}>Thành tiền {formatVnd(subtotal)}</Text> : null}
+      <View style={styles.twoCols}>
+        <View style={styles.col}>
+          <Field label="Đơn giá (đ)" error={errors?.unitPrice}>
+            <TextInput testID={id('unitprice')} accessibilityLabel="Đơn giá" editable={!disabled} value={row.unitPrice} keyboardType="number-pad" maxLength={9}
+              onChangeText={unitPrice => onChange({ ...row, unitPrice: unitPrice.replace(/\D/g, '') })} placeholder="150000" placeholderTextColor={colors.muted}
+              style={[styles.input, !!errors?.unitPrice && styles.inputError]} />
+          </Field>
+        </View>
+        <View style={styles.col}>
+          <Field label="Bảo hành (ngày)" error={errors?.laborWarrantyDays}>
+            <TextInput testID={id('warranty')} accessibilityLabel="Số ngày bảo hành tiền công" editable={!disabled} value={row.laborWarrantyDays} keyboardType="number-pad" maxLength={4}
+              onChangeText={laborWarrantyDays => onChange({ ...row, laborWarrantyDays: laborWarrantyDays.replace(/\D/g, '') })} placeholder="Mặc định" placeholderTextColor={colors.muted}
+              style={[styles.input, !!errors?.laborWarrantyDays && styles.inputError]} />
+          </Field>
+        </View>
+      </View>
+      {subtotal !== null ? (
+        <View style={styles.subtotalBar}>
+          <Text style={styles.subtotalLabel}>Thành tiền</Text>
+          <Text style={styles.subtotalValue}>{formatVnd(subtotal)}</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -122,16 +152,16 @@ function PartPrice({ row }: { row: CostItemRow }) {
   const subtotal = costItemRowSubtotal(row);
   if (!digits(row.unitPrice)) return <Text style={styles.meta}>Đang lấy giá từ FixHome…</Text>;
   return (
-    <>
+    <View style={styles.partSummary}>
       <View style={styles.priceRow}>
         <Text style={styles.meta}>{row.quantity} × {formatVnd(Number(row.unitPrice))}</Text>
         <Text style={styles.subtotalInline}>{subtotal !== null ? formatVnd(subtotal) : ''}</Text>
       </View>
       <View style={styles.warrantyRow}>
-        <ShieldCheck size={16} strokeWidth={1.75} color={colors.tone.success.fg} />
+        <ShieldCheck size={16} strokeWidth={iconStroke} color={colors.tone.success.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
         <Text style={styles.warrantyText}>{row.warrantyTermDays && Number(row.warrantyTermDays) > 0 ? `Bảo hành ${row.warrantyTermDays} ngày theo FixHome` : 'Bảo hành theo chính sách FixHome'}</Text>
       </View>
-    </>
+    </View>
   );
 }
 
@@ -162,9 +192,9 @@ export function EarlierPartCard({ line, row, disabled, onToggle, onQuantity }: {
         <>
           <View style={styles.stepper}>
             <Text style={styles.label}>Số lượng dùng (tối đa {line.quantity})</Text>
-            <IconButton testID={`quote-earlier-${line.id}-minus`} label={`Giảm số lượng ${line.name}`} disabled={disabled || qty <= 1} onPress={() => step(-1)}><Minus size={18} color={colors.primaryStrong} /></IconButton>
+            <StepButton testID={`quote-earlier-${line.id}-minus`} label={`Giảm số lượng ${line.name}`} disabled={disabled || qty <= 1} onPress={() => step(-1)}><Minus size={18} color={colors.primaryStrong} /></StepButton>
             <Text accessibilityLabel={`Số lượng dùng ${qty}`} style={styles.qtyText}>{qty}</Text>
-            <IconButton testID={`quote-earlier-${line.id}-plus`} label={`Tăng số lượng ${line.name}`} disabled={disabled || qty >= line.quantity} onPress={() => step(1)}><Plus size={18} color={colors.primaryStrong} /></IconButton>
+            <StepButton testID={`quote-earlier-${line.id}-plus`} label={`Tăng số lượng ${line.name}`} disabled={disabled || qty >= line.quantity} onPress={() => step(1)}><Plus size={18} color={colors.primaryStrong} /></StepButton>
           </View>
           <PartPrice row={row} />
         </>
@@ -204,9 +234,9 @@ export function HeldPartCard({ name, available, row, disabled, readOnly, onToggl
         <>
           <View style={styles.stepper}>
             <Text style={styles.label}>Dùng</Text>
-            <IconButton testID={`held-${row.key}-minus`} label={`Giảm số lượng ${name}`} disabled={disabled || qty <= 1} onPress={() => step(-1)}><Minus size={18} color={colors.primaryStrong} /></IconButton>
+            <StepButton testID={`held-${row.key}-minus`} label={`Giảm số lượng ${name}`} disabled={disabled || qty <= 1} onPress={() => step(-1)}><Minus size={18} color={colors.primaryStrong} /></StepButton>
             <Text accessibilityLabel={`Số lượng ${name}: ${qty}`} style={styles.qtyText}>{qty}</Text>
-            <IconButton testID={`held-${row.key}-plus`} label={`Tăng số lượng ${name}`} disabled={disabled || qty >= available} onPress={() => step(1)}><Plus size={18} color={colors.primaryStrong} /></IconButton>
+            <StepButton testID={`held-${row.key}-plus`} label={`Tăng số lượng ${name}`} disabled={disabled || qty >= available} onPress={() => step(1)}><Plus size={18} color={colors.primaryStrong} /></StepButton>
           </View>
           <PartPrice row={row} />
         </>
@@ -232,10 +262,10 @@ export function PartLineCard({ row, maxQuantity, disabled, onQuantity, onRemove 
       </View>
       <View style={styles.stepper}>
         <Text style={styles.label}>Số lượng</Text>
-        <IconButton testID={`quote-part-${row.key}-minus`} label={`Giảm số lượng ${row.partNameSnapshot}`} disabled={disabled || qty <= 1} onPress={() => step(-1)}><Minus size={18} color={colors.primaryStrong} /></IconButton>
+        <StepButton testID={`quote-part-${row.key}-minus`} label={`Giảm số lượng ${row.partNameSnapshot}`} disabled={disabled || qty <= 1} onPress={() => step(-1)}><Minus size={18} color={colors.primaryStrong} /></StepButton>
         <TextInput testID={`quote-part-${row.key}-qty`} accessibilityLabel={`Số lượng ${row.partNameSnapshot}`} editable={!disabled} value={row.quantity} keyboardType="number-pad" maxLength={3}
           onChangeText={quantity => onQuantity(quantity.replace(/\D/g, ''))} style={styles.qtyInput} />
-        <IconButton testID={`quote-part-${row.key}-plus`} label={`Tăng số lượng ${row.partNameSnapshot}`} disabled={disabled || qty >= maxQuantity} onPress={() => step(1)}><Plus size={18} color={colors.primaryStrong} /></IconButton>
+        <StepButton testID={`quote-part-${row.key}-plus`} label={`Tăng số lượng ${row.partNameSnapshot}`} disabled={disabled || qty >= maxQuantity} onPress={() => step(1)}><Plus size={18} color={colors.primaryStrong} /></StepButton>
       </View>
       <PartPrice row={row} />
     </View>
@@ -248,32 +278,38 @@ const styles = StyleSheet.create({
   sectionTitle: { color: colors.text, fontSize: 16, lineHeight: 24, fontWeight: '700' },
   sectionHint: { color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
   card: { backgroundColor: colors.surface, borderRadius: 14, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
-  item: { padding: spacing.md, gap: 8 },
+  item: { padding: spacing.md, gap: 10 },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
-  groupLabel: { paddingHorizontal: spacing.md, paddingTop: spacing.md, paddingBottom: 4, gap: 2 },
-  groupTitle: { color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600' },
-  addRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: spacing.md },
+  groupLabel: { backgroundColor: colors.background, paddingHorizontal: spacing.md, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, gap: 2 },
+  groupTitle: { color: colors.text, fontSize: 13, lineHeight: 18, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4 },
+  addRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: spacing.md },
+  addIconTile: { width: 28, height: 28, borderRadius: 8, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
   addText: { color: colors.primaryStrong, fontSize: 15, lineHeight: 22, fontWeight: '600' },
   pressedRow: { backgroundColor: colors.divider },
   linkRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: spacing.md, paddingVertical: 8 },
   linkTile: { width: 36, height: 36, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primarySoft },
   linkLabel: { flex: 1, color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '500' },
-  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  cardTitle: { flex: 1, color: colors.text, fontSize: 16, lineHeight: 22, fontWeight: '600' },
+  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  cardTitle: { flex: 1, color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '600' },
   field: { gap: 4 },
+  fieldLabel: { color: colors.textSecondary, fontSize: 13, lineHeight: 18, fontWeight: '500' },
   label: { flex: 1, color: colors.textSecondary, fontSize: 13, lineHeight: 18, fontWeight: '500' },
-  input: { minHeight: 48, borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 12, color: colors.text, fontSize: 16, backgroundColor: colors.surface },
-  twoCols: { flexDirection: 'row', gap: 8 },
-  col: { flex: 1 },
+  input: { minHeight: 46, borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 12, color: colors.text, fontSize: 16, backgroundColor: colors.background },
+  inputError: { borderColor: colors.error, backgroundColor: colors.tone.danger.bg },
+  twoCols: { flexDirection: 'row', gap: 10 },
+  col: { flex: 1, minWidth: 0 },
   error: { color: colors.error, fontSize: 13, lineHeight: 19 },
-  subtotal: { color: colors.text, fontSize: 14, fontWeight: '600', textAlign: 'right' },
-  subtotalInline: { color: colors.text, fontSize: 15, fontWeight: '700' },
-  meta: { color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
+  subtotalBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: colors.primarySoft, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  subtotalLabel: { color: colors.primaryStrong, fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  subtotalValue: { color: colors.primaryStrong, fontSize: 15, lineHeight: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  partSummary: { paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, gap: 6 },
+  subtotalInline: { color: colors.text, fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  meta: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, fontVariant: ['tabular-nums'] },
   priceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   warrantyRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   warrantyText: { flex: 1, color: colors.tone.success.text, fontSize: 13, lineHeight: 19 },
   earlier: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, minHeight: 48 },
-  qtyText: { minWidth: 40, textAlign: 'center', color: colors.text, fontSize: 18, fontWeight: '700' },
+  qtyText: { minWidth: 36, textAlign: 'center', color: colors.text, fontSize: 17, fontWeight: '700', fontVariant: ['tabular-nums'] },
   earlierOn: { backgroundColor: colors.primarySoft },
   earlierBody: { flex: 1, minWidth: 0, gap: 4 },
   earlierMeta: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
@@ -284,7 +320,8 @@ const styles = StyleSheet.create({
   heldRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56 },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   iconBtn: { width: 44, height: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  qtyInput: { width: 64, minHeight: 44, borderWidth: 1, borderColor: colors.border, borderRadius: 10, textAlign: 'center', color: colors.text, fontSize: 16, backgroundColor: colors.surface },
+  stepBtn: { width: 44, height: 44, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  qtyInput: { width: 64, minHeight: 44, borderWidth: 1, borderColor: colors.border, borderRadius: 10, textAlign: 'center', color: colors.text, fontSize: 16, fontVariant: ['tabular-nums'], backgroundColor: colors.surface },
   pressed: { opacity: 0.7 },
   disabled: { opacity: 0.5 },
 });

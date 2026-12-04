@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { NOT_OPENABLE, UNKNOWN_RESULT } from '../shared/notice-copy';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Clock } from 'lucide-react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ChevronRight, Clock, FileText } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
@@ -12,10 +12,14 @@ import { ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import TechnicianOrderHub from '../shared/TechnicianOrderHub';
 import { quoteMoneyText } from '../shared/DecisionSummary';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
+import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
-import { lightTheme as colors, spacing } from '../../../constants/theme';
+import { iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
 import { backFromFlow } from '../navigation/resume-order';
 import PillText from '../../../components/PillText';
+
+const num = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value) ? value : typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : undefined;
 
 function latestOwnQuote(quotations: OrderQuotation[] | undefined, serviceOrderId: string, technicianId: string): OrderQuotation | null {
   if (!quotations) return null;
@@ -49,6 +53,9 @@ export default function QuotationWaitingScreen() {
       )
     : null;
   const sentQuote = latest && String(latest.status).toUpperCase() === 'SENT' ? latest : null;
+  const laborNum = sentQuote ? num(sentQuote.laborTotal) : undefined;
+  const partsNum = sentQuote ? num(sentQuote.partsTotal) : undefined;
+  const quoteTotal = laborNum !== undefined && partsNum !== undefined ? laborNum + partsNum : undefined;
 
   const recovery = useMemo(
     () => (key && snapshot ? getRestoredQuotationRecovery(journal, key, snapshot) : { hasRecovery: false as const, isUnresolved: false as const }),
@@ -119,24 +126,57 @@ export default function QuotationWaitingScreen() {
 
       {sentQuote && (
         <View style={styles.card}>
-          <View style={styles.head}>
-            <Text accessibilityRole="header" style={styles.title}>Báo giá lần {sentQuote.version ?? '—'}</Text>
-            <View style={[styles.chip, { backgroundColor: colors.tone.warning.bg }]}>
-              <PillText style={[styles.chipText, { color: colors.tone.warning.text }]}>Chờ duyệt báo giá</PillText>
+          <View style={styles.cardBody}>
+            <View style={styles.head}>
+              <View style={styles.headMain}>
+                <Text accessibilityRole="header" style={styles.title}>Báo giá lần {sentQuote.version ?? '—'}</Text>
+                {sentQuote.sentAt ? <Text style={styles.meta}>Gửi lúc {vnDateTimeString(sentQuote.sentAt)}</Text> : null}
+              </View>
+              <View style={[styles.chip, { backgroundColor: colors.tone.warning.bg }]}>
+                <PillText style={[styles.chipText, { color: colors.tone.warning.text }]}>Chờ duyệt</PillText>
+              </View>
             </View>
-          </View>
-          {sentQuote.sentAt ? <Text style={styles.meta}>Gửi lúc {vnDateTimeString(sentQuote.sentAt)}</Text> : null}
-          <View style={[styles.banner, { backgroundColor: colors.tone.info.bg }]}>
-            <Clock size={20} strokeWidth={1.75} color={colors.tone.info.fg} />
-            <View style={styles.bannerText}>
-              <Text style={[styles.bannerTitle, { color: colors.tone.info.text }]}>Đang chờ khách hàng duyệt</Text>
-              <Text style={styles.meta}>Sau khi khách duyệt, bạn có thể bắt đầu sửa chữa.</Text>
+
+            <View style={[styles.banner, { backgroundColor: colors.tone.info.bg }]}>
+              <View style={styles.bannerIcon} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <Clock size={18} strokeWidth={iconStroke} color={colors.tone.info.fg} />
+              </View>
+              <View style={styles.bannerText}>
+                <Text style={[styles.bannerTitle, { color: colors.tone.info.text }]}>Đang chờ khách hàng duyệt</Text>
+                <Text style={styles.meta}>Sau khi khách duyệt, bạn có thể bắt đầu sửa chữa.</Text>
+              </View>
             </View>
+
+            <View style={styles.totals}>
+              <View style={styles.row}><Text style={styles.label}>Tiền công</Text><Text style={styles.value}>{quoteMoneyText(sentQuote.laborTotal)}</Text></View>
+              <View style={styles.row}><Text style={styles.label}>Linh kiện</Text><Text style={styles.value}>{quoteMoneyText(sentQuote.partsTotal)}</Text></View>
+              {quoteTotal !== undefined && (
+                <View style={styles.totalBox}>
+                  <Text style={styles.totalLabel}>
+                    {sentQuote.items.length > 0 ? `Tổng báo giá (${sentQuote.items.length} hạng mục)` : 'Tổng báo giá'}
+                  </Text>
+                  <Text style={styles.totalValue}>{formatVnd(quoteTotal)}</Text>
+                </View>
+              )}
+            </View>
+
+            {sentQuote.note?.trim() ? (
+              <Text style={styles.note}>Ghi chú: {sentQuote.note.trim()}</Text>
+            ) : null}
           </View>
-          <View style={styles.totals}>
-            <View style={styles.row}><Text style={styles.label}>Tiền công</Text><Text style={styles.value}>{quoteMoneyText(sentQuote.laborTotal)}</Text></View>
-            <View style={styles.row}><Text style={styles.label}>Linh kiện</Text><Text style={styles.value}>{quoteMoneyText(sentQuote.partsTotal)}</Text></View>
-          </View>
+
+          <Pressable
+            testID="quote-proposal-link"
+            accessibilityRole="button"
+            onPress={() => navigation.navigate('ProposalDetail', { proposalId: sentQuote.id })}
+            style={({ pressed }) => [styles.detailRow, pressed && styles.pressedRow]}
+          >
+            <View style={styles.detailTile} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <FileText size={18} strokeWidth={iconStroke} color={colors.primaryStrong} />
+            </View>
+            <Text style={styles.detailLabel}>Xem chi tiết báo giá</Text>
+            <ChevronRight size={20} strokeWidth={iconStroke} color={colors.muted} />
+          </Pressable>
         </View>
       )}
 
@@ -150,35 +190,34 @@ export default function QuotationWaitingScreen() {
       {serverNext && <ReadOnlyNotice>{serverNext}</ReadOnlyNotice>}
       {state.phase === 'unknown' && <ReadOnlyNotice>{state.message ?? UNKNOWN_RESULT}</ReadOnlyNotice>}
 
-      {sentQuote && (
-        <TouchableOpacity
-          testID="quote-proposal-link"
-          accessibilityRole="button"
-          onPress={() => navigation.navigate('ProposalDetail', { proposalId: sentQuote.id })}
-          style={styles.link}
-        >
-          <Text style={styles.linkText}>Xem chi tiết báo giá</Text>
-        </TouchableOpacity>
-      )}
       <TechnicianOrderHub />
     </TaskScreenShell>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: colors.surface, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, padding: spacing.md, gap: spacing.sm },
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
-  title: { color: colors.text, fontSize: 20, lineHeight: 28, fontWeight: '600' },
-  chip: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2, minHeight: 24, justifyContent: 'center' },
+  card: { backgroundColor: colors.surface, borderRadius: 14, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
+  cardBody: { padding: spacing.md, gap: spacing.sm },
+  head: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
+  headMain: { flex: 1, minWidth: 0, gap: 2 },
+  title: { color: colors.text, fontSize: 18, lineHeight: 26, fontWeight: '700' },
+  chip: { borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, minHeight: 26, justifyContent: 'center' },
   chipText: { fontSize: 12, lineHeight: 16, fontWeight: '600' },
   meta: { color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
   banner: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, borderRadius: 12, padding: spacing.md },
+  bannerIcon: { width: 32, height: 32, borderRadius: 10, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   bannerText: { flex: 1, minWidth: 0, gap: 2 },
   bannerTitle: { fontSize: 15, lineHeight: 22, fontWeight: '600' },
-  totals: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 12, gap: 6 },
+  totals: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 12, gap: 8 },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 },
   label: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
   value: { color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  link: { minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12 },
-  linkText: { color: colors.primaryStrong, fontSize: 15, fontWeight: '600' },
+  totalBox: { backgroundColor: colors.primarySoft, borderRadius: 12, paddingHorizontal: spacing.md, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 2 },
+  totalLabel: { flex: 1, color: colors.primaryStrong, fontSize: 14, lineHeight: 20, fontWeight: '600' },
+  totalValue: { color: colors.primaryStrong, fontSize: 17, lineHeight: 24, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  note: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, paddingTop: 4 },
+  detailRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: spacing.md, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  detailTile: { width: 34, height: 34, borderRadius: 8, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  detailLabel: { flex: 1, color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '600' },
+  pressedRow: { backgroundColor: colors.divider },
 });

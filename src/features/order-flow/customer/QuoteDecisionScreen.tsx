@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { NOT_OPENABLE } from '../shared/notice-copy';
 import PartsSourcingNote from '../../../components/PartsSourcingNote';
-import { Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { AlertTriangle, CheckCircle2 } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
@@ -18,7 +19,7 @@ import type { OrderQuotation } from '../domain/order-session.types';
 import { ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { DecisionSummary } from '../shared/DecisionSummary';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
-import { lightTheme as colors } from '../../../constants/theme';
+import { iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
 
 function latestSentQuote(quotations: OrderQuotation[] | undefined, serviceOrderId: string, technicianId: string): OrderQuotation | null {
   if (!quotations) return null;
@@ -159,18 +160,27 @@ export default function QuoteDecisionScreen() {
 
   // The confirmation sits above the footer buttons that confirm it, so the customer reads and answers in one place.
   const confirmSummary = sheetValid && sheet ? (
-    <View testID="quote-confirm-sheet" style={{ gap: 4 }}>
-      <Text style={{ color: colors.text, fontSize: 16, fontWeight: '700' }}>
-        {sheet.action === 'APPROVE' ? 'Xác nhận duyệt báo giá' : 'Xác nhận từ chối báo giá'}
-      </Text>
+    <View testID="quote-confirm-sheet" style={styles.confirmBox}>
+      <View style={styles.confirmHead}>
+        {sheet.action === 'APPROVE'
+          ? <CheckCircle2 size={18} strokeWidth={iconStroke} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+          : <AlertTriangle size={18} strokeWidth={iconStroke} color={colors.tone.danger.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />}
+        <Text style={styles.confirmTitle}>
+          {sheet.action === 'APPROVE' ? 'Xác nhận duyệt báo giá' : 'Xác nhận từ chối báo giá'}
+        </Text>
+      </View>
       {sheet.action === 'APPROVE' ? (
-        <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 19 }}>
-          Bảo hành có phí đã chọn: {sheet.selectedIds.length ? `${sheet.selectedIds.length} hạng mục` : 'không chọn'}. Duyệt báo giá chưa phải thanh toán.
+        <Text style={styles.confirmMeta}>
+          {eligible.length > 0
+            ? `Bảo hành có phí đã chọn: ${sheet.selectedIds.length ? `${sheet.selectedIds.length} hạng mục` : 'không chọn'}. Duyệt báo giá chưa phải thanh toán.`
+            : 'Duyệt báo giá chưa phải thanh toán.'}
         </Text>
       ) : (
-        <Text accessibilityRole="alert" style={{ color: colors.error, fontSize: 13, lineHeight: 19 }}>
-          {REJECT_WHOLE_ORDER_WARNING}
-        </Text>
+        <View style={styles.rejectWarn}>
+          <Text accessibilityRole="alert" style={styles.rejectWarnText}>
+            {REJECT_WHOLE_ORDER_WARNING}
+          </Text>
+        </View>
       )}
     </View>
   ) : undefined;
@@ -224,7 +234,7 @@ export default function QuoteDecisionScreen() {
                 },
               }
             : {
-                label: 'Từ chối báo giá',
+                label: 'Từ chối',
                 testID: 'quote-reject',
                 disabled: !canDecide,
                 accessibilityHint: 'Mở xác nhận từ chối. Từ chối sẽ hủy toàn bộ đơn.',
@@ -237,12 +247,14 @@ export default function QuoteDecisionScreen() {
               label: sheet.action === 'APPROVE' ? 'Xác nhận duyệt' : 'Xác nhận từ chối',
               testID: 'quote-confirm-submit',
               disabled: busy,
+              loading: busy,
+              destructive: sheet.action === 'REJECT',
               accessibilityHint: sheet.action === 'APPROVE' ? 'Duyệt báo giá chưa phải thanh toán' : 'Từ chối sẽ hủy toàn bộ đơn',
               onPress: submitSheet,
             }
           : {
               label: busy
-                ? 'Đang xử lý.'
+                ? 'Đang xử lý…'
                 : verifyAvailable
                   ? 'Kiểm tra lại'
                   : state.phase === 'resolved'
@@ -250,6 +262,7 @@ export default function QuoteDecisionScreen() {
                     : 'Duyệt báo giá',
               testID: verifyAvailable ? 'quote-verify' : state.phase === 'resolved' ? 'quote-continue' : 'quote-approve',
               disabled: busy || (!canDecide && !verifyAvailable && state.phase !== 'resolved'),
+              loading: busy,
               accessibilityHint: 'Duyệt báo giá chưa phải thanh toán',
               onPress: onPrimary,
             }
@@ -278,15 +291,17 @@ export default function QuoteDecisionScreen() {
       )}
 
       {quote && state.phase !== 'resolved' && (
-        <DecisionSummary
-          quotation={quote}
-          eligible={eligible}
-          selectedIds={state.selectedWarrantyItemIds}
-          preview={preview}
-          interactive={!frozen}
-          onToggleItem={itemId => controller.toggleWarrantyItem(itemId)}
-          approveNote={APPROVE_NOT_PAYMENT_NOTE}
-        />
+        <>
+          <DecisionSummary
+            quotation={quote}
+            eligible={eligible}
+            selectedIds={state.selectedWarrantyItemIds}
+            preview={preview}
+            interactive={!frozen}
+            onToggleItem={itemId => controller.toggleWarrantyItem(itemId)}
+          />
+          <ReadOnlyNotice>{APPROVE_NOT_PAYMENT_NOTE}</ReadOnlyNotice>
+        </>
       )}
       {quote && state.phase !== 'resolved' && <PartsSourcingNote quote={quote} audience="customer" refreshKey={state.phase} />}
 
@@ -309,3 +324,12 @@ export default function QuoteDecisionScreen() {
     </TaskScreenShell>
   );
 }
+
+const styles = StyleSheet.create({
+  confirmBox: { gap: 6 },
+  confirmHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  confirmTitle: { flex: 1, color: colors.text, fontSize: 16, lineHeight: 22, fontWeight: '700' },
+  confirmMeta: { color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
+  rejectWarn: { backgroundColor: colors.tone.danger.bg, borderLeftWidth: 3, borderLeftColor: colors.tone.danger.fg, borderRadius: 10, padding: spacing.sm },
+  rejectWarnText: { color: colors.tone.danger.text, fontSize: 13, lineHeight: 19, fontWeight: '500' },
+});

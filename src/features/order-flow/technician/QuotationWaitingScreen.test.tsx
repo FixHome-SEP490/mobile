@@ -101,6 +101,8 @@ it('shows the exact SENT scope with the awaited party and refreshes without writ
   const text = JSON.stringify(renderer.toJSON());
   expect(text).toMatch(/Báo giá lần/);
   expect(text).toMatch(/khách hàng duyệt/);
+  expect(text).toContain('Tổng báo giá');
+  expect(text).toMatch(/200\.000/);
 
   await act(async () => {
     renderer.root.findByProps({ testID: 'quote-proposal-link' }).props.onPress();

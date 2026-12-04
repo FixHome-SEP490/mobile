@@ -1,11 +1,12 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { FileText, Package, ShieldCheck, Wrench } from 'lucide-react-native';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useLoadUnloadedResources } from './useLoadUnloadedResources';
 import { ReadOnlyNotice } from './TaskScreenShell';
 import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
-import { lightTheme as colors, spacing, type ToneName } from '../../../constants/theme';
+import { iconStroke, lightTheme as colors, spacing, type ToneName } from '../../../constants/theme';
 import PillText from '../../../components/PillText';
 
 export const QUOTE_STATUS: Record<string, { label: string; tone: ToneName }> = {
@@ -44,7 +45,12 @@ function LineRow({ line, first }: { line: Line; first: boolean }) {
       <View style={styles.lineMain}>
         <Text style={styles.lineName}>{line.description}</Text>
         <Text style={styles.meta}>{line.quantity} × {money(line.unitPrice)}</Text>
-        {!isLabor && line.warrantyTermDays ? <Text style={styles.meta}>Bảo hành {line.warrantyTermDays} ngày</Text> : null}
+        {!isLabor && line.warrantyTermDays ? (
+          <View style={styles.warrantyRow}>
+            <ShieldCheck size={15} strokeWidth={iconStroke} color={colors.tone.success.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+            <Text style={styles.warrantyText}>Bảo hành {line.warrantyTermDays} ngày</Text>
+          </View>
+        ) : null}
       </View>
       <Text style={styles.lineTotal}>{formatVnd(total)}</Text>
     </View>
@@ -55,12 +61,18 @@ function LineRow({ line, first }: { line: Line; first: boolean }) {
 function Groups({ lines, labor, parts }: { lines: Line[]; labor: string; parts: string }) {
   const isLabor = (line: Line) => String(line.type ?? '').toLowerCase() === 'labor';
   const groups = [
-    { title: 'Tiền công', rows: lines.filter(isLabor), subtotal: labor },
-    { title: 'Linh kiện', rows: lines.filter(line => !isLabor(line)), subtotal: parts },
+    { title: 'Tiền công', Icon: Wrench, rows: lines.filter(isLabor), subtotal: labor },
+    { title: 'Linh kiện', Icon: Package, rows: lines.filter(line => !isLabor(line)), subtotal: parts },
   ].filter(group => group.rows.length);
   return <>{groups.map(group => (
     <View key={group.title} style={styles.group}>
-      <Text accessibilityRole="header" style={styles.groupTitle}>{group.title}</Text>
+      <View style={styles.groupHead}>
+        <View style={styles.groupTitleRow}>
+          <group.Icon size={15} strokeWidth={iconStroke} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+          <Text accessibilityRole="header" style={styles.groupTitle}>{group.title}</Text>
+        </View>
+        <Text style={styles.groupCount}>{group.rows.length} hạng mục</Text>
+      </View>
       {group.rows.map((line, i) => <LineRow key={line.id ?? `${group.title}-${i}`} line={line} first={i === 0} />)}
       <Total label={`Tạm tính ${group.title.toLowerCase()}`} value={group.subtotal} />
     </View>
@@ -68,7 +80,15 @@ function Groups({ lines, labor, parts }: { lines: Line[]; labor: string; parts: 
 }
 
 function Total({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
-  return <View style={styles.totalRow}><Text style={strong ? styles.totalStrong : styles.meta}>{label}</Text><Text style={strong ? styles.totalStrong : styles.totalValue}>{value}</Text></View>;
+  if (strong) {
+    return (
+      <View style={styles.totalBox}>
+        <Text style={styles.totalStrongLabel}>{label}</Text>
+        <Text style={styles.totalStrongValue}>{value}</Text>
+      </View>
+    );
+  }
+  return <View style={styles.totalRow}><Text style={styles.meta}>{label}</Text><Text style={styles.totalValue}>{value}</Text></View>;
 }
 
 /**
@@ -107,13 +127,27 @@ export default function OrderCostHistory({ onlyId }: { onlyId?: string } = {}) {
           {shownQuotes.map((quote, index) => (
             <View key={quote.id} testID={`cost-quote-${quote.id}`} style={styles.card}>
               <View style={styles.head}>
-                <Text style={styles.cardTitle}>Báo giá lần {quote.version ?? index + 1}</Text>
+                <View style={styles.headMain}>
+                  <Text style={styles.cardTitle}>Báo giá lần {quote.version ?? index + 1}</Text>
+                  {quote.sentAt ? <Text style={styles.meta}>Gửi lúc {vnDateTimeString(quote.sentAt)}</Text> : null}
+                </View>
                 <Chip status={quote.status} map={QUOTE_STATUS} />
               </View>
-              {quote.sentAt ? <Text style={styles.meta}>Gửi lúc {vnDateTimeString(quote.sentAt)}</Text> : null}
               <Groups lines={quote.items} labor={money(quote.laborTotal)} parts={money(quote.partsTotal)} />
-              {num(quote.laborTotal) !== undefined && num(quote.partsTotal) !== undefined ? <Total strong label="Tổng báo giá" value={formatVnd(num(quote.laborTotal)! + num(quote.partsTotal)!)} /> : null}
-              {quote.note ? <Text style={styles.meta}>Ghi chú: {quote.note}</Text> : null}
+              {num(quote.laborTotal) !== undefined && num(quote.partsTotal) !== undefined ? (
+                <View style={styles.summarySection}>
+                  <Total strong label="Tổng báo giá" value={formatVnd(num(quote.laborTotal)! + num(quote.partsTotal)!)} />
+                </View>
+              ) : null}
+              {quote.note?.trim() ? (
+                <View style={styles.noteBox}>
+                  <View style={styles.groupTitleRow}>
+                    <FileText size={14} strokeWidth={iconStroke} color={colors.textSecondary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                    <Text style={styles.noteTitle}>Ghi chú</Text>
+                  </View>
+                  <Text style={styles.noteText}>{quote.note.trim()}</Text>
+                </View>
+              ) : null}
             </View>
           ))}
         </View>
@@ -129,14 +163,20 @@ export default function OrderCostHistory({ onlyId }: { onlyId?: string } = {}) {
             return (
               <View key={cost.id} testID={`cost-extra-${cost.id}`} style={styles.card}>
                 <View style={styles.head}>
-                  <Text style={styles.cardTitle}>Phát sinh lần {index + 1}</Text>
+                  <View style={styles.headMain}>
+                    <Text style={styles.cardTitle}>Phát sinh lần {index + 1}</Text>
+                    {cost.createdAt ? <Text style={styles.meta}>Đề xuất lúc {vnDateTimeString(cost.createdAt)}</Text> : null}
+                  </View>
                   <Chip status={cost.status} map={EXTRA_STATUS} />
                 </View>
-                {cost.createdAt ? <Text style={styles.meta}>Đề xuất lúc {vnDateTimeString(cost.createdAt)}</Text> : null}
                 {cost.reason ? <Text style={styles.reason}>{cost.reason}</Text> : null}
                 <Groups lines={cost.items} labor={formatVnd(labor)} parts={formatVnd(parts)} />
-                {shipping > 0 ? <Total label="Phí giao linh kiện" value={formatVnd(shipping)} /> : null}
-                {labor !== undefined && parts !== undefined ? <Total strong label="Tổng phát sinh" value={formatVnd(labor + parts + shipping)} /> : null}
+                {(shipping > 0 || (labor !== undefined && parts !== undefined)) ? (
+                  <View style={styles.summarySection}>
+                    {shipping > 0 ? <Total label="Phí giao linh kiện" value={formatVnd(shipping)} /> : null}
+                    {labor !== undefined && parts !== undefined ? <Total strong label="Tổng phát sinh" value={formatVnd(labor + parts + shipping)} /> : null}
+                  </View>
+                ) : null}
               </View>
             );
           })}
@@ -150,21 +190,33 @@ const styles = StyleSheet.create({
   wrap: { gap: spacing.md },
   section: { gap: 8 },
   title: { color: colors.text, fontSize: 16, lineHeight: 24, fontWeight: '700' },
-  card: { backgroundColor: colors.surface, borderRadius: 14, borderWidth: 1, borderColor: colors.border, padding: spacing.md, gap: 8 },
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
-  cardTitle: { color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '600' },
-  chip: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2, minHeight: 24, justifyContent: 'center' },
+  card: { backgroundColor: colors.surface, borderRadius: 14, borderWidth: 1, borderColor: colors.border, padding: spacing.md, gap: 10 },
+  head: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
+  headMain: { flex: 1, minWidth: 0, gap: 2 },
+  cardTitle: { color: colors.text, fontSize: 17, lineHeight: 24, fontWeight: '700' },
+  chip: { borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, minHeight: 26, justifyContent: 'center' },
   chipText: { fontSize: 12, lineHeight: 16, fontWeight: '600' },
-  meta: { color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
+  meta: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, fontVariant: ['tabular-nums'] },
   reason: { color: colors.text, fontSize: 14, lineHeight: 21 },
-  group: { gap: 8, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  groupTitle: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, fontWeight: '700' },
+  group: { gap: 8, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  groupHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  groupTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  groupTitle: { color: colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4 },
+  groupCount: { color: colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: '500' },
   line: { flexDirection: 'row', gap: 12, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   lineFirst: { paddingTop: 0, borderTopWidth: 0 },
   lineMain: { flex: 1, minWidth: 0, gap: 2 },
-  lineName: { color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '500' },
-  lineTotal: { color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '700' },
-  totalRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
-  totalValue: { color: colors.text, fontSize: 14, lineHeight: 20 },
-  totalStrong: { color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '700' },
+  lineName: { color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '600' },
+  lineTotal: { color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  warrantyRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
+  warrantyText: { flex: 1, color: colors.tone.success.text, fontSize: 13, lineHeight: 19 },
+  summarySection: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 10, gap: 8 },
+  totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 },
+  totalValue: { color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  totalBox: { backgroundColor: colors.primarySoft, borderRadius: 12, paddingHorizontal: spacing.md, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  totalStrongLabel: { flex: 1, color: colors.primaryStrong, fontSize: 14, lineHeight: 20, fontWeight: '600' },
+  totalStrongValue: { color: colors.primaryStrong, fontSize: 17, lineHeight: 24, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  noteBox: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 10, gap: 4 },
+  noteTitle: { color: colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4 },
+  noteText: { color: colors.text, fontSize: 14, lineHeight: 20 },
 });
