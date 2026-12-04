@@ -49,7 +49,7 @@ export default function StagedSkillPapers({ serviceId, serviceName, items, onCha
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: 'images', quality: 0.85 });
     const asset = !result.canceled ? result.assets[0] : undefined;
     if (!asset) return;
-    const file = { uri: asset.uri, mimeType: asset.mimeType, fileName: asset.fileName, fileSize: asset.fileSize };
+    const file = { uri: asset.uri, mimeType: asset.mimeType, fileName: asset.fileName, fileSize: asset.fileSize, width: asset.width, height: asset.height };
     const problem = skillEvidenceProblem(file);
     if (problem) { setNotice(problem); return; }
     setNotice('');

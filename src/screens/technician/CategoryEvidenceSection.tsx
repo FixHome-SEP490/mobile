@@ -18,6 +18,7 @@ import {
   SKILL_EVIDENCE_TYPE_LABEL,
   skillEvidenceCategoriesProblem,
   skillEvidenceDetails,
+  skillEvidenceFormFromDetails,
   skillEvidenceFormProblem,
   skillEvidenceProblem,
   sendCategoryEvidence,
@@ -92,7 +93,7 @@ export default function CategoryEvidenceSection({ staged, categories, onChange, 
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: 'images', quality: 0.85 });
     const asset = !result.canceled ? result.assets[0] : undefined;
     if (!asset) return null;
-    const file = { uri: asset.uri, mimeType: asset.mimeType, fileName: asset.fileName, fileSize: asset.fileSize };
+    const file = { uri: asset.uri, mimeType: asset.mimeType, fileName: asset.fileName, fileSize: asset.fileSize, width: asset.width, height: asset.height };
     const problem = skillEvidenceProblem(file);
     if (problem) { setNotice(problem); return null; }
     setNotice('');
@@ -108,7 +109,8 @@ export default function CategoryEvidenceSection({ staged, categories, onChange, 
     setPicked(file);
   };
 
-  const close = () => { setPicked(null); setForm(EMPTY_SKILL_EVIDENCE_FORM); setNotice(''); };
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const close = () => { setEditingKey(null); setPicked(null); setForm(EMPTY_SKILL_EVIDENCE_FORM); setNotice(''); };
 
   // A paper already sent is not edited (it is shared by several skills): the technician deletes it and sends a new one.
   const [saving, setSaving] = useState(false);
@@ -156,7 +158,9 @@ export default function CategoryEvidenceSection({ staged, categories, onChange, 
       }
       return;
     }
-    onChange([...staged, { key: `${Date.now()}-${staged.length}`, asset: picked, details, categoryIds }]);
+    onChange(editingKey
+      ? staged.map((x) => (x.key === editingKey ? { ...x, details, categoryIds } : x))
+      : [...staged, { key: `${Date.now()}-${staged.length}`, asset: picked, details, categoryIds }]);
     close();
   };
 
@@ -194,9 +198,9 @@ export default function CategoryEvidenceSection({ staged, categories, onChange, 
             style={({ pressed }) => [styles.button, styles.actionButton, pressed && styles.pressed]}>
             <Text style={styles.buttonText}>Hủy</Text>
           </Pressable>
-          <Pressable testID="category-evidence-confirm" accessibilityRole="button" accessibilityLabel={sendNow ? 'Gửi giấy tờ này' : 'Thêm giấy tờ này'} disabled={saving} onPress={() => void add()}
+          <Pressable testID="category-evidence-confirm" accessibilityRole="button" accessibilityLabel={sendNow ? 'Gửi giấy tờ này' : editingKey ? 'Lưu giấy tờ này' : 'Thêm giấy tờ này'} disabled={saving} onPress={() => void add()}
             style={({ pressed }) => [styles.button, styles.actionButton, styles.primaryButton, pressed && styles.pressed]}>
-            <Text style={[styles.buttonText, styles.primaryButtonText]}>{sendNow ? (saving ? 'Đang gửi…' : 'Gửi giấy tờ') : 'Thêm'}</Text>
+            <Text style={[styles.buttonText, styles.primaryButtonText]}>{sendNow ? (saving ? 'Đang gửi…' : 'Gửi giấy tờ') : editingKey ? 'Lưu' : 'Thêm'}</Text>
           </Pressable>
         </View>
         {!!notice && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
@@ -242,6 +246,10 @@ export default function CategoryEvidenceSection({ staged, categories, onChange, 
             <Text style={styles.hint} numberOfLines={1}>{item.asset.fileName?.trim() || 'Ảnh đã chọn'}</Text>
             {categories.length > 1 && <Text style={styles.hint}>Áp dụng cho: {nameOf(item.categoryIds) || 'nhóm đã bỏ chọn'}</Text>}
           </View>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Sửa giấy tờ ${SKILL_EVIDENCE_TYPE_LABEL[item.details.evidenceType]}`}
+            disabled={disabled || !!picked} onPress={() => { setForm(skillEvidenceFormFromDetails(item.details)); setChosen(item.categoryIds); setPicked(item.asset); setEditingKey(item.key); }} style={styles.remove}>
+            <Text style={styles.link}>Sửa</Text>
+          </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={`Bỏ giấy tờ ${SKILL_EVIDENCE_TYPE_LABEL[item.details.evidenceType]}`}
             disabled={disabled} onPress={() => onChange(staged.filter((x) => x.key !== item.key))} style={styles.remove}>
             <Text style={styles.link}>Bỏ</Text>

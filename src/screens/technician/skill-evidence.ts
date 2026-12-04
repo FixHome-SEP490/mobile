@@ -11,6 +11,7 @@ import {
   type UploadedEvidenceFile,
 } from '../../api/technician-profile.api';
 import { technicianVerificationApi, type KycMimeType } from '../../api/technician-verification.api';
+import { shrinkPhotoForUpload } from '../../services/shrink-photo';
 import { extractApiErrorMessage } from '../../utils/input-validation';
 import { vnParts } from '../../utils/vn-time';
 
@@ -23,7 +24,15 @@ export const SKILL_STATUS_LABEL: Record<'pending' | 'verified' | 'rejected', str
   rejected: 'Bị từ chối',
 };
 
-export interface SkillEvidenceAsset { uri: string; mimeType?: string | null; fileName?: string | null; fileSize?: number | null }
+export interface SkillEvidenceAsset { uri: string; mimeType?: string | null; fileName?: string | null; fileSize?: number | null; width?: number | null; height?: number | null }
+
+/** The photo to upload (shrunk) and the file name that matches its type. */
+async function evidencePhoto(asset: SkillEvidenceAsset, mimeType: KycMimeType) {
+  const photo = await shrinkPhotoForUpload({ ...asset, mimeType });
+  const name = asset.fileName?.trim();
+  const fileName = !name ? `chung-chi.${photo.mimeType.slice(6)}` : photo.mimeType === mimeType ? name : `${name.replace(/\.[^.]+$/, '')}.jpg`;
+  return { photo, fileName };
+}
 
 export const SKILL_EVIDENCE_TYPE_LABEL: Record<SkillEvidenceType, string> = {
   national_skill_certificate: 'Chứng chỉ kỹ năng nghề quốc gia',
@@ -89,6 +98,18 @@ export function skillEvidenceFormFromSent(item: SentSkillEvidence): SkillEvidenc
     issuedAt: item.issuedAt ? isoToViDate(item.issuedAt) : '',
     expiresAt: item.expiresAt ? isoToViDate(item.expiresAt) : '',
     claimedYears: item.claimedYears == null ? '' : String(item.claimedYears),
+  };
+}
+
+/** Fills the form from details still waiting to be sent, to edit them. */
+export function skillEvidenceFormFromDetails(details: SkillEvidenceDetails): SkillEvidenceForm {
+  return {
+    evidenceType: details.evidenceType,
+    issuer: details.issuer ?? '',
+    referenceNumber: details.referenceNumber ?? '',
+    issuedAt: details.issuedAt ? isoToViDate(details.issuedAt) : '',
+    expiresAt: details.expiresAt ? isoToViDate(details.expiresAt) : '',
+    claimedYears: details.claimedYears == null ? '' : String(details.claimedYears),
   };
 }
 
@@ -166,13 +187,14 @@ export async function sendSkillEvidence(serviceId: string, asset: SkillEvidenceA
   const problem = skillEvidenceProblem(asset);
   const mimeType = skillEvidenceMime(asset);
   if (problem || !mimeType) throw new Error(problem ?? SKILL_EVIDENCE_FAILED);
-  const slot = await technicianProfileApi.requestSkillEvidenceUploadUrl(serviceId, mimeType);
-  await technicianVerificationApi.uploadToSignedUrl(slot.uploadUrl, mimeType, { uri: asset.uri });
+  const { photo, fileName } = await evidencePhoto(asset, mimeType);
+  const slot = await technicianProfileApi.requestSkillEvidenceUploadUrl(serviceId, photo.mimeType);
+  await technicianVerificationApi.uploadToSignedUrl(slot.uploadUrl, photo.mimeType, { uri: photo.uri });
   return technicianProfileApi.attachSkillEvidence(serviceId, {
     storageObjectPath: slot.storageObjectPath,
-    fileName: asset.fileName?.trim() || `chung-chi.${mimeType.slice(6)}`,
-    fileSize: asset.fileSize ?? 0,
-    mimeType,
+    fileName,
+    fileSize: photo.fileSize,
+    mimeType: photo.mimeType,
     ...details,
   });
 }
@@ -219,13 +241,14 @@ export async function uploadCategoryPhoto(asset: SkillEvidenceAsset): Promise<Up
   const problem = skillEvidenceProblem(asset);
   const mimeType = skillEvidenceMime(asset);
   if (problem || !mimeType) throw new Error(problem ?? SKILL_EVIDENCE_FAILED);
-  const slot = await technicianProfileApi.requestCategoryEvidenceUploadUrl(mimeType);
-  await technicianVerificationApi.uploadToSignedUrl(slot.uploadUrl, mimeType, { uri: asset.uri });
+  const { photo, fileName } = await evidencePhoto(asset, mimeType);
+  const slot = await technicianProfileApi.requestCategoryEvidenceUploadUrl(photo.mimeType);
+  await technicianVerificationApi.uploadToSignedUrl(slot.uploadUrl, photo.mimeType, { uri: photo.uri });
   return {
     storageObjectPath: slot.storageObjectPath,
-    fileName: asset.fileName?.trim() || `chung-chi.${mimeType.slice(6)}`,
-    fileSize: asset.fileSize ?? 0,
-    mimeType,
+    fileName,
+    fileSize: photo.fileSize,
+    mimeType: photo.mimeType,
   };
 }
 
@@ -244,17 +267,21 @@ export async function sendCategoryEvidence(categoryIds: string[], asset: SkillEv
 export async function sendStagedEvidence(staged: StagedSkillEvidence[], categoryIds: string[]): Promise<{ failed: StagedSkillEvidence[]; reason: string | null }> {
   const failed: StagedSkillEvidence[] = [];
   let reason: string | null = null;
-  for (const item of staged) {
-    try {
+  // Papers are independent (own upload + attach): sent together instead of one after another.
+  const results = await Promise.allSettled(
+    staged.map(async (item) => {
       const own = item.categoryIds.filter((id) => categoryIds.includes(id));
       const problem = skillEvidenceCategoriesProblem(own);
       if (problem) throw new Error(problem);
       await sendCategoryEvidence(own, item.asset, item.details);
-    } catch (err) {
-      failed.push(item);
-      reason ??= extractApiErrorMessage(err, err instanceof Error && err.message ? err.message : SKILL_EVIDENCE_FAILED);
-    }
-  }
+    }),
+  );
+  results.forEach((result, i) => {
+    if (result.status === 'fulfilled') return;
+    failed.push(staged[i]);
+    const err = result.reason;
+    reason ??= extractApiErrorMessage(err, err instanceof Error && err.message ? err.message : SKILL_EVIDENCE_FAILED);
+  });
   return { failed, reason };
 }
 
@@ -276,12 +303,15 @@ export async function sendStagedSkillPapers(serviceId: string, items: StagedSkil
       reason ??= extractApiErrorMessage(err, SKILL_EVIDENCE_FAILED);
     }
   }
-  for (const item of items) {
-    if (item.kind !== 'new') continue;
-    try { await sendSkillEvidence(serviceId, item.asset, skillEvidenceDetails(item.form)); } catch (err) {
-      failed += 1;
-      reason ??= extractApiErrorMessage(err, err instanceof Error && err.message ? err.message : SKILL_EVIDENCE_FAILED);
-    }
+  // Each paper is its own upload + attach: they run together, and the first failure in list order gives the reason.
+  const results = await Promise.allSettled(
+    items.flatMap((item) => (item.kind === 'new' ? [sendSkillEvidence(serviceId, item.asset, skillEvidenceDetails(item.form))] : [])),
+  );
+  for (const result of results) {
+    if (result.status === 'fulfilled') continue;
+    failed += 1;
+    const err = result.reason;
+    reason ??= extractApiErrorMessage(err, err instanceof Error && err.message ? err.message : SKILL_EVIDENCE_FAILED);
   }
   return { failed, reason };
 }

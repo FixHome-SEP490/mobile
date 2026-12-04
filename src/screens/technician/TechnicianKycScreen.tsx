@@ -28,6 +28,7 @@ import BackButton from '../../components/BackButton';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import ToneNote from '../../components/ToneNote';
 import { extractApiErrorMessage } from '../../utils/input-validation';
+import { shrinkPhotoForUpload } from '../../services/shrink-photo';
 
 const ALLOWED_MIME_TYPES: KycMimeType[] = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -222,16 +223,18 @@ export function TechnicianKycForm({ onChanged }: { onChanged?: () => void }) {
 
   const uploadSlot = (slot: KycSlot): Promise<SubmitDocumentPayload> => {
     if (!slot.asset || !slot.mimeType) throw new Error(`Thiếu ảnh cho ${slot.label}`);
-    const { asset, mimeType } = slot;
+    const { asset } = slot;
     return uploadOnce(`${slot.key}|${asset.uri}`, async () => {
-      const { storageObjectPath, uploadUrl } = await technicianVerificationApi.requestUploadUrl(mimeType);
-      await technicianVerificationApi.uploadToSignedUrl(uploadUrl, mimeType, { uri: asset.uri });
+      // Smaller file = faster and fewer failures on a phone hotspot.
+      const photo = await shrinkPhotoForUpload({ ...asset, mimeType: slot.mimeType! });
+      const { storageObjectPath, uploadUrl } = await technicianVerificationApi.requestUploadUrl(photo.mimeType);
+      await technicianVerificationApi.uploadToSignedUrl(uploadUrl, photo.mimeType, { uri: photo.uri });
       return {
         documentType: slot.documentType,
         storageObjectPath,
-        fileName: `${slot.key}.${MIME_EXTENSIONS[mimeType]}`,
-        fileSize: asset.fileSize ?? 0,
-        mimeType,
+        fileName: `${slot.key}.${MIME_EXTENSIONS[photo.mimeType]}`,
+        fileSize: photo.fileSize,
+        mimeType: photo.mimeType,
       };
     });
   };
