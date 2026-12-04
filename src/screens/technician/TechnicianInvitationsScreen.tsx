@@ -555,20 +555,43 @@ export default function TechnicianInvitationsScreen() {
           <View style={styles.headerStack}>
             {availability.autoAccept !== null && (
               <View style={styles.autoCard}>
-                <View style={styles.autoTile} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                  <Zap size={18} color={colors.primaryStrong} strokeWidth={iconStroke} />
+                <View
+                  style={[styles.autoTile, !availability.autoAccept && styles.autoTileOff]}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no-hide-descendants"
+                >
+                  <Zap
+                    size={18}
+                    color={availability.autoAccept ? colors.primaryStrong : colors.textSecondary}
+                    strokeWidth={iconStroke}
+                  />
                 </View>
                 <View style={styles.autoBody}>
-                  <Text style={styles.autoLabel}>Tự nhận việc</Text>
-                  <Text style={styles.autoHint}>Tự động nhận đơn phù hợp khi sẵn sàng</Text>
+                  <View style={styles.autoTitleRow}>
+                    <Text style={styles.autoLabel}>Tự nhận việc</Text>
+                    <View style={[styles.autoStatusPill, { backgroundColor: availability.autoAccept ? colors.tone.success.bg : colors.tone.neutral.bg }]}>
+                      <PillText style={[styles.autoStatusText, { color: availability.autoAccept ? colors.tone.success.text : colors.tone.neutral.text }]}>
+                        {availability.autoAccept ? 'Đang bật' : 'Đang tắt'}
+                      </PillText>
+                    </View>
+                  </View>
+                  <Text style={styles.autoHint}>
+                    {availability.togglingAuto
+                      ? 'Đang cập nhật…'
+                      : availability.autoAccept
+                        ? 'Hệ thống tự động nhận đơn phù hợp khi bạn rảnh'
+                        : 'Bật để tự động nhận đơn phù hợp khi bạn rảnh'}
+                  </Text>
                 </View>
                 <Switch
                   value={availability.autoAccept}
                   disabled={availability.togglingAuto}
                   trackColor={{ false: colors.border, true: colors.primaryStrong }}
-                  thumbColor={colors.surface}
                   onValueChange={() => { void availability.toggleAutoAccept().then((ok) => { if (ok) onRefresh(); }); }}
+                  accessibilityRole="switch"
                   accessibilityLabel="Tự nhận việc"
+                  accessibilityState={{ checked: availability.autoAccept, disabled: availability.togglingAuto }}
+                  accessibilityHint={availability.togglingAuto ? 'Đang cập nhật tự nhận việc' : 'Bật hoặc tắt tự động nhận đơn phù hợp'}
                 />
               </View>
             )}
@@ -659,17 +682,18 @@ export default function TechnicianInvitationsScreen() {
           </View>
           )}
         ListEmptyComponent={focusedMissing ? (
-          <View style={styles.center}>
+          <View style={styles.emptyCard}>
             <View style={styles.emptyIconPlate} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <MailOpen size={32} color={colors.primaryStrong} strokeWidth={1.75} />
+              <MailOpen size={30} color={colors.primaryStrong} strokeWidth={1.75} />
             </View>
-            <Text style={styles.emptyTitle}>Không còn lời mời hợp lệ</Text>
+            <Text style={styles.emptyTitle} accessibilityRole="header">Không còn lời mời hợp lệ</Text>
             <Text style={styles.emptyDesc}>
               Lời mời bạn đang xem đã thay đổi hoặc hết hiệu lực. Quay lại để xem danh sách mới nhất.
             </Text>
             <TouchableOpacity
               style={styles.refreshBtn}
               onPress={onRefresh}
+              activeOpacity={0.8}
               accessibilityRole="button"
               accessibilityLabel="Làm mới danh sách lời mời"
             >
@@ -696,14 +720,22 @@ export default function TechnicianInvitationsScreen() {
             </TouchableOpacity>
           </View>
         ) : (
-          <View style={styles.center}>
+          <View style={styles.emptyCard}>
             <View style={styles.emptyIconPlate} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <MailOpen size={32} color={colors.primaryStrong} strokeWidth={1.75} />
+              <MailOpen size={30} color={colors.primaryStrong} strokeWidth={1.75} />
             </View>
-            <Text style={styles.emptyTitle}>{warrantyWaiting > 0 ? 'Chưa có lời mời nhận đơn' : 'Chưa có lời mời nào'}</Text>
+            <Text style={styles.emptyTitle} accessibilityRole="header">
+              {warrantyWaiting > 0 ? 'Chưa có lời mời nhận đơn' : 'Chưa có lời mời nào'}
+            </Text>
+            <Text style={styles.emptyDesc}>
+              {availability.isAvailable === false
+                ? 'Bạn đang tạm dừng nhận đơn mới. Hãy bật lại nhận đơn để tiếp nhận yêu cầu mới.'
+                : 'Hệ thống sẽ gửi thông báo ngay khi có đơn phù hợp quanh khu vực của bạn.'}
+            </Text>
             <TouchableOpacity
               style={styles.refreshBtn}
               onPress={onRefresh}
+              activeOpacity={0.8}
               accessibilityRole="button"
               accessibilityLabel="Làm mới danh sách lời mời"
             >
@@ -755,16 +787,20 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
     paddingVertical: 12,
   },
   autoTile: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
     backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  autoBody: { flex: 1, minWidth: 0, gap: 2 },
-  autoLabel: { fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.text },
-  autoHint: { fontSize: 12, lineHeight: 17, color: colors.textSecondary },
+  autoTileOff: { backgroundColor: colors.background },
+  autoBody: { flex: 1, minWidth: 0, gap: 3 },
+  autoTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  autoLabel: { fontSize: 15, lineHeight: 20, fontWeight: '700', color: colors.text },
+  autoStatusPill: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2, minHeight: 22, justifyContent: 'center' },
+  autoStatusText: { fontSize: 12, lineHeight: 16, fontWeight: '600' },
+  autoHint: { fontSize: 13, lineHeight: 18, color: colors.textSecondary },
   bannerText: { flex: 1, fontSize: 14, lineHeight: 20, fontWeight: '500' },
   bannerAction: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
   bannerActionText: { fontSize: 14, lineHeight: 20, fontWeight: '700' },
@@ -787,8 +823,17 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
   acceptedButtonText: { color: colors.surface, fontSize: 14, lineHeight: 20, fontWeight: '700' },
   skeletonWrap: { paddingVertical: 16 },
   loadingText: { fontSize: 14, lineHeight: 20, color: colors.textSecondary, paddingHorizontal: 16, paddingTop: 4 },
-  center: { flex: 1, minHeight: 260, justifyContent: 'center', alignItems: 'center', paddingVertical: 24, gap: 14 },
-  emptyIconPlate: { width: 72, height: 72, borderRadius: 22, backgroundColor: colors.primarySoft, borderWidth: 1, borderColor: colors.primaryTint, alignItems: 'center', justifyContent: 'center' },
+  emptyCard: {
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 24,
+    paddingVertical: 32,
+    alignItems: 'center',
+    gap: 12,
+  },
+  emptyIconPlate: { width: 64, height: 64, borderRadius: 20, backgroundColor: colors.primarySoft, borderWidth: 1, borderColor: colors.primaryTint, alignItems: 'center', justifyContent: 'center' },
   errorText: { flex: 1, fontSize: 14, lineHeight: 20, color: colors.tone.danger.text },
   retryBtn: {
     minHeight: 48,
@@ -798,20 +843,19 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
   retryBtnText: { color: colors.tone.danger.text, fontWeight: '700', fontSize: 14, lineHeight: 20 },
   emptyFlex: { flexGrow: 1, paddingHorizontal: 16, gap: 16 },
   emptyTitle: { fontSize: 17, lineHeight: 24, fontWeight: '700', color: colors.text, textAlign: 'center' },
-  emptyDesc: { fontSize: 14, lineHeight: 20, color: colors.textSecondary, textAlign: 'center' },
+  emptyDesc: { fontSize: 14, lineHeight: 20, color: colors.textSecondary, textAlign: 'center', maxWidth: 300 },
   refreshBtn: {
     minHeight: 44,
+    marginTop: 4,
     paddingHorizontal: 20,
     borderRadius: 12,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
+    backgroundColor: colors.primarySoft,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
-  refreshBtnText: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: colors.primaryStrong },
+  refreshBtnText: { fontSize: 14, lineHeight: 20, fontWeight: '700', color: colors.primaryStrong },
   listContent: { paddingHorizontal: 16, gap: 16 },
   card: {
     backgroundColor: colors.surface,
