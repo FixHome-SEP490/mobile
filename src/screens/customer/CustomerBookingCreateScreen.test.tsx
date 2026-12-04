@@ -1625,4 +1625,51 @@ describe('changing the service of a device of a multi-device visit (pencil on it
     expect(cardLabel(renderer, 2)).toContain('Sửa máy giặt');
     await act(async () => renderer.unmount());
   });
+
+  it('renders structured device cards, pricing, thumbnails and schedule on the multi-device final review screen', async () => {
+    const legacyWasher: ServiceItem = { ...service, id: 'cccccccc-3333-4333-8333-cccccccccccc', name: 'Sửa máy giặt', sortOrder: 2 };
+    mockVisitContact.mockResolvedValue({ enabled: true, deviceLimit: 3, hotline: null });
+    mockGetServices.mockResolvedValue({ data: [service, legacyWasher], total: 2 });
+    const prefill = mockRoute.params.prefill as Record<string, unknown>;
+    const photo = { uploadId: 'chat-1', uri: 'file:///w.jpg', name: 'tro-ly.jpg', type: 'image/jpeg' };
+    Object.assign(prefill, {
+      aiSessionId: 'session-1',
+      description: 'Máy lạnh chảy nước',
+      devices: [
+        { serviceId: SERVICE_ID, description: 'Máy lạnh chảy nước', photos: [photo] },
+        { serviceId: legacyWasher.id, description: 'Máy giặt không vắt' },
+      ],
+    });
+    let renderer: TestRenderer | undefined;
+    try {
+      renderer = await renderScreen();
+      await act(async () => {
+        (findActions(renderer!, 'Tiếp tục: Chọn địa chỉ')[0].props.onPress as () => void)();
+        await flushPromises();
+      });
+      const slot = renderer.root.findAll((node) => node.props.testID === 'session-slot-afternoon' && typeof node.props.onPress === 'function')[0];
+      await act(async () => { (slot.props.onPress as () => void)(); await flushPromises(); });
+      const reviewBtn = findActions(renderer, 'Xem lại 2 thiết bị')[0];
+      expect(reviewBtn).toBeDefined();
+      await act(async () => { (reviewBtn.props.onPress as () => void)(); await flushPromises(); });
+
+      expect(renderer.root.findAll((node) => node.type === View && node.props.testID === 'visit-review-full-screen')).toHaveLength(1);
+      expect(renderer.root.findAll((node) => node.type === View && node.props.testID === 'visit-review-device-1')).toHaveLength(1);
+      expect(renderer.root.findAll((node) => node.type === View && node.props.testID === 'visit-review-device-2')).toHaveLength(1);
+      const body = textContent(renderer.root);
+      expect(body).toContain('Kiểm tra lần cuối');
+      expect(body).toContain('Thiết bị trong lượt (2)');
+      expect(body).toContain('Máy lạnh chảy nước');
+      expect(body).toContain('Máy giặt không vắt');
+      expect(body).toContain('Giá công tạm tính');
+      expect(body).toContain('Tổng giá công tạm tính');
+      expect(body).toContain('Lịch hẹn & thanh toán');
+      expect(body).toContain('Nhà riêng · 12 Đường Hoa, Phường 1, Quận 3, TP. Hồ Chí Minh');
+    } finally {
+      if (renderer) await act(async () => renderer!.unmount());
+      delete prefill.aiSessionId;
+      delete prefill.description;
+      delete prefill.devices;
+    }
+  });
 });
