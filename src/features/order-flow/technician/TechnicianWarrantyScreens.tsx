@@ -1,6 +1,6 @@
 import { chosenSessionLabel } from '../../../screens/customer/warranty-timeline';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Image, Keyboard, LayoutAnimation, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Keyboard, LayoutAnimation, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import {
   CalendarClock,
@@ -77,18 +77,17 @@ export function TechnicianWarrantyTaskScreen() {
 }
 
 /** The inspection session agreed with the customer, same date + morning/afternoon/evening choice as booking. */
-function SlotPicker({ value, onChange, disabled }: { value: string | null; onChange: (iso: string | null) => void; disabled: boolean }) {
+function SlotPicker({ value, onChange, onSummaryChange, disabled }: { value: string | null; onChange: (iso: string | null) => void; onSummaryChange?: (summary: string) => void; disabled: boolean }) {
   const { colors } = useAppTheme();
-  const choiceText = makeChoiceTextStyle(colors);
   const [schedule, setSchedule] = useState<BookingSchedule | null>(null);
   const pick = (next: BookingSchedule | null) => {
     setSchedule(next);
     const window = next && next.mode === 'scheduled' ? sessionWindow(next) : null;
     // A session already under way starts "in a few minutes", so the server still sees a future time.
     onChange(window ? new Date(Math.max(window.start.getTime(), Date.now() + 10 * 60_000)).toISOString() : null);
+    onSummaryChange?.(window && next ? scheduleSummary(next) : '');
   };
   return <View style={{ gap: spacing.sm }} pointerEvents={disabled ? 'none' : 'auto'}>
-    <Text style={{ ...choiceText, fontWeight: '600' }}>Chọn buổi kiểm tra đã hẹn với khách (bắt buộc):</Text>
     <BookingSessionPicker value={schedule} onChange={pick} allowUrgent={false} />
     {value && schedule ? <Text style={{ color: colors.primaryStrong, fontSize: 13, fontWeight: '600' }}>Đã chọn: {scheduleSummary(schedule)}</Text> : null}
   </View>;
@@ -201,7 +200,7 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
   const claim = fresh ?? (revalidating ? lastTechClaim : null);
   const task = state.task ?? (claim ? technicianWarrantyTask(claim) : null);
   const commands = controller.availableCommands();
-  const [slot, setSlot] = useState<string | null>(null); const [moving, setMoving] = useState(false); const [moveError, setMoveError] = useState<string | null>(null); const [note, setNote] = useState(''); const [reason] = useState<'busy' | 'on_leave' | 'out_of_area' | 'other'>('busy');
+  const [slot, setSlot] = useState<string | null>(null); const [slotSummary, setSlotSummary] = useState(''); const [moving, setMoving] = useState(false); const [moveError, setMoveError] = useState<string | null>(null); const [note, setNote] = useState(''); const [reason] = useState<'busy' | 'on_leave' | 'out_of_area' | 'other'>('busy');
   const [result, setResult] = useState<'covered_workmanship' | 'covered_part' | 'not_covered' | null>(null); const [findings, setFindings] = useState(''); const [notCoveredReasonCode, setNotCoveredReasonCode] = useState('customer_misuse'); const [photos, setPhotos] = useState<string[]>([]); const [openedAt] = useState(() => Date.now()); const [faultyIds, setFaultyIds] = useState<string[]>([]); const [faultyCounts, setFaultyCounts] = useState<Record<string, number>>({}); const [returning, setReturning] = useState(false); const [returnError, setReturnError] = useState<string | null>(null);
   const [proofBusy, setProofBusy] = useState(false); const [gpsCapturing, setGpsCapturing] = useState(false); const [proofError, setProofError] = useState<string | null>(null); const [evidences, setEvidences] = useState<WarrantyEvidenceItem[]>([]); const [faceChallenge, setFaceChallenge] = useState<CheckInFaceChallenge | null>(null);
   const [reasonSheetOpen, setReasonSheetOpen] = useState(false); const [descExpanded, setDescExpanded] = useState(false);
@@ -402,6 +401,7 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
   };
   const afterPhotoCount = proof?.afterCount ?? 0;
   const footerSummaryText = !claim || confirmed ? null
+    : task === 'TW02' ? (!slot && !claim?.preferredSlot ? 'Chọn ngày và buổi kiểm tra để bật nút nhận yêu cầu' : null)
     : task === 'TW04' ? (
       !result ? 'Hãy chọn loại kết luận kiểm tra'
         : findings.trim().length < 10 ? `Mô tả phát hiện tối thiểu 10 ký tự (${findings.trim().length}/10)`
@@ -435,22 +435,38 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
     ? { label: 'Sửa nội dung', disabled: busy, testID: 'technician-warranty-secondary-action', onPress: () => { Keyboard.dismiss(); controller.cancelConfirmation(); } }
     // The technician who did the order is the one who handles its warranty, so there is no decline action (PO 26/11/2026).
     // The screen follows the server live, so there is no refresh button; one is left only to recover from a failed or unknown command or a failed read.
-    : !claim || ['denied', 'failed-known', 'unknown'].includes(state.phase)
+    : (!claim && state.claim.status === 'error') || ['denied', 'failed-known', 'unknown'].includes(state.phase)
         ? { label: state.phase === 'unknown' ? 'Kiểm tra lại' : 'Thử lại', disabled: !claimId || busy, onPress: () => { if (!claimId) return; if (state.phase === 'denied' || state.phase === 'failed-known') controller.cancelConfirmation(); void (state.phase === 'unknown' ? controller.verify() : controller.refreshClaim()); } }
         : undefined;
 
   const session = claim ? chosenSessionLabel(claim) : '';
   const scheduleText = session || (claim?.visit?.scheduledAt ? vnDateTimeString(claim.visit.scheduledAt) : '');
+  const descriptionCard = claim ? (
+    <Card title="Khách mô tả">
+      <View style={ui.quoteStripe}>
+        <Text style={ui.bodyText} numberOfLines={!descExpanded && claim.description.length > 140 ? 3 : undefined}>{claim.description}</Text>
+        {claim.description.length > 140 ? (
+          <Pressable accessibilityRole="button" onPress={() => setDescExpanded(v => !v)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }} style={ui.expandLink}>
+            <Text style={ui.expandLinkText}>{descExpanded ? 'Thu gọn' : 'Xem thêm'}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {claim.evidenceRefs?.length ? <View style={ui.photosWrap}>
+        {claim.evidenceRefs.map((url, index) => <Image key={url} source={{ uri: url }} accessibilityIgnoresInvertColors accessibilityLabel={`Ảnh khách gửi ${index + 1}`} style={ui.thumbPhoto} />)}
+      </View> : null}
+    </Card>
+  ) : null;
 
   return <TaskScreenShell
     title="Chi tiết bảo hành"
+    hideVisitPanel
     onBack={() => { controller.cancelConfirmation(); backFromFlow(navigation); }}
     primary={action}
     secondary={secondary}
     summary={footerSummary}
     scrollToTopKey={confirmed ? `confirm:${state.confirmation?.operation}` : task}
   >
-    {!claim ? state.access === 'revoked' || state.access === 'not-assigned' ? <ReadOnlyNotice>Yêu cầu này không còn được phân công cho tài khoản hiện tại.</ReadOnlyNotice> : state.claim.status === 'error' ? <ReadOnlyNotice>Chưa xác minh được phân công. Hãy quay lại hộp thư và mở lại yêu cầu.</ReadOnlyNotice> : <ReadOnlyNotice>Đang xác minh yêu cầu được phân công…</ReadOnlyNotice> : <>
+    {!claim ? state.access === 'revoked' || state.access === 'not-assigned' ? <ReadOnlyNotice>Yêu cầu này không còn được phân công cho tài khoản hiện tại.</ReadOnlyNotice> : state.claim.status === 'error' ? <ReadOnlyNotice tone="error">Chưa xác minh được phân công. Hãy quay lại hộp thư và mở lại yêu cầu.</ReadOnlyNotice> : <View style={ui.loadingBox}><ActivityIndicator size="small" color={colors.primaryStrong} /><Text style={ui.loadingText}>Đang tải chi tiết bảo hành…</Text></View> : <>
       <ProofStepper claim={claim} />
       <Card>
         <View style={ui.heroBadgesRow}>
@@ -541,6 +557,11 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
             <Text style={ui.confirmOpLabel}>
               {WARRANTY_CONFIRM_LABEL[state.confirmation!.operation] ?? 'Thao tác bảo hành'}
             </Text>
+            {state.confirmation?.operation === 'accept' ? (
+              <Text style={ui.confirmDetailText}>
+                Buổi kiểm tra: {claim.preferredSlot ? chosenSessionLabel(claim) : (slotSummary || (slot ? vnDateTimeString(slot) : 'Chưa chọn'))}
+              </Text>
+            ) : null}
             {state.confirmation?.operation === 'propose' && result ? (
               <Text style={ui.confirmDetailText}>Kết luận: {inspectionResultLabel[result]}</Text>
             ) : null}
@@ -563,11 +584,13 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
 
       {claim.outcomeCode === 'unfixed' ? <ReadOnlyNotice tone="warning">Không khắc phục được trong hạn: tiền đã hoàn cho khách và trừ vào ví của bạn.</ReadOnlyNotice> : null}
 
+      {task === 'TW02' ? descriptionCard : null}
+
       {task === 'TW02' ? <Card title="Nhận yêu cầu bảo hành">
         {claim.preferredSlot
-          ? <ReadOnlyNotice>Khách đã chọn buổi {chosenSessionLabel(claim)}. Cần dời lịch hãy liên hệ khách.</ReadOnlyNotice>
-          : <><ReadOnlyNotice>Chọn buổi kiểm tra trước khi nhận yêu cầu.</ReadOnlyNotice>
-            <SlotPicker value={slot} onChange={setSlot} disabled={locked} /></>}
+          ? <ReadOnlyNotice>Khách đã chọn buổi {chosenSessionLabel(claim)}. Sau khi nhận yêu cầu, bạn có thể liên hệ khách nếu cần dời lịch.</ReadOnlyNotice>
+          : <><ReadOnlyNotice>Chọn ngày và buổi kiểm tra đã hẹn với khách trước khi nhận yêu cầu.</ReadOnlyNotice>
+            <SlotPicker value={slot} onChange={setSlot} onSummaryChange={setSlotSummary} disabled={locked} /></>}
         </Card> : null}
 
       {task === 'TW02b' ? <Card title="Di chuyển tới nơi kiểm tra">
@@ -755,19 +778,7 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
         </View>
       </Card> : null}
 
-      <Card title="Khách mô tả">
-        <View style={ui.quoteStripe}>
-          <Text style={ui.bodyText} numberOfLines={!descExpanded && claim.description.length > 140 ? 3 : undefined}>{claim.description}</Text>
-          {claim.description.length > 140 ? (
-            <Pressable accessibilityRole="button" onPress={() => setDescExpanded(v => !v)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }} style={ui.expandLink}>
-              <Text style={ui.expandLinkText}>{descExpanded ? 'Thu gọn' : 'Xem thêm'}</Text>
-            </Pressable>
-          ) : null}
-        </View>
-        {claim.evidenceRefs?.length ? <View style={ui.photosWrap}>
-          {claim.evidenceRefs.map((url, index) => <Image key={url} source={{ uri: url }} accessibilityIgnoresInvertColors accessibilityLabel={`Ảnh khách gửi ${index + 1}`} style={ui.thumbPhoto} />)}
-        </View> : null}
-      </Card>
+      {task !== 'TW02' ? descriptionCard : null}
 
       {claim.visit?.proposedResult ? <CollapsibleCard title="Kết luận bạn đã đề xuất" summary={inspectionResultLabel[claim.visit.proposedResult]} defaultOpen={task === 'TW06'}>
         <View style={ui.quoteStripe}>
@@ -977,6 +988,8 @@ const reasonCodes = ['customer_misuse', 'normal_wear', 'other_component', 'not_w
 
 const getUi = (colors: ThemeColors) => StyleSheet.create({
   card: { backgroundColor: colors.surface, borderRadius: 16, borderWidth: 1, borderColor: colors.border, padding: spacing.md, gap: 10 },
+  loadingBox: { backgroundColor: colors.surface, borderRadius: 16, borderWidth: 1, borderColor: colors.border, padding: spacing.lg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  loadingText: { color: colors.textSecondary, fontSize: 14, lineHeight: 20, fontWeight: '500' },
   cardHeading: { color: colors.text, fontSize: 15, lineHeight: 21, fontWeight: '700' },
   stepperCard: { gap: 10, padding: spacing.md, backgroundColor: colors.surface, borderRadius: 16, borderWidth: 1, borderColor: colors.border },
   stepperTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },

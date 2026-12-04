@@ -22,7 +22,7 @@ import {
   BackHandler,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AlertTriangle, ArrowUpRight, CheckCircle2, ChevronDown, ChevronUp, Clock, FileText, Image as ImageIcon, Info, MailOpen, MapPin, RefreshCw, Wrench } from 'lucide-react-native';
+import { AlertTriangle, ArrowUpRight, CheckCircle2, ChevronDown, ChevronUp, Clock, FileText, Image as ImageIcon, Info, Layers, MailOpen, MapPin, RefreshCw, Wrench, Zap } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -97,7 +97,7 @@ export default function TechnicianInvitationsScreen() {
   }
   const controller = controllerRef.current;
   const { invitations, loading, error, actionInFlight, acceptedOrderId, recoveryPending } = state;
-  const warrantyWaiting = useBadgeStore((badge) => badge.pendingWarranty);
+  const warrantyWaiting = useBadgeStore((badge) => badge.pendingWarranty) ?? 0;
   // Spinner only for a user pull; focus/poll reloads are silent (controller `refreshing` would shift the list).
   const [pulling, setPulling] = useState(false);
   const [restriction, setRestriction] = useState<TechnicianRestrictionStatus | null>(null);
@@ -131,6 +131,7 @@ export default function TechnicianInvitationsScreen() {
     () => (now > 0 ? invitations.filter(isActionable).length : 0),
     [invitations, now],
   );
+  const totalWaiting = liveCount + warrantyWaiting;
   // T03 focused scene (UX01A, Main M2T-20261011-011): local view-only selector.
   // When set, the viewport shows only that invitation; Back only clears this
   // selector, never POSTs, reloads or mutates controller/nav/API state.
@@ -150,6 +151,13 @@ export default function TechnicianInvitationsScreen() {
     : null;
   const isFocused = reviewingInvitationId !== null && !(responseGone && responded.id === reviewingInvitationId);
   const focusedMissing = isFocused && !loading && !error && focusedInvitation === null;
+  const hasFocusedBanners = !!(
+    restriction?.restricted ||
+    availability.isAvailable === false ||
+    showDeclined ||
+    (showAccepted && acceptedOrderId) ||
+    recoveryPending
+  );
   useEffect(() => {
     if (!isFocused) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -217,79 +225,117 @@ export default function TechnicianInvitationsScreen() {
     return (
       // Privacy: only allowlisted preview fields are rendered.
       <View style={[styles.card, reviewing ? styles.detailCard : null]}>
-        {/* Native fallback, not a photograph of the requested service.
-            The prototype's DOM appliance art is not a native approved asset. */}
-        <View
-          testID="invitation-service-art"
-          style={[styles.serviceArt, reviewing ? styles.detailArt : null]}
-          accessible={false}
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-        >
-          <View style={styles.artIconPlate}>
-            <Wrench size={40} color={colors.primaryStrong} strokeWidth={1.5} />
+        {reviewing ? (
+          <View style={styles.detailHeroCard}>
+            <View style={styles.detailHeroTop}>
+              <StatusBadge view={statusView} />
+              {actionable ? <Text style={styles.priorityText}>{priority}</Text> : null}
+            </View>
+            <View style={styles.detailTitleRow}>
+              <View
+                testID="invitation-service-art"
+                style={styles.detailIconPlate}
+                accessible={false}
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+              >
+                <Wrench size={24} color={colors.primaryStrong} strokeWidth={1.75} />
+              </View>
+              <Text style={[styles.serviceName, styles.detailServiceName]} accessibilityRole="header">
+                {serviceName}
+              </Text>
+            </View>
+            {devices ? (
+              <View testID={`invitation-visit-${inv.id}`} style={[styles.visitNoteBox, { backgroundColor: colors.tone.info.bg }]}>
+                <Info size={16} color={colors.tone.info.fg} strokeWidth={1.75} style={styles.rowIcon} />
+                <Text style={[styles.visitNoteText, { color: colors.tone.info.text }]}>
+                  Nhận lời mời là nhận cả {devices.length} thiết bị, cùng địa chỉ và buổi hẹn. Mỗi máy báo giá riêng, khách duyệt máy nào thì sửa máy đó.
+                </Text>
+              </View>
+            ) : null}
+            <View
+              style={[styles.deadlineBox, { backgroundColor: countdown?.urgent ? colors.tone.danger.bg : colors.tone.warning.bg }]}
+              testID="invitation-deadline"
+            >
+              <Clock size={20} color={countdown?.urgent ? colors.tone.danger.fg : colors.tone.warning.fg} strokeWidth={1.75} />
+              <View style={styles.deadlineText}>
+                <Text style={styles.fieldLabel}>Hạn phản hồi</Text>
+                <Text style={styles.deadlineValue}>{knownDeadline ? vnDateTimeString(inv.expiresAt!, VN_DATETIME) : 'Chưa xác định'}</Text>
+              </View>
+              {countdownView ? <StatusBadge view={countdownView} /> : null}
+            </View>
           </View>
-        </View>
+        ) : (
+          /* Native fallback, not a photograph of the requested service.
+              The prototype's DOM appliance art is not a native approved asset. */
+          <View
+            testID="invitation-service-art"
+            style={styles.serviceArt}
+            accessible={false}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            <View style={styles.artIconPlate}>
+              <Wrench size={40} color={colors.primaryStrong} strokeWidth={1.5} />
+            </View>
+          </View>
+        )}
 
         <View style={[styles.cardContent, reviewing ? styles.detailContent : null]}>
-          <View style={styles.badgeRow}>
-            <StatusBadge view={statusView} />
-            {countdownView && !reviewing ? <StatusBadge view={countdownView} /> : null}
-          </View>
-          {actionable ? <Text style={styles.priorityText}>{priority}</Text> : null}
-          <Text style={[styles.serviceName, reviewing ? styles.detailServiceName : null]} accessibilityRole="header">
-            {serviceName}
-          </Text>
-          {devices ? (
-            <View testID={`invitation-visit-${inv.id}`} style={{ gap: 4 }}>
-              {reviewing && <Text style={styles.fieldLabel}>Nhận lời mời là nhận cả {devices.length} thiết bị, cùng địa chỉ và buổi hẹn. Mỗi máy báo giá riêng, khách duyệt máy nào thì sửa máy đó.</Text>}
-              {!reviewing && devices.map((d) => (
-                <Text key={d.sequence} style={styles.fieldValue}>{`Máy ${d.sequence}: ${deviceName(d)}`}</Text>
-              ))}
-            </View>
-          ) : null}
+          {!reviewing && (
+            <>
+              <View style={styles.badgeRow}>
+                <StatusBadge view={statusView} />
+                {countdownView ? <StatusBadge view={countdownView} /> : null}
+              </View>
+              {actionable ? <Text style={styles.priorityText}>{priority}</Text> : null}
+              <Text style={styles.serviceName} accessibilityRole="header">
+                {serviceName}
+              </Text>
+              {devices ? (
+                <View testID={`invitation-visit-${inv.id}`} style={{ gap: 4 }}>
+                  {devices.map((d) => (
+                    <Text key={d.sequence} style={styles.fieldValue}>{`Máy ${d.sequence}: ${deviceName(d)}`}</Text>
+                  ))}
+                </View>
+              ) : null}
+            </>
+          )}
 
           {reviewing ? (
             <View style={styles.previewDetails}>
-              <View
-                style={[styles.deadlineBox, { backgroundColor: countdown?.urgent ? colors.tone.danger.bg : colors.tone.warning.bg }]}
-                testID="invitation-deadline"
-              >
-                <Clock size={20} color={countdown?.urgent ? colors.tone.danger.fg : colors.tone.warning.fg} strokeWidth={1.75} />
-                <View style={styles.deadlineText}>
-                  <Text style={styles.fieldLabel}>Hạn phản hồi</Text>
-                  <Text style={styles.deadlineValue}>{knownDeadline ? vnDateTimeString(inv.expiresAt!, VN_DATETIME) : 'Chưa xác định'}</Text>
-                </View>
-                {countdownView ? <StatusBadge view={countdownView} /> : null}
-              </View>
-              <View style={styles.infoTile}>
-                <MapPin size={18} color={colors.primaryStrong} strokeWidth={1.75} style={styles.rowIcon} />
-                <View style={styles.tileBody}>
-                  <Text style={styles.fieldLabel}>Khu vực được phép xem</Text>
-                  <Text style={styles.fieldValue}>{location || 'Chưa xác định'}</Text>
-                  {distance ? <Text style={styles.fieldValue} testID="invitation-detail-distance">{distance}</Text> : null}
-                </View>
-              </View>
-              <View style={styles.infoTile}>
-                <Clock size={18} color={colors.primaryStrong} strokeWidth={1.75} style={styles.rowIcon} />
-                <View style={styles.tileBody}>
-                  <Text style={styles.fieldLabel}>Khung giờ mong muốn</Text>
-                  <Text style={styles.fieldValue}>{timeWindow || 'Chưa xác định'}</Text>
-                </View>
-              </View>
-              <View style={styles.tilePair}>
-                {!devices && (
-                <View style={[styles.infoTile, styles.tileHalf]}>
+              <View style={styles.groupedInfoCard}>
+                <View style={styles.groupedInfoRow}>
+                  <MapPin size={18} color={colors.primaryStrong} strokeWidth={1.75} style={styles.rowIcon} />
                   <View style={styles.tileBody}>
-                    <Text style={styles.fieldLabel}>Số lượng</Text>
-                    <Text style={styles.fieldValue}>{b?.quantity != null ? String(b.quantity) : 'Chưa xác định'}</Text>
+                    <Text style={styles.fieldLabel}>Khu vực được phép xem</Text>
+                    <Text style={styles.fieldValue}>{location || 'Chưa xác định'}</Text>
+                    {distance ? <Text style={styles.fieldValue} testID="invitation-detail-distance">{distance}</Text> : null}
                   </View>
                 </View>
+                <View style={[styles.groupedInfoRow, styles.groupedDivider]}>
+                  <Clock size={18} color={colors.primaryStrong} strokeWidth={1.75} style={styles.rowIcon} />
+                  <View style={styles.tileBody}>
+                    <Text style={styles.fieldLabel}>Khung giờ mong muốn</Text>
+                    <Text style={styles.fieldValue}>{timeWindow || 'Chưa xác định'}</Text>
+                  </View>
+                </View>
+                {!devices && (
+                  <View style={[styles.groupedInfoRow, styles.groupedDivider]}>
+                    <Layers size={18} color={colors.primaryStrong} strokeWidth={1.75} style={styles.rowIcon} />
+                    <View style={styles.tileBody}>
+                      <Text style={styles.fieldLabel}>Số lượng</Text>
+                      <Text style={styles.fieldValue}>{b?.quantity != null ? String(b.quantity) : 'Chưa xác định'}</Text>
+                    </View>
+                  </View>
                 )}
               </View>
               {devices
                 ? (
                   <>
+                    <Text accessibilityRole="header" style={styles.detailSubheading}>
+                      {`Danh sách thiết bị (${devices.length})`}
+                    </Text>
                     {devices.map((d) => {
                       // Folded at first: a visit of several devices is long, and each device opens on its own.
                       const key = `${inv.id}-${d.sequence}`;
@@ -407,7 +453,7 @@ export default function TechnicianInvitationsScreen() {
           <Text style={styles.tabTitle} accessibilityRole="header">Lời mời</Text>
           {!loading && !error && (
             <Text style={styles.headerSubtitle}>
-              {liveCount > 0 ? `${liveCount} lời mời chờ xác nhận` : 'Không có lời mời chờ xác nhận'}
+              {totalWaiting > 0 ? `${totalWaiting} lời mời chờ xác nhận` : 'Không có lời mời chờ xác nhận'}
             </Text>
           )}
         </View>
@@ -422,11 +468,12 @@ export default function TechnicianInvitationsScreen() {
         scrollEventThrottle={16}
         contentContainerStyle={[
           (loading || error ? true : isFocused ? !focusedInvitation : sorted.length === 0) ? styles.emptyFlex : styles.listContent,
+          isFocused && !hasFocusedBanners ? { paddingTop: 16 } : null,
           { paddingBottom: TAB_BAR_CLEARANCE + Math.max(insets.bottom, 16) },
         ]}
         refreshControl={<RefreshControl refreshing={pulling} onRefresh={onPull} />}
         ListHeaderComponent={
-          isFocused ? (
+          isFocused ? (hasFocusedBanners ? (
             <View style={styles.headerStack}>
               {restriction?.restricted && (
               <TouchableOpacity
@@ -504,15 +551,22 @@ export default function TechnicianInvitationsScreen() {
                 </View>
               ) : null}
             </View>
-          ) : (
+          ) : undefined) : (
           <View style={styles.headerStack}>
-            <WarrantyInvitations />
             {availability.autoAccept !== null && (
-              <View style={styles.autoRow}>
-                <Text style={styles.autoLabel}>Tự nhận việc</Text>
+              <View style={styles.autoCard}>
+                <View style={styles.autoTile} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                  <Zap size={18} color={colors.primaryStrong} strokeWidth={iconStroke} />
+                </View>
+                <View style={styles.autoBody}>
+                  <Text style={styles.autoLabel}>Tự nhận việc</Text>
+                  <Text style={styles.autoHint}>Tự động nhận đơn phù hợp khi sẵn sàng</Text>
+                </View>
                 <Switch
                   value={availability.autoAccept}
                   disabled={availability.togglingAuto}
+                  trackColor={{ false: colors.border, true: colors.primaryStrong }}
+                  thumbColor={colors.surface}
                   onValueChange={() => { void availability.toggleAutoAccept().then((ok) => { if (ok) onRefresh(); }); }}
                   accessibilityLabel="Tự nhận việc"
                 />
@@ -594,11 +648,21 @@ export default function TechnicianInvitationsScreen() {
                 </Text>
               </View>
             ) : null}
+
+            <WarrantyInvitations />
+
+            {!loading && !error && sorted.length > 0 && (
+              <Text accessibilityRole="header" style={styles.sectionHeading}>
+                Lời mời nhận đơn ({liveCount})
+              </Text>
+            )}
           </View>
           )}
         ListEmptyComponent={focusedMissing ? (
           <View style={styles.center}>
-            <MailOpen size={56} color={colors.muted} strokeWidth={1.5} />
+            <View style={styles.emptyIconPlate} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <MailOpen size={32} color={colors.primaryStrong} strokeWidth={1.75} />
+            </View>
             <Text style={styles.emptyTitle}>Không còn lời mời hợp lệ</Text>
             <Text style={styles.emptyDesc}>
               Lời mời bạn đang xem đã thay đổi hoặc hết hiệu lực. Quay lại để xem danh sách mới nhất.
@@ -609,6 +673,7 @@ export default function TechnicianInvitationsScreen() {
               accessibilityRole="button"
               accessibilityLabel="Làm mới danh sách lời mời"
             >
+              <RefreshCw size={16} color={colors.primaryStrong} strokeWidth={iconStroke} />
               <Text style={styles.refreshBtnText}>Làm mới</Text>
             </TouchableOpacity>
           </View>
@@ -632,7 +697,9 @@ export default function TechnicianInvitationsScreen() {
           </View>
         ) : (
           <View style={styles.center}>
-            <MailOpen size={56} color={colors.muted} strokeWidth={1.5} />
+            <View style={styles.emptyIconPlate} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <MailOpen size={32} color={colors.primaryStrong} strokeWidth={1.75} />
+            </View>
             <Text style={styles.emptyTitle}>{warrantyWaiting > 0 ? 'Chưa có lời mời nhận đơn' : 'Chưa có lời mời nào'}</Text>
             <TouchableOpacity
               style={styles.refreshBtn}
@@ -640,13 +707,14 @@ export default function TechnicianInvitationsScreen() {
               accessibilityRole="button"
               accessibilityLabel="Làm mới danh sách lời mời"
             >
+              <RefreshCw size={16} color={colors.primaryStrong} strokeWidth={iconStroke} />
               <Text style={styles.refreshBtnText}>Làm mới</Text>
             </TouchableOpacity>
           </View>
         )}
         ListFooterComponent={!loading && !error && !isFocused ? (
           <View style={styles.privacyNotice}>
-            <Info size={18} color={colors.tone.info.fg} strokeWidth={1.75} />
+            <Info size={18} color={colors.tone.info.fg} strokeWidth={1.75} style={styles.rowIcon} />
             <Text style={styles.privacyText}>
               Địa chỉ đầy đủ và thông tin liên lạc chỉ hiển thị sau khi bạn nhận việc thành công.
             </Text>
@@ -660,12 +728,13 @@ export default function TechnicianInvitationsScreen() {
 const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.background },
   headerStack: { gap: 16, paddingTop: 16 },
+  sectionHeading: { fontSize: 16, lineHeight: 22, fontWeight: '800', color: colors.text },
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.divider },
   topBarTitle: { flex: 1, textAlign: 'center', fontSize: 18, fontWeight: '700', color: colors.text },
   tabHeader: { minHeight: 69, justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 12, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.divider }, // 69 = Home header
   tabTitle: { fontSize: 20, lineHeight: 24, fontWeight: '700', color: colors.text },
   topBarSpacer: { width: 44, height: 44 },
-  headerSubtitle: { fontSize: 12, lineHeight: 16, color: colors.textSecondary },
+  headerSubtitle: { fontSize: 13, lineHeight: 18, color: colors.textSecondary, marginTop: 2 },
   banner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -674,8 +743,28 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
     borderRadius: 14,
   },
   priorityText: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: colors.primaryStrong },
-  autoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 },
-  autoLabel: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: colors.text },
+  autoCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  autoTile: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  autoBody: { flex: 1, minWidth: 0, gap: 2 },
+  autoLabel: { fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.text },
+  autoHint: { fontSize: 12, lineHeight: 17, color: colors.textSecondary },
   bannerText: { flex: 1, fontSize: 14, lineHeight: 20, fontWeight: '500' },
   bannerAction: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
   bannerActionText: { fontSize: 14, lineHeight: 20, fontWeight: '700' },
@@ -698,7 +787,8 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
   acceptedButtonText: { color: colors.surface, fontSize: 14, lineHeight: 20, fontWeight: '700' },
   skeletonWrap: { paddingVertical: 16 },
   loadingText: { fontSize: 14, lineHeight: 20, color: colors.textSecondary, paddingHorizontal: 16, paddingTop: 4 },
-  center: { minHeight: 240, justifyContent: 'center', alignItems: 'center', paddingVertical: 32, gap: 12 },
+  center: { flex: 1, minHeight: 260, justifyContent: 'center', alignItems: 'center', paddingVertical: 24, gap: 14 },
+  emptyIconPlate: { width: 72, height: 72, borderRadius: 22, backgroundColor: colors.primarySoft, borderWidth: 1, borderColor: colors.primaryTint, alignItems: 'center', justifyContent: 'center' },
   errorText: { flex: 1, fontSize: 14, lineHeight: 20, color: colors.tone.danger.text },
   retryBtn: {
     minHeight: 48,
@@ -706,12 +796,23 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
     paddingHorizontal: 8,
   },
   retryBtnText: { color: colors.tone.danger.text, fontWeight: '700', fontSize: 14, lineHeight: 20 },
-  emptyFlex: { flexGrow: 1, paddingHorizontal: 24, gap: 24 },
-  emptyTitle: { fontSize: 18, lineHeight: 26, fontWeight: '700', color: colors.text },
+  emptyFlex: { flexGrow: 1, paddingHorizontal: 16, gap: 16 },
+  emptyTitle: { fontSize: 17, lineHeight: 24, fontWeight: '700', color: colors.text, textAlign: 'center' },
   emptyDesc: { fontSize: 14, lineHeight: 20, color: colors.textSecondary, textAlign: 'center' },
-  refreshBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 },
-  refreshBtnText: { fontSize: 14, lineHeight: 20, fontWeight: '700', color: colors.primaryStrong },
-  listContent: { paddingHorizontal: 20, gap: 16 },
+  refreshBtn: {
+    minHeight: 44,
+    paddingHorizontal: 20,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  refreshBtnText: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: colors.primaryStrong },
+  listContent: { paddingHorizontal: 16, gap: 16 },
   card: {
     backgroundColor: colors.surface,
     borderRadius: 24,
@@ -722,7 +823,7 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
   serviceArt: { minHeight: 112, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primarySoft },
   artIconPlate: { width: 72, height: 72, borderRadius: 20, backgroundColor: colors.surface, borderColor: colors.primaryTint, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   cardContent: { padding: 20, gap: 12 },
-  detailContent: { paddingHorizontal: 0, paddingBottom: 0 },
+  detailContent: { paddingHorizontal: 0, paddingTop: 12, paddingBottom: 0 },
   badgeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   serviceName: { fontSize: 20, lineHeight: 28, fontWeight: '700', color: colors.text },
   metaRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
@@ -733,17 +834,23 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
   reviewBtnText: { flexShrink: 1, fontSize: 15, lineHeight: 22, fontWeight: '700', color: colors.surface },
   mediaChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, minHeight: 28, borderRadius: 999, backgroundColor: colors.primarySoft },
   mediaChipText: { fontSize: 12, lineHeight: 18, fontWeight: '600', color: colors.primaryStrong },
-  detailCard: { borderWidth: 0, backgroundColor: colors.background },
-  detailArt: { minHeight: 120, borderRadius: 24 },
-  detailServiceName: { fontSize: 24, lineHeight: 32 },
-  previewDetails: { marginTop: 8, gap: 12 },
-  deadlineBox: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 16 },
+  detailCard: { borderWidth: 0, backgroundColor: colors.background, borderRadius: 0 },
+  detailHeroCard: { backgroundColor: colors.surface, borderRadius: 20, borderWidth: 1, borderColor: colors.border, padding: 16, gap: 12 },
+  detailHeroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
+  detailTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  detailIconPlate: { width: 48, height: 48, borderRadius: 14, backgroundColor: colors.primarySoft, borderColor: colors.primaryTint, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  detailServiceName: { flex: 1, fontSize: 20, lineHeight: 27 },
+  visitNoteBox: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, padding: 12, borderRadius: 12 },
+  visitNoteText: { flex: 1, fontSize: 13, lineHeight: 19, fontWeight: '500' },
+  previewDetails: { marginTop: 0, gap: 12 },
+  deadlineBox: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 14 },
   deadlineText: { flex: 1, gap: 2 },
   deadlineValue: { fontSize: 15, lineHeight: 22, fontWeight: '700', color: colors.text },
-  infoTile: { flexDirection: 'row', gap: 12, padding: 16, borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  tilePair: { flexDirection: 'row', gap: 12 },
-  tileHalf: { flex: 1 },
-  tileBody: { flex: 1, gap: 4 },
+  groupedInfoCard: { backgroundColor: colors.surface, borderRadius: 16, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
+  groupedInfoRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 14 },
+  groupedDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider },
+  detailSubheading: { fontSize: 14, lineHeight: 20, fontWeight: '700', color: colors.text, marginTop: 4 },
+  tileBody: { flex: 1, gap: 2 },
   deviceSection: { borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, overflow: 'hidden' },
   deviceHead: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
   deviceBody: { paddingHorizontal: 16, paddingBottom: 16, gap: 4 },
@@ -787,6 +894,6 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
   },
   btnAcceptText: { flexShrink: 1, textAlign: 'center', color: colors.surface, fontWeight: '700', fontSize: 16, lineHeight: 24 },
   btnDisabled: { opacity: 0.5 },
-  privacyNotice: { marginTop: 16, padding: 16, borderRadius: 20, backgroundColor: colors.tone.info.bg, flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  privacyText: { flex: 1, fontSize: 12, lineHeight: 20, color: colors.tone.info.text },
+  privacyNotice: { padding: 14, borderRadius: 14, backgroundColor: colors.tone.info.bg, flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  privacyText: { flex: 1, fontSize: 13, lineHeight: 19, color: colors.tone.info.text },
 });

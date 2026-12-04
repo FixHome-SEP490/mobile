@@ -120,6 +120,7 @@ describe('WarrantyInvitations', () => {
     const accept = r.root.findAll(n => n.props.accessibilityLabel === 'Nhận yêu cầu bảo hành #FH-a' && typeof n.props.onPress === 'function')[0];
     act(() => accept.props.onPress());
     expect(mockNavigate).toHaveBeenCalledWith('TechnicianWarrantyTask', { claimId: 'a' });
+    await act(async () => { r.unmount(); });
   });
 
   it('draws nothing when no claim waits', async () => {
@@ -127,6 +128,17 @@ describe('WarrantyInvitations', () => {
     const r = await mount(<WarrantyInvitations />);
     expect(r.toJSON()).toBeNull();
     expect(useBadgeStore.getState().pendingWarranty).toBe(0);
+    await act(async () => { r.unmount(); });
+  });
+
+  it('shows an error banner with retry when loading warranty invitations fails', async () => {
+    listMine.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(page([claim('a', 'submitted')]));
+    const r = await mount(<WarrantyInvitations />);
+    expect(texts(r).join('|')).toContain('Không thể tải lời mời bảo hành.');
+    const retry = r.root.findAll(n => n.props.accessibilityLabel === 'Thử tải lại lời mời bảo hành' && typeof n.props.onPress === 'function')[0];
+    await act(async () => { retry.props.onPress(); });
+    expect(texts(r).join('|')).toContain('Lời mời bảo hành (1)');
+    await act(async () => { r.unmount(); });
   });
 
   it('re-reads when focused again so accepted claims disappear and badge clears', async () => {
@@ -141,5 +153,6 @@ describe('WarrantyInvitations', () => {
     expect(r.toJSON()).toBeNull();
     expect(useBadgeStore.getState().pendingWarranty).toBe(0);
     expect(listMine).toHaveBeenCalledTimes(2);
+    await act(async () => { r.unmount(); });
   });
 });

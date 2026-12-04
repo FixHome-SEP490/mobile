@@ -239,16 +239,20 @@ describe('TechnicianJobsScreen real-UI presentation (T-RUI2B)', () => {
     await act(async () => renderer.unmount());
   });
 
-  it('gives the job total the free width of its row so the amount is not cut after the label', async () => {
+  it('places the job total in the customer-style footer with Xem chi tiết and no empty actions divider', async () => {
     mockedJobsState = { ...loadedState(), jobs: [{ ...activeJob, status: 'COMPLETED', grandTotal: 535000 }] };
     let renderer!: ReturnType<typeof create>;
     await act(async () => {
       renderer = create(<TechnicianJobsScreen />);
     });
+    const text = visibleText(renderer);
+    expect(text).toContain('Tổng thu');
+    expect(text).toContain('535.000\u00a0₫');
+    expect(text).toContain('Xem chi tiết');
     const amount = renderer.root.findAllByType(Text).find((node) =>
-      [node.props.children].flat().join('').startsWith('Tổng thu'));
-    expect([amount!.props.children].flat().join('')).toBe('Tổng thu: 535.000 ₫');
-    expect(StyleSheet.flatten(amount!.props.style)).toMatchObject({ flexGrow: 1, textAlign: 'right' });
+      [node.props.children].flat().join('') === '535.000\u00a0₫');
+    expect(amount).toBeDefined();
+    expect(StyleSheet.flatten(amount!.props.style)).toMatchObject({ fontVariant: ['tabular-nums'] });
     await act(async () => renderer.unmount());
   });
 

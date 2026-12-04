@@ -75,6 +75,7 @@ it('places only acceptance in the fixed footer for an assigned claim', async () 
   const buttons = footer.findAllByType(TouchableOpacity);
   expect(buttons.some(button => button.props.testID === 'technician-warranty-primary-action')).toBe(true);
   expect(buttons.some(button => button.props.testID === 'technician-warranty-secondary-action')).toBe(false);
+  expect(footer.findAllByType(Text).some(text => String(text.props.children).includes('Chọn ngày và buổi kiểm tra để bật nút nhận yêu cầu'))).toBe(true);
   await act(async () => renderer.unmount());
 });
 
