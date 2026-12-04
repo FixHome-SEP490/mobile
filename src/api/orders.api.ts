@@ -457,8 +457,6 @@ const toMoney = (value: unknown): number => {
 const normalizeOrder = (order: ServiceOrderItem): ServiceOrderItem => ({
   ...order,
   ...(order.failedWorkFinance !== undefined && order.failedWorkFinance !== null ? { failedWorkFinance: readFailedWorkFinance(order.failedWorkFinance) } : {}),
-  // A listed-price device inside a multi-device visit is still quoted on site (PO 21/10/2026), so every flow treats it as an inspection order; `fixedUnitPrice` stays for the quote's first line.
-  pricingMode: order.visitGroupId && String(order.pricingMode).toUpperCase() === 'FIXED_PRICE' ? 'INSPECTION_REQUIRED' : order.pricingMode,
   laborTotal: toMoney(order.laborTotal),
   partsTotal: toMoney(order.partsTotal),
   grandTotal: toMoney(order.grandTotal),
