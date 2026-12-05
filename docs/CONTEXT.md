@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-04 17:41 (UTC+7) · Người cập nhật (git): Hgnv11 · Nhánh: fix/technician-invitations-warranty-ui
+> Cập nhật lần cuối: 2026-12-05 14:00 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: sec/friendly-limits
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -91,6 +91,11 @@ Ba điều không đổi giữa các repo:
 Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức của nhóm). Mâu thuẫn giữa code và tài liệu thì ghi vào mục 8 và hỏi PO, không tự quyết.
 
 ## 3. Trạng thái hiện tại
+
+### Giới hạn chống spam phía backend (SEP-184, 05/12/2026)
+
+- Backend có giới hạn theo tài khoản/IP cho mọi route, khoá đăng nhập tạm sau 5 lần sai, và hạn mức trợ lý AI 100 câu hỏi + 30 lần chẩn đoán ảnh mỗi ngày. Các câu từ chối (429) đều là tiếng Việt và hiện nguyên qua `userFacingRequestError`.
+- Trợ lý AI: mã `AI_DAILY_QUOTA`, `AI_TEMPORARILY_BLOCKED`, `TEMPORARILY_BLOCKED` thành `failureReason: 'quota'` (`src/api/ai.api.ts`), hiện câu của server (đến khi nào) và vẫn hiện nút Chọn dịch vụ để đặt lịch tay; 429 khác vẫn là "nhắn hơi nhanh". Mobile không có captcha (PO chốt), không gửi `X-Client`.
 
 ### Thông báo đẩy OneSignal (28/11/2026, nhánh `feat/onesignal-push`)
 
@@ -470,6 +475,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-05 14:00 (UTC+7) | ToanAltF4 | sec/friendly-limits | Trợ lý AI báo đúng khi hết lượt trong ngày hoặc bị tạm chặn, vẫn cho đặt lịch tay (SEP-184)
 - 2026-12-04 17:41 (UTC+7) | Hgnv11 | fix/technician-invitations-warranty-ui | Khách: bước "Kiểm tra lần cuối" trước khi gửi lượt nhiều thiết bị, lượt chưa có thợ hiện ở tab "Yêu cầu đặt lịch", danh sách thợ hiện 5 thợ một lần; nhãn trạng thái đơn thống nhất ("Đã đến nơi", "Chờ thanh toán") ở chi tiết đơn, thông tin đơn, lịch và lượt nhiều thiết bị; thông tin đơn theo vai trò, thêm dòng thanh toán; màn "Đã duyệt báo giá" sau khi duyệt; thợ: ảnh sau sửa chữa giữ nguyên giao diện khi gửi, bỏ dòng tiền công niêm yết điền sẵn trong form báo giá vì máy giá cố định trong lượt không còn báo giá (PO 04/12)
 - 2026-12-04 00:32 (UTC+7) | Hgnv11 | dev | Bước 1 đăng ký thợ khóa số điện thoại đã xác thực OTP và khóa họ tên, ngày sinh, giới tính, CCCD sau khi quét QR CCCD (trường thẻ không có thì vẫn sửa được); ô ngày giấy tờ tự chèn dấu /
 - 2026-12-03 23:15 (UTC+7) | Hgnv11 | dev | Ảnh KYC và giấy tờ kỹ năng của thợ được nén về tối đa 1600px JPEG trước khi tải lên; upload có timeout 60 giây và tự thử lại tối đa 3 lần khi mạng yếu (CHƯA KIỂM CHỨNG trên máy thật và mạng 4G)
@@ -509,7 +515,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-11-25 22:39 (UTC+7) | Hgnv11 | dev | Giấy tờ tách thành trang riêng (TechnicianEvidence), giấy tờ đã dùng duyệt kỹ năng bị khóa sửa/xóa; cần backend trả editable; CHƯA KIỂM CHỨNG trên thiết bị
 - 2026-11-25 22:35 (UTC+7) | Hgnv11 | dev | Trang Kỹ năng riêng cho thợ (lọc, tìm, nhóm, lý do từ chối, giấy tờ gửi ngay) thay bottom sheet ở Hồ sơ; CHƯA KIỂM CHỨNG trên thiết bị
 - 2026-11-25 21:41 (UTC+7) | Hgnv11 | dev | Thêm chọn kênh OTP Email/SMS khi đăng ký và thẻ xác thực email/SĐT (Bảo mật khách hàng, hồ sơ kỹ thuật viên); CHƯA KIỂM CHỨNG trên thiết bị và backend thật
-- 2026-11-25 20:48 (UTC+7) | Hgnv11 | feat/skill-evidence-metadata | Thông báo SKILL_NOT_CONFIRMED cho thợ khi có kỹ năng không được xác nhận, chạm mở tab Hồ sơ; CHƯA KIỂM CHỨNG trên thiết bị
 
 
 ### Lịch sử giữ lại khi tích hợp
