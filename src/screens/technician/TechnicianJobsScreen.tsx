@@ -30,7 +30,7 @@ import {
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
 import { ordersApi, type ServiceOrderItem } from '../../api/orders.api';
 import { createJobsLoader, getCachedJobsState, technicianJobsUserId } from './technician-jobs-loader';
-import { historicalSummaryDates, isHistoricalOrder, resolveJobsView, techOrderDetailTarget } from './technician-order-detail';
+import { historicalCancelNote, historicalSummaryDates, isHistoricalOrder, resolveJobsView, techOrderDetailTarget } from './technician-order-detail';
 import { findChatForBooking } from './technician-chat-shortcut';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
@@ -578,18 +578,23 @@ export default function TechnicianJobsScreen() {
                 const statusView = serviceOrderDisplayView(job);
                 if (isHistoricalOrder(job)) {
                   const dates = historicalSummaryDates(job);
+                  const cancelNote = historicalCancelNote(job);
+                  const cancelledAt = job.status === 'CANCELLED' && job.cancelledAt ? vnDateTimeString(job.cancelledAt) : null;
                   return (
                     <View key={job.id || job.code} style={[styles.jobCard, styles.jobCardMuted]}>
                       <View style={styles.badgeRow}>
-                        <StatusBadge view={statusView} />
-                        <Archive size={18} color={colors.muted} strokeWidth={1.75} />
+                        <StatusBadge view={job.cancelledBy === 'technician' ? { ...statusView, label: 'Bạn đã rút' } : statusView} />
+                        {!cancelNote && <Archive size={18} color={colors.muted} strokeWidth={1.75} />}
                       </View>
                       <Text style={styles.jobTitle}>
                         #{job.code || (typeof job.id === 'string' ? job.id.slice(0, 8) : '—')}
                       </Text>
+                      {!!job.serviceName && <Text style={styles.jobMeta}>{job.serviceName}</Text>}
                       {!!dates.created && <Text style={styles.jobMeta}>Tạo: {dates.created}</Text>}
-                      {!!dates.ended && <Text style={styles.jobMeta}>Kết thúc: {dates.ended}</Text>}
-                      <Text style={styles.jobMeta}>Đơn lưu trữ — chỉ xem tóm tắt.</Text>
+                      {cancelledAt
+                        ? <Text style={styles.jobMeta}>Hủy lúc: {cancelledAt}</Text>
+                        : !!dates.ended && <Text style={styles.jobMeta}>Kết thúc: {dates.ended}</Text>}
+                      <Text style={styles.jobMeta}>{cancelNote ?? 'Bạn không còn phụ trách đơn này, chỉ xem được tóm tắt.'}</Text>
                     </View>
                   );
                 }

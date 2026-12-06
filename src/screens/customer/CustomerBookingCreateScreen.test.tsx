@@ -1663,7 +1663,7 @@ describe('changing the service of a device of a multi-device visit (pencil on it
       expect(body).toContain('Máy giặt không vắt');
       expect(body).toContain('Giá công tạm tính');
       expect(body).toContain('Tổng giá công tạm tính');
-      expect(body).toContain('Lịch hẹn & thanh toán');
+      expect(body).toContain('Lịch hẹn & chi phí');
       expect(body).toContain('Nhà riêng · 12 Đường Hoa, Phường 1, Quận 3, TP. Hồ Chí Minh');
     } finally {
       if (renderer) await act(async () => renderer!.unmount());

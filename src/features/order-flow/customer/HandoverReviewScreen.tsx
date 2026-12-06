@@ -100,7 +100,7 @@ export default function HandoverReviewScreen() {
       {!invoiceReady ? (
         <ReadOnlyNotice>Đang chờ hóa đơn từ máy chủ. Bạn vẫn có thể xem bàn giao; nút tiếp tục đưa bạn về đúng bước hiện tại.</ReadOnlyNotice>
       ) : invoice ? (
-        <M6InvoiceSummary invoice={invoice} />
+        <M6InvoiceSummary invoice={invoice} compact />
       ) : null}
       {visitGroupId ? (
         <ReadOnlyNotice>Máy này thuộc một lượt nhiều máy, bạn thanh toán một lần cho cả lượt.</ReadOnlyNotice>

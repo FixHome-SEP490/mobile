@@ -78,6 +78,30 @@ export function usePartReturns(enabled: boolean, refreshKey: unknown) {
       `Đã ghi nhận dùng ${quantity}, cần trả ${record.issuedQty - quantity} linh kiện.`,
       'Không ghi nhận được số lượng đã dùng. Vui lòng thử lại.',
     ),
+    /** Every changed line at once: one busy window, one read-back, one message. Lines that fail stay pending (their editors stay open). */
+    saveUsedQtyMany: async (changes: { requestId: string; record: PartCustodyReturnRecord; quantity: number }[]): Promise<boolean> => {
+      if (busy || changes.length === 0) return false;
+      setBusy(true);
+      setMessage(null);
+      try {
+        const results = await Promise.allSettled(changes.map(({ requestId, record, quantity }) => partRequestsApi.updateItemUsage(requestId, record.partRequestItemId, {
+          usageStatus: quantity > 0 ? 'used' : 'returned',
+          usedQty: quantity,
+          expectedVersion: record.version,
+          idempotencyKey: createIdempotencyKey('parts-used'),
+        })));
+        const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+        if (alive.current) {
+          setMessage(failed.length === 0
+            ? { tone: 'success', text: `Đã ghi nhận số lượng đã dùng của ${changes.length} linh kiện.` }
+            : { tone: 'error', text: `Đã lưu ${changes.length - failed.length}/${changes.length} linh kiện. ${extractApiErrorMessage(failed[0].reason, 'Không ghi nhận được một số dòng. Vui lòng thử lại.')}` });
+        }
+        await Promise.all([refresh('command-readback'), load()]);
+        return failed.length === 0;
+      } finally {
+        if (alive.current) setBusy(false);
+      }
+    },
     declareReturn: (requestId: string, record: PartCustodyReturnRecord, quantity: number) => run(
       () => partReturnsApi.declare(requestId, record.partRequestItemId, {
         quantity, expectedVersion: record.version, idempotencyKey: createIdempotencyKey('declare'),

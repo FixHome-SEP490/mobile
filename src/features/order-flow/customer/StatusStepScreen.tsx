@@ -1,10 +1,12 @@
 import React from 'react';
 import { Linking } from 'react-native';
+import { customerOrderCancelTarget } from '../../../screens/customer/customer-order-cancel';
 import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { AWAITING_REPLACEMENT_MESSAGE, AWAITING_REPLACEMENT_TITLE, isAwaitingReplacement, isOldFinanceReview, isOrderWorkStopped, STOPPED_WORK_MESSAGE, STOPPED_WORK_TITLE } from '../../../api/order-work-stopped';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
-import { ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
+import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/TaskScreenShell';
+import { formatVnd } from '../../../utils/format';
 import { NOT_OPENABLE } from '../shared/notice-copy';
 import CustomerContinuationCard, { StoppedCaseGuide, StoppedWorkFinanceNote } from './CustomerContinuationCard';
 import { actionableExtras } from '../domain/order-task-resolver';
@@ -13,7 +15,7 @@ import { actionableExtras } from '../domain/order-task-resolver';
  * C03, C04 and C06 share one read-only body: the order frame above already shows the technician, appointment and
  * address, so this says only what is happening, and the footer button calls the technician.
  */
-export default function StatusStepScreen({ title, stage, message }: { title: string; stage: 1 | 2 | 3 | 4; message?: string }) {
+export default function StatusStepScreen({ title, stage, message, repairSummary }: { title: string; stage: 1 | 2 | 3 | 4; message?: string; repairSummary?: boolean }) {
   const { key, snapshot } = useOrderSession();
   const navigation = useNavigation<any>();
   const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
@@ -28,12 +30,18 @@ export default function StatusStepScreen({ title, stage, message }: { title: str
   const primary = replacing
     ? (bookingId ? { label: 'Xem tiến trình tìm thợ', testID: 'task-find-technician', onPress: () => navigation.navigate('CustomerBookingDetail', { bookingId, released: true }) } : undefined)
     : phone ? { label: 'Gọi kỹ thuật viên', testID: 'task-call', onPress: () => void Linking.openURL(`tel:${phone}`) } : undefined;
+  // Next to "call the technician" in the footer. The cancel screen asks for a reason, warns about points and confirms;
+  // a visit is cancelled as a whole from its own screen.
+  const cancel = order && !revoked && !stopped && !replacing && !order.visitGroupId && customerOrderCancelTarget(order)
+    ? { label: 'Hủy đơn', testID: 'task-cancel-order', destructive: true, accessibilityHint: 'Mở màn hủy đơn; hủy sau khi thợ đã nhận có thể bị trừ điểm uy tín', onPress: () => navigation.navigate('OrderException') }
+    : undefined;
   return (
     <TaskScreenShell
       title={stopped ? STOPPED_WORK_TITLE : replacing ? AWAITING_REPLACEMENT_TITLE : title}
       stage={replacing ? 2 : stage}
       onBack={() => navigation.goBack()}
       primary={primary}
+      secondary={cancel}
     >
       {revoked ? (
         <ReadOnlyNotice>{NOT_OPENABLE}</ReadOnlyNotice>
@@ -48,6 +56,23 @@ export default function StatusStepScreen({ title, stage, message }: { title: str
       )}
       {!revoked && isOldFinanceReview(order) && <StoppedWorkFinanceNote />}
       {!revoked && <CustomerContinuationCard order={order} />}
+      {!revoked && !stopped && repairSummary && (
+        <>
+          <ReadOnlyNotice>
+            {order.completionRequestedAt
+              ? 'Kỹ thuật viên đã báo hoàn thành. Hãy kiểm tra kết quả rồi thanh toán.'
+              : 'Kỹ thuật viên đang sửa. Bạn sẽ được báo khi có khoản phát sinh cần duyệt hoặc khi sửa xong.'}
+          </ReadOnlyNotice>
+          {(order.grandTotal > 0 || !!order.laborWarrantyDays) && (
+            <Section title="Chi phí đã duyệt">
+              {order.grandTotal > 0 && <DetailRow label="Tiền công" value={formatVnd(order.laborTotal)} />}
+              {order.partsTotal > 0 && <DetailRow label="Linh kiện" value={formatVnd(order.partsTotal)} />}
+              {order.grandTotal > 0 && <DetailRow label="Tạm tính" value={formatVnd(order.grandTotal)} />}
+              {!!order.laborWarrantyDays && <DetailRow label="Bảo hành tiền công" value={`${order.laborWarrantyDays} ngày`} />}
+            </Section>
+          )}
+        </>
+      )}
     </TaskScreenShell>
   );
 }
