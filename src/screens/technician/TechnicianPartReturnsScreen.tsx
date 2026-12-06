@@ -126,19 +126,8 @@ export default function TechnicianPartReturnsScreen() {
   // The manager received a return or a part moved: the list follows without a pull (PO 22/11/2026).
   useLiveRefresh(['order:updated'], (batch) => { if (batch.resync || !batch.kinds || batch.kinds.includes('part')) void load(); });
 
-  const pendingByCustodyItem = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const req of submittedRequests) {
-      if (req.status === 'PENDING') {
-        map.set(req.partRequestItemId, (map.get(req.partRequestItemId) ?? 0) + req.declaredQty);
-      }
-    }
-    return map;
-  }, [submittedRequests]);
-
-  // Web's formula (outstanding minus what the ledger already shows declared) minus requests still waiting for the SM, which are not in the ledger yet.
-  const maxDeclarable = useCallback((row: PartCustodyReturnRecord) =>
-    Math.max(0, canDeclareMoreQty(row) - (pendingByCustodyItem.get(row.partRequestItemId) ?? 0)), [pendingByCustodyItem]);
+  // Outstanding minus what is declared and not yet received, requests waiting for the SM included (pendingRequestQty from the Backend).
+  const maxDeclarable = canDeclareMoreQty;
 
   const openDeclareModal = (row: PartCustodyReturnRecord) => {
     const avail = maxDeclarable(row);
@@ -344,7 +333,7 @@ export default function TechnicianPartReturnsScreen() {
                 </TouchableOpacity>
                 {group.rows.map((row) => {
                   const avail = maxDeclarable(row);
-                  const pendingQty = pendingByCustodyItem.get(row.partRequestItemId) ?? 0;
+                  const pendingQty = row.pendingRequestQty ?? 0;
                   return (
                     <View key={row.partRequestItemId} style={styles.line}>
                       <View style={styles.flex1}>
