@@ -98,6 +98,19 @@ it('arrival status after the quote is approved confirms the approval instead of 
   await act(async () => renderer.unmount());
 });
 
+it('an assigned order offers a one-tap cancel entry; repair status does not', async () => {
+  mockSnapshot = customerSnapshot('ACCEPTED');
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<AssignedOrderScreen />); });
+  await act(async () => { renderer.root.findByProps({ testID: 'task-cancel-order' }).props.onPress(); });
+  expect(mockNavigate).toHaveBeenCalledWith('OrderException');
+  await act(async () => renderer.unmount());
+  mockSnapshot = customerSnapshot('UNDER_REPAIR');
+  await act(async () => { renderer = create(<RepairStatusScreen />); });
+  expect(renderer.root.findAllByProps({ testID: 'task-cancel-order' }).length).toBe(0);
+  await act(async () => renderer.unmount());
+});
+
 it('withdrawn technician: says a replacement is being sought and opens the booking instead of calling', async () => {
   mockSnapshot = customerSnapshot('ACCEPTED');
   (mockSnapshot.order as any).data.technician = undefined;

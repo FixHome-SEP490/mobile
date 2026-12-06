@@ -22,7 +22,8 @@ export function createSupportController(deps: SupportDependencies) {
   const publish = (p: Partial<SupportState>) => { state = { ...state, ...p }; listeners.forEach(f => f()); };
   const sameOwner = (o: AftercareOwner) => { const current = deps.getOwner(); return deps.isActive() && !!current && current.userId === o.userId && current.role === o.role && current.sessionGeneration === o.sessionGeneration; };
   const same = (o: AftercareOwner, c: SupportContext) => { const current = deps.getContext(); return sameOwner(o) && current?.kind === c.kind && current.id === c.id; };
-  function purge() { epoch++; seq++; presentation = null; state = empty(); publish({ phase: 'denied', message: 'Bạn không còn quyền xem nội dung hỗ trợ này.' }); }
+  const DENIED_MESSAGE = 'Bạn không còn quyền xem nội dung hỗ trợ này.';
+  function purge() { epoch++; seq++; presentation = null; state = empty(); publish({ phase: 'denied', message: DENIED_MESSAGE }); }
   const pending = (o: AftercareOwner, c: SupportContext) => deps.journal.list(o.userId).filter((m): m is SupportMarker => m.kind === 'support-create' && m.role === o.role && m.contextKind === c.kind && m.contextId === c.id && !m.resolved);
   const matchesCase = (r: MySupportCase, c: SupportContext) => c.kind === 'order' ? r.serviceOrderId === c.id : r.bookingId === c.id;
   function mine(value: unknown, c: SupportContext, exactId?: string): MySupportCase {
@@ -52,7 +53,9 @@ export function createSupportController(deps: SupportDependencies) {
       const rows = result.data.filter(r => matchesCase(r, c)).map(r => mine(r, c));
       const createdIds = new Set(deps.journal.list(o.userId).filter((m): m is SupportMarker => m.kind === 'support-create' && m.role === o.role && m.contextKind === c.kind && m.contextId === c.id && !!m.confirmedId).map(m => m.confirmedId));
       presentation = { owner: { ...o }, context: { ...c } };
-      publish({ list: { status: 'ready', data: rows, fetchedAt: Date.now(), requestSeq }, knownActorOpenCount: rows.filter(r => createdIds.has(r.id) && ['open', 'in_review'].includes(r.status)).length });
+      // Leaving the screen purges the presentation too; once the list reads fine again that notice is stale.
+      const stale = state.message === DENIED_MESSAGE;
+      publish({ ...(stale ? { message: null, ...(state.phase === 'denied' ? { phase: 'idle' as const } : {}) } : {}), list: { status: 'ready', data: rows, fetchedAt: Date.now(), requestSeq }, knownActorOpenCount: rows.filter(r => createdIds.has(r.id) && ['open', 'in_review'].includes(r.status)).length });
     } catch (e) {
       if (!sameOwner(o) || generation !== epoch) return;
       if (deniedRead(e)) { deps.onAccessDenied(); purge(); } else publish({ list: { status: 'error', requestSeq, error: 'unavailable' }, knownActorOpenCount: null });

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Linking } from 'react-native';
+import { customerOrderCancelTarget } from '../../../screens/customer/customer-order-cancel';
 import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { AWAITING_REPLACEMENT_MESSAGE, AWAITING_REPLACEMENT_TITLE, isAwaitingReplacement, isOldFinanceReview, isOrderWorkStopped, STOPPED_WORK_MESSAGE, STOPPED_WORK_TITLE } from '../../../api/order-work-stopped';
@@ -28,12 +29,18 @@ export default function StatusStepScreen({ title, stage, message }: { title: str
   const primary = replacing
     ? (bookingId ? { label: 'Xem tiến trình tìm thợ', testID: 'task-find-technician', onPress: () => navigation.navigate('CustomerBookingDetail', { bookingId, released: true }) } : undefined)
     : phone ? { label: 'Gọi kỹ thuật viên', testID: 'task-call', onPress: () => void Linking.openURL(`tel:${phone}`) } : undefined;
+  // Next to "call the technician" in the footer. The cancel screen asks for a reason, warns about points and confirms;
+  // a visit is cancelled as a whole from its own screen.
+  const cancel = order && !revoked && !stopped && !replacing && !order.visitGroupId && customerOrderCancelTarget(order)
+    ? { label: 'Hủy đơn', testID: 'task-cancel-order', destructive: true, accessibilityHint: 'Mở màn hủy đơn; hủy sau khi thợ đã nhận có thể bị trừ điểm uy tín', onPress: () => navigation.navigate('OrderException') }
+    : undefined;
   return (
     <TaskScreenShell
       title={stopped ? STOPPED_WORK_TITLE : replacing ? AWAITING_REPLACEMENT_TITLE : title}
       stage={replacing ? 2 : stage}
       onBack={() => navigation.goBack()}
       primary={primary}
+      secondary={cancel}
     >
       {revoked ? (
         <ReadOnlyNotice>{NOT_OPENABLE}</ReadOnlyNotice>

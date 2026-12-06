@@ -64,3 +64,10 @@ it('revoked context clears already-loaded support details even without an open c
   const f = setup(); f.cases.push(caseRow()); const c = createSupportController({ ...f.deps, isContextRevoked: () => f.context.phase === 'revoked' });
   await c.loadDetail(ids.case); expect(c.getState().detail.status).toBe('ready'); f.context.phase = 'revoked'; c.revalidateConfirmation(); expect(c.getState().detail.status).toBe('unloaded');
 });
+
+it('the "no longer allowed" notice from leaving the screen is gone once the list reads fine again', async () => {
+  const f = setup(); f.c.invalidatePresentation();
+  expect(f.c.getState().message).toContain('không còn quyền');
+  await f.c.loadList();
+  expect(f.c.getState().list.status).toBe('ready'); expect(f.c.getState().message).toBeNull(); expect(f.c.getState().phase).toBe('idle');
+});

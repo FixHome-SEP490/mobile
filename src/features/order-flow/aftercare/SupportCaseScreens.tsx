@@ -15,8 +15,9 @@ const caseTypeLabel: Record<string, string> = { matching_exhausted: 'Chưa tìm 
 const caseStatusLabel: Record<string, string> = { open: 'Đang mở', in_review: 'Đang được xem xét', resolved: 'Đã xử lý', rejected: 'Không được chấp nhận' };
 
 export function SupportCaseListScreen() {
-  const navigation = useNavigation<any>(); const { controller, state } = useOrderSupport();
-  useEffect(() => { if (state.list.status === 'unloaded') void controller.loadList(); }, [controller, state.list.status]);
+  const navigation = useNavigation<any>(); const { controller, state, allowedTypes } = useOrderSupport();
+  // loadList is dropped while verify() holds the controller or the order context is not ready yet; retry when either changes, else the list stays "unloaded" forever.
+  useEffect(() => { if (state.list.status === 'unloaded') void controller.loadList(); }, [controller, state.list.status, state.phase, allowedTypes.length]);
   const rows = state.list.status === 'ready' ? state.list.data : [];
   return <TaskScreenShell title="Hỗ trợ đơn sửa chữa" onBack={() => navigation.goBack()} primary={{ label: 'Tạo yêu cầu hỗ trợ', onPress: () => navigation.navigate('SupportCreate') }} secondary={{ label: 'Làm mới', disabled: state.phase === 'verifying', onPress: () => void controller.loadList() }}>
     {state.list.status === 'loading' || state.list.status === 'unloaded' ? <ReadOnlyNotice>Đang tải danh sách yêu cầu hỗ trợ…</ReadOnlyNotice> : null}

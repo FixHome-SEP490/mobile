@@ -92,6 +92,10 @@ export interface HistoricalOrderItem {
   workStopped?: boolean;
   operationalDisposition?: string | null;
   historical: true;
+  /** Who ended the order and, for a system sentence or this technician's own words, why. Never what a customer typed. */
+  cancelledBy?: 'customer' | 'system' | 'technician' | 'service_manager' | 'admin' | null;
+  cancelReason?: string | null;
+  serviceName?: string | null;
 }
 
 export type TechnicianOrderItem = ServiceOrderItem | HistoricalOrderItem;
@@ -483,6 +487,9 @@ function normalizeTechnicianOrder(order: TechnicianOrderItem): TechnicianOrderIt
       status: String(order.status).toUpperCase() as CanonicalOrderStatus,
       createdAt: order.createdAt, completedAt: order.completedAt ?? null,
       cancelledAt: order.cancelledAt ?? null, historical: true,
+      ...(order.cancelledBy ? { cancelledBy: order.cancelledBy } : {}),
+      ...(order.cancelReason ? { cancelReason: order.cancelReason } : {}),
+      ...(order.serviceName ? { serviceName: order.serviceName } : {}),
       ...(order.workStopped === true ? { workStopped: true } : {}),
       ...(typeof order.operationalDisposition === 'string' ? { operationalDisposition: order.operationalDisposition } : {}),
     };

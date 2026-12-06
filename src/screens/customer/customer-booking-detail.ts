@@ -92,6 +92,17 @@ export function bookingNextAction(booking: BookingItem): BookingNextAction {
   const status = String(booking.status).toUpperCase();
   const serviceOrderId = orderDetailTarget(booking.serviceOrderId);
 
+  const end = Date.parse(String(booking.preferredEndAt ?? ''));
+  if (status === 'CLOSED' && !serviceOrderId && !(end > Date.now())) {
+    return {
+      kind: 'none',
+      title: 'Lịch hẹn đã quá hạn',
+      detail: 'Khung giờ hẹn đã kết thúc nên không thể chọn lại kỹ thuật viên cho yêu cầu này. Hãy đặt lịch mới.',
+      primaryLabel: null,
+      serviceOrderId: null,
+    };
+  }
+
   if (status === 'CLOSED') {
     return {
       kind: 'choose_technician',

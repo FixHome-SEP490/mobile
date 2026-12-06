@@ -36,6 +36,19 @@ export function historicalSummaryDates(order: unknown): { created: string | null
   };
 }
 
+/** One line telling a technician why a historical order ended; null when nothing is known. */
+export function historicalCancelNote(order: unknown): string | null {
+  const o = (typeof order === 'object' && order !== null ? order : {}) as Record<string, unknown>;
+  switch (o.cancelledBy) {
+    case 'system': return 'Hệ thống tự hủy vì bạn chưa bấm "Bắt đầu di chuyển" sau khi được nhắc.';
+    case 'customer': return 'Khách hàng đã hủy đơn.';
+    case 'service_manager': return 'Quản lý dịch vụ đã hủy đơn.';
+    case 'admin': return 'Quản trị viên đã hủy đơn.';
+    case 'technician': return typeof o.cancelReason === 'string' && o.cancelReason ? `Bạn đã rút khỏi đơn. Lý do: ${o.cancelReason}` : 'Bạn đã rút khỏi đơn.';
+    default: return null;
+  }
+}
+
 interface TechDetailSession {
   getUserId: () => string | null;
   subscribe: (listener: () => void) => () => void;

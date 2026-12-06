@@ -32,3 +32,17 @@ it('opens the exact returned case ID', async () => {
   expect(mockNavigate).toHaveBeenCalledWith('SupportCaseDetail', { caseId: 'actual-case-id' });
   await act(async () => renderer.unmount());
 });
+
+it('asks for the list again once verify() lets go, so the list never stays "loading" forever', async () => {
+  const saved = { list: mockState.list, phase: mockState.phase };
+  mockState.list = { status: 'unloaded' }; mockState.phase = 'verifying';
+  const tree = () => <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><SupportCaseListScreen /></SafeAreaProvider>;
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(tree()); });
+  mockController.loadList.mockClear();
+  mockState.phase = 'idle';
+  await act(async () => { renderer.update(tree()); });
+  expect(mockController.loadList).toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+  mockState.list = saved.list; mockState.phase = saved.phase;
+});

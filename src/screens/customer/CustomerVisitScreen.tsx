@@ -119,7 +119,10 @@ export default function CustomerVisitScreen() {
         const device = nextCheckout!.devices.find((d) => d.serviceOrderId?.trim() === orderIds[index]);
         if (result.status !== 'fulfilled' || result.value?.id !== orderIds[index]) { incomplete = true; return; }
         statuses[orderIds[index]] = result.value.status;
-        views[orderIds[index]] = serviceOrderDisplayView(result.value);
+        // A technician who withdrew leaves the order ACCEPTED with no assignee; do not call that "accepted".
+        views[orderIds[index]] = result.value.status === 'ACCEPTED' && !result.value.technician
+          ? { label: 'Chờ kỹ thuật viên', tone: 'warning', icon: 'Clock' }
+          : serviceOrderDisplayView(result.value);
         if (!tech && result.value.technician?.fullName) tech = { fullName: result.value.technician.fullName, phoneNumber: result.value.technician.phoneNumber };
         if (device && needsQuoteDecision(result.value)) quotes[device.sequence] = orderIds[index];
       });

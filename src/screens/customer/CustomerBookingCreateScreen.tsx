@@ -2075,7 +2075,7 @@ export default function CustomerBookingCreateScreen() {
               })}
 
               <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text, marginTop: 4 }]}>
-                Lịch hẹn &amp; thanh toán
+                {totalSummary ? 'Lịch hẹn & chi phí' : 'Lịch hẹn'}
               </Text>
               <View style={[styles.section, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                 <ReceiptLine icon={MapPin} color={colors.primary}>

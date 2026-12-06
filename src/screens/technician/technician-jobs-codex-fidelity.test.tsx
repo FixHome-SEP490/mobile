@@ -178,7 +178,7 @@ const HISTORICAL_POISONED = {
   customerName: 'LEAK_CUSTOMER',
   customerPhone: 'LEAK_PHONE',
   addressSummary: 'LEAK_ADDRESS',
-  serviceName: 'LEAK_SERVICE',
+  customerNote: 'LEAK_NOTE',
   bookingId: 'LEAK_BOOKING',
   grandTotal: 999000,
 } as TechnicianOrderItem;
@@ -446,7 +446,7 @@ describe('TechnicianJobsScreen Codex fidelity (T-NATIVE-09A)', () => {
     const renderer = await renderScreen();
     const text = visibleText(renderer);
     expect(text).toContain('#SO-0999');
-    expect(text).toContain('Đơn lưu trữ — chỉ xem tóm tắt.');
+    expect(text).toContain('Bạn không còn phụ trách đơn này, chỉ xem được tóm tắt.');
     expect(text).not.toMatch(/LEAK_/);
     const labels = renderer.root
       .findAll((node) => node.type === TouchableOpacity)
