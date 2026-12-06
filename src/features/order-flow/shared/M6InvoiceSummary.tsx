@@ -18,7 +18,7 @@ const isLabor = (type?: string) => String(type ?? '').toLowerCase() === 'labor';
  * server grand total; never recomputes, sums, or fills missing values.
  * Labour and parts are shown as two groups; the total sits first and large, because it is what gets paid.
  */
-export function M6InvoiceSummary({ invoice }: { invoice: M6InvoiceLike }) {
+export function M6InvoiceSummary({ invoice, compact = false }: { invoice: M6InvoiceLike; compact?: boolean }) {
   const status = String(invoice.paymentStatus).toUpperCase();
   const items = invoice.items;
   const labor = items?.filter(item => isLabor(item.type)) ?? [];
@@ -35,10 +35,13 @@ export function M6InvoiceSummary({ invoice }: { invoice: M6InvoiceLike }) {
         </View>
         <DetailRow label="Mã hóa đơn" value={`#${String(invoice.id).slice(0, 8).toUpperCase()}`} />
         <DetailRow label="Trạng thái" value={status === 'PAID' ? 'Đã thanh toán' : status === 'REFUNDED' ? 'Đã hoàn tiền' : 'Chưa thanh toán'} />
+        {compact && items && items.length > 0 ? (
+          <DetailRow label="Gồm" value={[labor.length ? `${labor.length} dòng tiền công` : '', parts.length ? `${parts.length} linh kiện` : ''].filter(Boolean).join(', ')} />
+        ) : null}
       </Section>
-      {labor.length > 0 ? <Section title="Tiền công">{lines(labor)}</Section> : null}
-      {parts.length > 0 ? <Section title="Linh kiện">{lines(parts)}</Section> : null}
-      {items !== undefined && items.length === 0 ? (
+      {compact ? null : labor.length > 0 ? <Section title="Tiền công">{lines(labor)}</Section> : null}
+      {compact ? null : parts.length > 0 ? <Section title="Linh kiện">{lines(parts)}</Section> : null}
+      {!compact && items !== undefined && items.length === 0 ? (
         <Text style={{ color: colors.textSecondary, paddingVertical: spacing.sm }}>Hóa đơn không có dòng hàng chi tiết.</Text>
       ) : null}
     </>
