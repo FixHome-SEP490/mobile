@@ -21,6 +21,7 @@ import type { RootStackParamList } from '../../types';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
 import {
+  canDeclareMoreQty,
   createIdempotencyKey,
   isPartReturnsUnavailableError,
   partReturnsApi,
@@ -36,7 +37,7 @@ import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import BackButton from '../../components/BackButton';
 import { extractApiErrorMessage } from '../../utils/input-validation';
 import { vnDateString, vnDateTimeString } from '../../utils/vn-time';
-import { filterPartReturns, groupPartReturns, type PartReturnFilter } from './technician-part-returns';
+import { filterPartReturns, groupPartReturns, openReturnGroup, type PartReturnFilter } from './technician-part-returns';
 import PillText from '../../components/PillText';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -135,10 +136,9 @@ export default function TechnicianPartReturnsScreen() {
     return map;
   }, [submittedRequests]);
 
-  const maxDeclarable = useCallback((row: PartCustodyReturnRecord) => {
-    const pendingReqQty = pendingByCustodyItem.get(row.partRequestItemId) ?? 0;
-    return Math.max(0, row.outstandingQty - pendingReqQty);
-  }, [pendingByCustodyItem]);
+  // Web's formula (outstanding minus what the ledger already shows declared) minus requests still waiting for the SM, which are not in the ledger yet.
+  const maxDeclarable = useCallback((row: PartCustodyReturnRecord) =>
+    Math.max(0, canDeclareMoreQty(row) - (pendingByCustodyItem.get(row.partRequestItemId) ?? 0)), [pendingByCustodyItem]);
 
   const openDeclareModal = (row: PartCustodyReturnRecord) => {
     const avail = maxDeclarable(row);
@@ -171,6 +171,11 @@ export default function TechnicianPartReturnsScreen() {
       Alert.alert('Đã gửi khai báo', 'Quản lý dịch vụ sẽ kiểm tra thực tế và xác nhận yêu cầu hoàn trả của bạn.');
       void load();
     } catch (err) {
+      if ((err as { response?: { status?: number } } | null)?.response?.status === 409) {
+        void load();
+        Alert.alert('Số liệu đã thay đổi', 'Đã tải lại số liệu mới nhất, vui lòng kiểm tra lại số lượng.');
+        return;
+      }
       Alert.alert('Chưa gửi được', extractApiErrorMessage(err, 'Không thể gửi khai báo hoàn trả. Vui lòng thử lại.'));
     } finally {
       setSubmittingDeclare(false);
@@ -347,6 +352,7 @@ export default function TechnicianPartReturnsScreen() {
                         <Text style={styles.lineSubMeta}>
                           {`Xuất ${row.issuedQty} · Dùng ${row.usedQty} · Phải trả ${row.returnDueQty ?? (row.issuedQty - row.usedQty)}`}
                           {pendingQty > 0 ? ` · Chờ duyệt ${pendingQty}` : ''}
+                          {row.usageRecorded === false && openReturnGroup(row) === 'declare' ? ' · Chưa ghi dùng' : ''}
                         </Text>
                       </View>
                       <View style={styles.lineRight}>
