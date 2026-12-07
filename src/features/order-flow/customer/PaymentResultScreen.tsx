@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { NOT_OPENABLE } from '../shared/notice-copy';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -11,6 +11,7 @@ import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreen
 import { quoteMoneyText } from '../shared/DecisionSummary';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
+import { vnTimeString } from '../../../utils/vn-time';
 
 /**
  * C11 — honest payment outcome. Known failed, pending browser return, or
@@ -35,7 +36,16 @@ export default function PaymentResultScreen() {
   const updating = result === 'paid-awaiting-order';
   const failedKnown = state.phase === 'failed-known';
   const pending = state.phase === 'pending';
-  const unknown = state.phase === 'unknown' || (!!key && !!snapshot?.pendingIntent && !updating);
+  const unknown = !pending && (state.phase === 'unknown' || (!!key && !!snapshot?.pendingIntent && !updating));
+  // A VNPay link still open for this invoice: say until when it takes payment, and check once it stops, so the
+  // customer is sent back to choose a method instead of waiting on this screen.
+  const vnpayOpen = state.method === 'vnpay' && state.linkExpiresAt !== null && (pending || state.phase === 'unknown');
+  const expiresAt = state.linkExpiresAt;
+  useEffect(() => {
+    if (!vnpayOpen || expiresAt === null) return;
+    const timer = setTimeout(() => { void controller.verify(); }, Math.max(0, expiresAt - Date.now()) + 2000);
+    return () => clearTimeout(timer);
+  }, [vnpayOpen, expiresAt, controller]);
 
   const verify = () => {
     if (!current || busy) return;
@@ -84,12 +94,20 @@ export default function PaymentResultScreen() {
       {failedKnown ? (
         <ReadOnlyNotice>Thanh toán chưa được thực hiện theo xác minh của máy chủ. Hãy kiểm tra dữ liệu rồi xác nhận lại từ bước thanh toán.</ReadOnlyNotice>
       ) : null}
-      {pending ? (
+      {vnpayOpen && expiresAt !== null ? (
+        <View testID="payment-result-vnpay-open">
+          <ReadOnlyNotice>
+            {state.urlReady
+              ? `Lượt thanh toán VNPay này còn hiệu lực đến ${vnTimeString(expiresAt, { hour: '2-digit', minute: '2-digit' })}. Bấm "Mở lại cổng thanh toán" để trả tiếp; việc mở lại không tạo thanh toán mới. Nếu không trả, sau giờ này bạn có thể chọn lại cách thanh toán.`
+              : `Lượt thanh toán VNPay trước còn hiệu lực đến ${vnTimeString(expiresAt, { hour: '2-digit', minute: '2-digit' })}. Nếu bạn đã trả, bấm "Kiểm tra kết quả". Nếu chưa trả, sau giờ này bạn có thể chọn lại cách thanh toán.`}
+          </ReadOnlyNotice>
+        </View>
+      ) : pending ? (
         <ReadOnlyNotice>
           Liên kết thanh toán đã được mở trong trình duyệt. Hãy quay lại ứng dụng sau khi thanh toán xong rồi bấm kiểm tra kết quả; việc mở lại liên kết không tạo thanh toán mới.
         </ReadOnlyNotice>
       ) : null}
-      {unknown && !updating ? (
+      {unknown && !updating && !vnpayOpen ? (
         <ReadOnlyNotice>Chưa xác nhận được kết quả thanh toán. Vui lòng kiểm tra trạng thái trước khi thanh toán lại; hóa đơn chưa thanh toán không đồng nghĩa giao dịch đã thất bại.</ReadOnlyNotice>
       ) : null}
       {failedKnown ? (

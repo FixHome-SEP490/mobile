@@ -258,7 +258,15 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
       for (const marker of pending) await adapter.verify(key, marker.intentId, () => verdict(key, marker));
       if (same(key)) finish(key, deps.journal.list(key.userId).find(m => m.intentId === pending[0].intentId));
     } catch { if (same(key)) publish({ phase: 'unknown', message: FINANCIAL_UNKNOWN }); }
-    finally { busy = false; }
+    finally {
+      busy = false;
+      // A check cut short (screen not in front yet, or the order not loaded) never leaves the screen on "verifying":
+      // an unresolved marker shows the manual check, nothing else goes back to idle.
+      if (state.phase === 'verifying') {
+        const open = deps.journal.hasUnresolved(key);
+        publish({ phase: open ? 'unknown' : 'idle', message: open ? FINANCIAL_UNKNOWN : null });
+      }
+    }
   }
   return {
     getState: () => state,

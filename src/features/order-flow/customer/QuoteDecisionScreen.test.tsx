@@ -11,6 +11,8 @@ let mockKey: OrderSessionKey;
 let mockSnapshot: OrderSessionSnapshot;
 let mockJournalList: unknown[] = [];
 let mockFocused = true;
+// App in the foreground; the hook reports active = focused && foreground.
+let mockForeground = true;
 let mockState: any;
 const mockToggle = jest.fn();
 const mockConfirm = jest.fn();
@@ -44,6 +46,7 @@ jest.mock('./useCustomerQuotationDecision', () => ({
       getState: (...args: unknown[]) => mockGetState(...args),
     },
     state: mockState,
+    active: mockFocused && mockForeground,
   }),
 }));
 jest.mock('@react-navigation/native', () => ({
@@ -129,6 +132,7 @@ beforeEach(() => {
   mockSnapshot = fixture.snapshot;
   mockJournalList = [];
   mockFocused = true;
+  mockForeground = true;
   mockState = idleState();
   mockGetState.mockImplementation(() => mockState);
   mockConfirm.mockImplementation((action: string) => {
@@ -282,6 +286,26 @@ it('no automatic check while the screen is out of focus, one when it comes back'
   });
   expect(mockVerify).not.toHaveBeenCalled();
   mockFocused = true;
+  await act(async () => {
+    renderer.update(<QuoteDecisionScreen />);
+  });
+  expect(mockVerify).toHaveBeenCalledTimes(1);
+  await act(async () => renderer.unmount());
+});
+
+it('cold start: focused but the app not yet in the foreground makes no check; one once it is', async () => {
+  // Emulator 07/12: a check fired before the app was active stopped short and left "Đang xử lý…" on screen.
+  mockForeground = false;
+  mockJournalList = [{
+    userId: 'cust-1', role: 'customer', serviceOrderId: 'order-1', intentId: 'intent-1',
+    entityId: QUOTE_ID, operation: 'quote-decision', dispatchedAt: Date.now(), status: 'submitting',
+  }];
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => {
+    renderer = create(<QuoteDecisionScreen />);
+  });
+  expect(mockVerify).not.toHaveBeenCalled();
+  mockForeground = true;
   await act(async () => {
     renderer.update(<QuoteDecisionScreen />);
   });
