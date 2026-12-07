@@ -10,6 +10,7 @@ const WARRANTY_ID = '66666666-7777-4888-8999-000000000000';
 let mockKey: OrderSessionKey;
 let mockSnapshot: OrderSessionSnapshot;
 let mockJournalList: unknown[] = [];
+let mockFocused = true;
 let mockState: any;
 const mockToggle = jest.fn();
 const mockConfirm = jest.fn();
@@ -47,7 +48,7 @@ jest.mock('./useCustomerQuotationDecision', () => ({
 }));
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ navigate: (...args: unknown[]) => mockNavigate(...args), goBack: (...args: unknown[]) => mockGoBack(...args) }),
-  useIsFocused: () => true,
+  useIsFocused: () => mockFocused,
 }));
 jest.mock('react-native-safe-area-context', () => {
   const Native = jest.requireActual('react-native');
@@ -127,6 +128,7 @@ beforeEach(() => {
   mockKey = fixture.key;
   mockSnapshot = fixture.snapshot;
   mockJournalList = [];
+  mockFocused = true;
   mockState = idleState();
   mockGetState.mockImplementation(() => mockState);
   mockConfirm.mockImplementation((action: string) => {
@@ -241,8 +243,67 @@ it('restored pending offers GET verify even when the fresh phase is idle', async
   await act(async () => {
     renderer.root.findByProps({ testID: 'quote-recovery-verify' }).props.onPress();
   });
+  // One automatic GET check on open, then the manual one; never a POST.
+  expect(mockVerify).toHaveBeenCalledTimes(2);
+  expect(mockSubmit).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});
+
+it('an approval whose read-back was cut short is checked from the server once, without a tap', async () => {
+  // The device run of 07/12: the server already held APPROVED, yet the screen
+  // showed "Chưa rõ quyết định báo giá" until the customer pressed "Kiểm tra lại".
+  mockJournalList = [{
+    userId: 'cust-1', role: 'customer', serviceOrderId: 'order-1', intentId: 'intent-1',
+    entityId: QUOTE_ID, operation: 'quote-decision', dispatchedAt: Date.now(), status: 'unknown',
+  }];
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => {
+    renderer = create(<QuoteDecisionScreen />);
+  });
+  expect(mockVerify).toHaveBeenCalledTimes(1);
+  // Re-renders for the same pending decision do not repeat the check.
+  await act(async () => {
+    renderer.update(<QuoteDecisionScreen />);
+  });
   expect(mockVerify).toHaveBeenCalledTimes(1);
   expect(mockSubmit).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});
+
+it('no automatic check while the screen is out of focus, one when it comes back', async () => {
+  mockFocused = false;
+  mockJournalList = [{
+    userId: 'cust-1', role: 'customer', serviceOrderId: 'order-1', intentId: 'intent-1',
+    entityId: QUOTE_ID, operation: 'quote-decision', dispatchedAt: Date.now(), status: 'unknown',
+  }];
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => {
+    renderer = create(<QuoteDecisionScreen />);
+  });
+  expect(mockVerify).not.toHaveBeenCalled();
+  mockFocused = true;
+  await act(async () => {
+    renderer.update(<QuoteDecisionScreen />);
+  });
+  expect(mockVerify).toHaveBeenCalledTimes(1);
+  await act(async () => renderer.unmount());
+});
+
+it('no automatic check without a pending decision or after it is resolved', async () => {
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => {
+    renderer = create(<QuoteDecisionScreen />);
+  });
+  await act(async () => renderer.unmount());
+  mockJournalList = [{
+    userId: 'cust-1', role: 'customer', serviceOrderId: 'order-1', intentId: 'intent-1',
+    entityId: QUOTE_ID, operation: 'quote-decision', dispatchedAt: Date.now(), status: 'unknown',
+  }];
+  mockState = { ...idleState(), phase: 'resolved', resolvedQuotation: null };
+  await act(async () => {
+    renderer = create(<QuoteDecisionScreen />);
+  });
+  expect(mockVerify).not.toHaveBeenCalled();
   await act(async () => renderer.unmount());
 });
 

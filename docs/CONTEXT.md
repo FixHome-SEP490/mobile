@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-07 11:19 (UTC+7) · Người cập nhật (git): Lạc Vỹ · Nhánh: vy
+> Cập nhật lần cuối: 2026-12-07 14:33 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/quote-decision-autoverify
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -477,6 +477,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 
 ## 9. Nhật ký cập nhật context
 
+- 2026-12-07 14:33 (UTC+7) | ToanAltF4 | fix/quote-decision-autoverify | Màn duyệt báo giá của khách tự kiểm lại từ máy chủ (chỉ GET, không gửi lại) một lần khi màn đang mở mà quyết định trước còn chưa rõ kết quả; trước đây duyệt thành công trên máy thật vẫn hiện 'Chưa rõ quyết định báo giá' tới khi khách bấm Kiểm tra lại
 - 2026-12-07 11:19 (UTC+7) | Lạc Vỹ | vy | Làm lại giao diện Đánh giá dịch vụ của khách (OrderReviewCard, CustomerReviewScreen), 5 sao không viền có hiệu ứng nảy, 6 gợi ý nhanh đồng bộ định dạng thẻ với web, skeleton chớp khi tải và tách thẻ khi xem lại đánh giá.
 - 2026-12-06 22:07 (UTC+7) | Hgnv11 | dev | Khai trả linh kiện của thợ (trong đơn và màn Linh kiện cần trả) cùng gọi POST /part-returns/requests; số khai tối đa trừ cả yêu cầu đang chờ (pendingRequestQty của BE), giao diện giữ nguyên.
 - 2026-12-06 17:01 (UTC+7) | Hgnv11 | dev | Màn "Đang sửa chữa" của khách có thông báo và chi phí đã duyệt kèm bảo hành; trang Bàn giao chỉ hiện tổng, trạng thái và số dòng hóa đơn (M6InvoiceSummary compact).
@@ -516,7 +517,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-11-26 16:17 (UTC+7) | Hgnv11 | dev | PO 26/11: giấy tờ chỉ Xem/Xóa/Thêm mới ở mọi nơi: bỏ Sửa và Đổi ảnh (trang Giấy tờ, bước 3 đăng ký); Xóa ở dòng kỹ năng chỉ gỡ giấy tờ khỏi kỹ năng đó (DELETE .../verification/documents/:id), Xóa ở trang Giấy tờ gỡ khỏi mọi kỹ năng; dòng Kỹ năng và dịch vụ ở Hồ sơ ghi số kỹ năng bị từ chối; cần backend mới
 - 2026-11-26 15:59 (UTC+7) | Hgnv11 | dev | PO 26/11: dòng giấy tờ của từng kỹ năng có nút Xóa (kỹ năng chờ duyệt hoặc bị từ chối, không với kỹ năng đã duyệt); thêm giấy tờ cho kỹ năng bị từ chối chỉ chờ trên kỹ năng đó, bấm Gửi lại mới đưa sang chờ duyệt
 - 2026-11-26 15:46 (UTC+7) | ToanAltF4 | fix/part-returns-groups-302 | BUG 302: tab Cần khai trả và Chờ quản lý nhận của màn Linh kiện cần trả theo returnStatus của máy chủ (khai một phần vẫn là chờ quản lý, lệch số không vào tab nào)
-- 2026-11-26 14:59 (UTC+7) | Hgnv11 | dev | PO 26/11: luồng kỹ năng bị SM từ chối: nút Gửi lại để xét duyệt ở trang Kỹ năng (POST .../verification/resubmit) và ở trang Giấy tờ (gửi lại mọi kỹ năng bị từ chối); Đổi ảnh khi sửa giấy tờ chưa duyệt hoặc bị từ chối (PATCH skill-evidence kèm file mới); trang Giấy tờ gom theo trạng thái (Cần xử lý, Chờ duyệt, Đang xét duyệt, Đã dùng để duyệt); thông báo SKILL_VERIFICATION_APPROVED/REJECTED mở trang Kỹ năng; cần backend mới
 
 ### Lịch sử giữ lại khi tích hợp
 
