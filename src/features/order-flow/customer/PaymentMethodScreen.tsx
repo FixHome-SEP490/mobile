@@ -171,7 +171,10 @@ export default function PaymentMethodScreen() {
         onPress: () => { if (canRefresh && !busy) { void refresh('manual'); void cashIntent.refresh(); } },
       }}
       primary={
-        unknown || (state.phase === 'pending' && !state.urlReady)
+        // The same signed link is still on offer: reopening it starts no new payment, so it comes before the read-only check.
+        state.phase === 'pending' && state.urlReady
+          ? { label: 'Mở cổng thanh toán', testID: 'payment-open-browser', disabled: busy, onPress: openBrowser }
+          : unknown || (state.phase === 'pending' && !state.urlReady)
           ? { label: 'Kiểm tra kết quả', testID: 'payment-check-result', disabled: busy,
               accessibilityHint: 'Đối chiếu kết quả thanh toán chưa rõ từ máy chủ',
               onPress: () => { void controller.verify(); navigation.navigate('OrderTask'); } }
@@ -282,7 +285,7 @@ export default function PaymentMethodScreen() {
         sub: 'Ảnh, ghi chú và phạm vi bàn giao trước khi thanh toán',
         onPress: () => { if (current) navigation.navigate('HandoverReview'); },
       }]} onOpen={() => {}} />
-      {state.message && state.phase !== 'unknown' ? <ReadOnlyNotice>{state.message}</ReadOnlyNotice> : null}
+      {state.message && state.phase !== 'unknown' && !vnpayOpen ? <ReadOnlyNotice>{state.message}</ReadOnlyNotice> : null}
     </TaskScreenShell>
   );
 }
