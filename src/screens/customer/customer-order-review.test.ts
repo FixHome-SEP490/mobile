@@ -271,4 +271,36 @@ describe('customer order review controller', () => {
     expect(getReview(h)).not.toHaveBeenCalled();
     expect(submitReview(h)).not.toHaveBeenCalled();
   });
+
+  it('toggles suggestion tags, clears stale tags on rating change, and formats [tags] like Web', async () => {
+    const h = setup();
+    getReview(h)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(
+        review({
+          rating: 5,
+          comment: '[Xuất sắc, Đúng giờ & chuẩn hẹn] Rất chu đáo',
+        }),
+      );
+
+    h.controller.toggleTag('Xuất sắc');
+    h.controller.toggleTag('Đúng giờ & chuẩn hẹn');
+    expect(h.state().selectedTags).toEqual(['Xuất sắc', 'Đúng giờ & chuẩn hẹn']);
+
+    // Switching rating clears prior level tags
+    h.controller.setRating(4);
+    expect(h.state().selectedTags).toEqual([]);
+
+    h.controller.setRating(5);
+    h.controller.toggleTag('Xuất sắc');
+    h.controller.toggleTag('Đúng giờ & chuẩn hẹn');
+    h.controller.setComment('  Rất chu đáo  ');
+
+    await h.controller.submit();
+
+    expect(submitReview(h)).toHaveBeenCalledWith(ORDER_ID, {
+      rating: 5,
+      comment: '[Xuất sắc, Đúng giờ & chuẩn hẹn] Rất chu đáo',
+    });
+  });
 });
