@@ -40,7 +40,7 @@ it('face challenge: returns the server challenge, and falls back to no challenge
   api.get.mockResolvedValueOnce({ data: { data: { challenge: null } } });
   expect(await ordersApi.getCheckInFaceChallenge('o')).toEqual({ challenge: null });
   api.get.mockRejectedValueOnce(new Error('offline'));
-  expect(await ordersApi.getCheckInFaceChallenge('o')).toEqual({ challenge: null });
+  expect(await ordersApi.getCheckInFaceChallenge('o')).toEqual({ challenge: null, unavailable: true });
 });
 it('tracking uses PATCH and exact UpdateLocationDto', async () => {
   api.patch.mockResolvedValue({ data: { data: { updatedAt: 'fixture' } } });

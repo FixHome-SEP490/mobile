@@ -273,12 +273,27 @@ it('each of the two photos has its own retake button that retakes only that phot
   await act(async () => renderer.unmount());
 });
 
-it('dev builds show a skip button before a photo is taken, and it goes away once a photo exists', async () => {
+it.each([
+  ['the face check is on (the server issues a challenge)', { challenge: 'look_up', token: 'tok' }],
+  ['the server could not be asked', { challenge: null, unavailable: true }],
+])('the dev skip button stays hidden when %s', async (_name, answer) => {
+  const spy = jest.spyOn(ordersApi, 'getCheckInFaceChallenge').mockResolvedValue(answer as never);
+  mockSnapshot = faceSnapshot([]);
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<FaceCheckInScreen />); });
+  expect(renderer.root.findAllByProps({ testID: 'face-dev-skip' })).toHaveLength(0);
+  spy.mockRestore();
+  await act(async () => renderer.unmount());
+});
+
+it('dev builds show a skip button only once the server says the face check is off, and it goes away once a photo exists', async () => {
+  const spy = jest.spyOn(ordersApi, 'getCheckInFaceChallenge').mockResolvedValue({ challenge: null });
   mockSnapshot = faceSnapshot([]);
   let renderer!: ReturnType<typeof create>;
   await act(async () => { renderer = create(<FaceCheckInScreen />); });
   expect(renderer.root.findAllByProps({ testID: 'face-dev-skip' }).length).toBeGreaterThan(0);
   await act(async () => { await renderer.root.findByProps({ testID: 'face-capture' }).props.onPress(); });
   expect(renderer.root.findAllByProps({ testID: 'face-dev-skip' })).toHaveLength(0);
+  spy.mockRestore();
   await act(async () => renderer.unmount());
 });

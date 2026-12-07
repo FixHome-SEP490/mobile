@@ -33,12 +33,13 @@ export default function FaceCheckInScreen() {
   const [capturing, setCapturing] = useState(false);
   // Có thử thách: một lần mở camera trước cho cả hai ảnh (hướng dẫn hiện ngay trên khung hình).
   const [liveCamera, setLiveCamera] = useState<FaceCameraMode | null>(null);
-  // Dev only: server issues a challenge only when FACE_MATCH_ENABLED=true; then the skip button is hidden.
-  const [faceOn, setFaceOn] = useState(false);
+  // Dev only: the server issues a challenge only when FACE_MATCH_ENABLED=true. The skip button shows only once the server has
+  // said the check is off; while the answer is pending or failed it stays hidden, so it can never appear with the check on.
+  const [faceOff, setFaceOff] = useState(false);
   const orderId = key?.serviceOrderId;
   useEffect(() => {
     if (!__DEV__ || !orderId) return;
-    ordersApi.getCheckInFaceChallenge(orderId).then(r => setFaceOn(!!r.challenge), () => {});
+    ordersApi.getCheckInFaceChallenge(orderId).then(r => setFaceOff(!r.challenge && !r.unavailable), () => {});
   }, [orderId]);
 
   const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
@@ -248,7 +249,7 @@ export default function FaceCheckInScreen() {
           </View>
         </View>
       ) : null}
-      {__DEV__ && !faceOn && canCapture && !asset ? (
+      {__DEV__ && faceOff && canCapture && !asset ? (
         <TouchableOpacity
           testID="face-dev-skip"
           accessibilityRole="button"

@@ -239,6 +239,8 @@ export interface EvidenceUploadImage {
 export interface CheckInFaceChallenge {
   challenge: 'turn_left' | 'turn_right' | 'look_up' | 'look_down' | null;
   token?: string;
+  /** The read failed, so nothing is known about whether the face check is on. */
+  unavailable?: boolean;
 }
 
 export interface CreateQuotationLaborItem {
@@ -713,7 +715,7 @@ export const ordersApi = {
       const body = unwrap((await apiClient.get(`/service-orders/${id}/checkin-face/challenge`)).data) as Partial<CheckInFaceChallenge> | null;
       return body?.challenge && body.token ? { challenge: body.challenge, token: body.token } : { challenge: null };
     } catch {
-      return { challenge: null };
+      return { challenge: null, unavailable: true };
     }
   },
 
