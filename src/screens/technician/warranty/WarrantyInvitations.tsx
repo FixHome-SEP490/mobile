@@ -10,11 +10,19 @@ import { vnDateString } from '../../../utils/vn-time';
 import CustomerSkeleton from '../../../components/customer/CustomerSkeleton';
 import PillText from '../../../components/PillText';
 
-/** A warranty claim waiting for the technician: what, for whom, where, and a single action to open & confirm. */
+/** A warranty claim waiting for the technician: what, for whom, where, and tappable card + CTA to open & confirm. */
 export function WarrantyInvitationCard({ claim, onOpen }: { claim: TechnicianWarrantyClaim; onOpen: () => void }) {
   const { colors } = useAppTheme();
   const styles = useMemo(() => getStyles(colors), [colors]);
-  return <View style={styles.card} testID={`warranty-invitation-${claim.id}`}>
+  return <TouchableOpacity
+    accessibilityRole="button"
+    accessibilityLabel={`Xem chi tiết bảo hành #${claim.order.code}`}
+    activeOpacity={0.85}
+    delayPressIn={0}
+    onPress={onOpen}
+    style={styles.card}
+    testID={`warranty-invitation-${claim.id}`}
+  >
     <View style={styles.top}>
       <Text style={styles.code}>#{claim.order.code}</Text>
       <View style={styles.pill}><PillText style={styles.pillText}>Chờ bạn nhận</PillText></View>
@@ -25,12 +33,12 @@ export function WarrantyInvitationCard({ claim, onOpen }: { claim: TechnicianWar
     <View style={styles.line}><MapPin size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.lineIcon} /><Text style={styles.muted}>{claim.order.addressSummary}</Text></View>
     <Text style={styles.said} numberOfLines={2}>{claim.description}</Text>
     <View style={styles.actions}>
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Nhận yêu cầu bảo hành #${claim.order.code}`} onPress={onOpen} style={[styles.button, styles.primary]}>
-        <Text style={styles.primaryText}>Nhận yêu cầu</Text>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Nhận yêu cầu bảo hành #${claim.order.code}`} activeOpacity={0.85} delayPressIn={0} onPress={onOpen} style={[styles.button, styles.primary]}>
+        <Text style={styles.primaryText}>Xem chi tiết · Nhận yêu cầu</Text>
         <ArrowUpRight size={iconSize.md} color={colors.surface} strokeWidth={2} />
       </TouchableOpacity>
     </View>
-  </View>;
+  </TouchableOpacity>;
 }
 
 /** The "Lời mời bảo hành" part of the Invitations tab. */

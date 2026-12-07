@@ -37,7 +37,6 @@ import WarrantyNextStepBanner from '../../components/customer/WarrantyNextStepBa
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
 import { useLiveRefresh, type LiveBatch } from '../../hooks/useLiveRefresh';
 import { useReduceMotion } from '../../hooks/useReduceMotion';
-import { formatVnd } from '../../utils/format';
 import { extractApiErrorMessage } from '../../utils/input-validation';
 import { vnDateTimeString } from '../../utils/vn-time';
 import PublicOrderTrackingMap from '../guest/PublicOrderTrackingMap';
@@ -45,9 +44,10 @@ import { chosenSessionLabel, warrantyTimelineSteps } from './warranty-timeline';
 import {
   claimNeedsCustomerResponse,
   customerNextStep,
-  inspectionResultLabel,
+  customerInspectionLabel,
+  warrantyCoverageKindLabel,
+  warrantyCoverageStanding,
   notCoveredReasonLabel,
-  outcomeLabel,
   warrantyClaimDisplayMeta,
   warrantyCoverageShortName,
   warrantyCustomerPromptCopy,
@@ -192,12 +192,6 @@ export default function CustomerWarrantyClaimDetailScreen() {
     ]);
   };
 
-  const coverageTitle = useMemo(() => {
-    if (!claim) return '';
-    const cov = coverages.find((c) => c.id === claim.warrantyCoverageId);
-    return cov ? warrantyCoverageShortName(cov) : '';
-  }, [claim, coverages]);
-
   const cardStyle = { backgroundColor: colors.surface, borderColor: colors.border };
   const steps = claim ? warrantyTimelineSteps(claim) : [];
   const session = claim ? chosenSessionLabel(claim) : '';
@@ -212,6 +206,20 @@ export default function CustomerWarrantyClaimDetailScreen() {
     || proof.beforePhotos.length > 0
     || proof.afterPhotos.length > 0
   );
+  // Every warranty line of the order with its standing, and the ones the technician found faulty (named only once a manager decided).
+  const lineRows = claim
+    ? coverages
+        .filter((c) => String(c.status).toLowerCase() !== 'voided' || claim.coveredCoverageIds?.includes(c.id))
+        .map((c) => ({
+          id: c.id,
+          kind: warrantyCoverageKindLabel(c.itemType),
+          name: warrantyCoverageShortName(c),
+          days: c.warrantyDaysSnapshot,
+          standing: warrantyCoverageStanding(c),
+          faulty: !!claim.coveredCoverageIds?.includes(c.id),
+        }))
+    : [];
+  const faultyRows = lineRows.filter((row) => row.faulty);
   const trimmedNoteLen = note.trim().length;
   const currentStep = steps.find((step) => step.current) ?? steps[steps.length - 1];
   const proofPhotoCount = proof ? proof.beforePhotos.length + proof.afterPhotos.length : 0;
@@ -283,7 +291,7 @@ export default function CustomerWarrantyClaimDetailScreen() {
 
               <View style={{ gap: 4 }}>
                 <Text style={[styles.heroTitle, { color: colors.text }]}>
-                  {coverageTitle || 'Yêu cầu bảo hành'}
+                  {claim.order?.serviceName || 'Yêu cầu bảo hành'}
                 </Text>
                 {claim.technician?.fullName ? (
                   <View style={styles.metaLine}>
@@ -327,40 +335,19 @@ export default function CustomerWarrantyClaimDetailScreen() {
             {/* Next Step Guidance (compact single semantic callout) */}
             {nextStep ? <WarrantyNextStepBanner step={nextStep} compact /> : null}
 
-            {/* Inspection Result (neutral card + compact semantic pill, avoiding stacked green walls) */}
+            {/* Kết luận kiểm tra: only once a manager decided. The verdict, the faulty lines, the diagnosis. */}
             {claim.inspection ? (
-              <View
-                testID="claim-inspection"
-                style={[styles.card, cardStyle]}
-              >
+              <View testID="claim-inspection" style={[styles.card, cardStyle]}>
                 <View style={styles.cardHeaderRow}>
-                  <Text style={[styles.cardHeading, { color: colors.text }]}>Kết quả kiểm tra</Text>
-                  <View
-                    style={[
-                      styles.pill,
-                      {
-                        backgroundColor: claim.inspection.result === 'not_covered'
-                          ? colors.tone.neutral.bg
-                          : colors.tone.success.bg,
-                      },
-                    ]}
-                  >
-                    <PillText
-                      style={[
-                        styles.pillText,
-                        {
-                          color: claim.inspection.result === 'not_covered'
-                            ? colors.tone.neutral.text
-                            : colors.tone.success.text,
-                        },
-                      ]}
-                    >
+                  <Text style={[styles.cardHeading, { color: colors.text }]}>Kết luận kiểm tra</Text>
+                  <View style={[styles.pill, { backgroundColor: claim.inspection.result === 'not_covered' ? colors.tone.neutral.bg : colors.tone.success.bg }]}>
+                    <PillText style={[styles.pillText, { color: claim.inspection.result === 'not_covered' ? colors.tone.neutral.text : colors.tone.success.text }]}>
                       {claim.inspection.result === 'not_covered' ? 'Không bảo hành' : 'Được bảo hành'}
                     </PillText>
                   </View>
                 </View>
                 <Text style={[styles.strong, { color: colors.text }]}>
-                  {inspectionResultLabel[claim.inspection.result] ?? 'Chưa xác định'}
+                  {customerInspectionLabel[claim.inspection.result] ?? 'Chưa xác định'}
                 </Text>
                 {claim.inspection.result === 'not_covered' && claim.inspection.reasonCode ? (
                   <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 19 }}>
@@ -368,27 +355,21 @@ export default function CustomerWarrantyClaimDetailScreen() {
                     {notCoveredReasonLabel[claim.inspection.reasonCode] ?? 'Lý do khác'}
                   </Text>
                 ) : null}
-                {claim.outcomeCode ? (
-                  <View style={[styles.outcomeBox, { backgroundColor: colors.background }]}>
-                    <Text style={{ color: colors.textSecondary, fontSize: 12 }}>Kết cục</Text>
-                    <Text style={{ color: colors.text, fontSize: 14, fontWeight: '700' }}>
-                      {outcomeLabel[claim.outcomeCode] ?? claim.outcomeCode}
-                      {claim.outcomeCode === 'unfixed' && claim.refundAmount
-                        ? ` · Đã hoàn ${formatVnd(claim.refundAmount)}`
-                        : ''}
-                    </Text>
+                {faultyRows.length ? (
+                  <View testID="claim-faulty-lines" style={{ gap: 6 }}>
+                    <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '700' }}>Hạng mục bị lỗi</Text>
+                    {faultyRows.map((row) => (
+                      <View key={row.id} style={[{ flexDirection: 'row' as const, flexWrap: 'wrap' as const, justifyContent: 'space-between' as const, gap: 4, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10 }, { backgroundColor: colors.background }]}>
+                        <Text style={{ color: colors.text, fontWeight: '600', flexShrink: 1 }}>{row.kind ? `${row.kind} · ` : ''}{row.name}</Text>
+                        <Text style={{ color: row.standing.active ? colors.success : colors.textSecondary, fontSize: 12 }}>{row.standing.label}</Text>
+                      </View>
+                    ))}
                   </View>
                 ) : null}
                 {claim.inspection.findings ? (
                   <Text style={[styles.bodyText, { color: colors.textSecondary }]}>
                     <Text style={{ fontWeight: '700', color: colors.text }}>Chẩn đoán: </Text>
                     {claim.inspection.findings}
-                  </Text>
-                ) : null}
-                {claim.inspection.reServiceNotes ? (
-                  <Text style={[styles.bodyText, { color: colors.textSecondary }]}>
-                    <Text style={{ fontWeight: '700', color: colors.text }}>Xử lý: </Text>
-                    {claim.inspection.reServiceNotes}
                   </Text>
                 ) : null}
                 {claim.inspection.evidenceRefs?.length ? (
@@ -398,13 +379,40 @@ export default function CustomerWarrantyClaimDetailScreen() {
                     ))}
                   </View>
                 ) : null}
-                {claim.inspection.reServiceEvidenceRefs?.length ? (
+              </View>
+            ) : null}
+
+            {/* Sau khi xử lý: what the technician did and the photos of the result */}
+            {claim.inspection?.reServiceNotes || claim.inspection?.reServiceEvidenceRefs?.length ? (
+              <View testID="claim-after-service" style={[styles.card, cardStyle]}>
+                <Text style={[styles.cardHeading, { color: colors.text }]}>Sau khi xử lý</Text>
+                {claim.inspection?.reServiceNotes ? (
+                  <Text style={[styles.bodyText, { color: colors.textSecondary }]}>{claim.inspection.reServiceNotes}</Text>
+                ) : null}
+                {claim.inspection?.reServiceEvidenceRefs?.length ? (
                   <View style={styles.photos}>
                     {claim.inspection.reServiceEvidenceRefs.map((url, idx) => (
                       <Image key={url} source={{ uri: url }} accessibilityIgnoresInvertColors accessibilityLabel={`Ảnh sau xử lý ${idx + 1}`} style={[styles.photo, { borderColor: colors.border }]} />
                     ))}
                   </View>
                 ) : null}
+              </View>
+            ) : null}
+
+            {/* Bảo hành của đơn này: every line, still covered or not */}
+            {lineRows.length ? (
+              <View testID="claim-order-lines" style={[styles.card, cardStyle]}>
+                <Text style={[styles.cardHeading, { color: colors.text }]}>Bảo hành của đơn này</Text>
+                {lineRows.map((row) => (
+                  <View key={row.id} style={[{ flexDirection: 'row' as const, flexWrap: 'wrap' as const, justifyContent: 'space-between' as const, gap: 4, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10 }, { backgroundColor: row.faulty ? colors.primarySoft : colors.background }]}>
+                    <Text style={{ color: colors.text, fontWeight: '600', flexShrink: 1 }}>
+                      {row.kind ? `${row.kind} · ` : ''}{row.name}{row.faulty ? '  · Bị lỗi' : ''}
+                    </Text>
+                    <Text style={{ color: row.standing.active ? colors.success : colors.textSecondary, fontSize: 12 }}>
+                      {row.days ? `${row.days} ngày · ` : ''}{row.standing.label}
+                    </Text>
+                  </View>
+                ))}
               </View>
             ) : null}
 

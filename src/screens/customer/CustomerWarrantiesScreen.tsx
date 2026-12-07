@@ -35,7 +35,7 @@ import { useReduceMotion } from '../../hooks/useReduceMotion';
 import type { RootStackParamList } from '../../types';
 import { extractApiErrorMessage } from '../../utils/input-validation';
 import {
-  busyWarrantyCoverageIds,
+  orderHasOpenWarrantyClaim,
   claimNeedsCustomerResponse,
   customerNextStep,
   formatWarrantyDate,
@@ -46,6 +46,7 @@ import {
   sortWarrantyClaimsByPriority,
   warrantyClaimDisplayMeta,
   warrantyCoverageKindLabel,
+  claimLineName,
   warrantyCoverageShortName,
   warrantyCoverageUiStatus,
   warrantyToneColors,
@@ -254,7 +255,7 @@ export default function CustomerWarrantiesScreen() {
   };
 
   const renderGroup = (group: CustomerWarrantyGroup) => {
-    const busyIds = busyWarrantyCoverageIds(group.claims);
+    const orderBusy = orderHasOpenWarrantyClaim(group.claims);
     const canCreate = group.coverages.some((coverage) => isWarrantyCoverageClaimable(coverage, group.claims));
     const hasActive = groupHasActiveCoverage(group);
     const hasOpen = groupHasOpenClaim(group);
@@ -365,7 +366,7 @@ export default function CustomerWarrantiesScreen() {
               </Text>
             </Pressable>
           ) : null}
-          {group.coverages.some((coverage) => busyIds.includes(coverage.id)) ? (
+          {orderBusy ? (
             <Text style={styles.helperText}>Đang có yêu cầu bảo hành chưa xử lý xong</Text>
           ) : null}
         </View>
@@ -668,12 +669,11 @@ export default function CustomerWarrantiesScreen() {
             <ScrollView contentContainerStyle={styles.modalBody}>
               {historyGroup
                 ? sortWarrantyClaimsByPriority(historyGroup.claims).map((claim) => {
-                    const cov = historyGroup.coverages.find((c) => c.id === claim.warrantyCoverageId);
                     return (
                       <WarrantyClaimLinkCard
                         key={claim.id}
                         claim={claim}
-                        coverageLabel={cov ? warrantyCoverageShortName(cov) : undefined}
+                        coverageLabel={claimLineName(claim, historyGroup.coverages)}
                         onPress={() => {
                           setHistoryOrderId(null);
                           navigation.navigate('CustomerWarrantyClaimDetail', { claimId: claim.id });

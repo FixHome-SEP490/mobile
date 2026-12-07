@@ -151,6 +151,34 @@ it('names the faulty part lines for a part fault and keeps the proposal disabled
   await act(async () => renderer.unmount());
 });
 
+it('lets the technician tick the faulty warranty lines, starts a workmanship fault from the labor lines and keeps the proposal disabled until a part is picked', async () => {
+  mockState.task = 'TW04'; mockController.availableCommands.mockReturnValue(['propose']);
+  const LABOR = '22222222-2222-4222-8222-222222222222', PART = '33333333-3333-4333-8333-333333333333', OLD = '44444444-4444-4444-8444-444444444444';
+  mockState.claim.data.order.warrantyLines = [
+    { id: LABOR, kind: 'labor', name: 'Việc 1', invoiceItemId: null, quantity: 1, warrantyDays: 30, expiresAt: '2099-01-01T00:00:00.000Z', status: 'active', eligible: true },
+    { id: PART, kind: 'part', name: 'Bạc đạn quạt trần', invoiceItemId: '11111111-1111-4111-8111-111111111111', quantity: 2, warrantyDays: 90, expiresAt: '2099-01-01T00:00:00.000Z', status: 'active', eligible: true },
+    { id: OLD, kind: 'part', name: 'Hết hạn lúc gửi', invoiceItemId: null, quantity: 1, warrantyDays: 7, expiresAt: '2020-01-01T00:00:00.000Z', status: 'expired', eligible: false },
+  ];
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><TechnicianWarrantyTaskScreen /></SafeAreaProvider>); });
+  const radio = (needle: string) => renderer.root.findAll(node => node.props.accessibilityRole === 'radio' && node.findAllByType(Text).some(text => String(text.props.children).includes(needle)))[0];
+  // Pressable renders nested nodes with the same props: read only the host views, one per tick box.
+  const checked = () => renderer.root.findByProps({ testID: 'covered-lines' }).findAll(node => typeof node.type === 'string' && node.props.accessibilityRole === 'checkbox').map(node => node.props.accessibilityState.checked);
+
+  act(() => radio('lỗi do công sửa chữa').props.onPress());
+  const text = () => renderer.root.findAllByType(Text).map(t => [t.props.children].flat().join(''));
+  expect(text().some(t => t.includes('Hạng mục bảo hành nào bị lỗi?'))).toBe(true);
+  expect(text().some(t => t.includes('Bạc đạn quạt trần'))).toBe(true);
+  expect(text().some(t => t.includes('Hết hạn lúc gửi'))).toBe(false); // out of warranty when the claim was filed
+  expect(checked()).toEqual([true, false]);
+
+  act(() => radio('lỗi do linh kiện').props.onPress());
+  expect(checked()).toEqual([false, false]);
+  expect(renderer.root.findByProps({ testID: 'technician-warranty-primary-action' }).props.accessibilityState?.disabled ?? true).toBe(true);
+  mockState.claim.data.order.warrantyLines = undefined;
+  await act(async () => renderer.unmount());
+});
+
 it('confirming acceptance says it accepts and does not show a decline reason as chosen (M-30)', async () => {
   mockState.task = 'TW02'; mockState.phase = 'confirming'; mockState.confirmation = { operation: 'accept' }; mockController.availableCommands.mockReturnValue(['accept', 'decline']);
   let renderer!: ReturnType<typeof create>;

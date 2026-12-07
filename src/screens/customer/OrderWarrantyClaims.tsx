@@ -9,6 +9,7 @@ import {
   formatWarrantyDate,
   sortWarrantyClaimsByPriority,
   warrantyCoverageKindLabel,
+  claimLineName,
   warrantyCoverageShortName,
   warrantyCoverageTerm,
   warrantyCoverageUiStatus,
@@ -93,12 +94,11 @@ export function OrderWarrantyClaims({ serviceOrderId, refreshKey }: { serviceOrd
             Lịch sử yêu cầu bảo hành ({sortedClaims.length})
           </Text>
           {sortedClaims.map((claim) => {
-            const cov = coverages.find((c) => c.id === claim.warrantyCoverageId);
             return (
               <WarrantyClaimLinkCard
                 key={claim.id}
                 claim={claim}
-                coverageLabel={cov ? warrantyCoverageShortName(cov) : undefined}
+                coverageLabel={claimLineName(claim, coverages)}
                 onPress={() => navigation.navigate('CustomerWarrantyClaimDetail', { claimId: claim.id })}
               />
             );

@@ -6,6 +6,7 @@ import type {
 } from '../../api/orders.api';
 import type { ThemeColors, Tone } from '../../constants/theme';
 import { vnDateTimeString } from '../../utils/vn-time';
+import { formatVnd } from '../../utils/format';
 
 const FALLBACK_TONES: Record<WarrantyClaimTone, Tone> = {
   success: { bg: '#E7F6F0', fg: '#0E8A5F', text: '#08734F' },
@@ -37,12 +38,26 @@ export function isOpenWarrantyClaim(status: string): boolean {
   return !CLOSED_CLAIM_STATUSES.has(String(status).toLowerCase());
 }
 
-export function busyWarrantyCoverageIds(claims: WarrantyClaimView[]): string[] {
-  return [...new Set(
-    (claims ?? [])
-      .filter((claim) => isOpenWarrantyClaim(claim.status))
-      .map((claim) => claim.warrantyCoverageId),
-  )];
+/** One claim at a time per order: the technician names the faulty lines at the inspection, the customer names none. */
+export function orderHasOpenWarrantyClaim(claims: WarrantyClaimView[]): boolean {
+  return (claims ?? []).some((claim) => isOpenWarrantyClaim(claim.status));
+}
+
+/** The lines a claim covers, by name ("Công sửa · Thay tụ, Linh kiện · Block"); undefined while the technician has not named any. */
+export function claimLineName(
+  claim: Pick<WarrantyClaimView, 'warrantyCoverageId' | 'coveredCoverageIds'>,
+  coverages: Pick<WarrantyCoverageItem, 'id' | 'itemDescription' | 'note' | 'itemType'>[],
+): string | undefined {
+  const names = claimLineIds(claim)
+    .map((id) => coverages.find((c) => c.id === id))
+    .filter((c): c is NonNullable<typeof c> => !!c)
+    .map(warrantyCoverageShortName);
+  return names.length ? names.join(', ') : undefined;
+}
+
+/** The ids of the lines a claim covers. */
+export function claimLineIds(claim: Pick<WarrantyClaimView, 'warrantyCoverageId' | 'coveredCoverageIds'>): string[] {
+  return claim.coveredCoverageIds?.length ? claim.coveredCoverageIds : claim.warrantyCoverageId ? [claim.warrantyCoverageId] : [];
 }
 
 export function warrantyCoverageUiStatus(
@@ -64,7 +79,7 @@ export function isWarrantyCoverageClaimable(
 ): boolean {
   const status = warrantyCoverageUiStatus(coverage);
   if (status === 'VOIDED' || status === 'UNKNOWN') return false;
-  return !busyWarrantyCoverageIds(claims).includes(coverage.id);
+  return !orderHasOpenWarrantyClaim(claims);
 }
 
 /** "Công sửa · Thay tụ", "Linh kiện · Block máy lạnh"; falls back to the note, then "Bảo hành dịch vụ". */
@@ -187,6 +202,8 @@ export function orderWarrantyRoute(orderId: string) {
 }
 
 export const inspectionResultLabel: Record<string, string> = { covered_workmanship: 'Được bảo hành: lỗi do công sửa chữa', covered_part: 'Được bảo hành: lỗi do linh kiện đã thay', not_covered: 'Không được bảo hành' };
+/** The inspection result in the customer's words (the labels above are the technician's and the manager's). */
+export const customerInspectionLabel: Record<string, string> = { covered_workmanship: 'Được bảo hành miễn phí: lỗi do công sửa chữa', covered_part: 'Được bảo hành miễn phí: lỗi do linh kiện', not_covered: 'Không thuộc phạm vi bảo hành' };
 export const notCoveredReasonLabel: Record<string, string> = { customer_misuse: 'Khách sử dụng sai cách', normal_wear: 'Hao mòn thông thường', other_component: 'Lỗi ở bộ phận khác, không phải linh kiện đã thay', not_workmanship_related: 'Không liên quan phần việc đã làm', expired: 'Đã hết hạn bảo hành', cannot_reproduce: 'Không tái hiện được lỗi', customer_unavailable: 'Khách vắng mặt hoặc không cho kiểm tra', third_party_repair: 'Người khác đã sửa hoặc vệ sinh sau đó', force_majeure: 'Thiên tai, cháy nổ, sét đánh', transport_damage: 'Hỏng khi vận chuyển', other: 'Lý do khác' };
 export const outcomeLabel: Record<string, string> = { fixed: 'Đã khắc phục', unfixed: 'Không khắc phục được, đã hoàn tiền', rejected: 'Không được bảo hành' };
 
@@ -199,6 +216,16 @@ export function claimNeedsCustomerResponse(claim: Pick<WarrantyClaimView, 'statu
 export function sortWarrantyClaimsByPriority<T extends Pick<WarrantyClaimView, 'status' | 'customerResponse' | 'submittedAt'>>(claims: T[]): T[] {
   const rank = (c: T) => (claimNeedsCustomerResponse(c) ? 0 : isOpenWarrantyClaim(c.status) ? 1 : 2);
   return [...claims].sort((a, b) => rank(a) - rank(b) || (Date.parse(b.submittedAt) || 0) - (Date.parse(a.submittedAt) || 0));
+}
+
+/** One warranty line's standing today: "Còn bảo hành đến 07/03/2027 (còn 90 ngày)", "Đã hết hạn", "Đã hủy bảo hành". */
+export function warrantyCoverageStanding(coverage: WarrantyCoverageItem, nowMs = Date.now()): { label: string; active: boolean } {
+  const status = warrantyCoverageUiStatus(coverage, nowMs);
+  const until = formatWarrantyDate(coverage.expiresAt);
+  if (status === 'VOIDED') return { label: 'Đã hủy bảo hành', active: false };
+  if (status !== 'ACTIVE') return { label: until ? `Đã hết hạn (${until})` : 'Đã hết hạn', active: false };
+  const left = Math.max(1, Math.ceil((Date.parse(coverage.expiresAt) - nowMs) / 86_400_000));
+  return { label: `Còn bảo hành đến ${until} (còn ${left} ngày)`, active: true };
 }
 
 export function warrantyCoverageKindLabel(itemType?: WarrantyCoverageItem['itemType']): string {
@@ -219,6 +246,8 @@ export function customerNextStep(claim: {
   customerResponse?: 'agreed' | 'disputed' | null;
   awaitingPrompt?: 'conclusion' | 'completion' | null;
   inspectionScheduledAt?: string | null;
+  outcomeCode?: string | null;
+  refundAmount?: number | null;
 }): WarrantyNextStep {
   const step = (title: string, text: string, tone: WarrantyClaimTone, urgent = false): WarrantyNextStep => ({ title, text, tone, urgent });
   switch (String(claim.status).toLowerCase()) {
@@ -243,10 +272,13 @@ export function customerNextStep(claim: {
         : step('Cần bạn phản hồi kết luận', 'Hãy xem kết luận kiểm tra bên dưới rồi đồng ý hoặc phản đối.', 'warning', true);
     case 'disputed':
       return step('Đang xem xét phản đối của bạn', 'Quản lý dịch vụ sẽ liên hệ khi có hướng xử lý.', 'info');
+    // A closed claim says how it ended, once: this banner is the result (there is no second "outcome" line).
     case 'resolved':
-      return { ...step('Đã hoàn tất bảo hành', '', 'success'), done: true };
+      return claim.outcomeCode === 'unfixed'
+        ? { ...step('Chưa khắc phục được', claim.refundAmount ? `Đã hoàn ${formatVnd(claim.refundAmount)} vào ví FixHome của bạn.` : 'Quản lý dịch vụ đã hoàn tiền cho bạn.', 'warning'), done: true }
+        : { ...step('Đã khắc phục xong', 'Yêu cầu bảo hành đã hoàn tất.', 'success'), done: true };
     case 'rejected':
-      return { ...step('Yêu cầu không được bảo hành', '', 'neutral'), done: true };
+      return { ...step('Không thuộc phạm vi bảo hành', 'Yêu cầu đã được đóng, xem lý do ở phần kết luận bên dưới.', 'neutral'), done: true };
     default:
       return step('Trạng thái chưa xác định', '', 'neutral');
   }

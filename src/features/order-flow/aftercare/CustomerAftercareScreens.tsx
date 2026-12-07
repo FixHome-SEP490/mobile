@@ -8,7 +8,7 @@ import {
   sortWarrantyClaimsByPriority,
   warrantyClaimDisplayMeta,
   warrantyCoverageKindLabel,
-  warrantyCoverageShortName,
+  claimLineName,
   warrantyCoverageUiStatus,
   warrantyCustomerPromptCopy,
 } from '../../../screens/customer/customer-warranty';
@@ -164,10 +164,8 @@ export function CustomerWarrantyScreen() {
   const order: any = snapshot?.order?.status === 'ready' ? snapshot.order.data : null;
   const { coverages, claims, refreshing } = useWarrantySnapshot(state);
   const isOpen = (item: any) => !['resolved', 'rejected', 'closed'].includes(String(item.status).toLowerCase());
-  // One claim for the whole order, filed on the free item covered longest (matches Web WarrantyClaimModal).
-  const free = coverages.filter((coverage: any) => String(coverage.status).toLowerCase() !== 'voided' && !claims.some((item: any) => item.warrantyCoverageId === coverage.id && isOpen(item)));
-  const rank = (coverage: any) => (String(coverage.status).toLowerCase() === 'expired' ? 0 : 1) * 1e15 + (Date.parse(coverage.expiresAt) || 0);
-  const best = [...free].sort((x: any, y: any) => rank(y) - rank(x))[0] as any;
+  // One claim for the whole order, with no line named: the technician finds the fault and names the lines at the inspection.
+  const canCreate = coverages.some((coverage: any) => String(coverage.status).toLowerCase() !== 'voided') && !claims.some(isOpen);
   const loaded = state.coverages.status === 'ready' && state.claims.status === 'ready';
   const nothingOpen = !claims.some(isOpen);
   const returnTab = useRoute<any>().params?.returnTab as string | undefined;
@@ -186,10 +184,6 @@ export function CustomerWarrantyScreen() {
       ? { label: 'Còn hiệu lực', tone: colors.tone.success }
       : { label: 'Đã hết hạn', tone: colors.tone.neutral };
 
-  const coverageTitle = (coverageId: string) => {
-    const cov = coverages.find((c: any) => c.id === coverageId);
-    return cov ? warrantyCoverageShortName(cov) : 'Yêu cầu bảo hành';
-  };
 
   return (
     <TaskScreenShell
@@ -227,11 +221,11 @@ export function CustomerWarrantyScreen() {
             </View>
           </View>
 
-          {best ? (
+          {canCreate ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Tạo yêu cầu bảo hành"
-              onPress={() => navigation.navigate('WarrantyClaimCreate', { coverageId: best.id, returnTab })}
+              onPress={() => navigation.navigate('WarrantyClaimCreate', { returnTab })}
               style={({ pressed }) => [
                 wStyles.ctaButton,
                 { backgroundColor: colors.primaryStrong, opacity: pressed ? 0.88 : 1 },
@@ -276,7 +270,7 @@ export function CustomerWarrantyScreen() {
                 ) : null}
                 <WarrantyClaimLinkCard
                   claim={item}
-                  coverageLabel={coverageTitle(item.warrantyCoverageId)}
+                  coverageLabel={claimLineName(item, coverages)}
                   onPress={() => navigation.navigate('CustomerWarrantyClaimDetail', { claimId: item.id })}
                 />
               </View>
@@ -344,12 +338,8 @@ export function CustomerWarrantyScreen() {
   );
 }
 
+/** One claim for the whole order: no warranty line is chosen here, the technician names the faulty ones at the inspection. */
 export function WarrantyClaimCreateScreen() {
-  const route = useRoute<any>(); const coverageId = route.params?.coverageId as string | undefined;
-  return <WarrantyClaimCreateForCoverage key={coverageId ?? 'missing'} coverageId={coverageId} />;
-}
-
-function WarrantyClaimCreateForCoverage({ coverageId }: { coverageId?: string }) {
   const navigation = useNavigation<any>();
   const { controller, state } = useCustomerAftercare('warranty');
   const [description, setDescription] = useState('');
@@ -362,8 +352,7 @@ function WarrantyClaimCreateForCoverage({ coverageId }: { coverageId?: string })
   const { snapshot } = useOrderSession();
   const order: any = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
   useEffect(() => () => controller.cancelConfirmation(), [controller]);
-  const coverage = useMemo(() => covered.find((item: any) => item.id === coverageId) ?? null, [covered, coverageId]);
-  const can = !!coverageId && controller.canClaim(coverageId);
+  const can = controller.canClaim();
   const confirmed = state.confirmation?.operation === 'warranty-create';
   const busy = ['verifying', 'submitting'].includes(state.phase);
   const locked = busy || state.phase === 'confirming' || state.phase === 'unknown' || !!state.confirmation;
@@ -371,10 +360,10 @@ function WarrantyClaimCreateForCoverage({ coverageId }: { coverageId?: string })
   const descError = trimmedLen >= 10 ? validateDescriptionText(description.trim()) : null;
 
   useEffect(() => {
-    if (state.phase !== 'resolved' || !coverageId || state.claims.status !== 'ready') return;
-    const claim = state.claims.data.find((item: any) => item.warrantyCoverageId === coverageId && item.status === 'submitted');
+    if (state.phase !== 'resolved' || state.claims.status !== 'ready') return;
+    const claim = state.claims.data.find((item: any) => item.status === 'submitted');
     if (claim) navigation.navigate('CustomerWarrantyClaimDetail', { claimId: claim.id });
-  }, [navigation, state.phase, state.claims, coverageId]);
+  }, [navigation, state.phase, state.claims]);
 
   const listedCoverages = showAllCoverages ? covered : covered.slice(0, 3);
 
@@ -391,8 +380,7 @@ function WarrantyClaimCreateForCoverage({ coverageId }: { coverageId?: string })
         label: busy ? 'Đang kiểm tra…' : 'Kiểm tra yêu cầu',
         disabled: locked || state.phase !== 'idle' || !can || !session || trimmedLen < 10 || !!descError,
         accessibilityHint: !can ? 'Chưa xác minh phạm vi bảo hành hoặc không đủ điều kiện' : 'Kiểm tra điều kiện trước khi gửi',
-        onPress: () => coverageId && void controller.prepareClaim({
-          warrantyCoverageId: coverageId,
+        onPress: () => void controller.prepareClaim({
           description: description.trim(),
           ...(session ? { preferredDate: session.date, preferredSlot: session.slot } : {}),
           ...(photos.length ? { evidenceRefs: photos } : {}),
@@ -407,7 +395,7 @@ function WarrantyClaimCreateForCoverage({ coverageId }: { coverageId?: string })
         },
       }}
     >
-      {!coverage ? (
+      {!covered.length ? (
         <Loading>Đang xác minh phạm vi bảo hành…</Loading>
       ) : (
         <>
@@ -453,9 +441,9 @@ function WarrantyClaimCreateForCoverage({ coverageId }: { coverageId?: string })
             ) : null}
           </Section>
 
-          {coverage.status === 'expired' ? (
+          {covered.every((item: any) => String(item.status).toLowerCase() === 'expired') ? (
             <ReadOnlyNotice tone="warning">
-              Hạng mục này đã hết hạn bảo hành. Bạn vẫn có thể gửi yêu cầu, quản lý dịch vụ FixHome sẽ xem xét và phản hồi hướng hỗ trợ.
+              Các hạng mục của đơn này đã hết hạn bảo hành. Bạn vẫn có thể gửi yêu cầu, quản lý dịch vụ FixHome sẽ xem xét và phản hồi hướng hỗ trợ.
             </ReadOnlyNotice>
           ) : null}
 

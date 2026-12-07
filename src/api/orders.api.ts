@@ -414,7 +414,10 @@ export interface WarrantyTrackingResponse {
 export interface WarrantyClaimView {
   id: string;
   serviceOrderId: string;
-  warrantyCoverageId: string;
+  /** Only claims filed before claims became order-level carry a line; the technician names the faulty lines at the inspection. */
+  warrantyCoverageId: string | null;
+  /** The warranty lines the technician found faulty (empty until the inspection). */
+  coveredCoverageIds?: string[];
   status: WarrantyClaimStatus | string;
   description: string;
   evidenceRefs: string[] | null;
@@ -442,7 +445,7 @@ export interface WarrantyClaimView {
   /** The customer may still move the visit. */
   canReschedule?: boolean;
   /** Only on the single-claim read. */
-  order?: { id: string; code: string } | null;
+  order?: { id: string; code: string; serviceName?: string } | null;
 }
 
 export interface WarrantyInspectionResult {
@@ -456,7 +459,6 @@ export interface WarrantyInspectionResult {
 }
 
 export interface CreateWarrantyClaimPayload {
-  warrantyCoverageId: string;
   description: string;
   evidenceRefs?: string[];
   preferredDate?: string;

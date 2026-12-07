@@ -120,6 +120,9 @@ describe('WarrantyInvitations', () => {
     const accept = r.root.findAll(n => n.props.accessibilityLabel === 'Nhận yêu cầu bảo hành #FH-a' && typeof n.props.onPress === 'function')[0];
     act(() => accept.props.onPress());
     expect(mockNavigate).toHaveBeenCalledWith('TechnicianWarrantyTask', { claimId: 'a' });
+
+    await pressByTestId(r, 'warranty-invitation-b');
+    expect(mockNavigate).toHaveBeenCalledWith('TechnicianWarrantyTask', { claimId: 'b' });
     await act(async () => { r.unmount(); });
   });
 

@@ -40,7 +40,7 @@ import BookingSessionPicker from '../../../components/BookingSessionPicker';
 import { scheduleSummary, sessionWindow, type BookingSchedule } from '../../../utils/booking-session';
 import { formatVnd } from '../../../utils/format';
 import { extractApiErrorMessage, NETWORK_ERROR } from '../../../utils/input-validation';
-import { inspectionResultLabel, outcomeLabel, warrantyCoverageLabel } from '../../../screens/customer/customer-warranty';
+import { inspectionResultLabel, outcomeLabel, warrantyCoverageLabel, warrantyCoverageStanding } from '../../../screens/customer/customer-warranty';
 import { ordersApi, type CheckInFaceChallenge, type EvidenceUploadImage, type WarrantyCoverageItem } from '../../../api/orders.api';
 import { findChatForBooking } from '../../../screens/technician/technician-chat-shortcut';
 import { backFromFlow } from '../navigation/resume-order';
@@ -71,6 +71,8 @@ export function TechnicianWarrantyInboxScreen() {
   return null;
 }
 
+/** Read inside event handlers only; the React compiler rejects a direct Date.now() in a component body. */
+const nowMs = () => Date.now();
 export function TechnicianWarrantyTaskScreen() {
   const route = useRoute<any>(); const claimId = route.params?.claimId as string | undefined;
   return <TechnicianWarrantyTaskForClaim key={claimId ?? 'missing'} claimId={claimId} />;
@@ -201,7 +203,7 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
   const task = state.task ?? (claim ? technicianWarrantyTask(claim) : null);
   const commands = controller.availableCommands();
   const [slot, setSlot] = useState<string | null>(null); const [slotSummary, setSlotSummary] = useState(''); const [moving, setMoving] = useState(false); const [moveError, setMoveError] = useState<string | null>(null); const [note, setNote] = useState(''); const [reason] = useState<'busy' | 'on_leave' | 'out_of_area' | 'other'>('busy');
-  const [result, setResult] = useState<'covered_workmanship' | 'covered_part' | 'not_covered' | null>(null); const [findings, setFindings] = useState(''); const [notCoveredReasonCode, setNotCoveredReasonCode] = useState('customer_misuse'); const [photos, setPhotos] = useState<string[]>([]); const [openedAt] = useState(() => Date.now()); const [faultyIds, setFaultyIds] = useState<string[]>([]); const [faultyCounts, setFaultyCounts] = useState<Record<string, number>>({}); const [returning, setReturning] = useState(false); const [returnError, setReturnError] = useState<string | null>(null);
+  const [result, setResult] = useState<'covered_workmanship' | 'covered_part' | 'not_covered' | null>(null); const [findings, setFindings] = useState(''); const [notCoveredReasonCode, setNotCoveredReasonCode] = useState('customer_misuse'); const [photos, setPhotos] = useState<string[]>([]); const [openedAt] = useState(() => Date.now()); const [faultyIds, setFaultyIds] = useState<string[]>([]); const [coveredIds, setCoveredIds] = useState<string[]>([]); const [faultyCounts, setFaultyCounts] = useState<Record<string, number>>({}); const [returning, setReturning] = useState(false); const [returnError, setReturnError] = useState<string | null>(null);
   const [proofBusy, setProofBusy] = useState(false); const [gpsCapturing, setGpsCapturing] = useState(false); const [proofError, setProofError] = useState<string | null>(null); const [evidences, setEvidences] = useState<WarrantyEvidenceItem[]>([]); const [faceChallenge, setFaceChallenge] = useState<CheckInFaceChallenge | null>(null);
   const [reasonSheetOpen, setReasonSheetOpen] = useState(false); const [descExpanded, setDescExpanded] = useState(false);
   const proof = claim?.visit?.proof ?? null;
@@ -229,6 +231,14 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
   }, [proofActive, claim, task, proofRequired, proof?.enRouteAt, proof?.arrivalVerifiedAt]);
   const bookingId = claim?.order.bookingId;
   const partLines = claim?.order.partLines ?? [];
+  // The warranty lines the technician ticks as faulty; a backend that does not send them keeps the old part picker.
+  const warrantyLines = (claim?.order.warrantyLines ?? []).filter(line => line.eligible);
+  const useLines = warrantyLines.length > 0;
+  const pickedParts = warrantyLines.filter(line => line.kind === 'part' && line.invoiceItemId && coveredIds.includes(line.id));
+  const pickResult = (value: 'covered_workmanship' | 'covered_part' | 'not_covered') => {
+    setResult(value);
+    if (useLines) setCoveredIds(value === 'covered_workmanship' ? warrantyLines.filter(line => line.kind === 'labor').map(line => line.id) : []);
+  };
   const part = claim?.partRequest && ['received', 'completed'].includes(claim.partRequest.status.toLowerCase()) ? claim.partRequest : null;
   const incoming = claim?.partRequest && ['requested', 'ready', 'delivering'].includes(claim.partRequest.status.toLowerCase()) ? claim.partRequest : null;
   // Declaring the replacement part as fitted (or returned) comes before reporting the warranty done; the faulty part can follow.
@@ -273,7 +283,7 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
     setProofBusy(true); setProofError(null);
     try {
       const pos = await captureFreshOrderPosition();
-      if (pos.permission !== 'granted' || !isFreshOrderPosition(pos, Date.now())) {
+      if (pos.permission !== 'granted' || !isFreshOrderPosition(pos, nowMs())) {
         setProofError('Chưa lấy được tọa độ GPS hợp lệ. Vui lòng bật định vị chính xác cao và thử lại.');
         return;
       }
@@ -379,7 +389,7 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
     let dto: WarrantyCommandDto = {};
     if (op === 'accept') dto = claim?.preferredSlot ? {} : { scheduledAt: slot ?? undefined };
     if (op === 'decline') dto = { reasonCode: reason, ...(reason === 'other' || note.trim() ? { note: note.trim() } : {}) };
-    if (op === 'propose') dto = { result: result ?? undefined, ...(result === 'covered_part' ? { faultyInvoiceItemIds: faultyIds, faultyQuantities: Object.fromEntries(faultyIds.map(id => [id, faultyCounts[id] ?? partLines.find(l => l.id === id)?.quantity ?? 1])) } : {}), findings: findings.trim(), ...(result === 'not_covered' ? { notCoveredReasonCode } : {}), ...(!proofRequired && result !== 'covered_workmanship' && photos.length ? { evidenceRefs: photos } : {}) };
+    if (op === 'propose') dto = { result: result ?? undefined, ...(useLines && result && result !== 'not_covered' ? { coveredCoverageIds: coveredIds } : {}), ...(result === 'covered_part' && useLines ? { faultyInvoiceItemIds: pickedParts.map(l => l.invoiceItemId as string), faultyQuantities: Object.fromEntries(pickedParts.map(l => [l.invoiceItemId as string, faultyCounts[l.invoiceItemId as string] ?? l.quantity])) } : {}), ...(result === 'covered_part' && !useLines ? { faultyInvoiceItemIds: faultyIds, faultyQuantities: Object.fromEntries(faultyIds.map(id => [id, faultyCounts[id] ?? partLines.find(l => l.id === id)?.quantity ?? 1])) } : {}), findings: findings.trim(), ...(result === 'not_covered' ? { notCoveredReasonCode } : {}), ...(!proofRequired && result !== 'covered_workmanship' && photos.length ? { evidenceRefs: photos } : {}) };
     if (op === 'complete') {
       let gps: { lat?: number; lng?: number; accuracyMeters?: number } = {};
       if (proofRequired) {
@@ -389,7 +399,7 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
             captureFreshOrderPosition(),
             new Promise<null>(resolve => setTimeout(() => resolve(null), 4000)),
           ]);
-          if (pos && pos.permission === 'granted' && isFreshOrderPosition(pos, Date.now())) gps = { lat: pos.lat, lng: pos.lng, accuracyMeters: pos.accuracyMeters };
+          if (pos && pos.permission === 'granted' && isFreshOrderPosition(pos, nowMs())) gps = { lat: pos.lat, lng: pos.lng, accuracyMeters: pos.accuracyMeters };
         } catch { /* Best-effort completion position; server records when present. */ }
         finally { setGpsCapturing(false); }
       }
@@ -405,7 +415,9 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
     : task === 'TW04' ? (
       !result ? 'Hãy chọn loại kết luận kiểm tra'
         : findings.trim().length < 10 ? `Mô tả phát hiện tối thiểu 10 ký tự (${findings.trim().length}/10)`
-          : result === 'covered_part' && faultyIds.length === 0 ? 'Hãy chọn ít nhất 1 linh kiện bị hỏng'
+          : useLines && result !== 'not_covered' && coveredIds.length === 0 ? 'Hãy chọn ít nhất 1 hạng mục bảo hành bị lỗi'
+            : useLines && result === 'covered_part' && pickedParts.length === 0 ? 'Lỗi linh kiện: hãy chọn ít nhất 1 linh kiện bị hỏng'
+          : !useLines && result === 'covered_part' && faultyIds.length === 0 ? 'Hãy chọn ít nhất 1 linh kiện bị hỏng'
             : !proofRequired && (result === 'not_covered' || result === 'covered_part') && photos.length === 0 ? 'Cần tải lên ít nhất 1 ảnh kiểm tra'
               : null
     ) : task === 'TW05' ? (
@@ -427,7 +439,7 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
             : { label: 'Xác nhận đã đến kiểm tra', disabled: locked || !commands.includes('check-in'), testID: 'technician-warranty-primary-action', onPress: () => void prepare('check-in') })
             : task === 'TW03b' ? (proof?.faceStatus === 'pending' ? undefined : { label: proofBusy ? 'Đang xử lý…' : 'Chụp khuôn mặt xác minh', disabled: locked, testID: 'technician-warranty-primary-action', onPress: () => void openFaceCapture() })
               : task === 'TW03c' ? { label: proofBusy ? 'Đang tải ảnh…' : 'Chụp ảnh trước kiểm tra', disabled: locked, testID: 'technician-warranty-primary-action', onPress: () => void captureProofEvidence('before') }
-                : task === 'TW04' ? { label: 'Đề xuất kết quả kiểm tra', disabled: locked || !commands.includes('propose') || !result || findings.trim().length < 10 || (result === 'covered_part' && faultyIds.length === 0) || (!proofRequired && (result === 'not_covered' || result === 'covered_part') && photos.length === 0) || (result === 'not_covered' && !notCoveredReasonCode), testID: 'technician-warranty-primary-action', onPress: () => void prepare('propose') }
+                : task === 'TW04' ? { label: 'Đề xuất kết quả kiểm tra', disabled: locked || !commands.includes('propose') || !result || findings.trim().length < 10 || (useLines && result !== 'not_covered' && (coveredIds.length === 0 || (result === 'covered_part' && pickedParts.length === 0))) || (!useLines && result === 'covered_part' && faultyIds.length === 0) || (!proofRequired && (result === 'not_covered' || result === 'covered_part') && photos.length === 0) || (result === 'not_covered' && !notCoveredReasonCode), testID: 'technician-warranty-primary-action', onPress: () => void prepare('propose') }
                   : task === 'TW05' ? { label: 'Đề xuất hoàn tất bảo hành', disabled: locked || !commands.includes('complete') || note.trim().length < 10 || partsPending || (proofRequired && afterPhotoCount < 1), testID: 'technician-warranty-primary-action', onPress: () => void prepare('complete') }
                     : task === 'TW06' ? { label: 'Về trang chủ', testID: 'technician-warranty-home', onPress: goHome }
                     : undefined;
@@ -643,7 +655,7 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
               disabled={locked}
               accessibilityRole="radio"
               accessibilityState={{ disabled: locked, checked: selected }}
-              onPress={() => setResult(value)}
+              onPress={() => pickResult(value)}
               style={[choice, ui.radioRow, selected && ui.radioRowSelected]}
             >
               {selected ? <CircleDot size={18} strokeWidth={2} color={colors.primaryStrong} /> : <Circle size={18} strokeWidth={1.75} color={colors.muted} />}
@@ -662,7 +674,31 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
           </View>
           <TextInput accessibilityLabel="Kết quả kiểm tra" placeholder="Mô tả chi tiết tình trạng kiểm tra được..." placeholderTextColor={colors.muted} value={findings} editable={!locked} onChangeText={setFindings} multiline maxLength={2000} style={[field, { minHeight: 100 }]} />
         </View>
-        {result === 'covered_part' ? <>
+        {useLines && result && result !== 'not_covered' ? <View testID="covered-lines" style={{ gap: 6 }}>
+          <Text style={{ ...choiceText, fontWeight: '600' }}>Hạng mục bảo hành nào bị lỗi?</Text>
+          <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 12, backgroundColor: colors.surface, overflow: 'hidden' }}>
+            {warrantyLines.map((line, index) => {
+              const on = coveredIds.includes(line.id); const key = line.invoiceItemId ?? line.id; const count = faultyCounts[key] ?? line.quantity;
+              const step = (delta: number) => setFaultyCounts(current => ({ ...current, [key]: Math.min(line.quantity, Math.max(1, count + delta)) }));
+              const showCount = on && line.kind === 'part' && !!line.invoiceItemId && line.quantity > 1;
+              return <View key={line.id} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, borderTopWidth: index ? 0.5 : 0, borderTopColor: colors.border, borderLeftWidth: 3, borderLeftColor: on ? colors.primaryStrong : 'transparent', backgroundColor: on ? colors.primarySoft : colors.surface }}>
+                <Pressable disabled={locked} accessibilityRole="checkbox" accessibilityState={{ disabled: locked, checked: on }} onPress={() => setCoveredIds(current => on ? current.filter(id => id !== line.id) : [...current, line.id])} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 56 }}>
+                  {on ? <SquareCheck size={22} strokeWidth={2} color={colors.primaryStrong} /> : <Square size={22} strokeWidth={1.75} color={colors.textSecondary} />}
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ ...choiceText, fontWeight: on ? '700' : '500' }}>{line.kind === 'part' ? 'Linh kiện' : 'Công sửa'} · {line.name}</Text>
+                    {line.kind === 'part' ? <Text style={{ color: colors.textSecondary, fontSize: 13 }}>Đã dùng {line.quantity}</Text> : null}
+                  </View>
+                </Pressable>
+                {showCount ? <View style={{ flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 22, backgroundColor: colors.surface }}>
+                  <Pressable disabled={locked || count <= 1} accessibilityRole="button" accessibilityLabel={`Giảm số lượng hỏng ${line.name}`} onPress={() => step(-1)} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: count > 1 ? 1 : 0.35 }}><Minus size={18} strokeWidth={2} color={colors.text} /></Pressable>
+                  <Text accessibilityLabel={`${count} trên ${line.quantity} cái hỏng`} style={{ ...choiceText, fontWeight: '700', minWidth: 36, textAlign: 'center' }}>{count}/{line.quantity}</Text>
+                  <Pressable disabled={locked || count >= line.quantity} accessibilityRole="button" accessibilityLabel={`Tăng số lượng hỏng ${line.name}`} onPress={() => step(1)} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: count < line.quantity ? 1 : 0.35 }}><Plus size={18} strokeWidth={2} color={colors.text} /></Pressable>
+                </View> : null}
+              </View>;
+            })}
+          </View>
+        </View> : null}
+        {!useLines && result === 'covered_part' ? <>
           <Text style={{ ...choiceText, fontWeight: '600' }}>Linh kiện nào bị hỏng?</Text>
           {partLines.length === 0 ? <Text style={{ color: colors.textSecondary }}>Đơn gốc không có linh kiện. Hãy chọn kết luận khác.</Text> : null}
           {partLines.length > 0 ? <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 12, backgroundColor: colors.surface, overflow: 'hidden' }}>
@@ -851,20 +887,21 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
       </Card> : null}
 
       {coverages.length || claim.coverage ? (
-        <CollapsibleCard title="Thời hạn bảo hành" summary={coverages.length ? `${coverages.length} mục` : vnDateString(claim.coverage!.expiresAt)} defaultOpen={task === 'TW06'}>
+        <CollapsibleCard title="Bảo hành của đơn này" summary={coverages.length ? `${coverages.length} mục` : vnDateString(claim.coverage!.expiresAt)} defaultOpen={task === 'TW06'}>
           {coverages.length ? coverages.map((item, idx) => {
-            const active = item.status === 'active';
+            const standing = warrantyCoverageStanding(item); const active = standing.active;
+            const faulty = !!claim.coveredCoverages?.some(c => c.id === item.id);
             return (
               <View key={item.id} style={[ui.coverageRow, idx < coverages.length - 1 && ui.coverageDivider]}>
                 <View style={{ flex: 1, gap: 3 }}>
                   <Text style={ui.coverageTitle}>{warrantyCoverageLabel(item)}</Text>
                   <Text style={ui.coverageSub}>
-                    {active ? `${item.warrantyDaysSnapshot} ngày · đến` : 'Hết hạn'} {vnDateString(item.expiresAt)}
+                    {item.warrantyDaysSnapshot ? `${item.warrantyDaysSnapshot} ngày · ` : ''}{standing.label}
                   </Text>
                 </View>
-                <View style={[ui.pill, { backgroundColor: active ? colors.tone.success.bg : colors.tone.neutral.bg }]}>
-                  <PillText style={[ui.pillText, { color: active ? colors.tone.success.text : colors.tone.neutral.text }]}>
-                    {active ? 'Còn hạn' : 'Hết hạn'}
+                <View style={[ui.pill, { backgroundColor: faulty ? colors.tone.warning.bg : active ? colors.tone.success.bg : colors.tone.neutral.bg }]}>
+                  <PillText style={[ui.pillText, { color: faulty ? colors.tone.warning.text : active ? colors.tone.success.text : colors.tone.neutral.text }]}>
+                    {faulty ? 'Bị lỗi' : active ? 'Còn hạn' : 'Hết hạn'}
                   </PillText>
                 </View>
               </View>
@@ -875,7 +912,7 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
 
       {claim.visit?.checkedInAt || claim.outcomeCode ? <CollapsibleCard title="Thông tin" defaultOpen={task === 'TW06'}>
         {claim.visit?.checkedInAt ? <DetailRow label="Đã có mặt lúc" value={vnDateTimeString(claim.visit.checkedInAt)} /> : null}
-        {claim.outcomeCode ? <DetailRow label="Kết cục" value={outcomeLabel[claim.outcomeCode]} /> : null}
+        {claim.outcomeCode ? <DetailRow label="Kết quả xử lý" value={outcomeLabel[claim.outcomeCode]} /> : null}
         {claim.outcomeCode === 'unfixed' && claim.refundAmount ? <DetailRow label="Đã hoàn cho khách" value={formatVnd(claim.refundAmount)} /> : null}
       </CollapsibleCard> : null}
     </>}

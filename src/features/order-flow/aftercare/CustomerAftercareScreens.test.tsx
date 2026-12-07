@@ -95,21 +95,6 @@ it('forwards suggestion chip selection and comment formatted cleanly like Web in
   await act(async () => renderer.unmount());
 });
 
-it('clears the warranty claim draft when its coverage target changes', async () => {
-  mockRoute.params = { coverageId: 'coverage-one' };
-  mockState.coverages = { status: 'ready', data: [{ id: 'coverage-one', status: 'active', note: 'First' }, { id: 'coverage-two', status: 'active', note: 'Second' }] };
-  mockState.claims = { status: 'ready', data: [] };
-  mockController.canClaim.mockReturnValue(true);
-  let renderer!: ReturnType<typeof create>;
-  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><WarrantyClaimCreateScreen /></SafeAreaProvider>); });
-  act(() => renderer.root.findByType(TextInput).props.onChangeText('Old coverage details'));
-  mockRoute.params = { coverageId: 'coverage-two' };
-  await act(async () => renderer.update(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><WarrantyClaimCreateScreen /></SafeAreaProvider>));
-  expect(renderer.root.findByType(TextInput).props.value).toBe('');
-  expect(mockController.cancelConfirmation).toHaveBeenCalled();
-  await act(async () => renderer.unmount());
-});
-
 it('clears the customer response draft when the claim target changes', async () => {
   mockRoute.params = { claimId: 'claim-one' };
   mockState.claims = { status: 'ready', data: [{ id: 'claim-one', status: 'awaiting_customer', description: 'First' }, { id: 'claim-two', status: 'awaiting_customer', description: 'Second' }] };
@@ -126,7 +111,7 @@ it('clears the customer response draft when the claim target changes', async () 
   await act(async () => renderer.unmount());
 });
 
-it('shows the coverages and a create button for the item covered longest, so the customer never picks labor or part', async () => {
+it('shows the coverages and a create button that names no line: the technician finds the fault', async () => {
   const day = 86_400_000;
   mockState.coverages = { status: 'ready', data: [
     { id: 'labor', status: 'active', itemDescription: 'Công thay tụ', expiresAt: new Date(Date.now() + 10 * day).toISOString() },
@@ -136,7 +121,8 @@ it('shows the coverages and a create button for the item covered longest, so the
   await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><CustomerWarrantyScreen /></SafeAreaProvider>); });
   expect(mockReplace).not.toHaveBeenCalled();
   act(() => renderer.root.findAll(n => n.props.accessibilityLabel === 'Tạo yêu cầu bảo hành' && typeof n.props.onPress === 'function')[0].props.onPress());
-  expect(mockNavigate).toHaveBeenCalledWith('WarrantyClaimCreate', expect.objectContaining({ coverageId: 'part' }));
+  expect(mockNavigate).toHaveBeenCalledWith('WarrantyClaimCreate', expect.anything());
+  expect(mockNavigate.mock.calls[0][1]).not.toHaveProperty('coverageId');
   await act(async () => renderer.unmount());
 });
 

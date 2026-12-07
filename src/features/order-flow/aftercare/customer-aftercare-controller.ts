@@ -90,9 +90,10 @@ export function createCustomerAftercareController(deps: CustomerAftercareDepende
     if (state.claims.status !== 'ready') return null;
     if (operation === 'warranty-create') {
       if (state.coverages.status !== 'ready') return null;
-      const coverage = state.coverages.data.find(c => c.id === id);
-      if (!coverage || String(coverage.status).toLowerCase() === 'voided' || state.claims.data.some(c => c.warrantyCoverageId === id && !['resolved', 'rejected', 'closed'].includes(String(c.status).toLowerCase()))) return null;
-      return JSON.stringify(coverage);
+      // One claim for the whole order: it needs a line that is not voided and no claim still open (the technician finds the fault).
+      const lines = state.coverages.data.filter(c => String(c.status).toLowerCase() !== 'voided');
+      if (!lines.length || state.claims.data.some(c => !['resolved', 'rejected', 'closed'].includes(String(c.status).toLowerCase()))) return null;
+      return JSON.stringify(lines);
     }
     const claim = state.claims.data.find(c => c.id === id);
     return claim?.status === 'awaiting_customer' && claim.customerResponse === null ? JSON.stringify(claim) : null;
@@ -103,7 +104,7 @@ export function createCustomerAftercareController(deps: CustomerAftercareDepende
     if (m.operation === 'review-create') return state.review.status === 'ready' && state.review.data
       && (!m.resultEntityId || state.review.data.id === m.resultEntityId) ? 'resolved' : 'unresolved';
     if (state.claims.status !== 'ready') return 'unresolved';
-    if (m.operation === 'warranty-create') return m.resultEntityId && state.claims.data.some(c => c.id === m.resultEntityId && c.warrantyCoverageId === m.entityId) ? 'resolved' : 'unresolved';
+    if (m.operation === 'warranty-create') return m.resultEntityId && state.claims.data.some(c => c.id === m.resultEntityId && c.serviceOrderId === m.entityId) ? 'resolved' : 'unresolved';
     const claim = state.claims.data.find(c => c.id === m.entityId);
     return claim?.customerResponse === (m.operation === 'warranty-respond-agree' ? 'agreed' : 'disputed') ? 'resolved' : 'unresolved';
   }
@@ -131,7 +132,7 @@ export function createCustomerAftercareController(deps: CustomerAftercareDepende
   return {
     getState: () => state, subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
     prepareReview: (dto: ReviewDto) => { const key = deps.getKey(); return key ? prepare('review-create', key.serviceOrderId, dto) : Promise.resolve(); },
-    prepareClaim: (dto: ClaimDto) => prepare('warranty-create', dto.warrantyCoverageId, dto),
+    prepareClaim: (dto: ClaimDto) => { const key = deps.getKey(); return key ? prepare('warranty-create', key.serviceOrderId, dto) : Promise.resolve(); },
     prepareResponse: (id: string, dto: ResponseDto) => prepare(dto.decision === 'agree' ? 'warranty-respond-agree' : 'warranty-respond-dispute', id, dto),
     registerUploadedPhotos(urls: readonly string[]) { uploaded = urls.filter(url => /^https:\/\//i.test(url)).slice(0, 10); },
     cancelConfirmation() { epoch++; publish({ confirmation: null, ...(busy ? {} : { phase: 'idle' as const }) }); },
@@ -186,7 +187,7 @@ export function createCustomerAftercareController(deps: CustomerAftercareDepende
     },
     authorizedEvidenceRefs: refs,
     canSubmitReview() { const key = deps.getKey(); return !!key && !busy && !deps.journal.hasUnresolved(key) && !!signature(key, 'review-create', key.serviceOrderId); },
-    canClaim(id: string) { const key = deps.getKey(); return !!key && !busy && !deps.journal.hasUnresolved(key) && !!signature(key, 'warranty-create', id); },
+    canClaim() { const key = deps.getKey(); return !!key && !busy && !deps.journal.hasUnresolved(key) && !!signature(key, 'warranty-create', key.serviceOrderId); },
     canRespond(id: string) { const key = deps.getKey(); return !!key && !busy && !deps.journal.hasUnresolved(key) && !!signature(key, 'warranty-respond-agree', id); },
   };
 }
