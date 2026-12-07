@@ -1,4 +1,5 @@
 // src/api/client.ts
+import { DeviceEventEmitter } from 'react-native';
 import axios, {
   type AxiosInstance,
   type InternalAxiosRequestConfig,
@@ -245,6 +246,10 @@ apiClient.interceptors.response.use(
     // A refused mutation may still have committed (e.g. a disputed cash confirm answers 409 after saving),
     // so the read-back must not be served a stale cached GET.
     if (originalRequest && (originalRequest.method ?? 'get').toLowerCase() !== 'get') clearApiCache();
+
+    if ((error.response?.data as { error?: { code?: string } } | undefined)?.error?.code === 'PHONE_NOT_VERIFIED') {
+      DeviceEventEmitter.emit('fixhome:phone-not-verified');
+    }
 
     if (error.response?.status !== 401 || !originalRequest) {
       return Promise.reject(error);

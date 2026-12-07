@@ -39,6 +39,20 @@ describe('reserve and release', () => {
     expect(await fundedCheckoutApi.reserve(CLAIM, ORDER, ATTEMPT)).toMatchObject({ id: HOLD, state: 'RESERVED' });
     expect(client.post).toHaveBeenCalledWith('/vouchers/apply', { claimId: CLAIM, scopeId: ORDER, attemptId: ATTEMPT });
   });
+  it('accepts the live hold of an earlier attempt when the same voucher is applied again', async () => {
+    client.post.mockResolvedValueOnce(ok(reservation({ attemptId: id(9) })));
+    expect(await fundedCheckoutApi.reserve(CLAIM, ORDER, ATTEMPT)).toMatchObject({ id: HOLD, attemptId: id(9) });
+  });
+  it('reads the hold the server has on an order, or null', async () => {
+    client.get.mockResolvedValueOnce(ok(null));
+    expect(await fundedCheckoutApi.getHold(ORDER)).toBeNull();
+    expect(client.get).toHaveBeenCalledWith(`/vouchers/checkout/${ORDER}/hold`);
+    client.get.mockResolvedValueOnce(ok({ reservation: reservation(), preview: preview() }));
+    expect(await fundedCheckoutApi.getHold(ORDER)).toMatchObject({ reservation: { id: HOLD }, preview: { customerDueVnd: 70000 } });
+    client.get.mockResolvedValueOnce(ok({ reservation: reservation({ scopeId: INVOICE }), preview: preview() }));
+    await expect(fundedCheckoutApi.getHold(ORDER)).rejects.toThrow(FUNDED_INVALID);
+    await expect(fundedCheckoutApi.getHold('order')).rejects.toThrow(FUNDED_INVALID);
+  });
   it('refuses a hold that is expired, too long, or for something else', () => {
     expect(() => parseReservation(body(reservation({ state: 'EXPIRED' })), CLAIM, ORDER, ATTEMPT)).toThrow(VOUCHER_EXPIRED);
     expect(() => parseReservation(body(reservation({ expiresAt: new Date(Date.now() - 5).toISOString(), reservedAt: new Date(Date.now() - 60000).toISOString() })), CLAIM, ORDER, ATTEMPT)).toThrow(VOUCHER_EXPIRED);

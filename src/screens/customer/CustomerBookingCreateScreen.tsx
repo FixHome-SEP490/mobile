@@ -44,6 +44,7 @@ import {
   type BookingCreationAttempt,
 } from './customer-booking-create';
 import PendingVisitLimitBanner from '../../components/PendingVisitLimitBanner';
+import PhoneVerifyNotice from '../../components/account/PhoneVerifyNotice';
 import { createProductionBookingAttempt, entryAttemptJournal } from '../../features/order-flow/runtime/entry-attempt-production';
 
 import {
@@ -1426,6 +1427,7 @@ export default function CustomerBookingCreateScreen() {
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
+        <PhoneVerifyNotice purpose="book" />
         {durableBlocked && !isSubmitting && !visibleCreatedBookingId && !visibleUncertainAttempt && (
           <View style={styles.section}>
             <Text accessibilityRole="alert" style={{ color: colors.error }}>Chưa xác minh được lần gửi trước hoặc bộ nhớ bảo vệ. Không gửi lại.</Text>

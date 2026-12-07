@@ -17,6 +17,7 @@ function setup() {
     vnpay: jest.fn(async (_scope: unknown, _hold: string) => 'https://payments.example.test/funded'),
     zero: jest.fn(async (_scope: unknown, _hold: string) => { paid(); }),
     confirmCash: jest.fn(async (_scope: unknown, _hold: string, _input: unknown) => { f.server.cash!.status = 'confirmed'; paid(); }),
+    getHold: jest.fn(async (_scopeId: string): Promise<{ reservation: any; preview: any } | null> => null),
   };
   const transport = {
     payWallet: jest.fn(async () => { paid(); return { paid: true }; }),
@@ -104,4 +105,42 @@ it('still confirms a pending funded cash declaration after the 15 minutes', asyn
 it('without a hold nothing changes: the plain routes are used', async () => {
   const f = setup(); await f.controller.requestPayment('wallet'); await f.controller.submitConfirmation();
   expect(f.transport.payWallet).toHaveBeenCalledWith('invoice'); expect(f.funded.wallet).not.toHaveBeenCalled();
+});
+
+const serverHold = (patch: Partial<AppliedVoucher> = {}) => ({
+  reservation: { id: 'hold-1', claimId: 'claim-1', scopeId: 'order', attemptId: 'a', state: 'RESERVED', reservedAt: '2026-10-27T00:00:00Z', expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString() },
+  preview: { scopeId: 'order', claimId: 'claim-1', previewOnly: true, paymentAvailable: true, reason: null, originalGrossVnd: 120000, eligibleBaseVnd: 120000, fixHomeDiscountSubsidyVnd: 50000, customerDueVnd: 70000, reasonCodes: [], ...patch },
+});
+
+it('picks up the hold the server has when the app lost its copy, and drops it when the server has none', async () => {
+  const f = setup();
+  f.funded.getHold.mockResolvedValueOnce(serverHold());
+  await f.controller.loadHold();
+  expect(f.funded.getHold).toHaveBeenCalledWith('order');
+  expect(f.controller.getState().voucher).toMatchObject({ reservationId: 'hold-1', customerDueVnd: 70000, discountVnd: 50000 });
+  f.funded.getHold.mockResolvedValueOnce(null);
+  await f.controller.loadHold();
+  expect(f.controller.getState().voucher).toBeNull();
+});
+
+it('keeps a voucher applied while the hold read was in flight, and keeps what it has when the read fails', async () => {
+  const f = setup();
+  let answer!: (value: null) => void;
+  f.funded.getHold.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+  const reading = f.controller.loadHold();
+  f.controller.setVoucher(voucher());
+  answer(null); await reading;
+  expect(f.controller.getState().voucher).toMatchObject({ reservationId: 'hold-1' });
+  f.funded.getHold.mockRejectedValueOnce(new Error('offline'));
+  await f.controller.loadHold();
+  expect(f.controller.getState().voucher).toMatchObject({ reservationId: 'hold-1' });
+});
+
+it('a wallet payment refused because the order still holds a voucher is denied with the reason, not "result unknown"', async () => {
+  const f = setup(); f.server.wallet = walletSummary('500000');
+  f.transport.payWallet.mockRejectedValueOnce({ response: { status: 409, data: { success: false, error: { code: 'VOUCHER_HOLD_ACTIVE' } } } });
+  f.funded.getHold.mockResolvedValueOnce(serverHold());
+  await f.controller.requestPayment('wallet'); await f.controller.submitConfirmation();
+  expect(f.controller.getState()).toMatchObject({ phase: 'denied', voucher: { reservationId: 'hold-1' } });
+  expect(f.controller.getState().message).toContain('đang giữ một voucher');
 });

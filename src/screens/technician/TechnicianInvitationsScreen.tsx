@@ -28,6 +28,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { UserRole, type RootStackParamList } from '../../types';
 import { useAuthStore } from '../../store/auth.store';
+import PhoneVerifyNotice from '../../components/account/PhoneVerifyNotice';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { useBadgeStore } from '../../store/badge.store';
 import { createInvitationInbox, initialInboxState, isActionable } from './invitation-inbox';
@@ -459,6 +460,7 @@ export default function TechnicianInvitationsScreen() {
         </View>
       )}
 
+      <PhoneVerifyNotice purpose="accept" inset />
       <FlatList
         data={loading || error ? [] : isFocused ? (focusedInvitation ? [focusedInvitation] : []) : sorted}
         keyExtractor={(item) => item.id}

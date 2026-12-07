@@ -123,7 +123,21 @@ export const fundedCheckoutApi = {
   async reserve(claimId: string, scopeId: string, attemptId: string): Promise<FundedReservation> {
     if (![claimId, scopeId, attemptId].every(isId)) return invalid();
     const res = await apiClient.post('/vouchers/apply', { claimId, scopeId, attemptId });
-    return parseReservation(res.data, claimId, scopeId, attemptId);
+    // Applying the same voucher to the same order again returns the live hold, which carries the first attempt's id.
+    const echoed = isRecord(res.data) && isRecord(res.data.data) ? res.data.data.attemptId : undefined;
+    return parseReservation(res.data, claimId, scopeId, isId(echoed) ? echoed : attemptId);
+  },
+
+  /** The hold the server has on this order with its priced preview, or null: the server, not the app, says whether one exists. */
+  async getHold(scopeId: string): Promise<{ reservation: FundedReservation; preview: VoucherCheckoutPreview } | null> {
+    if (!isId(scopeId)) return invalid();
+    const body = (await apiClient.get(`/vouchers/checkout/${encodeURIComponent(scopeId)}/hold`)).data;
+    if (isRecord(body) && body.success === true && body.data === null) return null;
+    const v = data(body);
+    const raw = v.reservation;
+    if (!isRecord(raw) || !isRecord(v.preview) || !isId(raw.claimId) || !isId(raw.attemptId)) return invalid();
+    const reservation = parseReservation({ success: true, data: raw }, raw.claimId, scopeId, raw.attemptId);
+    return { reservation, preview: parseCheckoutPreview({ success: true, data: v.preview }, reservation.claimId, scopeId) };
   },
 
   async release(reservationId: string): Promise<void> {

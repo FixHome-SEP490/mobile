@@ -39,6 +39,18 @@ it.each([new Error('offline'), { response: { status: 401 } }, { response: { stat
   expect(c.getState().phase).toBe('unknown'); expect(f.transport.payWallet).toHaveBeenCalledTimes(1); expect(f.transport.createVnpayUrl).not.toHaveBeenCalled();
   expect(journal.list('customer')[0].status).toBe('unknown');
 });
+it('an unknown wallet payment that is still unpaid after the settle window becomes a known failure, so the customer is not stuck', async () => {
+  const f = setup(); f.transport.payWallet.mockRejectedValue({ response: { status: 409 } }); await pay(f);
+  expect(f.controller.getState().phase).toBe('unknown');
+  const soon = createOrderPaymentController({ ...f.deps, now: () => Date.now() + 30_000 });
+  await soon.verify(); expect(f.journal.list('customer')[0].status).toBe('unknown');
+  const later = createOrderPaymentController({ ...f.deps, now: () => Date.now() + 3 * 60_000 });
+  await later.verify();
+  expect(f.journal.list('customer')[0].status).toBe('failed-known'); expect(later.getState().phase).toBe('failed-known');
+  f.transport.payWallet.mockImplementation(async () => { f.server.invoice!.paymentStatus = 'paid'; return { paid: true }; });
+  await later.requestPayment('wallet'); await later.submitConfirmation();
+  expect(f.transport.payWallet).toHaveBeenCalledTimes(2); expect(later.getState().phase).toBe('resolved');
+});
 it('structured VALIDATION_FAILED wallet transaction rollback is a known failure even if GET fails', async () => {
   const f = setup(); f.transport.payWallet.mockImplementation(async () => { f.server.failOrder = true;
     throw { response: { status: 422, data: { success: false, statusCode: 422, message: 'Dữ liệu không hợp lệ.', error: { code: 'VALIDATION_FAILED', message: 'Số dư ví không đủ.' } } } }; });

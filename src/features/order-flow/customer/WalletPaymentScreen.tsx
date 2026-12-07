@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NOT_OPENABLE } from '../shared/notice-copy';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -63,10 +63,18 @@ export default function WalletPaymentScreen() {
     && sheet.amount === invoice.amount && sheet.ownerKey === ownerKey && state.confirmation !== null
     && state.confirmation.invoiceId === invoice.id && state.confirmation.amount === invoice.amount;
 
+  const needsWallet = current && state.wallet.status === 'unloaded';
+  useEffect(() => { if (needsWallet) void controller.loadWallet(); }, [needsWallet, controller]);
+
   const request = () => {
     if (!current || frozen || !unpaid) return;
     setSheet(null);
-    void controller.requestPayment('wallet');
+    // With the balance known this is the pay button: once the server re-check holds a confirmation, open the sheet straight away.
+    void controller.requestPayment('wallet').then(() => {
+      const next = controller.getState();
+      const fresh = next.wallet.status === 'ready' ? wholeVnd(next.wallet.data.balance) : null;
+      if (next.confirmation && invoice && ownerKey && fresh !== null) setSheet({ invoiceId: invoice.id, amount: invoice.amount, balance: fresh, ownerKey });
+    });
   };
 
   const openSheet = () => {
@@ -117,7 +125,7 @@ export default function WalletPaymentScreen() {
                 onPress: submitSheet }
             : state.confirmation && !sheet && sufficient
               ? { label: 'Xem lại và xác nhận', testID: 'wallet-open-sheet', disabled: frozen, onPress: openSheet }
-              : { label: busy ? 'Đang xử lý…' : 'Kiểm tra số dư ví', testID: 'wallet-request',
+              : { label: busy ? 'Đang xử lý…' : sufficient && unpaid ? `Thanh toán ${formatVnd(payable)}` : 'Kiểm tra số dư ví', testID: 'wallet-request',
                   disabled: frozen || !unpaid, onPress: request }
       }
     >
