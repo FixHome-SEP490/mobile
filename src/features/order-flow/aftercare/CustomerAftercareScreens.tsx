@@ -22,7 +22,9 @@ import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/T
 import { iconSize, iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import { formatVnd } from '../../../utils/format';
-import { ordersApi, type WarrantyClaimView, type WarrantyTrackingResponse } from '../../../api/orders.api';
+import { formatReviewComment } from '../../../utils/review-tags';
+import { ordersApi, type ServiceOrderItem, type WarrantyClaimView, type WarrantyTrackingResponse } from '../../../api/orders.api';
+import OrderReviewCard from '../../../components/customer/OrderReviewCard';
 import { validateDescriptionText } from '../../../utils/input-validation';
 import PublicOrderTrackingMap from '../../../screens/guest/PublicOrderTrackingMap';
 import WarrantySlotSheet from '../../../components/WarrantySlotSheet';
@@ -52,35 +54,91 @@ function Loading({ children = 'Đang tải dữ liệu…' }: { children?: strin
 export function CustomerReviewScreen() {
   const navigation = useNavigation<any>();
   const { controller, state } = useCustomerAftercare('review');
-  const [rating, setRating] = useState(5); const [comment, setComment] = useState('');
+  const { snapshot } = useOrderSession();
+  const rawOrder = snapshot?.order?.status === 'ready' ? snapshot.order.data : null;
+  const order = rawOrder && !('historical' in rawOrder && rawOrder.historical === true)
+    ? (rawOrder as ServiceOrderItem)
+    : null;
+  const [rating, setRating] = useState(5);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [comment, setComment] = useState('');
   const busy = ['verifying', 'submitting'].includes(state.phase);
   const locked = busy || state.phase === 'confirming' || state.phase === 'unknown' || !!state.confirmation;
   const can = controller.canSubmitReview();
   const confirmed = state.confirmation?.operation === 'review-create';
+  const formattedComment = formatReviewComment(selectedTags, comment);
+
+  const handleSelectRating = (nextRating: number) => {
+    if (locked) return;
+    if (nextRating !== rating) setSelectedTags([]);
+    setRating(nextRating);
+  };
+
+  const handleToggleTag = (tag: string) => {
+    if (locked) return;
+    setSelectedTags((prev) =>
+      prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag],
+    );
+  };
+
+  const handleChangeComment = (nextText: string) => {
+    if (locked) return;
+    setComment(nextText.slice(0, 2000));
+  };
+
   const primary = confirmed
     ? { label: busy ? 'Đang gửi…' : 'Xác nhận gửi đánh giá', disabled: busy || state.phase !== 'confirming', accessibilityHint: 'Gửi đánh giá sau khi xác nhận', onPress: () => void controller.submitConfirmation() }
-    : { label: busy ? 'Đang kiểm tra…' : 'Chuẩn bị gửi đánh giá', disabled: locked || state.phase !== 'idle' || !can || !Number.isInteger(rating) || comment.length > 2000, accessibilityHint: !can ? 'Đánh giá hiện chưa được phép gửi' : 'Kiểm tra điều kiện và xem lại nội dung trước khi gửi', onPress: () => void controller.prepareReview({ rating, ...(comment.trim() ? { comment: comment.trim() } : {}) }) };
+    : {
+        label: busy ? 'Đang kiểm tra…' : 'Chuẩn bị gửi đánh giá',
+        disabled: locked || state.phase !== 'idle' || !can || !Number.isInteger(rating) || formattedComment.length > 2000,
+        accessibilityHint: !can ? 'Đánh giá hiện chưa được phép gửi' : 'Kiểm tra điều kiện và xem lại nội dung trước khi gửi',
+        onPress: () => void controller.prepareReview({ rating, ...(formattedComment ? { comment: formattedComment } : {}) }),
+      };
   const review = state.review.status === 'ready' ? state.review.data : null;
   // A sent review is read-only: no form actions are left to offer, only the way back.
   const footer = review
     ? { primary: undefined, secondary: { label: 'Quay lại', onPress: () => { controller.cancelConfirmation(); navigation.goBack(); } } }
     : { primary, secondary: { label: confirmed ? 'Sửa nội dung' : 'Để sau', disabled: busy, onPress: () => { if (confirmed) controller.cancelConfirmation(); else { controller.cancelConfirmation(); navigation.goBack(); } } } };
-  return <TaskScreenShell title="Đánh giá dịch vụ" onBack={() => { controller.cancelConfirmation(); navigation.goBack(); }} primary={footer.primary} secondary={footer.secondary}>
-    {state.review.status === 'loading' || state.review.status === 'unloaded' ? <Loading /> : null}
-    {state.review.status === 'error' ? <Status>Chưa tải được đánh giá. Hãy quay lại và mở lại màn hình này để thử lại.</Status> : null}
-    {review ? <><Status>Bạn đã gửi đánh giá cho đơn này.</Status><DetailRow label="Số sao" value={`${review.rating} / 5`} /><DetailRow label="Nhận xét" value={review.comment || 'Không có nhận xét'} /><DetailRow label="Ngày gửi" value={vnDateTimeString(review.createdAt)} /></> : null}
-    {!review && state.review.status === 'ready' ? <>
-      <Text accessibilityRole="header" style={{ ...label, fontSize: 20, fontWeight: '700' }}>Chia sẻ trải nghiệm sửa chữa</Text>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Chọn số sao" style={{ flexDirection: 'row', gap: 8 }}>
-        {[1, 2, 3, 4, 5].map(value => <Pressable key={value} disabled={locked} accessibilityRole="radio" accessibilityLabel={`${value} sao`} accessibilityState={{ checked: rating === value, disabled: locked }} onPress={() => setRating(value)} style={{ minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: rating === value ? colors.primaryStrong : colors.border, backgroundColor: rating === value ? '#EAF1FE' : colors.surface, opacity: locked ? 0.6 : 1 }}><Text style={{ color: colors.text, fontSize: 17 }}>{value}★</Text></Pressable>)}
-      </View>
-      <Text style={label}>Nhận xét (không bắt buộc)</Text>
-      <TextInput accessibilityLabel="Nhận xét" value={comment} editable={!locked} onChangeText={setComment} maxLength={2000} multiline style={[field, { minHeight: 120 }]} />
-      {!can ? <Status>Đánh giá chỉ khả dụng khi đơn đã hoàn thành và bạn chưa gửi đánh giá.</Status> : null}
-      {confirmed ? <Status>Đánh giá {state.confirmation?.operation === 'review-create' ? rating : ''} sao sẽ được gửi sau khi bạn xác nhận.</Status> : null}
-    </> : null}
-    {state.message ? <Status>{state.message}</Status> : null}
-  </TaskScreenShell>;
+
+  const reviewCardState = {
+    loading: state.review.status === 'loading' || state.review.status === 'unloaded',
+    busy,
+    error: null,
+    needsVerify: false,
+    review,
+    rating,
+    selectedTags,
+    comment,
+  };
+
+  return (
+    <TaskScreenShell title="Đánh giá dịch vụ" onBack={() => { controller.cancelConfirmation(); navigation.goBack(); }} primary={footer.primary} secondary={footer.secondary}>
+      {state.review.status === 'error' ? (
+        <ReadOnlyNotice tone="error">Chưa tải được đánh giá. Hãy quay lại và mở lại màn hình này để thử lại.</ReadOnlyNotice>
+      ) : (
+        <OrderReviewCard
+          reviewState={reviewCardState}
+          orderCode={order?.code}
+          technician={order?.technician ? { fullName: order.technician.fullName, avatarUrl: order.technician.avatarUrl } : null}
+          hideSubmitButton
+          formLocked={locked}
+          submittedBannerText="Bạn đã gửi đánh giá cho đơn này."
+          onSelectRating={handleSelectRating}
+          onToggleTag={handleToggleTag}
+          onChangeComment={handleChangeComment}
+        />
+      )}
+      {!review && state.review.status === 'ready' && !can ? (
+        <ReadOnlyNotice>Đánh giá chỉ khả dụng khi đơn đã hoàn thành và bạn chưa gửi đánh giá.</ReadOnlyNotice>
+      ) : null}
+      {confirmed ? (
+        <ReadOnlyNotice tone="warning">
+          Đánh giá {state.confirmation?.operation === 'review-create' ? rating : ''} sao sẽ được gửi sau khi bạn xác nhận.
+        </ReadOnlyNotice>
+      ) : null}
+      {state.message ? <Status>{state.message}</Status> : null}
+    </TaskScreenShell>
+  );
 }
 
 let lastWarranty: { orderId: string; coverages: any[]; claims: any[] } | null = null;

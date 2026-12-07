@@ -1,16 +1,8 @@
 // Pure view logic for the technician "Đánh giá từ khách hàng" screen.
 import type { TechnicianReview } from '../../api/reviews.api';
+import { parseReviewComment } from '../../utils/review-tags';
 
-/** Customers can send `[tag1, tag2] free text`; split the tags from the text. */
-export function parseReviewComment(raw?: string | null): { tags: string[]; text: string } {
-  const value = (raw ?? '').trim();
-  const match = /^\[(.*?)\]\s*([\s\S]*)$/.exec(value);
-  if (!match) return { tags: [], text: value };
-  return {
-    tags: match[1].split(',').map((t) => t.trim()).filter(Boolean),
-    text: match[2].trim(),
-  };
-}
+export { parseReviewComment };
 
 const clampStar = (rating: number) => Math.max(1, Math.min(5, Math.round(Number(rating) || 0)));
 

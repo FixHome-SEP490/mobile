@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-06 22:07 (UTC+7) · Người cập nhật (git): Hgnv11 · Nhánh: dev
+> Cập nhật lần cuối: 2026-12-07 11:19 (UTC+7) · Người cập nhật (git): Lạc Vỹ · Nhánh: vy
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -476,6 +476,8 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+
+- 2026-12-07 11:19 (UTC+7) | Lạc Vỹ | vy | Làm lại giao diện Đánh giá dịch vụ của khách (OrderReviewCard, CustomerReviewScreen), 5 sao không viền có hiệu ứng nảy, 6 gợi ý nhanh đồng bộ định dạng thẻ với web, skeleton chớp khi tải và tách thẻ khi xem lại đánh giá.
 - 2026-12-06 22:07 (UTC+7) | Hgnv11 | dev | Khai trả linh kiện của thợ (trong đơn và màn Linh kiện cần trả) cùng gọi POST /part-returns/requests; số khai tối đa trừ cả yêu cầu đang chờ (pendingRequestQty của BE), giao diện giữ nguyên.
 - 2026-12-06 17:01 (UTC+7) | Hgnv11 | dev | Màn "Đang sửa chữa" của khách có thông báo và chi phí đã duyệt kèm bảo hành; trang Bàn giao chỉ hiện tổng, trạng thái và số dòng hóa đơn (M6InvoiceSummary compact).
 - 2026-12-06 13:35 (UTC+7) | Hgnv11 | fix/technician-invitations-warranty-ui | Màn trạng thái đơn của khách có nút "Hủy đơn" một chạm (mở OrderException, chỉ đơn lẻ ACCEPTED/EN_ROUTE); nhãn "Bạn đã rút" trên thẻ đơn cũ của thợ.
@@ -515,8 +517,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-11-26 15:59 (UTC+7) | Hgnv11 | dev | PO 26/11: dòng giấy tờ của từng kỹ năng có nút Xóa (kỹ năng chờ duyệt hoặc bị từ chối, không với kỹ năng đã duyệt); thêm giấy tờ cho kỹ năng bị từ chối chỉ chờ trên kỹ năng đó, bấm Gửi lại mới đưa sang chờ duyệt
 - 2026-11-26 15:46 (UTC+7) | ToanAltF4 | fix/part-returns-groups-302 | BUG 302: tab Cần khai trả và Chờ quản lý nhận của màn Linh kiện cần trả theo returnStatus của máy chủ (khai một phần vẫn là chờ quản lý, lệch số không vào tab nào)
 - 2026-11-26 14:59 (UTC+7) | Hgnv11 | dev | PO 26/11: luồng kỹ năng bị SM từ chối: nút Gửi lại để xét duyệt ở trang Kỹ năng (POST .../verification/resubmit) và ở trang Giấy tờ (gửi lại mọi kỹ năng bị từ chối); Đổi ảnh khi sửa giấy tờ chưa duyệt hoặc bị từ chối (PATCH skill-evidence kèm file mới); trang Giấy tờ gom theo trạng thái (Cần xử lý, Chờ duyệt, Đang xét duyệt, Đã dùng để duyệt); thông báo SKILL_VERIFICATION_APPROVED/REJECTED mở trang Kỹ năng; cần backend mới
-- 2026-11-26 14:30 (UTC+7) | Hgnv11 | dev | PO 26/11: thợ không còn nút Không nhận được / Từ chối phân công ở bảo hành; nút tạo yêu cầu bảo hành của khách (bản production) mở thẳng màn bảo hành của đơn
-
 
 ### Lịch sử giữ lại khi tích hợp
 

@@ -84,6 +84,17 @@ it('shows a sent review read-only, without the draft actions in the footer', asy
   await act(async () => renderer.unmount());
 });
 
+it('forwards suggestion chip selection and comment formatted cleanly like Web into prepareReview', async () => {
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><CustomerReviewScreen /></SafeAreaProvider>); });
+  const chip = renderer.root.findAllByType(TouchableOpacity).find(node => node.props.accessibilityLabel === 'Xuất sắc')!;
+  act(() => { chip.props.onPress(); });
+  act(() => { renderer.root.findByType(TextInput).props.onChangeText('Rất tận tâm'); });
+  pressByText(renderer, 'Chuẩn bị gửi đánh giá');
+  expect(mockController.prepareReview).toHaveBeenCalledWith({ rating: 5, comment: '[Xuất sắc] Rất tận tâm' });
+  await act(async () => renderer.unmount());
+});
+
 it('clears the warranty claim draft when its coverage target changes', async () => {
   mockRoute.params = { coverageId: 'coverage-one' };
   mockState.coverages = { status: 'ready', data: [{ id: 'coverage-one', status: 'active', note: 'First' }, { id: 'coverage-two', status: 'active', note: 'Second' }] };
