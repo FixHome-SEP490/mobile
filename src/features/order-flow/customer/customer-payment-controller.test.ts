@@ -108,6 +108,25 @@ it('a link this run never signed (app restarted) is not invented; the screen lea
   await restarted.openPaymentUrl();
   expect(f.transport.openUrl).not.toHaveBeenCalled(); expect(f.transport.createVnpayUrl).toHaveBeenCalledTimes(1);
 });
+it('opening the gateway sends the app to the background; on return the same link is offered again with its expiry', async () => {
+  // Emulator 07/12: the browser takes the foreground, the screen drops its presentation, and coming back showed only "Chưa xác nhận".
+  const f = setup(); await pay(f, 'vnpay'); await f.controller.openPaymentUrl();
+  const marker = f.journal.list('customer')[0];
+  f.controller.invalidatePresentation();
+  await f.controller.verify();
+  expect(f.controller.getState()).toMatchObject({ phase: 'pending', method: 'vnpay', urlReady: true, linkExpiresAt: marker.dispatchedAt + 15 * 60 * 1000 });
+  await f.controller.openPaymentUrl();
+  expect(f.transport.openUrl).toHaveBeenCalledTimes(2); expect(f.transport.createVnpayUrl).toHaveBeenCalledTimes(1);
+});
+it('a check that starts before the order is on screen never stays on "verifying"', async () => {
+  const f = setup(); await pay(f, 'vnpay');
+  let active = true;
+  const c = createOrderPaymentController({ ...f.deps, isActive: () => active, journal: createOrderCommandJournal(f.storage) });
+  const run = c.verify(); active = false; await run;
+  expect(c.getState().phase).not.toBe('verifying');
+  active = true; await c.verify();
+  expect(c.getState()).toMatchObject({ phase: 'pending', urlReady: true });
+});
 it('once the link has expired unpaid the methods reopen by themselves', async () => {
   const f = setup(); await pay(f, 'vnpay'); await f.controller.openPaymentUrl();
   const later = createOrderPaymentController({ ...f.deps, journal: createOrderCommandJournal(f.storage), now: () => Date.now() + 16 * 60 * 1000 });

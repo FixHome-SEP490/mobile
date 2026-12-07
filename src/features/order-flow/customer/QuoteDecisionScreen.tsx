@@ -3,7 +3,7 @@ import { NOT_OPENABLE } from '../shared/notice-copy';
 import PartsSourcingNote from '../../../components/PartsSourcingNote';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react-native';
-import { useIsFocused, useNavigation } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useCustomerQuotationDecision } from '../customer/useCustomerQuotationDecision';
@@ -49,7 +49,7 @@ interface FrozenSheet {
 export default function QuoteDecisionScreen() {
   const { key, snapshot, refresh, loadResource, journal } = useOrderSession();
   const navigation = useNavigation<any>();
-  const { controller, state } = useCustomerQuotationDecision();
+  const { controller, state, active } = useCustomerQuotationDecision();
   const [sheet, setSheet] = useState<FrozenSheet | null>(null);
 
   useLoadUnloadedResources(snapshot, ['quotations'], loadResource);
@@ -111,11 +111,11 @@ export default function QuoteDecisionScreen() {
   // paused while the server was already applying it) is checked once from the
   // server as soon as the screen is in front again. GET only, never a resend;
   // the manual "Kiểm tra lại" stays for a check that is still unresolved.
-  const focused = useIsFocused();
   const recoveryIntentId = recovery.hasRecovery && recovery.operation === 'quote-decision' ? recovery.intentId : null;
   const autoVerifiedIntent = useRef<string | null>(null);
   useEffect(() => {
-    if (!focused) {
+    // In front means focused AND the app in the foreground (a cold start can mount focused before the app is active).
+    if (!active) {
       autoVerifiedIntent.current = null;
       return;
     }
@@ -123,7 +123,7 @@ export default function QuoteDecisionScreen() {
     if (autoVerifiedIntent.current === recoveryIntentId) return;
     autoVerifiedIntent.current = recoveryIntentId;
     void controller.verify();
-  }, [focused, recoveryIntentId, busy, state.phase, controller]);
+  }, [active, recoveryIntentId, busy, state.phase, controller]);
 
   const openSheet = (action: DecisionAction) => {
     if (!canDecide) return;

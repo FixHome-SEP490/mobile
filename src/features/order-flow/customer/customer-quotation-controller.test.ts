@@ -263,6 +263,27 @@ describe('createCustomerQuotationDecisionController', () => {
     expect(ctrl.getState().message).toMatch(/chưa xác định/);
   });
 
+  it('a check cut short before the screen is in front never stays on "Đang xử lý…" (emulator 07/12, cold start)', async () => {
+    let active = true;
+    const ctrl = createCustomerQuotationDecisionController({ ...deps, isActive: () => active });
+    ctrl.confirm('APPROVE');
+    await ctrl.submit();
+    expect(ctrl.getState().phase).toBe('unknown');
+
+    const run = ctrl.verify();
+    expect(ctrl.getState().phase).toBe('verifying');
+    active = false;
+    await run;
+    expect(ctrl.getState().phase).toBe('unknown');
+    expect(ctrl.getState().message).toMatch(/chưa xác định/);
+
+    // Once in front, the manual check works again and resolves from the server.
+    active = true;
+    ((snapshot.resources.quotations as any).data[0]).status = 'APPROVED';
+    await ctrl.verify();
+    expect(ctrl.getState().phase).toBe('resolved');
+  });
+
   it('target change (quote version / status / technician) between confirm and submit blocks POST', async () => {
     const ctrl = createCustomerQuotationDecisionController(deps);
     ctrl.confirm('APPROVE');
