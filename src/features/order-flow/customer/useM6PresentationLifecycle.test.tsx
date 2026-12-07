@@ -9,12 +9,13 @@ jest.mock('../runtime/OrderSessionProvider', () => ({ useOrderSession: () => ({}
 
 const controller = { invalidatePresentation: jest.fn(), revalidateConfirmation: jest.fn(), verify: jest.fn(async () => {}) };
 
-function snapshot(ready: boolean, pendingIntent: boolean): OrderSessionSnapshot {
+function snapshot(ready: boolean, pendingIntent: boolean, invoice = false): OrderSessionSnapshot {
   const s = createOrderSessionSnapshot({ userId: 'customer-1', role: 'customer', sessionGeneration: 1, serviceOrderId: 'order-1' });
   if (ready) {
     s.access = 'current';
     s.order = readyResource({ id: 'order-1', status: 'UNDER_REPAIR' } as any, 1, 1);
   }
+  if (invoice) s.resources.invoice = readyResource({ id: 'invoice-1', serviceOrderId: 'order-1', paymentStatus: 'unpaid', grandTotal: '350000' } as any, 1, 1);
   if (pendingIntent) s.pendingIntent = true;
   return s;
 }
@@ -32,6 +33,15 @@ it('checks again once the order is loaded while a payment is still unresolved (c
   expect(controller.verify).toHaveBeenCalledTimes(1);
   await act(async () => { r.update(<Probe active snap={snapshot(true, true)} />); });
   expect(controller.verify).toHaveBeenCalledTimes(2);
+  await act(async () => r.unmount());
+});
+
+it('checks once more when the invoice arrives after the order, while a payment is unresolved (emulator 07/12)', async () => {
+  let r!: ReturnType<typeof create>;
+  await act(async () => { r = create(<Probe active snap={snapshot(true, true)} />); });
+  const before = controller.verify.mock.calls.length;
+  await act(async () => { r.update(<Probe active snap={snapshot(true, true, true)} />); });
+  expect(controller.verify).toHaveBeenCalledTimes(before + 1);
   await act(async () => r.unmount());
 });
 
