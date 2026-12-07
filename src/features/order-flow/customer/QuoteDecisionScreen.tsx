@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { NOT_OPENABLE } from '../shared/notice-copy';
 import PartsSourcingNote from '../../../components/PartsSourcingNote';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useCustomerQuotationDecision } from '../customer/useCustomerQuotationDecision';
@@ -106,6 +106,24 @@ export default function QuoteDecisionScreen() {
   const frozen = busy || state.phase === 'unknown' || showRecovery;
   const canDecide = current && !!quote && !frozen && state.phase !== 'resolved';
   const refreshing = snapshot?.order.status === 'loading' || snapshot?.resources.quotations.status === 'loading';
+
+  // A decision whose read-back was cut short (the screen lost focus or the app
+  // paused while the server was already applying it) is checked once from the
+  // server as soon as the screen is in front again. GET only, never a resend;
+  // the manual "Kiểm tra lại" stays for a check that is still unresolved.
+  const focused = useIsFocused();
+  const recoveryIntentId = recovery.hasRecovery && recovery.operation === 'quote-decision' ? recovery.intentId : null;
+  const autoVerifiedIntent = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focused) {
+      autoVerifiedIntent.current = null;
+      return;
+    }
+    if (!recoveryIntentId || busy || state.phase === 'resolved') return;
+    if (autoVerifiedIntent.current === recoveryIntentId) return;
+    autoVerifiedIntent.current = recoveryIntentId;
+    void controller.verify();
+  }, [focused, recoveryIntentId, busy, state.phase, controller]);
 
   const openSheet = (action: DecisionAction) => {
     if (!canDecide) return;
