@@ -69,6 +69,42 @@ it('VNPay URL creation/opening are separate and opening once cannot initiate ano
   expect(f.transport.openUrl).toHaveBeenCalledTimes(1); expect(f.transport.createVnpayUrl).toHaveBeenCalledTimes(1);
   expect(f.controller.getState().phase).toBe('pending'); expect([...f.disk.values()].join('')).not.toContain('https');
 });
+it('leaving mid VNPay and coming back reopens the same link, never signs a new one or opens another method', async () => {
+  // BUG DETECTOR 346: back on the payment screen the order stayed "đang thanh toán" with nothing to press.
+  const f = setup(); await pay(f, 'vnpay'); await f.controller.openPaymentUrl();
+  const marker = f.journal.list('customer')[0];
+  const back = createOrderPaymentController({ ...f.deps, journal: createOrderCommandJournal(f.storage) });
+  await back.verify();
+  expect(back.getState()).toMatchObject({ phase: 'pending', method: 'vnpay', urlReady: true, linkExpiresAt: marker.dispatchedAt + 15 * 60 * 1000 });
+  await back.openPaymentUrl();
+  expect(f.transport.openUrl).toHaveBeenCalledTimes(2);
+  expect(f.transport.openUrl).toHaveBeenLastCalledWith('https://payments.example.test/start');
+  await back.requestPayment('wallet'); await back.submitConfirmation();
+  expect(f.transport.createVnpayUrl).toHaveBeenCalledTimes(1); expect(f.transport.payWallet).not.toHaveBeenCalled();
+  expect([...f.disk.values()].join('')).not.toContain('https');
+});
+it('a link this run never signed (app restarted) is not invented; the screen learns when it expires', async () => {
+  const f = setup(); await pay(f, 'vnpay');
+  const marker = f.journal.list('customer')[0];
+  // A cold start loses the in-memory link (it is never written to disk), so no URL can be offered.
+  let fresh!: typeof createOrderPaymentController;
+  jest.isolateModules(() => { fresh = jest.requireActual<typeof import('./customer-payment-controller')>('./customer-payment-controller').createOrderPaymentController; });
+  const restarted = fresh({ ...f.deps, journal: createOrderCommandJournal(f.storage) });
+  await restarted.verify();
+  expect(restarted.getState()).toMatchObject({ urlReady: false, linkExpiresAt: marker.dispatchedAt + 15 * 60 * 1000 });
+  expect(['unknown', 'pending']).toContain(restarted.getState().phase);
+  await restarted.openPaymentUrl();
+  expect(f.transport.openUrl).not.toHaveBeenCalled(); expect(f.transport.createVnpayUrl).toHaveBeenCalledTimes(1);
+});
+it('once the link has expired unpaid the methods reopen by themselves', async () => {
+  const f = setup(); await pay(f, 'vnpay'); await f.controller.openPaymentUrl();
+  const later = createOrderPaymentController({ ...f.deps, journal: createOrderCommandJournal(f.storage), now: () => Date.now() + 16 * 60 * 1000 });
+  await later.verify();
+  expect(later.getState()).toMatchObject({ phase: 'failed-known', urlReady: false, linkExpiresAt: null });
+  await later.requestPayment('wallet'); await later.submitConfirmation();
+  expect(f.transport.payWallet).toHaveBeenCalledTimes(1);
+  expect(later.getState().phase).toBe('resolved');
+});
 it('browser failure and forged return never authorize PAID or another URL POST', async () => {
   const f = setup(); f.transport.openUrl.mockRejectedValue(Error('browser')); await pay(f, 'vnpay'); await f.controller.openPaymentUrl();
   await f.controller.verify(); await pay(f, 'vnpay'); expect(f.transport.createVnpayUrl).toHaveBeenCalledTimes(1); expect(f.controller.getState().phase).toBe('unknown');

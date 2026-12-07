@@ -34,15 +34,24 @@ export interface OrderPaymentState {
   wallet: Resource<CustomerWalletSummary>; urlReady: boolean;
   /** The voucher held for this order, if any. Set by the voucher section, cleared on release, expiry or a resolved payment. */
   voucher: AppliedVoucher | null;
+  /** When the VNPay link still in play stops taking payment; the screen reopens the methods after it. Null otherwise. */
+  linkExpiresAt: number | null;
 }
 const paymentOperations = ['wallet-pay', 'vnpay-url', 'no-charge', 'cash-confirm'];
 /** Answers that prove the no-charge call changed nothing: it validates and locks before any write. CONFLICT is a zero invoice that does not match the approved costs; the invoice is read back, so a locked screen is worse than a retry. */
 const NO_CHARGE_REJECTED = ['OWNERSHIP_DENIED', 'NOT_FOUND', 'ORDER_INVALID_TRANSITION', 'EVIDENCE_REQUIRED_AFTER', 'VALIDATION_FAILED', 'CONFLICT'];
 const VNPAY_LINK_TTL_MS = 15 * 60 * 1000;
+/**
+ * Signed VNPay links of this app run, by user/order/intent. Memory only (never written to disk), so a
+ * customer who leaves the payment screen and comes back can reopen the SAME link instead of being
+ * locked out until it expires. Reopening the same link is one VNPay transaction; no new attempt is created.
+ */
+const openVnpayLinks = new Map<string, { invoiceId: string; url: string }>();
+const linkKey = (key: OrderSessionKey, intentId: string) => `${key.userId}/${key.role}/${key.serviceOrderId}/${intentId}`;
 /** Exclusive durable order/invoice lock. No amount or redirect data is persisted. */
 export function createOrderPaymentController(deps: OrderPaymentDependencies) {
   let state: OrderPaymentState = { phase: 'idle', method: null, target: null, confirmation: null, result: 'unverified', message: null,
-    wallet: { status: 'unloaded', requestSeq: 0 }, urlReady: false, voucher: null };
+    wallet: { status: 'unloaded', requestSeq: 0 }, urlReady: false, voucher: null, linkExpiresAt: null };
   let busy = false, epoch = 0, walletSeq = 0;
   let redirect: { key: OrderSessionKey; intentId: string; invoiceId: string; url: string; opened: boolean; failed: boolean } | null = null;
   const listeners = new Set<() => void>();
@@ -131,9 +140,18 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
   function finish(key: OrderSessionKey, marker: OrderCommandMarker | undefined) {
     if (!same(key)) return;
     const resolved = marker?.status === 'resolved', failed = marker?.status === 'failed-known';
+    const vnpayInPlay = !!marker && marker.operation === 'vnpay-url' && !resolved && !failed;
+    if (marker?.operation === 'vnpay-url' && !vnpayInPlay) openVnpayLinks.delete(linkKey(key, marker.intentId));
+    // Back on the screen with a link this app run already signed: offer that same link again, never a new one.
+    if (vnpayInPlay && redirect?.intentId !== marker.intentId) {
+      const kept = openVnpayLinks.get(linkKey(key, marker.intentId)), invoice = invoiceFact(snapshot(), key);
+      if (kept && invoice?.id === kept.invoiceId && invoice.status === 'unpaid' && kept.invoiceId === marker.entityId)
+        redirect = { key: { ...key }, intentId: marker.intentId, invoiceId: kept.invoiceId, url: kept.url, opened: false, failed: false };
+    }
     const pending = !resolved && !failed && redirect && redirect.intentId === marker?.intentId && !redirect.failed;
     if (resolved) redirect = null;
     publish({ ...(resolved ? { voucher: null } : {}), phase: resolved ? 'resolved' : failed ? 'failed-known' : pending ? 'pending' : 'unknown',
+      linkExpiresAt: vnpayInPlay ? marker.dispatchedAt + VNPAY_LINK_TTL_MS : null,
       method: marker?.operation === 'wallet-pay' ? 'wallet' : marker?.operation === 'vnpay-url' ? 'vnpay' : marker?.operation === 'no-charge' ? 'no_charge' : marker?.operation === 'cash-confirm' ? 'cash' : null,
       confirmation: null, result: financialResult(snapshot(), key), urlReady: !!pending && !redirect?.opened,
       message: resolved ? null : failed ? 'Thanh toán chưa được thực hiện. Hãy kiểm tra dữ liệu trước khi xác nhận lại.' : FINANCIAL_UNKNOWN });
@@ -166,7 +184,10 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
           }
         } else if (target.method === 'vnpay') {
           const url = paymentHttpsUrl(held ? await funded!.vnpay(scope, held.reservationId) : await deps.transport.createVnpayUrl(target.invoiceId));
-          if (url && same(key)) redirect = { key: { ...key }, intentId, invoiceId: target.invoiceId, url, opened: false, failed: false };
+          if (url && same(key)) {
+            redirect = { key: { ...key }, intentId, invoiceId: target.invoiceId, url, opened: false, failed: false };
+            openVnpayLinks.set(linkKey(key, intentId), { invoiceId: target.invoiceId, url });
+          }
         } else if (target.method === 'voucher_zero') {
           // The server settles the zero due in one step; an unclear answer is read back from the invoice, never repeated.
           await funded!.zero(scope, held!.reservationId);
@@ -228,7 +249,7 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
     revalidateConfirmation() { if (state.confirmation && !matches(state.confirmation)) { epoch++; publish({ confirmation: null, ...(busy ? {} : { phase: 'idle' as const }) }); } },
     invalidatePresentation() {
       epoch++; walletSeq++; redirect = null;
-      publish({ phase: 'idle', target: null, confirmation: null, wallet: { status: 'unloaded', requestSeq: walletSeq }, urlReady: false, result: 'unverified', method: null, message: null, voucher: null });
+      publish({ phase: 'idle', target: null, confirmation: null, wallet: { status: 'unloaded', requestSeq: walletSeq }, urlReady: false, result: 'unverified', method: null, message: null, voucher: null, linkExpiresAt: null });
     },
     submitConfirmation, verify,
     async restoredMarkers(): Promise<OrderCommandMarker[]> {
