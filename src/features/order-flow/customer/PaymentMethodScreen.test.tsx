@@ -81,7 +81,7 @@ function snapshotWith(cash: unknown): OrderSessionSnapshot {
 
 beforeEach(() => {
   mockNavigate.mockClear(); mockGoBack.mockClear(); mockRefresh.mockClear();
-  mockRequestPayment.mockClear(); mockSubmitConfirmation.mockClear(); mockCancelConfirmation.mockClear();
+  mockRequestPayment.mockClear(); mockSubmitConfirmation.mockClear(); mockCancelConfirmation.mockClear(); mockOpenPaymentUrl.mockClear();
   mockPaymentState = { ...idleState };
   mockCashGet.mockReset().mockResolvedValue({ cashFirstEnabled: false, intent: null });
   mockCashCreate.mockReset(); mockCashCancel.mockReset();
@@ -110,6 +110,26 @@ it('unknown lock disables every method and offers only server check', async () =
   expect(mockNavigate).not.toHaveBeenCalledWith('WalletPayment');
   await act(async () => { renderer.root.findByProps({ testID: 'payment-check-result' }).props.onPress(); });
   expect(mockNavigate).toHaveBeenCalledWith('OrderTask');
+  expect(mockRequestPayment).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});
+
+it('back from the VNPay browser with the link still open: the main button reopens it, methods stay locked, one notice only', async () => {
+  // Emulator 07/12 (APK 57cfb02): the notice said "Mở cổng thanh toán" while the only button was "Kiểm tra kết quả",
+  // because the unresolved marker also counts as pendingIntent; the generic unknown text was shown below as well.
+  mockSnapshot = snapshotWith(null);
+  mockSnapshot.pendingIntent = true;
+  mockPaymentState = { ...idleState, phase: 'pending', method: 'vnpay', urlReady: true, linkExpiresAt: Date.UTC(2026, 11, 7, 14, 7),
+    message: 'Chưa xác nhận được kết quả. Vui lòng kiểm tra trạng thái hoặc liên hệ hỗ trợ.' };
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<PaymentMethodScreen />); });
+  const text = JSON.stringify(renderer.toJSON());
+  expect(text).toContain('21:07');
+  expect(text).not.toContain('Chưa xác nhận được kết quả');
+  expect(renderer.root.findAllByProps({ testID: 'payment-check-result' })).toHaveLength(0);
+  expect(renderer.root.findByProps({ testID: 'payment-method-wallet' }).props.disabled).toBe(true);
+  await act(async () => { renderer.root.findByProps({ testID: 'payment-open-browser' }).props.onPress(); });
+  expect(mockOpenPaymentUrl).toHaveBeenCalledTimes(1);
   expect(mockRequestPayment).not.toHaveBeenCalled();
   await act(async () => renderer.unmount());
 });
