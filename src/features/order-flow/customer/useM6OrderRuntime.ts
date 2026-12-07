@@ -32,5 +32,8 @@ export function useM6PresentationLifecycle(controller: { invalidatePresentation:
   // the order is on screen, and only while a command is still unresolved, so a confirmation in progress is never touched.
   const ready = snapshot?.access === 'current' && snapshot.order.status === 'ready';
   const unresolved = !!snapshot?.pendingIntent;
-  useEffect(() => { if (active && ready && unresolved) void controller.verify(); }, [controller, active, ready, unresolved]);
+  // The invoice is part of that read-back (a VNPay link is offered again only against an unpaid invoice), so its
+  // arrival is one more chance for the same check (emulator 07/12: the first check ran before the invoice loaded).
+  const invoiceReady = snapshot?.resources.invoice?.status === 'ready';
+  useEffect(() => { if (active && ready && unresolved) void controller.verify(); }, [controller, active, ready, invoiceReady, unresolved]);
 }
