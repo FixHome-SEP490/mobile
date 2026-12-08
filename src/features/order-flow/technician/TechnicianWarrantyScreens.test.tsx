@@ -102,9 +102,11 @@ it('shows the deadline for the faulty part and reports it back once, then refres
   expect(texts().some(text => text.includes('Hạn nộp'))).toBe(true);
 
   const button = renderer.root.findAll(node => node.props.accessibilityLabel === 'Đã nộp linh kiện hỏng')[0];
-  await act(async () => { await button.props.onPress(); });
+  await act(async () => { button.props.onPress(); });
+  const confirm = renderer.root.findAll(node => node.props.accessibilityLabel === 'Xác nhận đã nộp linh kiện hỏng')[0];
+  await act(async () => { await confirm.props.onPress(); });
 
-  expect(technicianWarrantyApi.returnFaultyPart).toHaveBeenCalledWith(PART_ID);
+  expect(technicianWarrantyApi.returnFaultyPart).toHaveBeenCalledWith(PART_ID, { note: undefined, evidenceRefs: undefined });
   expect(mockController.refreshClaim).toHaveBeenCalled();
   mockState.claim.data.partRequest = undefined;
   await act(async () => renderer.unmount());
@@ -227,12 +229,14 @@ it('follows the server live instead of offering a refresh button, and stays out 
   await act(async () => renderer.unmount());
 });
 
-it('shows the warranty term of the labour and of each part, not only the claimed one', async () => {
+it('shows the warranty term of the labour and of each part, grouped without repeating kind labels', async () => {
   let renderer!: ReturnType<typeof create>;
   await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><TechnicianWarrantyTaskScreen /></SafeAreaProvider>); });
   const texts = renderer.root.findAllByType(Text).map(text => [text.props.children].flat().join(''));
-  expect(texts.some(t => t.includes('Công sửa · Thay tụ'))).toBe(true);
-  expect(texts.some(t => t.includes('Linh kiện · Block máy lạnh'))).toBe(true);
+  expect(texts.filter(t => t === 'Công sửa')).toHaveLength(1);
+  expect(texts.filter(t => t === 'Linh kiện')).toHaveLength(1);
+  expect(texts.some(t => t.includes('Thay tụ'))).toBe(true);
+  expect(texts.some(t => t.includes('Block máy lạnh'))).toBe(true);
   expect(texts.some(t => t.includes('30 ngày')) && texts.some(t => t.includes('180 ngày'))).toBe(true);
   await act(async () => renderer.unmount());
 });
@@ -340,8 +344,8 @@ it('uses a single reason selector + bottom sheet for TW04 not_covered and collap
   let renderer!: ReturnType<typeof create>;
   await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><TechnicianWarrantyTaskScreen /></SafeAreaProvider>); });
 
-  // Secondary reference card "Thời hạn bảo hành" starts collapsed during active step TW04
-  expect(renderer.root.findAllByType(Text).some(t => String(t.props.children).includes('Công sửa · Thay tụ'))).toBe(false);
+  // Secondary reference card "Bảo hành của đơn này" starts collapsed during active step TW04
+  expect(renderer.root.findAllByType(Text).some(t => String(t.props.children).includes('Thay tụ'))).toBe(false);
 
   // Pick "Không được bảo hành"
   const notCoveredRadio = renderer.root.findAllByProps({ accessibilityRole: 'radio' }).find(node =>
@@ -369,5 +373,25 @@ it('uses a single reason selector + bottom sheet for TW04 not_covered and collap
   mockState.claim.data.visit = null;
   mockState.task = 'TW06';
   mockController.availableCommands.mockReturnValue([]);
+  await act(async () => renderer.unmount());
+});
+
+it('shows completion timestamp and opens fullscreen photo viewer when tapping evidence', async () => {
+  mockState.claim.data.resolvedAt = '2026-12-07T14:30:00.000Z';
+  mockState.claim.data.evidenceRefs = ['https://example.com/issue.jpg'];
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><TechnicianWarrantyTaskScreen /></SafeAreaProvider>); });
+
+  const texts = renderer.root.findAllByType(Text).map(t => [t.props.children].flat().join(''));
+  expect(texts.some(t => t.includes('Hoàn tất lúc'))).toBe(true);
+
+  const photoBtn = renderer.root.findByProps({ accessibilityLabel: 'Phóng to ảnh khách gửi 1/1' });
+  await act(async () => { photoBtn.props.onPress(); });
+  const closeBtn = renderer.root.findByProps({ testID: 'tech-warranty-photo-viewer-close' });
+  expect(closeBtn).toBeTruthy();
+  await act(async () => { closeBtn.props.onPress(); });
+
+  delete mockState.claim.data.resolvedAt;
+  delete mockState.claim.data.evidenceRefs;
   await act(async () => renderer.unmount());
 });

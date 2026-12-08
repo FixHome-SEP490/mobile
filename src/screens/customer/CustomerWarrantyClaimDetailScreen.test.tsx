@@ -24,9 +24,11 @@ jest.mock('lucide-react-native', () => {
   const Icon = () => null;
   return {
     CalendarClock: Icon,
+    Check: Icon,
     CheckCircle2: Icon,
     ChevronDown: Icon,
     ChevronUp: Icon,
+    Clock: Icon,
     ExternalLink: Icon,
     RefreshCw: Icon,
     ShieldCheck: Icon,
@@ -34,6 +36,8 @@ jest.mock('lucide-react-native', () => {
     AlertCircle: Icon,
     Info: Icon,
     Wrench: Icon,
+    X: Icon,
+    ZoomIn: Icon,
   };
 });
 
@@ -168,6 +172,102 @@ describe('CustomerWarrantyClaimDetailScreen UI polish', () => {
       const accordionBtn = timelineCard.findByProps({ accessibilityRole: 'button' });
       await act(async () => { accordionBtn.props.onPress(); });
       expect(timelineCard.findAllByType(Text).some(t => String(t.props.children).includes('Đã gửi yêu cầu bảo hành'))).toBe(true);
+    } finally {
+      act(() => tree.unmount());
+    }
+  });
+
+  it('shows completion timestamp, after-expiry pill, and opens fullscreen viewer when tapping a photo', async () => {
+    mockGetWarrantyClaim.mockResolvedValue({
+      id: CLAIM_ID,
+      serviceOrderId: ORDER_ID,
+      warrantyCoverageId: null,
+      coveredCoverageIds: ['cov-1'],
+      status: 'resolved',
+      description: 'Điều hòa chảy nước.',
+      evidenceRefs: ['https://example.com/claim.jpg'],
+      submittedAfterExpiry: true,
+      customerResponse: 'agreed',
+      awaitingPrompt: null,
+      resolutionNotes: null,
+      submittedAt: '2026-12-07T13:03:00.000Z',
+      resolvedAt: '2026-12-07T14:30:00.000Z',
+      order: { id: ORDER_ID, code: 'FH-9999', serviceName: 'Sửa điều hòa' },
+      technician: { id: 'tech-1', fullName: 'Ngo Viet Hoang' },
+      inspection: {
+        result: 'covered_part',
+        reasonCode: null,
+        findings: 'Lỗi linh kiện đã thay',
+        evidenceRefs: [],
+        reServiceNotes: 'Đã thay mới linh kiện.',
+        reServiceEvidenceRefs: [],
+        completedAt: '2026-12-07T14:20:00.000Z',
+      },
+      outcomeCode: 'fixed',
+      proof: null,
+    });
+
+    let tree!: ReactTestRenderer;
+    await act(async () => { tree = create(renderScreen()); });
+    await act(async () => {});
+
+    try {
+      const allText = tree.root.findAllByType(Text).map((t) =>
+        Array.isArray(t.props.children) ? t.props.children.join('') : String(t.props.children ?? ''),
+      );
+      expect(allText.some((s) => s.includes('Hoàn tất lúc'))).toBe(true);
+      expect(allText.some((s) => s.includes('Sau hạn bảo hành'))).toBe(true);
+      expect(tree.root.findByProps({ testID: 'warranty-order-link' })).toBeTruthy();
+
+      const photoBtn = tree.root.findByProps({ accessibilityLabel: 'Phóng to ảnh đính kèm 1' });
+      await act(async () => { photoBtn.props.onPress(); });
+      const closeBtn = tree.root.findByProps({ testID: 'warranty-photo-viewer-close' });
+      expect(closeBtn).toBeTruthy();
+      await act(async () => { closeBtn.props.onPress(); });
+    } finally {
+      act(() => tree.unmount());
+    }
+  });
+
+  it('groups order warranty lines once under Công sửa and Linh kiện instead of repeating kind chips on each row', async () => {
+    mockGetOrderWarranties.mockResolvedValue([
+      { id: 'cov-labor', itemType: 'labor', itemDescription: 'Việc 1', warrantyDaysSnapshot: 30, expiresAt: '2027-01-06T00:00:00.000Z', status: 'ACTIVE' },
+      { id: 'cov-part-1', itemType: 'parts_equipment', itemDescription: 'Bạc đạn quạt trần', warrantyDaysSnapshot: 90, expiresAt: '2027-03-07T00:00:00.000Z', status: 'ACTIVE' },
+      { id: 'cov-part-2', itemType: 'parts_equipment', itemDescription: 'Bạc thau quạt đứng', warrantyDaysSnapshot: 90, expiresAt: '2027-03-07T00:00:00.000Z', status: 'ACTIVE' },
+    ]);
+    mockGetWarrantyClaim.mockResolvedValue({
+      id: CLAIM_ID,
+      serviceOrderId: ORDER_ID,
+      warrantyCoverageId: null,
+      coveredCoverageIds: ['cov-part-1'],
+      status: 'resolved',
+      description: 'Quạt vẫn kêu.',
+      evidenceRefs: null,
+      submittedAfterExpiry: false,
+      customerResponse: 'agreed',
+      awaitingPrompt: null,
+      resolutionNotes: null,
+      submittedAt: '2026-12-07T13:03:00.000Z',
+      resolvedAt: '2026-12-07T14:30:00.000Z',
+      order: { id: ORDER_ID, code: 'FH-9999', serviceName: 'Sửa quạt' },
+      technician: null,
+      inspection: null,
+      outcomeCode: 'fixed',
+      proof: null,
+    });
+
+    let tree!: ReactTestRenderer;
+    await act(async () => { tree = create(renderScreen()); });
+    await act(async () => {});
+
+    try {
+      const orderLinesCard = tree.root.findByProps({ testID: 'claim-order-lines' });
+      const cardTexts = orderLinesCard.findAllByType(Text).map((t) =>
+        Array.isArray(t.props.children) ? t.props.children.join('') : String(t.props.children ?? ''),
+      );
+      expect(cardTexts.filter((s) => s === 'Công sửa')).toHaveLength(1);
+      expect(cardTexts.filter((s) => s === 'Linh kiện')).toHaveLength(1);
+      expect(cardTexts.some((s) => s.includes('Bị lỗi'))).toBe(true);
     } finally {
       act(() => tree.unmount());
     }

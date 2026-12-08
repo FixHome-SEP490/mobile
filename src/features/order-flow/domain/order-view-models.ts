@@ -124,7 +124,9 @@ export function normalizeOrderResource<K extends OrderResourceKind>(kind: K, pay
         if (typeof i.id !== 'string' || typeof i.partNameSnapshot !== 'string' || typeof i.quantity !== 'number'
           || !Number.isInteger(i.quantity) || i.quantity < 1 || !['pending', 'used', 'returned'].includes(String(i.usageStatus))) throw new Error('Invalid parts item');
         return { id: i.id, partNameSnapshot: i.partNameSnapshot, quantity: i.quantity, usageStatus: i.usageStatus,
-          ...(typeof i.partCatalogId === 'string' ? { partCatalogId: i.partCatalogId } : {}), ...(typeof i.partSource === 'string' ? { partSource: i.partSource } : {}) };
+          ...(typeof i.partCatalogId === 'string' ? { partCatalogId: i.partCatalogId } : {}), ...(typeof i.partSource === 'string' ? { partSource: i.partSource } : {}),
+          // Warranty lines: where the faulty units are, for the hand-in card.
+          ...(typeof i.faultyStatus === 'string' ? { faultyStatus: i.faultyStatus } : {}), ...(Number.isSafeInteger(i.faultyReceivedQty) ? { faultyReceivedQty: i.faultyReceivedQty } : {}) };
       });
       return { id: row.id, serviceOrderId: row.serviceOrderId, status: row.status, requestType: row.requestType,
         fulfillmentMethod: row.fulfillmentMethod, ...(role === 'technician' ? { technicianId: row.technicianId } : {}),
@@ -133,7 +135,9 @@ export function normalizeOrderResource<K extends OrderResourceKind>(kind: K, pay
         ...(typeof row.additionalCostId === 'string' ? { additionalCostId: row.additionalCostId } : {}),
         ...(typeof row.receivedAt === 'string' ? { receivedAt: row.receivedAt } : {}),
         // W3 delivery progress: the request keeps 'requested' while the stage moves (label + receipt path).
-        ...(typeof row.w3DeliveryStage === 'string' ? { w3DeliveryStage: row.w3DeliveryStage } : {}), items };
+        ...(typeof row.w3DeliveryStage === 'string' ? { w3DeliveryStage: row.w3DeliveryStage } : {}),
+        // Warranty only: the deadline and hand-in of the faulty part.
+        ...(['faultyReturnDueAt', 'faultyReturnedAt', 'faultyReturnChargedAt'] as const).reduce((acc, field) => (typeof row[field] === 'string' ? { ...acc, [field]: row[field] } : acc), {}), items };
     }) as unknown as OrderResourceData[K];
   }
 function isSafeIntegerMoney(value: unknown): boolean {

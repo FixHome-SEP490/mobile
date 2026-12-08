@@ -297,9 +297,9 @@ function body(value: unknown) {
 export const technicianWarrantyApi = {
   ...assignedOverviewApi,
   /** The faulty part was brought back to the warehouse. Idempotent on the server, so no command journal is needed. */
-  async returnFaultyPart(partRequestId: string): Promise<void> {
+  async returnFaultyPart(partRequestId: string, proof: { note?: string; evidenceRefs?: string[] } = {}): Promise<void> {
     if (!uuid4(partRequestId)) throw Error('Yêu cầu linh kiện chưa hợp lệ.');
-    await apiClient.post(`/part-requests/${partRequestId}/faulty-return`, {});
+    await apiClient.post(`/part-requests/${partRequestId}/faulty-return`, { ...(proof.note ? { note: proof.note } : {}), ...(proof.evidenceRefs?.length ? { evidenceRefs: proof.evidenceRefs } : {}) });
   },
   /** Moves the inspection time before check-in. Setting the same time twice changes nothing, so no command journal is needed. */
   async rescheduleVisit(claimId: string, scheduledAt: string): Promise<void> {

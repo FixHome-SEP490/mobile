@@ -22,6 +22,7 @@ import { usePartReturns } from './usePartReturns';
 import { lightTheme as colors, spacing, type ToneName } from '../../../constants/theme';
 import { backFromParts } from '../navigation/resume-order';
 import PillText from '../../../components/PillText';
+import { FaultyReturnCard, faultyRequestOf } from './FaultyReturnCard';
 
 interface QrReceiveModalState {
   requestId: string;
@@ -239,6 +240,8 @@ export default function PartsLifecycleScreen() {
             onDeclare={quantity => returns.declareReturn(req.id, returns.records[it.id], quantity)}
           />
         ))}
+
+        {req.requestType === 'warranty' && <FaultyReturnCard request={faultyRequestOf(req)} onDone={() => refresh('manual')} />}
 
         {(canReceive || canCancel) && (
           <View style={styles.requestFooter}>

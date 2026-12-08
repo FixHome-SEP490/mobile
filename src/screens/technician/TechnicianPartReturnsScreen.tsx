@@ -31,6 +31,7 @@ import {
   type TechnicianRestrictionStatus,
 } from '../../api/part-requests.api';
 import { technicianWarrantyApi, type TechnicianWarrantyClaim } from '../../api/technician-warranty.api';
+import { FaultyReturnCard, owesFaultyPart } from '../../features/order-flow/technician/FaultyReturnCard';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { openOrResume } from '../../features/order-flow/navigation/resume-order';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
@@ -116,7 +117,7 @@ export default function TechnicianPartReturnsScreen() {
       const { data } = await technicianWarrantyApi.listMine({ pageSize: 100 });
       const now = Date.now();
       setFaulty(data
-        .filter(c => c.partRequest && ['received', 'completed'].includes(String(c.partRequest.status).toLowerCase()) && !c.partRequest.faultyReturnedAt)
+        .filter(c => owesFaultyPart(c.partRequest) && !c.partRequest!.faultyReturnedAt)
         .sort((x, y) => (x.partRequest?.faultyReturnDueAt ?? '9').localeCompare(y.partRequest?.faultyReturnDueAt ?? '9'))
         .map(claim => ({ claim, due: faultyDue(claim, now) })));
     } catch { /* the ledger still works; the next visit or change reads again */ }
@@ -271,8 +272,8 @@ export default function TechnicianPartReturnsScreen() {
               <Text style={styles.faultyTitle} accessibilityRole="header">{`Linh kiện hỏng cần nộp (bảo hành) · ${faulty.length}`}</Text>
               {faulty.map(({ claim, due }) => {
                 return (
+                  <React.Fragment key={claim.id}>
                   <TouchableOpacity
-                    key={claim.id}
                     style={styles.faultyRow}
                     testID={`faulty-return-${claim.id}`}
                     onPress={() => navigation.navigate('TechnicianWarrantyTask', { claimId: claim.id })}
@@ -286,6 +287,8 @@ export default function TechnicianPartReturnsScreen() {
                     </View>
                     <ChevronRight size={iconSize.md} color={colors.primaryStrong} strokeWidth={iconStroke} />
                   </TouchableOpacity>
+                  <FaultyReturnCard request={claim.partRequest!} onDone={loadFaulty} />
+                  </React.Fragment>
                 );
               })}
             </View>

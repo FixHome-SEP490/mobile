@@ -1,5 +1,6 @@
 import type { CostRequest, EvidenceResponse, TechnicianOrderItem } from '../../../api/orders.api';
 import type { PartRequest, PartRequestItem } from '../../../api/part-requests.api';
+import type { FaultyPartStatus } from '../../../api/technician-warranty.api';
 
 export type OrderRole = 'customer' | 'technician';
 export interface OrderSessionKey {
@@ -95,7 +96,11 @@ export interface OrderPartReadModel {
   receivedAt?: string | null;
   /** W3 delivery path: latest warehouse delivery event. */
   w3DeliveryStage?: string | null;
-  items: (Pick<PartRequestItem, 'id' | 'partNameSnapshot' | 'quantity' | 'usageStatus'> & Partial<Pick<PartRequestItem, 'partCatalogId' | 'partSource'>>)[];
+  /** Warranty requests only: the deadline for bringing the faulty part back, when it was handed in, when the overdue price was charged. */
+  faultyReturnDueAt?: string | null;
+  faultyReturnedAt?: string | null;
+  faultyReturnChargedAt?: string | null;
+  items: (Pick<PartRequestItem, 'id' | 'partNameSnapshot' | 'quantity' | 'usageStatus'> & Partial<Pick<PartRequestItem, 'partCatalogId' | 'partSource'>> & { faultyStatus?: FaultyPartStatus | null; faultyReceivedQty?: number })[];
 }
 export interface OrderResourceData {
   evidence: EvidenceResponse[];
