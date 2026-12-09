@@ -20,6 +20,8 @@ const SEARCH_DELAY_MS = 400;
 // Visits that are over, for the history list; the server filters one status at a time.
 const TERMINAL_STATUSES: VisitGroupReadStatus[] = ['completed', 'failed', 'quote_declined', 'mixed', 'cancelled'];
 const TERMINAL_PAGE_SIZE = 100;
+// A visit no technician has taken yet is a request: the requests tab lists it, the multi-device tab does not.
+const PENDING_STATUSES: VisitGroupReadStatus[] = ['submitted', 'matching', 'no_technician'];
 const TONE_ICON: Record<string, StatusIcon> = {
   success: 'CheckCircle2', warning: 'Clock', repair: 'Wrench', danger: 'AlertTriangle', neutral: 'Minus', info: 'ClipboardCheck', violet: 'ClipboardCheck',
 };
@@ -50,13 +52,15 @@ const OUTCOME_TEXT = {
 } as const;
 
 /** Multi-device visits of the customer, paged by the server (web "Lượt sửa nhiều thiết bị" tab). */
-export default function VisitGroupsPanel({ search, onOpen, onScroll, bottomInset = 0, terminalOnly = false, assigned = false, emptyTitle }: {
+export default function VisitGroupsPanel({ search, onOpen, onScroll, bottomInset = 0, terminalOnly = false, pendingOnly = false, assigned = false, emptyTitle }: {
   search: string;
   /** Technician view: visits assigned to the signed-in technician (`assigned-page`). */
   assigned?: boolean;
   emptyTitle?: string;
   /** Only visits that are over (history). ponytail: newest 100 of each status, no further pages. */
   terminalOnly?: boolean;
+  /** Only visits still waiting for a technician (the requests tab). ponytail: newest 100 of each status, no further pages. */
+  pendingOnly?: boolean;
   onOpen: (visit: VisitGroupPageItem) => void;
   onScroll?: FlatListProps<VisitGroupPageItem>['onScroll'];
   bottomInset?: number;
@@ -83,8 +87,8 @@ export default function VisitGroupsPanel({ search, onOpen, onScroll, bottomInset
       const q = query.current;
       const result: VisitGroupsPage = assigned
         ? await visitGroupsApi.getAssignedPage(page, PAGE_SIZE, 'all')
-        : terminalOnly
-        ? await Promise.all(TERMINAL_STATUSES.map((status) => visitGroupsApi.getMyPage(1, TERMINAL_PAGE_SIZE, { status, q }))).then((pages) => {
+        : terminalOnly || pendingOnly
+        ? await Promise.all((pendingOnly ? PENDING_STATUSES : TERMINAL_STATUSES).map((status) => visitGroupsApi.getMyPage(1, TERMINAL_PAGE_SIZE, { status, q }))).then((pages) => {
           const data = pages.flatMap((p) => p.data).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
           return { data, total: data.length };
         })
@@ -106,7 +110,7 @@ export default function VisitGroupsPanel({ search, onOpen, onScroll, bottomInset
     } finally {
       if (mine === generation.current) { setLoading(false); setRefreshing(false); setLoadingMore(false); }
     }
-  }, [terminalOnly, assigned]);
+  }, [terminalOnly, pendingOnly, assigned]);
 
   // Typing in the search box asks the server again once the customer pauses.
   useEffect(() => {
@@ -123,7 +127,8 @@ export default function VisitGroupsPanel({ search, onOpen, onScroll, bottomInset
     void read(Math.floor(rows.length / PAGE_SIZE) + 1, 'more');
   };
 
-  const shown = rows.filter((row) => matchesFilter(row.status, filter));
+  const hidePending = !assigned && !terminalOnly && !pendingOnly;
+  const shown = rows.filter((row) => matchesFilter(row.status, filter) && !(hidePending && PENDING_STATUSES.includes(row.status)));
   // A pill that leaves few rows keeps reading the next pages (the list may be too short to scroll to the end).
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the read of the next page is the effect
@@ -152,6 +157,107 @@ export default function VisitGroupsPanel({ search, onOpen, onScroll, bottomInset
       })}
     </ScrollView>
   );
+
+  const renderCard = ({ item }: { item: VisitGroupPageItem }) => {
+    const when = sessionLabel({ bookingMode: item.bookingMode, slot: item.slot, start: item.scheduledAt });
+    const deviceOrders = item.items.map((d) => (d.orderId ? orders[d.orderId] : undefined));
+    const lead = deviceOrders.find(Boolean);
+    const live = deviceOrders.filter((o): o is ServiceOrderItem => !!o && o.status !== 'CANCELLED' && !isOrderWorkStopped(o));
+    const billable = item.items
+      .map((d, i) => ({ d, o: deviceOrders[i] }))
+      .filter((x): x is { d: VisitGroupPageItem['items'][number]; o: ServiceOrderItem } =>
+        !!x.o && x.o.status !== 'CANCELLED' && !isOrderWorkStopped(x.o) && (!x.d.outcome || x.d.outcome === 'succeeded'))
+      .map((x) => x.o);
+    // Same rule as the device rows (stepLabel): the visit stays en_route after the check-in, but it is "arrived", not "on the way".
+    const arrived = item.status === 'en_route' && live.some((o) => o.status === 'EN_ROUTE' && o.arrivalVerified);
+    // Only when every device's order was read: with some missing, "all handed over" cannot be told, so the server label stands.
+    const known = deviceOrders.every(Boolean);
+    const status = arrived ? { label: 'Đã đến nơi', tone: 'warning' as const } : visitDisplayView(item.status, known ? live : []);
+    const money = billable.reduce((sum, o) => sum + (o.grandTotal || 0), 0);
+    const code = lead?.code ?? item.items.find((d) => d.orderCode)?.orderCode;
+    const moneyLabel = assigned ? (billable.length > 0 && billable.every((o) => o.status === 'COMPLETED') ? 'Tổng thu' : 'Dự kiến thu') : 'Tổng thanh toán';
+    return (
+      <TouchableOpacity
+        style={styles.card}
+        onPress={() => onOpen(item)}
+        accessibilityRole="button"
+        accessibilityLabel={`Lượt sửa ${item.items.length} thiết bị, ${status.label}`}
+        testID={`visit-group-${item.id}`}
+      >
+        <View style={styles.badgeRow}>
+          <StatusBadge view={{ label: status.label, tone: status.tone, icon: TONE_ICON[status.tone] ?? 'Minus' }} />
+          {!!code && (
+            <View style={styles.codeChip}>
+              <Text style={styles.code}>#{code}</Text>
+            </View>
+          )}
+        </View>
+        <Text style={styles.title}>Lượt sửa · {item.items.length} thiết bị</Text>
+        {!!when && (
+          <View style={styles.iconRow}>
+            <Clock size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
+            <Text style={styles.whenText}>{when}</Text>
+          </View>
+        )}
+        {!assigned && !!lead?.technician?.fullName && (
+          <View style={styles.iconRow}>
+            <User size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
+            <Text style={styles.hint} numberOfLines={1} accessibilityLabel={`Kỹ thuật viên: ${lead.technician.fullName}`}>Kỹ thuật viên: {lead.technician.fullName}</Text>
+          </View>
+        )}
+        {assigned && !!lead?.customerName && (
+          <View style={styles.iconRow}>
+            <User size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
+            <Text style={styles.hint} numberOfLines={1}>Khách: {lead.customerName}{lead.customerPhone ? ` · ${lead.customerPhone}` : ''}</Text>
+          </View>
+        )}
+        {!!lead?.addressSummary && (
+          <View style={styles.iconRow}>
+            <MapPin size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
+            <Text style={styles.hint} numberOfLines={2}>{lead.addressSummary}</Text>
+          </View>
+        )}
+        <View style={styles.devicesBox}>
+          {item.items.map((device, i) => {
+            const order = deviceOrders[i];
+            const step = device.outcome ? OUTCOME_TEXT[device.outcome] : order ? stepLabel(order) : '';
+            return (
+              <View key={device.itemId} style={[styles.deviceRow, i < item.items.length - 1 && styles.deviceRowBorder]}>
+                <Wrench size={14} color={colors.textSecondary} strokeWidth={iconStroke} />
+                <Text style={styles.device} numberOfLines={1}>Máy {device.sequence} · {device.serviceName || device.deviceLabel || 'Thiết bị'}</Text>
+                {!!step && <Text style={styles.outcome}>{step}</Text>}
+              </View>
+            );
+          })}
+        </View>
+        <View style={styles.cardFooter}>
+          {money > 0 ? (
+            <View style={styles.priceBlock}>
+              <Text style={styles.priceLabel}>{moneyLabel}</Text>
+              <Text style={styles.amount}>{formatVnd(money)}</Text>
+            </View>
+          ) : (
+            <View />
+          )}
+          <View style={styles.detailCue}>
+            <Text style={styles.detailCueText}>Xem chi tiết</Text>
+            <ChevronRight size={iconSize.sm} strokeWidth={iconStroke} color={colors.primaryStrong} />
+          </View>
+        </View>
+      </TouchableOpacity>
+    );
+  };
+
+  // Inside the requests tab: the visits still waiting for a technician, as plain cards above that tab's own list.
+  if (pendingOnly) {
+    if (loading) return null;
+    return (
+      <View testID="visit-groups-pending">
+        {!!error && <Text style={styles.hint} accessibilityRole="alert">{error}</Text>}
+        {shown.map((item) => <View key={item.id}>{renderCard({ item })}</View>)}
+      </View>
+    );
+  }
 
   if (loading) {
     return (
@@ -193,95 +299,7 @@ export default function VisitGroupsPanel({ search, onOpen, onScroll, bottomInset
       ListFooterComponent={loadingMore ? (
         <View style={styles.more} accessibilityLiveRegion="polite"><ActivityIndicator size="small" color={colors.primary} /><Text style={styles.hint}>Đang tải thêm…</Text></View>
       ) : undefined}
-      renderItem={({ item }) => {
-        const when = sessionLabel({ bookingMode: item.bookingMode, slot: item.slot, start: item.scheduledAt });
-        const deviceOrders = item.items.map((d) => (d.orderId ? orders[d.orderId] : undefined));
-        const lead = deviceOrders.find(Boolean);
-        const live = deviceOrders.filter((o): o is ServiceOrderItem => !!o && o.status !== 'CANCELLED' && !isOrderWorkStopped(o));
-        const billable = item.items
-          .map((d, i) => ({ d, o: deviceOrders[i] }))
-          .filter((x): x is { d: VisitGroupPageItem['items'][number]; o: ServiceOrderItem } =>
-            !!x.o && x.o.status !== 'CANCELLED' && !isOrderWorkStopped(x.o) && (!x.d.outcome || x.d.outcome === 'succeeded'))
-          .map((x) => x.o);
-        // Same rule as the device rows (stepLabel): the visit stays en_route after the check-in, but it is "arrived", not "on the way".
-        const arrived = item.status === 'en_route' && live.some((o) => o.status === 'EN_ROUTE' && o.arrivalVerified);
-        // Only when every device's order was read: with some missing, "all handed over" cannot be told, so the server label stands.
-        const known = deviceOrders.every(Boolean);
-        const status = arrived ? { label: 'Đã đến nơi', tone: 'warning' as const } : visitDisplayView(item.status, known ? live : []);
-        const money = billable.reduce((sum, o) => sum + (o.grandTotal || 0), 0);
-        const code = lead?.code ?? item.items.find((d) => d.orderCode)?.orderCode;
-        const moneyLabel = assigned ? (billable.length > 0 && billable.every((o) => o.status === 'COMPLETED') ? 'Tổng thu' : 'Dự kiến thu') : 'Tổng thanh toán';
-        return (
-          <TouchableOpacity
-            style={styles.card}
-            onPress={() => onOpen(item)}
-            accessibilityRole="button"
-            accessibilityLabel={`Lượt sửa ${item.items.length} thiết bị, ${status.label}`}
-            testID={`visit-group-${item.id}`}
-          >
-            <View style={styles.badgeRow}>
-              <StatusBadge view={{ label: status.label, tone: status.tone, icon: TONE_ICON[status.tone] ?? 'Minus' }} />
-              {!!code && (
-                <View style={styles.codeChip}>
-                  <Text style={styles.code}>#{code}</Text>
-                </View>
-              )}
-            </View>
-            <Text style={styles.title}>Lượt sửa · {item.items.length} thiết bị</Text>
-            {!!when && (
-              <View style={styles.iconRow}>
-                <Clock size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
-                <Text style={styles.whenText}>{when}</Text>
-              </View>
-            )}
-            {!assigned && !!lead?.technician?.fullName && (
-              <View style={styles.iconRow}>
-                <User size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
-                <Text style={styles.hint} numberOfLines={1} accessibilityLabel={`Kỹ thuật viên: ${lead.technician.fullName}`}>Kỹ thuật viên: {lead.technician.fullName}</Text>
-              </View>
-            )}
-            {assigned && !!lead?.customerName && (
-              <View style={styles.iconRow}>
-                <User size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
-                <Text style={styles.hint} numberOfLines={1}>Khách: {lead.customerName}{lead.customerPhone ? ` · ${lead.customerPhone}` : ''}</Text>
-              </View>
-            )}
-            {!!lead?.addressSummary && (
-              <View style={styles.iconRow}>
-                <MapPin size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
-                <Text style={styles.hint} numberOfLines={2}>{lead.addressSummary}</Text>
-              </View>
-            )}
-            <View style={styles.devicesBox}>
-              {item.items.map((device, i) => {
-                const order = deviceOrders[i];
-                const step = device.outcome ? OUTCOME_TEXT[device.outcome] : order ? stepLabel(order) : '';
-                return (
-                  <View key={device.itemId} style={[styles.deviceRow, i < item.items.length - 1 && styles.deviceRowBorder]}>
-                    <Wrench size={14} color={colors.textSecondary} strokeWidth={iconStroke} />
-                    <Text style={styles.device} numberOfLines={1}>Máy {device.sequence} · {device.serviceName || device.deviceLabel || 'Thiết bị'}</Text>
-                    {!!step && <Text style={styles.outcome}>{step}</Text>}
-                  </View>
-                );
-              })}
-            </View>
-            <View style={styles.cardFooter}>
-              {money > 0 ? (
-                <View style={styles.priceBlock}>
-                  <Text style={styles.priceLabel}>{moneyLabel}</Text>
-                  <Text style={styles.amount}>{formatVnd(money)}</Text>
-                </View>
-              ) : (
-                <View />
-              )}
-              <View style={styles.detailCue}>
-                <Text style={styles.detailCueText}>Xem chi tiết</Text>
-                <ChevronRight size={iconSize.sm} strokeWidth={iconStroke} color={colors.primaryStrong} />
-              </View>
-            </View>
-          </TouchableOpacity>
-        );
-      }}
+      renderItem={renderCard}
     />
     </View>
   );

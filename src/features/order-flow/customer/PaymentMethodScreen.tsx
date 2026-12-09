@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NOT_OPENABLE } from '../shared/notice-copy';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { Banknote, ClipboardCheck, CreditCard, Gift, Ticket, Wallet, type LucideIcon } from 'lucide-react-native';
 import { formatVnd } from '../../../utils/format';
+import { vnTimeString } from '../../../utils/vn-time';
 import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
@@ -75,7 +76,15 @@ export default function PaymentMethodScreen() {
 
   const busy = state.phase === 'submitting' || state.phase === 'verifying';
   const unknown = state.phase === 'unknown' || (!!key && !!snapshot?.pendingIntent);
-  const frozen = busy || unknown || cashIntent.busy;
+  // A VNPay link already signed for this invoice: the customer finishes or lets it expire, never starts a second payment.
+  const vnpayOpen = state.method === 'vnpay' && state.linkExpiresAt !== null && (state.phase === 'pending' || state.phase === 'unknown');
+  const frozen = busy || unknown || state.phase === 'pending' || cashIntent.busy;
+  // When that link stops taking payment the server reads an unpaid invoice as nothing in flight: check once then, so the methods reopen by themselves.
+  useEffect(() => {
+    if (!vnpayOpen || state.linkExpiresAt === null) return;
+    const timer = setTimeout(() => { void controller.verify(); }, Math.max(0, state.linkExpiresAt - Date.now()) + 2000);
+    return () => clearTimeout(timer);
+  }, [vnpayOpen, state.linkExpiresAt, controller]);
   const unpaid = !!invoice && invoice.status === 'unpaid';
   const cashAwaiting = !!cash && cash.status === 'pending_confirmation';
   // The hold that pays this order, and what the server says is due with it (the invoice total otherwise).
@@ -162,7 +171,10 @@ export default function PaymentMethodScreen() {
         onPress: () => { if (canRefresh && !busy) { void refresh('manual'); void cashIntent.refresh(); } },
       }}
       primary={
-        unknown
+        // The same signed link is still on offer: reopening it starts no new payment, so it comes before the read-only check.
+        state.phase === 'pending' && state.urlReady
+          ? { label: 'Mở cổng thanh toán', testID: 'payment-open-browser', disabled: busy, onPress: openBrowser }
+          : unknown || (state.phase === 'pending' && !state.urlReady)
           ? { label: 'Kiểm tra kết quả', testID: 'payment-check-result', disabled: busy,
               accessibilityHint: 'Đối chiếu kết quả thanh toán chưa rõ từ máy chủ',
               onPress: () => { void controller.verify(); navigation.navigate('OrderTask'); } }
@@ -179,7 +191,15 @@ export default function PaymentMethodScreen() {
       {!unpaid ? (
         <ReadOnlyNotice>Hóa đơn hiện không ở trạng thái chờ thanh toán. Mọi phương thức đều khóa cho đến khi máy chủ trả hóa đơn chưa thanh toán.</ReadOnlyNotice>
       ) : null}
-      {unknown ? (
+      {vnpayOpen && state.linkExpiresAt !== null ? (
+        <View testID="payment-vnpay-open">
+          <ReadOnlyNotice>
+            {state.urlReady
+              ? `Bạn đang có một lượt thanh toán VNPay chưa xong, còn hiệu lực đến ${vnTimeString(state.linkExpiresAt, { hour: '2-digit', minute: '2-digit' })}. Bấm "Mở cổng thanh toán" để trả tiếp. Nếu không trả, sau giờ này bạn có thể chọn lại cách thanh toán.`
+              : `Lượt thanh toán VNPay trước còn hiệu lực đến ${vnTimeString(state.linkExpiresAt, { hour: '2-digit', minute: '2-digit' })}. Nếu bạn đã trả, bấm "Kiểm tra kết quả". Nếu chưa trả, sau giờ này bạn có thể chọn lại cách thanh toán.`}
+          </ReadOnlyNotice>
+        </View>
+      ) : unknown ? (
         <ReadOnlyNotice>Có thao tác thanh toán chưa rõ kết quả. Bạn không thể đổi phương thức để bỏ qua; hãy kiểm tra kết quả từ máy chủ trước.</ReadOnlyNotice>
       ) : null}
       {invoice ? <M6InvoiceSummary invoice={{ id: invoice.id, grandTotal: invoice.grandTotal, paymentStatus: invoice.paymentStatus, items: invoice.items }} /> : (
@@ -265,7 +285,7 @@ export default function PaymentMethodScreen() {
         sub: 'Ảnh, ghi chú và phạm vi bàn giao trước khi thanh toán',
         onPress: () => { if (current) navigation.navigate('HandoverReview'); },
       }]} onOpen={() => {}} />
-      {state.message && state.phase !== 'unknown' ? <ReadOnlyNotice>{state.message}</ReadOnlyNotice> : null}
+      {state.message && state.phase !== 'unknown' && !vnpayOpen ? <ReadOnlyNotice>{state.message}</ReadOnlyNotice> : null}
     </TaskScreenShell>
   );
 }

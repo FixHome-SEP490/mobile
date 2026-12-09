@@ -130,6 +130,8 @@ export default function CustomerMatchingScreen() {
   const [booking, setBooking] = useState<BookingItem | null>(null);
   const [linkedOrder, setLinkedOrder] = useState<ServiceOrderItem | null>(null);
   const [candidates, setCandidates] = useState<TechnicianCandidate[]>([]);
+  // Cards appear 5 at a time; the rest load when the customer scrolls down (the list itself is read once).
+  const [shownCount, setShownCount] = useState(5);
   const [emptyReason, setEmptyReason] = useState<CandidateEmptyReason | null>(null);
   const [techNames, setTechNames] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<string[]>([]);
@@ -1074,7 +1076,15 @@ export default function CustomerMatchingScreen() {
         </View>
         <View style={styles.barSpacer} />
       </View>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        scrollEventThrottle={100}
+        onScroll={({ nativeEvent: e }) => {
+          if (e.contentOffset.y + e.layoutMeasurement.height >= e.contentSize.height - 300) setShownCount((n) => n + 5);
+        }}
+      >
         {!isAuthenticated || role !== UserRole.CUSTOMER ? (
           <Text style={{ color: colors.error }}>Hãy đăng nhập bằng tài khoản khách hàng để xem yêu cầu này.</Text>
         ) : (
@@ -1262,7 +1272,7 @@ export default function CustomerMatchingScreen() {
                     </Text>
                   </View>
                 )}
-                {candidates.map((candidate) => {
+                {candidates.slice(0, shownCount).map((candidate) => {
                   const priority = selected.indexOf(candidate.userId) + 1;
                   return (
                     <MatchingTechnicianCard
@@ -1276,6 +1286,11 @@ export default function CustomerMatchingScreen() {
                     />
                   );
                 })}
+                {candidates.length > shownCount && (
+                  <TouchableOpacity testID="matching-show-more" accessibilityRole="button" onPress={() => setShownCount((n) => n + 5)}>
+                    <Text style={{ color: colors.primary, fontWeight: '600', textAlign: 'center', paddingVertical: 12 }}>{`Xem thêm ${candidates.length - shownCount} thợ`}</Text>
+                  </TouchableOpacity>
+                )}
 
               </>
             )}

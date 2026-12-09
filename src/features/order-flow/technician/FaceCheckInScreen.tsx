@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NOT_OPENABLE, UNKNOWN_RESULT } from '../shared/notice-copy';
 import { Image, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -33,6 +33,14 @@ export default function FaceCheckInScreen() {
   const [capturing, setCapturing] = useState(false);
   // Có thử thách: một lần mở camera trước cho cả hai ảnh (hướng dẫn hiện ngay trên khung hình).
   const [liveCamera, setLiveCamera] = useState<FaceCameraMode | null>(null);
+  // Dev only: the server issues a challenge only when FACE_MATCH_ENABLED=true. The skip button shows only once the server has
+  // said the check is off; while the answer is pending or failed it stays hidden, so it can never appear with the check on.
+  const [faceOff, setFaceOff] = useState(false);
+  const orderId = key?.serviceOrderId;
+  useEffect(() => {
+    if (!__DEV__ || !orderId) return;
+    ordersApi.getCheckInFaceChallenge(orderId).then(r => setFaceOff(!r.challenge && !r.unavailable), () => {});
+  }, [orderId]);
 
   const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
   const order = orderValue && !isHistoricalOrder(orderValue) ? orderValue : null;
@@ -241,7 +249,7 @@ export default function FaceCheckInScreen() {
           </View>
         </View>
       ) : null}
-      {__DEV__ && canCapture && !asset ? (
+      {__DEV__ && faceOff && canCapture && !asset ? (
         <TouchableOpacity
           testID="face-dev-skip"
           accessibilityRole="button"

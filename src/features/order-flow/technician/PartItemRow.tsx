@@ -73,7 +73,7 @@ export function PartItemRow({ item, received, canMarkUsage, frozen, record, busy
   if (seenClose !== closeSignal) { setSeenClose(closeSignal); setMode(null); }
   // Everything issued is declared back and nothing was used: there is no usage left to ask for, so settle it as "used 0"
   // right away. The manager's receipt is a separate step and never holds up the handover.
-  const fullyReturned = !!record && record.issuedQty > 0 && record.usedQty === 0 && record.declaredQty >= record.issuedQty;
+  const fullyReturned = !!record && record.issuedQty > 0 && record.usedQty === 0 && record.declaredQty + (record.pendingRequestQty ?? 0) >= record.issuedQty;
   const fullyAccepted = fullyReturned && record!.managerAcceptedQty >= record!.issuedQty;
   // "Đã trả lại" is only said once the manager has received it; until then the technician has only reported it.
   const view = fullyReturned

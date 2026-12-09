@@ -1,5 +1,6 @@
 // src/api/orders.api.ts
 import { Platform } from 'react-native';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import apiClient from './client';
 import type { SessionOption } from './bookings.api';
 import { readFailedWorkFinance, type FailedWorkFinance } from './order-work-stopped';
@@ -10,6 +11,17 @@ export async function appendImage(form: FormData, image: { uri: string; name: st
   if (Platform.OS !== 'web') { form.append(field, { uri: image.uri, name: image.name, type: image.type } as unknown as Blob); return; }
   const blob = await (await fetch(image.uri)).blob();
   form.append(field, blob.type ? blob : new Blob([blob], { type: image.type }), image.name);
+}
+
+/** Repair photos go up at most 1600 px on the long side, JPEG 0.8: a 12 MP phone photo drops from several MB to a few hundred KB. Falls back to the original on any failure. */
+async function shrinkImage<T extends { uri: string; name: string; type: string }>(image: T): Promise<T> {
+  try {
+    const ref = await ImageManipulator.manipulate(image.uri, { maxWidth: 1600, maxHeight: 1600 }).renderAsync();
+    const out = await ref.saveAsync({ compress: 0.8, format: SaveFormat.JPEG });
+    return { ...image, uri: out.uri, type: 'image/jpeg', name: image.name.replace(/\.\w+$/, '') + '.jpg' };
+  } catch {
+    return image;
+  }
 }
 
 // Backend's Cloudinary round-trip for evidence photos is observed at 30s+
@@ -92,6 +104,10 @@ export interface HistoricalOrderItem {
   workStopped?: boolean;
   operationalDisposition?: string | null;
   historical: true;
+  /** Who ended the order and, for a system sentence or this technician's own words, why. Never what a customer typed. */
+  cancelledBy?: 'customer' | 'system' | 'technician' | 'service_manager' | 'admin' | null;
+  cancelReason?: string | null;
+  serviceName?: string | null;
 }
 
 export type TechnicianOrderItem = ServiceOrderItem | HistoricalOrderItem;
@@ -223,6 +239,8 @@ export interface EvidenceUploadImage {
 export interface CheckInFaceChallenge {
   challenge: 'turn_left' | 'turn_right' | 'look_up' | 'look_down' | null;
   token?: string;
+  /** The read failed, so nothing is known about whether the face check is on. */
+  unavailable?: boolean;
 }
 
 export interface CreateQuotationLaborItem {
@@ -396,7 +414,10 @@ export interface WarrantyTrackingResponse {
 export interface WarrantyClaimView {
   id: string;
   serviceOrderId: string;
-  warrantyCoverageId: string;
+  /** Only claims filed before claims became order-level carry a line; the technician names the faulty lines at the inspection. */
+  warrantyCoverageId: string | null;
+  /** The warranty lines the technician found faulty (empty until the inspection). */
+  coveredCoverageIds?: string[];
   status: WarrantyClaimStatus | string;
   description: string;
   evidenceRefs: string[] | null;
@@ -424,7 +445,7 @@ export interface WarrantyClaimView {
   /** The customer may still move the visit. */
   canReschedule?: boolean;
   /** Only on the single-claim read. */
-  order?: { id: string; code: string } | null;
+  order?: { id: string; code: string; serviceName?: string } | null;
 }
 
 export interface WarrantyInspectionResult {
@@ -438,7 +459,6 @@ export interface WarrantyInspectionResult {
 }
 
 export interface CreateWarrantyClaimPayload {
-  warrantyCoverageId: string;
   description: string;
   evidenceRefs?: string[];
   preferredDate?: string;
@@ -457,8 +477,6 @@ const toMoney = (value: unknown): number => {
 const normalizeOrder = (order: ServiceOrderItem): ServiceOrderItem => ({
   ...order,
   ...(order.failedWorkFinance !== undefined && order.failedWorkFinance !== null ? { failedWorkFinance: readFailedWorkFinance(order.failedWorkFinance) } : {}),
-  // A listed-price device inside a multi-device visit is still quoted on site (PO 21/10/2026), so every flow treats it as an inspection order; `fixedUnitPrice` stays for the quote's first line.
-  pricingMode: order.visitGroupId && String(order.pricingMode).toUpperCase() === 'FIXED_PRICE' ? 'INSPECTION_REQUIRED' : order.pricingMode,
   laborTotal: toMoney(order.laborTotal),
   partsTotal: toMoney(order.partsTotal),
   grandTotal: toMoney(order.grandTotal),
@@ -485,6 +503,9 @@ function normalizeTechnicianOrder(order: TechnicianOrderItem): TechnicianOrderIt
       status: String(order.status).toUpperCase() as CanonicalOrderStatus,
       createdAt: order.createdAt, completedAt: order.completedAt ?? null,
       cancelledAt: order.cancelledAt ?? null, historical: true,
+      ...(order.cancelledBy ? { cancelledBy: order.cancelledBy } : {}),
+      ...(order.cancelReason ? { cancelReason: order.cancelReason } : {}),
+      ...(order.serviceName ? { serviceName: order.serviceName } : {}),
       ...(order.workStopped === true ? { workStopped: true } : {}),
       ...(typeof order.operationalDisposition === 'string' ? { operationalDisposition: order.operationalDisposition } : {}),
     };
@@ -649,7 +670,7 @@ export const ordersApi = {
   async uploadEvidenceAdditional(id: string, image: EvidenceUploadImage): Promise<{ id: string }> {
     const form = new FormData();
     form.append('type', 'additional');
-    await appendImage(form, image);
+    await appendImage(form, await shrinkImage(image));
     const row = unwrap<{ id?: unknown }>((await apiClient.post(`/service-orders/${id}/evidence`, form, {
       headers: { 'Content-Type': 'multipart/form-data' }, timeout: EVIDENCE_UPLOAD_TIMEOUT,
     })).data);
@@ -682,7 +703,7 @@ export const ordersApi = {
     form.append('type', 'before');
     // BE 20/10/2026: `true` keeps a fixed-price order EN_ROUTE for the next photo; the last photo omits it or sends `false`.
     if (options.deferAutoStart !== undefined) form.append('deferAutoStart', String(options.deferAutoStart));
-    await appendImage(form, image);
+    await appendImage(form, await shrinkImage(image));
     const res = await apiClient.post(`/service-orders/${id}/evidence`, form, {
       headers: { 'Content-Type': 'multipart/form-data' },
       timeout: EVIDENCE_UPLOAD_TIMEOUT,
@@ -696,7 +717,7 @@ export const ordersApi = {
       const body = unwrap((await apiClient.get(`/service-orders/${id}/checkin-face/challenge`)).data) as Partial<CheckInFaceChallenge> | null;
       return body?.challenge && body.token ? { challenge: body.challenge, token: body.token } : { challenge: null };
     } catch {
-      return { challenge: null };
+      return { challenge: null, unavailable: true };
     }
   },
 
@@ -732,7 +753,7 @@ export const ordersApi = {
   async uploadEvidenceAfter(id: string, image: EvidenceUploadImage): Promise<unknown> {
     const form = new FormData();
     form.append('type', 'after');
-    await appendImage(form, image);
+    await appendImage(form, await shrinkImage(image));
     const res = await apiClient.post(`/service-orders/${id}/evidence`, form, {
       headers: { 'Content-Type': 'multipart/form-data' },
       timeout: EVIDENCE_UPLOAD_TIMEOUT,

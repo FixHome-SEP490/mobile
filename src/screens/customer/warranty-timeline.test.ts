@@ -29,6 +29,7 @@ describe('warranty timeline', () => {
     const steps = warrantyTimelineSteps(claim({ status: 'submitted' }));
     expect(steps.filter(s => s.done).map(s => s.key)).toEqual(['submitted']);
     expect(steps.find(s => s.current)?.key).toBe('accepted');
+    expect(steps.find(s => s.current)?.label).toBe('Chờ kỹ thuật viên nhận lịch hẹn');
   });
 
   it('names the session the customer chose, and nothing for older claims', () => {
@@ -40,8 +41,8 @@ describe('warranty timeline', () => {
 describe('claim payload with the chosen session', () => {
   const coverage = '11111111-1111-4111-8111-111111111111';
   it('carries the session to the server and refuses a malformed one', () => {
-    expect(claimPayload({ warrantyCoverageId: coverage, description: 'Vòi nước lại rò rỉ sau ba ngày', preferredDate: '2030-01-05', preferredSlot: 'morning' }, [])).toMatchObject({ preferredDate: '2030-01-05', preferredSlot: 'morning' });
-    expect(() => claimPayload({ warrantyCoverageId: coverage, description: 'Vòi nước lại rò rỉ sau ba ngày', preferredDate: '05/01/2030', preferredSlot: 'morning' }, [])).toThrow();
+    expect(claimPayload({ description: 'Vòi nước lại rò rỉ sau ba ngày', preferredDate: '2030-01-05', preferredSlot: 'morning' }, [])).toMatchObject({ preferredDate: '2030-01-05', preferredSlot: 'morning' });
+    expect(() => claimPayload({ description: 'Vòi nước lại rò rỉ sau ba ngày', preferredDate: '05/01/2030', preferredSlot: 'morning' }, [])).toThrow();
   });
 
   it('reads the chosen session back from the server', () => {

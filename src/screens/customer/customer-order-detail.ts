@@ -125,7 +125,8 @@ export function resolveOrderDetailSections(order: ServiceOrderItem | null): Orde
     technicianPhone: order?.technician?.phoneNumber ?? null,
     laborText: amountOrNull(order?.laborTotal),
     partsText: amountOrNull(order?.partsTotal),
-    totalText: order ? orderTotalText(order) : null,
+    // An inspection order has no price until the quote: "0đ" would read as free.
+    totalText: order && !(String(order.pricingMode ?? '').toUpperCase() === 'INSPECTION_REQUIRED' && !((order.grandTotal || 0) + (order.laborTotal || 0) + (order.partsTotal || 0) > 0)) ? orderTotalText(order) : null,
     fixedUnitPriceText: amountOrNull(order?.fixedUnitPrice),
     quantity: typeof order?.quantity === 'number' ? order.quantity : null,
     hasQuotation: !!order?.quotation,

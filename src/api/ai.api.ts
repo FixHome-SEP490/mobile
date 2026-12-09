@@ -5,6 +5,7 @@
 // rented per demo, so its host and port change every time, and a new rental
 // must not mean a new app build.
 
+import { extractApiErrorMessage } from '../utils/input-validation';
 import apiClient from './client';
 
 /** The AI rejects a fourth image, so the picker must stop at three. */
@@ -130,7 +131,7 @@ export type AiStatus =
   | 'unavailable';
 
 /** Why a turn failed, so the screen retries only what a retry can fix (as on the web). */
-export type AiFailureReason = 'service_unavailable' | 'image_transport' | 'validation' | 'rate_limited' | 'request_failed';
+export type AiFailureReason = 'service_unavailable' | 'image_transport' | 'validation' | 'rate_limited' | 'quota' | 'request_failed';
 
 export interface AiReply {
   sessionId: string | null;
@@ -168,10 +169,18 @@ export interface AiReply {
 export const AI_TOO_FAST_MESSAGE =
   'Anh/chị nhắn hơi nhanh, em chưa kịp xử lý hết ạ. Anh/chị đợi khoảng một phút rồi gửi lại giúp em nhé.';
 
+/**
+ * The day's allowance is used up, or the assistant is paused for this account (SEP-184, 05/12/2026).
+ * Waiting a minute does not help, so the customer reads the server's sentence (until when) and books by hand.
+ */
+const QUOTA_CODES = new Set(['AI_DAILY_QUOTA', 'AI_TEMPORARILY_BLOCKED', 'TEMPORARILY_BLOCKED']);
+export const AI_QUOTA_MESSAGE = 'Trợ lý đang tạm nghỉ với anh/chị. Anh/chị vẫn đặt lịch bình thường bằng cách chọn dịch vụ nhé.';
+const errorCode = (error: unknown) => (error as { response?: { data?: { error?: { code?: unknown } } } } | null)?.response?.data?.error?.code;
+
 /** A 413 with photos is the payload; a timeout is ambiguous (the AI may already have the POST), so it is not retried. */
 export function failureReason(error: unknown, hasImages: boolean): AiFailureReason {
   const status = (error as { response?: { status?: unknown } } | null)?.response?.status;
-  if (status === 429) return 'rate_limited';
+  if (status === 429) return QUOTA_CODES.has(String(errorCode(error))) ? 'quota' : 'rate_limited';
   if (status === 400 || status === 422) return 'validation';
   if (hasImages && status === 413) return 'image_transport';
   const code = String((error as { code?: unknown } | null)?.code);
@@ -180,7 +189,7 @@ export function failureReason(error: unknown, hasImages: boolean): AiFailureReas
   return 'request_failed';
 }
 
-const FAILURE_TEXT: Record<Exclude<AiFailureReason, 'rate_limited' | 'service_unavailable'>, string> = {
+const FAILURE_TEXT: Record<Exclude<AiFailureReason, 'rate_limited' | 'quota' | 'service_unavailable'>, string> = {
   validation: 'Mô tả chưa hợp lệ. Anh/chị kiểm tra lại nội dung rồi thử lại giúp em nhé.',
   image_transport: 'Ảnh chưa gửi được ạ. Anh/chị thử gửi lại, hoặc tiếp tục đặt lịch bằng cách chọn dịch vụ thủ công.',
   request_failed: 'Trợ lý chưa xử lý được yêu cầu ạ. Anh/chị có thể chọn dịch vụ thủ công để tiếp tục đặt lịch.',
@@ -223,7 +232,13 @@ const UNREACHABLE =
 function offline(sessionId: string | null | undefined, error: unknown, hasImages: boolean): AiReply {
   const reason = failureReason(error, hasImages);
   const sentence =
-    reason === 'rate_limited' ? AI_TOO_FAST_MESSAGE : reason === 'service_unavailable' ? UNREACHABLE : FAILURE_TEXT[reason];
+    reason === 'rate_limited'
+      ? AI_TOO_FAST_MESSAGE
+      : reason === 'quota'
+        ? extractApiErrorMessage(error, AI_QUOTA_MESSAGE)
+        : reason === 'service_unavailable'
+          ? UNREACHABLE
+          : FAILURE_TEXT[reason];
   return {
     sessionId: sessionId ?? null,
     status: 'unavailable',

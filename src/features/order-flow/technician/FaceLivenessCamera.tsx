@@ -5,6 +5,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { X } from 'lucide-react-native';
 import type { CameraOrderAsset } from './arrival-proof-controller';
 import type { CheckInFaceChallenge } from '../../../api/orders.api';
+import { shrinkPhotoForUpload } from '../../../services/shrink-photo';
 
 type Challenge = NonNullable<CheckInFaceChallenge['challenge']>;
 
@@ -72,8 +73,10 @@ export default function FaceLivenessCamera({
     try {
       const shot = await camera.current.takePictureAsync({ quality: 0.8 });
       if (!shot?.uri) throw new Error('empty');
+      // Both photos go in one request, so shrink them (the server reads at most 1600 px anyway).
+      const small = await shrinkPhotoForUpload({ uri: shot.uri, mimeType: 'image/jpeg', width: shot.width, height: shot.height });
       const asset: CameraOrderAsset = {
-        source: 'camera', uri: shot.uri, name: `face-${step}-${Date.now()}.jpg`, type: 'image/jpeg', sizeBytes: await sizeOf(shot.uri),
+        source: 'camera', uri: small.uri, name: `face-${step}-${Date.now()}.jpg`, type: 'image/jpeg', sizeBytes: await sizeOf(small.uri),
       };
       if (!mounted.current) return;
       if (mode === 'plain') onDone({ plain: asset });

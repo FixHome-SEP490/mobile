@@ -3,7 +3,7 @@ import { NOT_OPENABLE, UNKNOWN_RESULT } from '../shared/notice-copy';
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { BottomSheetBackdrop, BottomSheetModal } from '@gorhom/bottom-sheet';
 import * as Haptics from 'expo-haptics';
-import { Info } from 'lucide-react-native';
+import { FileText, Info, Package, ShieldCheck, Wrench } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
@@ -23,12 +23,12 @@ import {
   type CostItemRow,
 } from '../shared/CostItemEditor';
 import { PartPickerRow } from '../shared/PartPickerRow';
-import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
+import { ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import VisitTechnicianPanel from './VisitTechnicianPanel';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import { AddRow, EarlierPartCard, GroupLabel, LaborCard, LinkRow, PartLineCard, Section, type EarlierPartLine } from './QuotationItemCards';
 import { formatVnd } from '../../../utils/format';
-import { lightTheme as colors, spacing, type ToneName } from '../../../constants/theme';
+import { iconStroke, lightTheme as colors, spacing, type ToneName } from '../../../constants/theme';
 import { backFromFlow } from '../navigation/resume-order';
 import BackClosableBottomSheetModal from '../../../components/BackClosableBottomSheetModal';
 
@@ -40,11 +40,6 @@ const EARLIER_STATUS: Record<string, { label: string; tone: ToneName }> = {
 };
 const EARLIER_KEY = 'req-';
 const newLabor = (): CostItemRow => ({ ...createCostItemRow('labor'), quantity: '1' });
-/** A listed-price device of a multi-device visit starts from its listed labor (the technician can still change it). */
-const listedLabor = (order: { serviceName?: string; fixedUnitPrice?: number; quantity?: number; visitGroupId?: string | null } | null): CostItemRow | null =>
-  order?.visitGroupId && typeof order.fixedUnitPrice === 'number' && Number.isFinite(order.fixedUnitPrice) && order.fixedUnitPrice > 0
-    ? { ...newLabor(), description: order.serviceName || 'Tiền công theo giá niêm yết', unitPrice: String(Math.round(order.fixedUnitPrice * (order.quantity && order.quantity > 0 ? order.quantity : 1))) }
-    : null;
 const newPart = (): CostItemRow => ({ ...createCostItemRow('parts_equipment'), partSource: 'fixhome', quantity: '1' });
 const isPart = (row: CostItemRow) => row.kind === 'parts_equipment';
 const hasPrice = (row: CostItemRow) => /^\d+$/.test(row.unitPrice.trim());
@@ -98,12 +93,6 @@ export default function QuotationFormScreen() {
   }, [current, key, snapshot]);
 
   const [draftOwner, setDraftOwner] = useState<string | null>(() => ownerKey);
-  const [seededFor, setSeededFor] = useState<string | null>(null);
-  const seed = listedLabor(order);
-  if (seed && seededFor !== ownerKey && rows.length === 1 && !rows[0].description && !rows[0].unitPrice) {
-    setSeededFor(ownerKey);
-    setRows([seed]);
-  }
 
   // Ownership/assignment change clears the memory-bound draft and sheet via a render-phase
   // guard (no reset effect): the draft belongs to one owner.
@@ -135,8 +124,13 @@ export default function QuotationFormScreen() {
   const refreshing = snapshot?.order.status === 'loading' || quotationsStatus === 'loading';
 
   const laborRows = rows.filter(row => !isPart(row));
-  const freshRows = rows.filter(row => isPart(row) && !row.key.startsWith(EARLIER_KEY));
+  const partRows = rows.filter(isPart);
+  const freshRows = partRows.filter(row => !row.key.startsWith(EARLIER_KEY));
   const liveTotal = sum(rows);
+  const reviewGroups = [
+    { key: 'labor', title: 'Tiền công', Icon: Wrench, rows: laborRows, subtotal: sum(laborRows) },
+    { key: 'parts', title: 'Linh kiện', Icon: Package, rows: partRows, subtotal: sum(partRows) },
+  ].filter(group => group.rows.length > 0);
 
   // Async fences: latest owner/editable checks and unmount invalidation — no framework.
   const sheetRef = useRef<BottomSheetModal>(null);
@@ -374,6 +368,7 @@ export default function QuotationFormScreen() {
       title="Tạo báo giá"
       stage={2}
       onBack={onBack}
+      scrollToTopKey={reviewing}
       summary={showForm ? (
         <View testID="quote-total" style={styles.total}>
           <Text style={styles.totalLabel}>Tạm tính ({rows.length} hạng mục)</Text>
@@ -404,22 +399,93 @@ export default function QuotationFormScreen() {
       }
     >
       {reviewing && (
-        <Section title="Xem lại báo giá">
-        <View testID="quote-review-sheet" style={styles.review}>
-          {rows.map(row => (
-            <View key={row.key} style={styles.reviewLine}>
-              <Text style={styles.reviewName}>{isPart(row) ? row.partNameSnapshot || row.description : row.description}</Text>
-              <Text style={styles.reviewMeta}>{row.quantity} × {formatVnd(Number(row.unitPrice))} = {formatVnd(costItemRowSubtotal(row) ?? 0)}</Text>
-              {isPart(row) && <Text style={styles.reviewWarranty}>{Number(row.warrantyTermDays) > 0 ? `Bảo hành ${row.warrantyTermDays} ngày theo FixHome` : 'Bảo hành theo chính sách FixHome'}</Text>}
+        <>
+          <Section title="Xem lại báo giá" hint="Kiểm tra kỹ hạng mục và đơn giá trước khi gửi khách hàng.">
+            <View testID="quote-review-sheet" style={styles.review}>
+              {reviewGroups.map((group, groupIndex) => (
+                <View key={group.key} style={[styles.reviewBlock, groupIndex > 0 && styles.reviewDivider]}>
+                  <View style={styles.reviewGroupHead}>
+                    <View style={styles.reviewGroupTitleRow}>
+                      <group.Icon
+                        size={15}
+                        strokeWidth={iconStroke}
+                        color={colors.primaryStrong}
+                        accessibilityElementsHidden
+                        importantForAccessibility="no-hide-descendants"
+                      />
+                      <Text accessibilityRole="header" style={styles.reviewGroupTitle}>{group.title}</Text>
+                    </View>
+                    <Text style={styles.reviewGroupCount}>{group.rows.length} hạng mục</Text>
+                  </View>
+                  {group.rows.map((row, itemIndex) => {
+                    const itemPart = isPart(row);
+                    const warrantyLabel = itemPart
+                      ? Number(row.warrantyTermDays) > 0
+                        ? `Bảo hành ${row.warrantyTermDays} ngày theo FixHome`
+                        : 'Bảo hành theo chính sách FixHome'
+                      : Number(row.laborWarrantyDays) > 0
+                        ? `Bảo hành công ${row.laborWarrantyDays} ngày`
+                        : null;
+                    return (
+                      <View key={row.key} style={[styles.reviewLine, itemIndex > 0 && styles.reviewLineDivider]}>
+                        <View style={styles.reviewLineHead}>
+                          <Text style={styles.reviewName}>{itemPart ? row.partNameSnapshot || row.description : row.description}</Text>
+                          <Text style={styles.reviewAmount}>{formatVnd(costItemRowSubtotal(row) ?? 0)}</Text>
+                        </View>
+                        <Text style={styles.reviewMeta}>{row.quantity} × {formatVnd(Number(row.unitPrice))}</Text>
+                        {warrantyLabel ? (
+                          <View style={styles.reviewWarrantyRow}>
+                            <ShieldCheck
+                              size={15}
+                              strokeWidth={iconStroke}
+                              color={colors.tone.success.fg}
+                              accessibilityElementsHidden
+                              importantForAccessibility="no-hide-descendants"
+                            />
+                            <Text style={styles.reviewWarranty}>{warrantyLabel}</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </View>
+              ))}
+
+              {note.trim() ? (
+                <View style={[styles.reviewBlock, styles.reviewDivider]}>
+                  <View style={styles.reviewGroupTitleRow}>
+                    <FileText
+                      size={15}
+                      strokeWidth={iconStroke}
+                      color={colors.textSecondary}
+                      accessibilityElementsHidden
+                      importantForAccessibility="no-hide-descendants"
+                    />
+                    <Text accessibilityRole="header" style={styles.reviewGroupTitle}>Ghi chú cho khách hàng</Text>
+                  </View>
+                  <Text style={styles.reviewNote}>{note.trim()}</Text>
+                </View>
+              ) : null}
+
+              <View style={[styles.reviewSummary, styles.reviewDivider]}>
+                {reviewGroups.length > 1 && reviewGroups.map(group => (
+                  <View key={group.key} style={styles.reviewSummaryRow}>
+                    <Text style={styles.reviewSummaryLabel}>{group.title} ({group.rows.length})</Text>
+                    <Text style={styles.reviewSummaryValue}>{formatVnd(group.subtotal)}</Text>
+                  </View>
+                ))}
+                <View style={styles.estimateBox}>
+                  <Text style={styles.estimateLabel}>Ước tính ({rows.length} hạng mục)</Text>
+                  <Text style={styles.estimateValue}>{estimate !== null ? formatVnd(estimate) : 'Chưa tính được'}</Text>
+                </View>
+              </View>
             </View>
-          ))}
-          <DetailRow label="Số hạng mục" value={rows.length} />
-          <DetailRow label="Ước tính" value={estimate !== null ? formatVnd(estimate) : 'Chưa tính được'} />
-          <Text style={styles.reviewHint}>
-            Số ước tính để tham khảo; tổng theo máy chủ trên chi tiết đã gửi mới có hiệu lực. Dùng nút gửi ở thanh dưới cùng, ngoài vùng cuộn.
-          </Text>
-        </View>
-        </Section>
+          </Section>
+
+          <ReadOnlyNotice>
+            Số ước tính chỉ để tham khảo; tổng chính thức theo máy chủ trên chi tiết đã gửi mới có hiệu lực.
+          </ReadOnlyNotice>
+        </>
       )}
 
       {showRecovery && state.phase !== 'resolved' && (
@@ -472,7 +538,12 @@ export default function QuotationFormScreen() {
               earlierLines.length ? earlierLines.map(line => (
                 <EarlierPartCard key={line.id} line={line} row={rows.find(r => r.key === `${EARLIER_KEY}${line.id}`)} disabled={frozen} onToggle={() => toggleEarlier(line)}
                   onQuantity={quantity => { const r = rows.find(x => x.key === `${EARLIER_KEY}${line.id}`); if (r) updateRow(r.key, { ...r, quantity }); }} />
-              )) : <Text style={styles.empty}>Bạn chưa yêu cầu linh kiện nào trước khi sửa. Cần linh kiện thì thêm từ kho bên dưới.</Text>
+              )) : (
+                <View style={styles.emptyRow}>
+                  <Package size={18} strokeWidth={iconStroke} color={colors.muted} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                  <Text style={styles.empty}>Bạn chưa yêu cầu linh kiện nào trước khi sửa. Cần linh kiện thì thêm từ kho bên dưới.</Text>
+                </View>
+              )
             ) : partsStatus === 'error' ? (
               <View style={styles.emptyBox}>
                 <ReadOnlyNotice tone="error">Không tải được danh sách linh kiện đã yêu cầu.</ReadOnlyNotice>
@@ -480,7 +551,11 @@ export default function QuotationFormScreen() {
                   <Text style={styles.outlineText}>Tải lại linh kiện</Text>
                 </TouchableOpacity>
               </View>
-            ) : <Text style={styles.empty}>Đang tải danh sách linh kiện đã yêu cầu…</Text>}
+            ) : (
+              <View style={styles.emptyRow}>
+                <Text style={styles.empty}>Đang tải danh sách linh kiện đã yêu cầu…</Text>
+              </View>
+            )}
 
             <GroupLabel title="Cần thêm linh kiện" hint="Linh kiện chọn thêm từ kho sẽ tự tạo yêu cầu cấp sau khi khách hàng duyệt báo giá." />
             {freshRows.map(row => (
@@ -491,8 +566,7 @@ export default function QuotationFormScreen() {
               onPress={() => sheetRef.current?.present()} />
           </Section>
 
-          <View style={styles.noteWrap}>
-            <Text accessibilityRole="header" style={styles.noteTitle}>Ghi chú</Text>
+          <Section title="Ghi chú" hint="Thông tin thêm cho khách hàng (tùy chọn).">
             <TextInput
               testID="quote-note"
               accessibilityLabel="Ghi chú báo giá"
@@ -502,20 +576,22 @@ export default function QuotationFormScreen() {
                 setNote(value);
                 setReviewing(false);
               }}
-              placeholder="Ghi chú cho khách hàng (tùy chọn)"
+              placeholder="Ví dụ: Đã kiểm tra đường ống, cần thay tụ khởi động…"
               placeholderTextColor={colors.muted}
               maxLength={5000}
               multiline
               style={styles.noteInput}
             />
-          </View>
+          </Section>
         </>
       )}
 
       {(formError || (state.phase === 'denied' && state.message)) && (
-        <Text testID="quote-form-error" accessibilityRole="alert" style={styles.formError}>
-          {formError ?? state.message}
-        </Text>
+        <View testID="quote-form-error" accessibilityRole="alert" style={styles.errorBanner}>
+          <Text style={styles.formError}>
+            {formError ?? state.message}
+          </Text>
+        </View>
       )}
       {state.phase === 'unknown' && <ReadOnlyNotice>{state.message ?? UNKNOWN_RESULT}</ReadOnlyNotice>}
 
@@ -557,23 +633,36 @@ export default function QuotationFormScreen() {
 const styles = StyleSheet.create({
   total: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   totalLabel: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
-  totalValue: { color: colors.text, fontSize: 18, lineHeight: 26, fontWeight: '700' },
-  group: { gap: 2, marginTop: spacing.sm },
-  subTitle: { color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600' },
-  subHint: { color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
-  empty: { color: colors.textSecondary, fontSize: 14, lineHeight: 21, padding: spacing.md },
+  totalValue: { color: colors.text, fontSize: 18, lineHeight: 26, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  emptyRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: spacing.md },
+  empty: { flex: 1, color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
   emptyBox: { padding: spacing.md, gap: 8 },
   outlineBtn: { minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12 },
   outlineText: { color: colors.primaryStrong, fontSize: 15, fontWeight: '600' },
-  noteWrap: { gap: 8 },
-  noteTitle: { color: colors.text, fontSize: 16, lineHeight: 24, fontWeight: '700' },
-  noteInput: { minHeight: 94, padding: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 14, textAlignVertical: 'top', color: colors.text, fontSize: 16, lineHeight: 24, backgroundColor: colors.surface },
-  review: { padding: spacing.md, gap: 8 },
-  reviewTitle: { color: colors.text, fontSize: 16, lineHeight: 24, fontWeight: '700' },
-  reviewLine: { gap: 2, paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  reviewName: { color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '600' },
-  reviewMeta: { color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
-  reviewWarranty: { color: colors.tone.success.text, fontSize: 13, lineHeight: 19 },
-  reviewHint: { color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
-  formError: { color: colors.error, fontSize: 14, lineHeight: 21 },
+  noteInput: { minHeight: 96, padding: spacing.md, textAlignVertical: 'top', color: colors.text, fontSize: 15, lineHeight: 22, backgroundColor: colors.surface },
+  review: {},
+  reviewBlock: { padding: spacing.md, gap: 6 },
+  reviewDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  reviewGroupHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 2 },
+  reviewGroupTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  reviewGroupTitle: { color: colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4 },
+  reviewGroupCount: { color: colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: '500' },
+  reviewLine: { paddingVertical: 8, gap: 2 },
+  reviewLineDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  reviewLineHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
+  reviewName: { flex: 1, minWidth: 0, color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '600' },
+  reviewAmount: { color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  reviewMeta: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, fontVariant: ['tabular-nums'] },
+  reviewWarrantyRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
+  reviewWarranty: { flex: 1, color: colors.tone.success.text, fontSize: 13, lineHeight: 19 },
+  reviewNote: { color: colors.text, fontSize: 14, lineHeight: 21 },
+  reviewSummary: { padding: spacing.md, gap: 10 },
+  reviewSummaryRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 },
+  reviewSummaryLabel: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
+  reviewSummaryValue: { color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  estimateBox: { backgroundColor: colors.primarySoft, borderRadius: 12, paddingHorizontal: spacing.md, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  estimateLabel: { flex: 1, color: colors.primaryStrong, fontSize: 14, lineHeight: 20, fontWeight: '600' },
+  estimateValue: { color: colors.primaryStrong, fontSize: 18, lineHeight: 26, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  errorBanner: { backgroundColor: colors.tone.danger.bg, borderLeftWidth: 4, borderLeftColor: colors.tone.danger.fg, borderRadius: 12, padding: spacing.md },
+  formError: { color: colors.tone.danger.text, fontSize: 14, lineHeight: 21, fontWeight: '500' },
 });

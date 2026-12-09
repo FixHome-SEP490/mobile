@@ -197,6 +197,8 @@ export interface PartCustodyReturnRecord {
   issuedQty: number;
   usedQty: number;
   declaredQty: number;
+  /** Quantity in declaration requests still waiting for the manager; not in the ledger until the manager reviews them. */
+  pendingRequestQty?: number;
   managerAcceptedQty: number;
   outstandingQty: number;
   version: number;
@@ -293,7 +295,7 @@ export function isPartReturnsUnavailableError(err: unknown): boolean {
 }
 
 /** Declared but not physically accepted yet: the manager still has to confirm. */
-export const pendingDeclaredQty = (r: PartCustodyReturnRecord) => Math.max(0, r.declaredQty - r.managerAcceptedQty);
+export const pendingDeclaredQty = (r: PartCustodyReturnRecord) => Math.max(0, r.declaredQty - r.managerAcceptedQty) + (r.pendingRequestQty ?? 0);
 
 /** What the technician may still declare: the return-due quantity not declared yet. */
 export const canDeclareMoreQty = (r: PartCustodyReturnRecord) => Math.max(0, r.outstandingQty - pendingDeclaredQty(r));
@@ -320,8 +322,11 @@ export const partReturnsApi = {
     return Array.isArray(result) ? result : [];
   },
 
+  /** Every declaration is one request the Service Manager reviews (the same POST /part-returns/requests the returns page uses). */
   async declare(requestId: string, itemId: string, payload: DeclareReturnPayload): Promise<void> {
-    await apiClient.post(`/part-requests/${requestId}/items/${itemId}/declare-return`, payload);
+    await apiClient.post('/part-returns/requests', {
+      partRequestId: requestId, partRequestItemId: itemId, quantity: payload.quantity, idempotencyKey: payload.idempotencyKey,
+    });
   },
 
   async submitReturnRequest(payload: {

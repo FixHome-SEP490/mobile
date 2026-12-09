@@ -159,7 +159,7 @@ describe('skill evidence by service category (registration step 3)', () => {
     expect(profile.requestCategoryEvidenceUploadUrl).toHaveBeenCalledTimes(1);
   });
 
-  it('sends every waiting paper to all the chosen categories, one at a time, and hands back only the ones that failed', async () => {
+  it('sends every waiting paper to all the chosen categories together, and hands back only the ones that failed', async () => {
     const order: string[] = [];
     profile.requestCategoryEvidenceUploadUrl.mockImplementation(async () => { order.push('slot'); return { storageObjectPath: `p${order.length}`, uploadUrl: 'https://storage.test/up' }; });
     verification.uploadToSignedUrl.mockResolvedValue(undefined);
@@ -170,7 +170,8 @@ describe('skill evidence by service category (registration step 3)', () => {
     const waiting = [staged('a'), staged('b'), staged('c')];
     const { failed } = await sendStagedEvidence(waiting, ['cat-ac', 'cat-fr']);
     expect(failed).toEqual([waiting[1]]);
-    expect(order).toEqual(['slot', 'attach-1', 'slot', 'attach-2', 'slot', 'attach-3']);
+    expect(order.filter((step) => step === 'slot')).toHaveLength(3);
+    expect([...order].filter((step) => step !== 'slot').sort()).toEqual(['attach-1', 'attach-2', 'attach-3']);
     expect(profile.attachCategoryEvidence).toHaveBeenCalledTimes(3);
     for (const call of profile.attachCategoryEvidence.mock.calls) expect(call[0]).toEqual(['cat-ac', 'cat-fr']);
     await expect(sendStagedEvidence([], ['cat-ac'])).resolves.toEqual({ failed: [], reason: null });

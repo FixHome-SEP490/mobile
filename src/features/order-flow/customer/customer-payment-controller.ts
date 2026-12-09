@@ -6,7 +6,7 @@ import type { OrderReadCoordinator } from '../runtime/order-read-coordinator';
 import type { fundedCheckoutApi } from '../../../api/funded-checkout.api';
 import { cashFact, financialResult, hasCompletionRequest, invoiceFact, isUnresolvedMarker, m6Order, validateCashConfirmation,
   FINANCIAL_UNKNOWN, type CashConfirmationDto, type FinancialResult, type M6Phase, type PaymentMethod } from './payment-facts';
-import { VOUCHER_HOLD_EXPIRED, voucherUsable, type AppliedVoucher } from './voucher-checkout';
+import { toApplied, VOUCHER_HOLD_EXPIRED, voucherUsable, type AppliedVoucher } from './voucher-checkout';
 
 export interface OrderPaymentTransport {
   payWallet: (invoiceId: string) => Promise<unknown>;
@@ -16,7 +16,7 @@ export interface OrderPaymentTransport {
   readWallet: () => Promise<unknown>;
   openUrl: (url: string) => Promise<unknown>;
   /** The server-funded routes used while a voucher is held (backend T2.1). */
-  funded?: Pick<typeof fundedCheckoutApi, 'wallet' | 'vnpay' | 'zero' | 'confirmCash'>;
+  funded?: Pick<typeof fundedCheckoutApi, 'wallet' | 'vnpay' | 'zero' | 'confirmCash' | 'getHold'>;
 }
 export interface OrderPaymentDependencies {
   coordinator: OrderReadCoordinator; journal: OrderCommandJournal; transport: OrderPaymentTransport;
@@ -34,15 +34,32 @@ export interface OrderPaymentState {
   wallet: Resource<CustomerWalletSummary>; urlReady: boolean;
   /** The voucher held for this order, if any. Set by the voucher section, cleared on release, expiry or a resolved payment. */
   voucher: AppliedVoucher | null;
+  /** When the VNPay link still in play stops taking payment; the screen reopens the methods after it. Null otherwise. */
+  linkExpiresAt: number | null;
 }
 const paymentOperations = ['wallet-pay', 'vnpay-url', 'no-charge', 'cash-confirm'];
 /** Answers that prove the no-charge call changed nothing: it validates and locks before any write. CONFLICT is a zero invoice that does not match the approved costs; the invoice is read back, so a locked screen is worse than a retry. */
+const HOLD_ACTIVE_MESSAGE = 'Đơn này đang giữ một voucher nên chưa thanh toán không voucher được. Hãy dùng voucher đang giữ hoặc bỏ voucher rồi thử lại.';
+/** The server refused before writing anything because the order still holds a voucher (HTTP 409, code VOUCHER_HOLD_ACTIVE). */
+function isHoldActive(error: unknown): boolean {
+  const response = financialRecord(financialRecord(error)?.response), body = financialRecord(response?.data);
+  return response?.status === 409 && financialRecord(body?.error)?.code === 'VOUCHER_HOLD_ACTIVE';
+}
 const NO_CHARGE_REJECTED = ['OWNERSHIP_DENIED', 'NOT_FOUND', 'ORDER_INVALID_TRANSITION', 'EVIDENCE_REQUIRED_AFTER', 'VALIDATION_FAILED', 'CONFLICT'];
 const VNPAY_LINK_TTL_MS = 15 * 60 * 1000;
+/**
+ * Signed VNPay links of this app run, by user/order/intent. Memory only (never written to disk), so a
+ * customer who leaves the payment screen and comes back can reopen the SAME link instead of being
+ * locked out until it expires. Reopening the same link is one VNPay transaction; no new attempt is created.
+ */
+const openVnpayLinks = new Map<string, { invoiceId: string; url: string }>();
+const linkKey = (key: OrderSessionKey, intentId: string) => `${key.userId}/${key.role}/${key.serviceOrderId}/${intentId}`;
+/** A wallet debit and the invoice's PAID flag are one database transaction: once this long has passed, an unpaid invoice proves no debit happened. */
+const WALLET_PAY_SETTLE_MS = 2 * 60 * 1000;
 /** Exclusive durable order/invoice lock. No amount or redirect data is persisted. */
 export function createOrderPaymentController(deps: OrderPaymentDependencies) {
   let state: OrderPaymentState = { phase: 'idle', method: null, target: null, confirmation: null, result: 'unverified', message: null,
-    wallet: { status: 'unloaded', requestSeq: 0 }, urlReady: false, voucher: null };
+    wallet: { status: 'unloaded', requestSeq: 0 }, urlReady: false, voucher: null, linkExpiresAt: null };
   let busy = false, epoch = 0, walletSeq = 0;
   let redirect: { key: OrderSessionKey; intentId: string; invoiceId: string; url: string; opened: boolean; failed: boolean } | null = null;
   const listeners = new Set<() => void>();
@@ -126,21 +143,32 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
     // A VNPay link only starts a payment and expires; once it has, an unpaid invoice proves nothing is in flight.
     if (marker.operation === 'vnpay-url' && invoice?.id === marker.entityId && invoice.status === 'unpaid'
       && (deps.now ?? Date.now)() - marker.dispatchedAt > VNPAY_LINK_TTL_MS) return 'failed-known';
+    if (marker.operation === 'wallet-pay' && invoice?.id === marker.entityId && invoice.status === 'unpaid'
+      && (deps.now ?? Date.now)() - marker.dispatchedAt > WALLET_PAY_SETTLE_MS) return 'failed-known';
     return 'unresolved';
   }
   function finish(key: OrderSessionKey, marker: OrderCommandMarker | undefined) {
     if (!same(key)) return;
     const resolved = marker?.status === 'resolved', failed = marker?.status === 'failed-known';
+    const vnpayInPlay = !!marker && marker.operation === 'vnpay-url' && !resolved && !failed;
+    if (marker?.operation === 'vnpay-url' && !vnpayInPlay) openVnpayLinks.delete(linkKey(key, marker.intentId));
+    // Back on the screen with a link this app run already signed: offer that same link again, never a new one.
+    if (vnpayInPlay && redirect?.intentId !== marker.intentId) {
+      const kept = openVnpayLinks.get(linkKey(key, marker.intentId)), invoice = invoiceFact(snapshot(), key);
+      if (kept && invoice?.id === kept.invoiceId && invoice.status === 'unpaid' && kept.invoiceId === marker.entityId)
+        redirect = { key: { ...key }, intentId: marker.intentId, invoiceId: kept.invoiceId, url: kept.url, opened: false, failed: false };
+    }
     const pending = !resolved && !failed && redirect && redirect.intentId === marker?.intentId && !redirect.failed;
     if (resolved) redirect = null;
     publish({ ...(resolved ? { voucher: null } : {}), phase: resolved ? 'resolved' : failed ? 'failed-known' : pending ? 'pending' : 'unknown',
+      linkExpiresAt: vnpayInPlay ? marker.dispatchedAt + VNPAY_LINK_TTL_MS : null,
       method: marker?.operation === 'wallet-pay' ? 'wallet' : marker?.operation === 'vnpay-url' ? 'vnpay' : marker?.operation === 'no-charge' ? 'no_charge' : marker?.operation === 'cash-confirm' ? 'cash' : null,
       confirmation: null, result: financialResult(snapshot(), key), urlReady: !!pending && !redirect?.opened,
       message: resolved ? null : failed ? 'Thanh toán chưa được thực hiện. Hãy kiểm tra dữ liệu trước khi xác nhận lại.' : FINANCIAL_UNKNOWN });
   }
   async function submitConfirmation() {
     const target = state.confirmation; if (!target || busy || state.phase !== 'confirming' || !matches(target)) return;
-    const key = target.key; busy = true; let sent = false, precommit = false;
+    const key = target.key; busy = true; let sent = false, precommit = false, holdBlocked = false;
     publish({ phase: 'submitting', target, message: null });
     // A fully funded voucher closes with the same "invoice is paid" readback as a free invoice, so it shares that operation.
     const operation = target.method === 'wallet' ? 'wallet-pay' : target.method === 'vnpay' ? 'vnpay-url' : target.method === 'no_charge' || target.method === 'voucher_zero' ? 'no-charge' : 'cash-confirm';
@@ -155,6 +183,7 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
         ...(operation === 'cash-confirm' ? { resultEntityId: target.invoiceId } : {}) }, async () => {
         if (state.confirmation !== target || !matches(target)) return;
         sent = true; publish({ confirmation: null });
+        try {
         if (target.method === 'wallet') {
           try { await (held ? funded!.wallet(scope, held.reservationId) : deps.transport.payWallet(target.invoiceId)); }
           catch (error) {
@@ -166,7 +195,10 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
           }
         } else if (target.method === 'vnpay') {
           const url = paymentHttpsUrl(held ? await funded!.vnpay(scope, held.reservationId) : await deps.transport.createVnpayUrl(target.invoiceId));
-          if (url && same(key)) redirect = { key: { ...key }, intentId, invoiceId: target.invoiceId, url, opened: false, failed: false };
+          if (url && same(key)) {
+            redirect = { key: { ...key }, intentId, invoiceId: target.invoiceId, url, opened: false, failed: false };
+            openVnpayLinks.set(linkKey(key, intentId), { invoiceId: target.invoiceId, url });
+          }
         } else if (target.method === 'voucher_zero') {
           // The server settles the zero due in one step; an unclear answer is read back from the invoice, never repeated.
           await funded!.zero(scope, held!.reservationId);
@@ -183,14 +215,36 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
             target.cashDto.agreed ? { agreed: true } : { agreed: false, disputeReason: target.cashDto.disputeReason ?? '' });
           else await deps.transport.confirmCash(key.serviceOrderId, target.cashDto);
         }
+        } catch (error) { if (isHoldActive(error)) { precommit = true; holdBlocked = true; } throw error; }
       }, () => !sent ? 'failed-known' : verdict(key, deps.journal.list(key.userId).find(m => m.intentId === intentId)!));
       if (precommit || !sent) {
         const marker = deps.journal.list(key.userId).find(m => m.intentId === intentId);
         if (marker && marker.status !== 'resolved') await deps.journal.mark(key.userId, intentId, 'failed-known');
       }
       finish(key, deps.journal.list(key.userId).find(m => m.intentId === intentId));
+      // Nothing was written: read the hold back from the server and say why, instead of "result unknown".
+      if (holdBlocked) { await loadHold(); if (same(key)) publish({ phase: 'denied', message: HOLD_ACTIVE_MESSAGE }); }
     } catch { if (same(key)) publish({ phase: 'unknown', confirmation: null, message: FINANCIAL_UNKNOWN }); }
     finally { busy = false; }
+  }
+  /** The hold the server has on this order (null when none or overdue). The app never trusts its own copy over this. */
+  async function loadHold() {
+    const key = deps.getKey(); if (!key || !same(key) || !deps.transport.funded) return;
+    const before = state.voucher?.reservationId;
+    try {
+      const found = await deps.transport.funded.getHold(key.serviceOrderId);
+      // A voucher applied while this read was in flight is newer than the answer.
+      if (!same(key) || state.voucher?.reservationId !== before) return;
+      setVoucher(found ? toApplied(found.reservation, found.preview) : null);
+    } catch { /* hold state unknown: keep what is shown, a payment re-checks on the server */ }
+  }
+  /** The voucher section reports a held voucher (or none). A held voucher is never kept across a different scope. */
+  function setVoucher(voucher: AppliedVoucher | null) {
+    const key = deps.getKey();
+    const next = voucher && key && voucher.scopeId === key.serviceOrderId ? voucher : null;
+    if (state.voucher?.reservationId === next?.reservationId) return;
+    epoch++;
+    publish({ voucher: next, confirmation: null, target: null, ...(busy ? {} : { phase: 'idle' as const }), message: null });
   }
   async function verify() {
     const key = deps.getKey(); if (!key || !same(key) || busy) return;
@@ -204,31 +258,37 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
       for (const marker of pending) await adapter.verify(key, marker.intentId, () => verdict(key, marker));
       if (same(key)) finish(key, deps.journal.list(key.userId).find(m => m.intentId === pending[0].intentId));
     } catch { if (same(key)) publish({ phase: 'unknown', message: FINANCIAL_UNKNOWN }); }
-    finally { busy = false; }
+    finally {
+      busy = false;
+      // A check cut short (screen not in front yet, or the order not loaded) never leaves the screen on "verifying":
+      // an unresolved marker shows the manual check, nothing else goes back to idle.
+      if (state.phase === 'verifying') {
+        const open = deps.journal.hasUnresolved(key);
+        publish({ phase: open ? 'unknown' : 'idle', message: open ? FINANCIAL_UNKNOWN : null });
+      }
+    }
   }
   return {
     getState: () => state,
     subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
     requestPayment: (method: PaymentMethod) => ['wallet', 'vnpay', 'cash', 'no_charge', 'voucher_zero'].includes(method) ? prepare(method) : Promise.resolve(),
-    /** The voucher section reports a held voucher (or none). A held voucher is never kept across a different scope. */
-    setVoucher(voucher: AppliedVoucher | null) {
-      const key = deps.getKey();
-      const next = voucher && key && voucher.scopeId === key.serviceOrderId ? voucher : null;
-      if (state.voucher?.reservationId === next?.reservationId) return;
-      epoch++;
-      publish({ voucher: next, confirmation: null, target: null, ...(busy ? {} : { phase: 'idle' as const }), message: null });
-    },
+    setVoucher, loadHold,
     async requestCashConfirmation(input: CashConfirmationDto) {
       let dto: CashConfirmationDto;
       try { dto = validateCashConfirmation(input); }
       catch { publish({ phase: 'denied', confirmation: null, message: 'Hãy kiểm tra số tiền và lý do xác nhận tiền mặt.' }); return; }
       await prepare('cash', dto);
     },
+    /** Read-only: shows the balance as soon as the wallet screen opens. A payment still re-reads it. */
+    async loadWallet() {
+      const key = deps.getKey();
+      if (key && same(key) && state.wallet.status === 'unloaded') await readWallet(key);
+    },
     cancelConfirmation() { epoch++; publish({ confirmation: null, ...(busy ? {} : { phase: 'idle' as const }) }); },
     revalidateConfirmation() { if (state.confirmation && !matches(state.confirmation)) { epoch++; publish({ confirmation: null, ...(busy ? {} : { phase: 'idle' as const }) }); } },
     invalidatePresentation() {
       epoch++; walletSeq++; redirect = null;
-      publish({ phase: 'idle', target: null, confirmation: null, wallet: { status: 'unloaded', requestSeq: walletSeq }, urlReady: false, result: 'unverified', method: null, message: null, voucher: null });
+      publish({ phase: 'idle', target: null, confirmation: null, wallet: { status: 'unloaded', requestSeq: walletSeq }, urlReady: false, result: 'unverified', method: null, message: null, voucher: null, linkExpiresAt: null });
     },
     submitConfirmation, verify,
     async restoredMarkers(): Promise<OrderCommandMarker[]> {

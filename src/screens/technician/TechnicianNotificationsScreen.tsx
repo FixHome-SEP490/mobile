@@ -288,18 +288,18 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
       navigation.navigate(onboardingTarget);
       return;
     }
+    // A new invitation (booking or new warranty claim) lives on the Invitations tab (web bell: /tech/invitations).
+    if (technicianNotificationOpensInvitations(item)) {
+      navigation.navigate('TechnicianMain', { screen: 'Invitations' });
+      return;
+    }
     if (item.referenceType === 'WARRANTY_CLAIM' && item.referenceId) {
       navigation.navigate('TechnicianWarrantyTask', { claimId: item.referenceId });
       return;
     }
-    // A warranty notice opens the warranty part of the Jobs tab, where the claims are managed, not the original order.
+    // Other warranty notices open the warranty part of the Jobs tab, where the claims are managed, not the original order.
     if (String(item.type ?? '').startsWith('WARRANTY_')) {
       navigation.navigate('TechnicianMain', { screen: 'Jobs', params: { mode: 'warranty' } });
-      return;
-    }
-    // A new invitation has no order yet; it lives on the Invitations tab (web bell: /tech/invitations).
-    if (technicianNotificationOpensInvitations(item)) {
-      navigation.navigate('TechnicianMain', { screen: 'Invitations' });
       return;
     }
     void resolveTechnicianNotificationOrderId(item, partRequestsApi.getById).then(

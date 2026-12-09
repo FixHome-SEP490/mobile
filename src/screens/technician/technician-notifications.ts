@@ -66,8 +66,9 @@ export function technicianNotificationOrderId(
 export function technicianNotificationOpensInvitations(
   item: Pick<NotificationItem, 'referenceId' | 'referenceType' | 'type'>,
 ): boolean {
+  const type = String(item.type ?? '').trim().toUpperCase();
+  if (type === 'WARRANTY_CLAIM_SUBMITTED') return true;
   if (technicianNotificationOrderId(item)) return false;
   const referenceType = item.referenceType?.trim().toUpperCase() ?? '';
-  const type = String(item.type ?? '').trim().toUpperCase();
   return referenceType === 'BOOKING' || type.includes('INVITATION');
 }

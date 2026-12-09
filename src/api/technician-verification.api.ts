@@ -80,6 +80,27 @@ function normalizeVerification(payload: unknown): MyVerification {
   };
 }
 
+const UPLOAD_ATTEMPTS = 3;
+const UPLOAD_TIMEOUT_MS = 60_000;
+
+type PutResult = { ok: true } | { ok: false; retry: boolean; message: string; body: string };
+
+function putOnce(uploadUrl: string, mimeType: KycMimeType, uri: string): Promise<PutResult> {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', uploadUrl, true);
+    xhr.timeout = UPLOAD_TIMEOUT_MS;
+    xhr.setRequestHeader('Content-Type', mimeType);
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) return resolve({ ok: true });
+      resolve({ ok: false, retry: xhr.status >= 500, message: `Tải ảnh lên thất bại (mã lỗi ${xhr.status}).`, body: String(xhr.responseText ?? '') });
+    };
+    xhr.onerror = () => resolve({ ok: false, retry: true, message: 'Tải ảnh lên thất bại (lỗi mạng).', body: '' });
+    xhr.ontimeout = () => resolve({ ok: false, retry: true, message: 'Tải ảnh lên quá lâu, mạng đang yếu. Vui lòng thử lại.', body: '' });
+    xhr.send({ uri, type: mimeType, name: 'upload' } as unknown as Blob);
+  });
+}
+
 export const technicianVerificationApi = {
   async getMyVerification(): Promise<MyVerification | null> {
     const res = await apiClient.get<{ data: unknown } | unknown>('/technicians/me/verification');
@@ -111,20 +132,15 @@ export const technicianVerificationApi = {
     mimeType: KycMimeType,
     file: { uri: string },
   ): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open('PUT', uploadUrl, true);
-      xhr.setRequestHeader('Content-Type', mimeType);
-      xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve();
-        } else {
-          reject(new Error(`Tải ảnh lên thất bại (mã lỗi ${xhr.status}).`));
-        }
-      };
-      xhr.onerror = () => reject(new Error('Tải ảnh lên thất bại (lỗi mạng).'));
-      xhr.send({ uri: file.uri, type: mimeType, name: 'upload' } as unknown as Blob);
-    });
+    // A phone hotspot drops or stalls requests: give each try a deadline and retry network/5xx failures.
+    for (let attempt = 1; ; attempt++) {
+      const result = await putOnce(uploadUrl, mimeType, file.uri);
+      if (result.ok) return;
+      // The first try may have stored the file even though the answer was lost: "already exists" on a retry is success.
+      if (attempt > 1 && /already exists|duplicate/i.test(result.body)) return;
+      if (!result.retry || attempt >= UPLOAD_ATTEMPTS) throw new Error(result.message);
+      await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
+    }
   },
 
   async submit(documents: SubmitDocumentPayload[]): Promise<MyVerification> {

@@ -11,11 +11,17 @@ import {
 
 const VISIBLE_TYPES = 4;
 
+/** Digits only, with "/" put in after the day and the month: 12052026 becomes 12/05/2026. */
+export function maskViDate(value: string): string {
+  const d = value.replace(/\D/g, '').slice(0, 8);
+  return d.length > 4 ? `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}` : d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d;
+}
+
 const FIELD: Record<SkillEvidenceField, { label: string; placeholder: string; maxLength: number; keyboardType?: 'number-pad' }> = {
   issuer: { label: 'Cơ quan cấp hoặc nơi xác nhận', placeholder: 'Ví dụ: Trường Cao đẳng nghề', maxLength: 200 },
   referenceNumber: { label: 'Số hiệu', placeholder: 'Số trên giấy tờ', maxLength: 100 },
-  issuedAt: { label: 'Ngày cấp', placeholder: 'dd/MM/yyyy', maxLength: 10 },
-  expiresAt: { label: 'Ngày hết hạn (nếu có)', placeholder: 'dd/MM/yyyy', maxLength: 10 },
+  issuedAt: { label: 'Ngày cấp', placeholder: 'dd/MM/yyyy', maxLength: 10, keyboardType: 'number-pad' },
+  expiresAt: { label: 'Ngày hết hạn (nếu có)', placeholder: 'dd/MM/yyyy', maxLength: 10, keyboardType: 'number-pad' },
   claimedYears: { label: 'Số năm kinh nghiệm theo giấy tờ này', placeholder: 'Số năm', maxLength: 2, keyboardType: 'number-pad' },
 };
 
@@ -65,7 +71,7 @@ export default function SkillEvidenceFormFields({ form, onChange, InputComponent
           <Text style={styles.label}>{FIELD[field].label}</Text>
           <InputComponent
             value={form[field]}
-            onChangeText={(value) => onChange({ ...form, [field]: field === 'claimedYears' ? value.replace(/\D/g, '') : value })}
+            onChangeText={(value) => onChange({ ...form, [field]: field === 'claimedYears' ? value.replace(/\D/g, '') : field === 'issuedAt' || field === 'expiresAt' ? maskViDate(value) : value })}
             keyboardType={FIELD[field].keyboardType}
             maxLength={FIELD[field].maxLength}
             placeholder={FIELD[field].placeholder}

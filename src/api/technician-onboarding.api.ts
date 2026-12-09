@@ -60,6 +60,8 @@ export interface OnboardingStatusResponse {
   dateOfBirth?: string;
   gender?: Gender;
   phoneNumber?: string;
+  /** The number was confirmed by OTP: step 1 keeps it as it is. */
+  phoneVerified?: boolean;
   citizenIdNumber?: string;
   fullAddress?: string;
   latitude?: number;

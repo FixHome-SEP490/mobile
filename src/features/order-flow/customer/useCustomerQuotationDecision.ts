@@ -54,5 +54,6 @@ export function useCustomerQuotationDecision(transport: CustomerQuotationDecisio
     };
   }, [focused, ownership]);
 
-  return { controller, state };
+  // Same rule the controller uses: in focus and the app in the foreground.
+  return { controller, state, active: focused && foreground };
 }

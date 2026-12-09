@@ -5,8 +5,8 @@ it('support sends exact DTO with reason1 and rejects authority/context injection
   expect(() => supportPayload({ caseType: 'other', reason: 'a', serviceOrderId: order, holdCompletion: true } as never, [])).toThrow();
 });
 it('P6 permits only actual existing authorized refs, never arbitrary URL/local capture', () => {
-  expect(claimPayload({ warrantyCoverageId: coverage, description: 'Lỗi vẫn còn xuất hiện', evidenceRefs: ['existing-ref'] }, ['existing-ref']).evidenceRefs).toEqual(['existing-ref']);
-  expect(() => claimPayload({ warrantyCoverageId: coverage, description: 'Lỗi vẫn còn xuất hiện', evidenceRefs: ['file://photo'] }, ['file://photo'])).toThrow();
+  expect(claimPayload({ description: 'Lỗi vẫn còn xuất hiện', evidenceRefs: ['existing-ref'] }, ['existing-ref']).evidenceRefs).toEqual(['existing-ref']);
+  expect(() => claimPayload({ description: 'Lỗi vẫn còn xuất hiện', evidenceRefs: ['file://photo'] }, ['file://photo'])).toThrow();
   expect(() => supportPayload({ caseType: 'other', reason: 'a', serviceOrderId: order, evidenceRefs: ['https://invented.test/a'] }, [])).toThrow();
 });
 it('role/phase support table is explicit and system-only warranty dispute is excluded', () => {
@@ -85,4 +85,12 @@ it('handles proofRequired DTO options and customer proof normalization without l
     },
   };
   expect(normalizeClaim(row, order).proof).toEqual(row.proof);
+});
+
+it('propose carries the warranty lines the technician ticked, for a covered result only, and refuses a malformed id', () => {
+  const part = '11111111-1111-4111-8111-111111111111', line = '22222222-2222-4222-8222-222222222222';
+  expect(warrantyCommandPayload('propose', { result: 'covered_workmanship', findings: 'Mối nối bị lỏng do lắp chưa chặt', coveredCoverageIds: [line, line] }, [], { proofRequired: true })).toMatchObject({ coveredCoverageIds: [line] });
+  expect(warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi', coveredCoverageIds: [line], faultyInvoiceItemIds: [part] }, [], { proofRequired: true })).toMatchObject({ coveredCoverageIds: [line], faultyInvoiceItemIds: [part] });
+  expect(warrantyCommandPayload('propose', { result: 'not_covered', findings: 'Khách tự tháo lắp van', notCoveredReasonCode: 'customer_misuse', coveredCoverageIds: [line] }, [], { proofRequired: true })).not.toHaveProperty('coveredCoverageIds');
+  expect(() => warrantyCommandPayload('propose', { result: 'covered_workmanship', findings: 'Mối nối bị lỏng do lắp chưa chặt', coveredCoverageIds: ['not-a-uuid'] }, [], { proofRequired: true })).toThrow('Hạng mục bảo hành chưa hợp lệ');
 });

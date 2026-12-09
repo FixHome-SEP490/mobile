@@ -22,15 +22,15 @@ it('review lost response stays locked until the unique owned order review is GET
   f.server.review = { id: ids.review, serviceOrderId: ids.order, customerId: ids.customer, rating: 4, comment: null, createdAt: '2026-10-14T00:00:00Z' }; await c.verify(); expect(c.getState().phase).toBe('resolved');
 });
 it('expired coverage permits submission, voided/active conflict/wrong role do not', async () => {
-  const f = setup(); await f.c.prepareClaim({ warrantyCoverageId: ids.coverage, description: 'Lỗi vẫn còn xuất hiện' }); await f.c.submitConfirmation();
-  expect(f.transport.createClaim).toHaveBeenCalledWith(ids.order, { warrantyCoverageId: ids.coverage, description: 'Lỗi vẫn còn xuất hiện' }); expect(f.c.getState().claims.status).toBe('ready');
-  await f.c.prepareClaim({ warrantyCoverageId: ids.coverage, description: 'Lỗi vẫn còn xuất hiện' }); await f.c.submitConfirmation(); expect(f.transport.createClaim).toHaveBeenCalledTimes(1);
-  f.server.claims = []; f.server.coverages[0].status = 'voided'; await f.c.prepareClaim({ warrantyCoverageId: ids.coverage, description: 'Lỗi vẫn còn xuất hiện' }); await f.c.submitConfirmation(); expect(f.transport.createClaim).toHaveBeenCalledTimes(1);
+  const f = setup(); await f.c.prepareClaim({ description: 'Lỗi vẫn còn xuất hiện' }); await f.c.submitConfirmation();
+  expect(f.transport.createClaim).toHaveBeenCalledWith(ids.order, { description: 'Lỗi vẫn còn xuất hiện' }); expect(f.c.getState().claims.status).toBe('ready');
+  await f.c.prepareClaim({ description: 'Lỗi vẫn còn xuất hiện' }); await f.c.submitConfirmation(); expect(f.transport.createClaim).toHaveBeenCalledTimes(1);
+  f.server.claims = []; f.server.coverages[0].status = 'voided'; await f.c.prepareClaim({ description: 'Lỗi vẫn còn xuất hiện' }); await f.c.submitConfirmation(); expect(f.transport.createClaim).toHaveBeenCalledTimes(1);
 });
 it('lost claim ID cannot be guessed from another same-coverage claim; P6 unknown refs cannot send', async () => {
   const f = setup(); f.transport.createClaim.mockImplementation(async () => { f.server.claims.push(claimRow()); throw Error('timeout'); });
-  await f.c.prepareClaim({ warrantyCoverageId: ids.coverage, description: 'Lỗi vẫn còn xuất hiện' }); await f.c.submitConfirmation(); await f.c.verify(); expect(f.c.getState().phase).toBe('unknown');
-  const other = setup(); await other.c.prepareClaim({ warrantyCoverageId: ids.coverage, description: 'Lỗi vẫn còn xuất hiện', evidenceRefs: ['https://new-public.test/a'] }); await other.c.submitConfirmation(); expect(other.transport.createClaim).not.toHaveBeenCalled();
+  await f.c.prepareClaim({ description: 'Lỗi vẫn còn xuất hiện' }); await f.c.submitConfirmation(); await f.c.verify(); expect(f.c.getState().phase).toBe('unknown');
+  const other = setup(); await other.c.prepareClaim({ description: 'Lỗi vẫn còn xuất hiện', evidenceRefs: ['https://new-public.test/a'] }); await other.c.submitConfirmation(); expect(other.transport.createClaim).not.toHaveBeenCalled();
 });
 it.each(['agree', 'dispute'] as const)('Customer %s reads exact claim response and never closes original order/claim', async decision => {
   const f = setup(), row = claimRow(); row.status = 'awaiting_customer'; row.awaitingPrompt = 'completion'; f.server.claims = [row];
@@ -62,8 +62,8 @@ it('original order permission revocation clears warranty cache without requiring
 });
 it('ineligible phase and foreign role reject review/warranty; eligible pending coverage may submit an expired-safe claim', async () => {
   const f = setup(); f.server.order.status = 'UNDER_REPAIR'; await f.c.prepareReview({ rating: 5 }); await f.c.submitConfirmation(); expect(f.transport.submitReview).not.toHaveBeenCalled();
-  const tech = m7Fixture('technician'), c = createCustomerAftercareController({ ...tech.runtime, transport: f.transport }); await c.prepareClaim({ warrantyCoverageId: ids.coverage, description: 'Lỗi vẫn còn xuất hiện' }); await c.submitConfirmation(); expect(f.transport.createClaim).not.toHaveBeenCalled();
-  f.server.order.status = 'COMPLETED'; f.server.coverages[0].status = 'pending'; await f.c.prepareClaim({ warrantyCoverageId: ids.coverage, description: 'Lỗi vẫn còn xuất hiện' }); expect(f.c.canClaim(ids.coverage)).toBe(true); await f.c.submitConfirmation(); expect(f.transport.createClaim).toHaveBeenCalledTimes(1);
+  const tech = m7Fixture('technician'), c = createCustomerAftercareController({ ...tech.runtime, transport: f.transport }); await c.prepareClaim({ description: 'Lỗi vẫn còn xuất hiện' }); await c.submitConfirmation(); expect(f.transport.createClaim).not.toHaveBeenCalled();
+  f.server.order.status = 'COMPLETED'; f.server.coverages[0].status = 'pending'; await f.c.prepareClaim({ description: 'Lỗi vẫn còn xuất hiện' }); expect(f.c.canClaim()).toBe(true); await f.c.submitConfirmation(); expect(f.transport.createClaim).toHaveBeenCalledTimes(1);
 });
 it('an unclear payment leftover of a completed order does not lock the review, a pending review marker still does', async () => {
   const f = setup(); await f.journal.restore();
@@ -79,17 +79,17 @@ it('an unclear payment leftover of a completed order does not lock the review, a
 it('lets a photo the person just uploaded travel as claim evidence, but nothing else', async () => {
   const url = 'https://cdn.test/new.jpg';
   const unknown = setup(); unknown.server.order.status = 'COMPLETED'; unknown.server.coverages[0].status = 'pending';
-  await unknown.c.prepareClaim({ warrantyCoverageId: ids.coverage, description: 'Lỗi vẫn còn xuất hiện', evidenceRefs: [url] });
+  await unknown.c.prepareClaim({ description: 'Lỗi vẫn còn xuất hiện', evidenceRefs: [url] });
   expect(unknown.c.getState().phase).toBe('denied');
 
   const known = setup(); known.server.order.status = 'COMPLETED'; known.server.coverages[0].status = 'pending';
   known.c.registerUploadedPhotos([url, 'file:///private/a.jpg']);
-  await known.c.prepareClaim({ warrantyCoverageId: ids.coverage, description: 'Lỗi vẫn còn xuất hiện', evidenceRefs: [url] });
+  await known.c.prepareClaim({ description: 'Lỗi vẫn còn xuất hiện', evidenceRefs: [url] });
   expect(known.c.getState().phase).toBe('confirming');
 
   const device = setup(); device.server.order.status = 'COMPLETED'; device.server.coverages[0].status = 'pending';
   device.c.registerUploadedPhotos(['file:///private/a.jpg']);
-  await device.c.prepareClaim({ warrantyCoverageId: ids.coverage, description: 'Lỗi vẫn còn xuất hiện', evidenceRefs: ['file:///private/a.jpg'] });
+  await device.c.prepareClaim({ description: 'Lỗi vẫn còn xuất hiện', evidenceRefs: ['file:///private/a.jpg'] });
   expect(device.c.getState().phase).toBe('denied');
 });
 
@@ -117,7 +117,7 @@ it('an order read that fails or is still loading is not shown as lost access (M-
 it('the last state screens read comes after the busy flag dropped, so the claim form does not keep refusing (M-26)', async () => {
   const f = setup(); f.server.order.status = 'COMPLETED';
   await f.c.loadWarranty();
-  const seen: boolean[] = []; const stop = f.c.subscribe(() => seen.push(f.c.canClaim(ids.coverage)));
+  const seen: boolean[] = []; const stop = f.c.subscribe(() => seen.push(f.c.canClaim()));
   await f.c.verify();
   stop();
   expect(seen.length).toBeGreaterThan(0);

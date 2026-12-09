@@ -24,7 +24,7 @@ export function warrantyTimelineSteps(claim: WarrantyClaimView): WarrantyTimelin
   const session = chosenSessionLabel(claim);
   const rows: Omit<WarrantyTimelineStep, 'current'>[] = [
     { key: 'submitted', label: 'Đã gửi yêu cầu bảo hành', note: vnDateTimeString(claim.submittedAt), done: true },
-    { key: 'accepted', label: 'Kỹ thuật viên đã nhận lịch hẹn', note: accepted && (session || claim.inspectionScheduledAt) ? `Hẹn ${session || vnDateTimeString(claim.inspectionScheduledAt!)}` : undefined, done: accepted },
+    { key: 'accepted', label: accepted ? 'Kỹ thuật viên đã nhận lịch hẹn' : 'Chờ kỹ thuật viên nhận lịch hẹn', note: accepted && (session || claim.inspectionScheduledAt) ? `Hẹn ${session || vnDateTimeString(claim.inspectionScheduledAt!)}` : undefined, done: accepted },
     { key: 'en-route', label: 'Kỹ thuật viên đang trên đường đến', note: proof?.enRouteAt ? vnDateTimeString(proof.enRouteAt) : undefined, done: !!proof?.enRouteAt },
     { key: 'arrived', label: 'Kỹ thuật viên đã đến nơi', note: proof?.arrivedAt ? `${vnDateTimeString(proof.arrivedAt)}${proof.distanceMeters !== null ? ` · cách điểm hẹn khoảng ${Math.round(proof.distanceMeters / 10) * 10} m` : ''}` : undefined, done: !!proof?.arrivedAt },
     { key: 'before', label: 'Ảnh hiện trường trước khi xử lý', done: (proof?.beforePhotos.length ?? 0) > 0 },

@@ -245,7 +245,7 @@ describe('T-NATIVE-05A real EN_ROUTE prearrival presentation', () => {
     expect(byId(renderer, 'checkin-prearrival')).toHaveLength(0);
     expect(button(renderer, 'Check-in tại nhà khách')).toHaveLength(0);
     expect(button(renderer, 'Chụp ảnh trước sửa chữa ngay')).toHaveLength(1);
-    expect(textOf(renderer.root)).toContain('Đang di chuyển');
+    expect(textOf(renderer.root)).toContain('Đã đến nơi');
     expectNoSensitiveEffects();
   });
 
@@ -379,7 +379,7 @@ describe('T-NATIVE-05A real EN_ROUTE prearrival presentation', () => {
     expect(byId(renderer, 'checkin-prearrival')).toHaveLength(0);
     expect(button(renderer, 'Check-in tại nhà khách')).toHaveLength(0);
     expect(button(renderer, 'Chụp ảnh trước sửa chữa ngay')).toHaveLength(1);
-    expect(textOf(renderer.root)).toContain('Đang di chuyển');
+    expect(textOf(renderer.root)).toContain('Đã đến nơi');
     expect(ordersApi.startRepair).not.toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalled();
   });

@@ -22,6 +22,7 @@ import { usePartReturns } from './usePartReturns';
 import { lightTheme as colors, spacing, type ToneName } from '../../../constants/theme';
 import { backFromParts } from '../navigation/resume-order';
 import PillText from '../../../components/PillText';
+import { FaultyReturnCard, faultyRequestOf } from './FaultyReturnCard';
 
 interface QrReceiveModalState {
   requestId: string;
@@ -240,6 +241,8 @@ export default function PartsLifecycleScreen() {
           />
         ))}
 
+        {req.requestType === 'warranty' && <FaultyReturnCard request={faultyRequestOf(req)} onDone={() => refresh('manual')} />}
+
         {(canReceive || canCancel) && (
           <View style={styles.requestFooter}>
             {canReceive && (
@@ -276,8 +279,7 @@ export default function PartsLifecycleScreen() {
     return pr && record ? { requestId: pr.id, record } : undefined;
   });
   const saveBulk = async () => {
-    for (const c of pendingBulk) if (!(await returns.saveUsedQty(c.requestId, c.record, c.quantity))) return;
-    setBulkClose(n => n + 1);
+    if (await returns.saveUsedQtyMany(pendingBulk)) setBulkClose(n => n + 1);
   };
 
   const visibleRequests = partsList.filter(req => !focusedRequestId || req.id === focusedRequestId);

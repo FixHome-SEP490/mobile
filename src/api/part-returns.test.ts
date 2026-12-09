@@ -13,6 +13,9 @@ describe('part returns', () => {
     expect(pendingDeclaredQty(rec({ declaredQty: 1 }))).toBe(1);
     expect(canDeclareMoreQty(rec({ declaredQty: 1 }))).toBe(1);
     expect(canDeclareMoreQty(rec({ declaredQty: 2 }))).toBe(0);
+    // A declaration request waiting for the manager is not in the ledger yet but cannot be declared again.
+    expect(pendingDeclaredQty(rec({ pendingRequestQty: 2 }))).toBe(2);
+    expect(canDeclareMoreQty(rec({ declaredQty: 1, pendingRequestQty: 1 }))).toBe(0);
     expect(canDeclareMoreQty(rec({ declaredQty: 2, managerAcceptedQty: 2, outstandingQty: 0 }))).toBe(0);
   });
 

@@ -28,4 +28,12 @@ export function useM6PresentationLifecycle(controller: { invalidatePresentation:
   }, [controller]);
   // Only unresolved owned markers cause GET. No polling and no POST on lifecycle.
   useEffect(() => { if (active) void controller.verify(); }, [controller, active]);
+  // A check made before the order was loaded (cold start, back from the browser) stops short; run it once more when
+  // the order is on screen, and only while a command is still unresolved, so a confirmation in progress is never touched.
+  const ready = snapshot?.access === 'current' && snapshot.order.status === 'ready';
+  const unresolved = !!snapshot?.pendingIntent;
+  // The invoice is part of that read-back (a VNPay link is offered again only against an unpaid invoice), so its
+  // arrival is one more chance for the same check (emulator 07/12: the first check ran before the invoice loaded).
+  const invoiceReady = snapshot?.resources.invoice?.status === 'ready';
+  useEffect(() => { if (active && ready && unresolved) void controller.verify(); }, [controller, active, ready, invoiceReady, unresolved]);
 }

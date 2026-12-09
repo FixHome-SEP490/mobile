@@ -109,6 +109,15 @@ describe('BookingSessionPicker', () => {
     jest.restoreAllMocks();
   });
 
+  it('hides mode cards when allowUrgent is false', () => {
+    let r!: ReturnType<typeof create>;
+    act(() => { r = create(<BookingSessionPicker value={null} onChange={jest.fn()} allowUrgent={false} />); });
+    expect(r.root.findAll((n) => n.props.testID === 'mode-scheduled')).toHaveLength(0);
+    expect(r.root.findAll((n) => n.props.testID === 'mode-urgent')).toHaveLength(0);
+    expect(byId(r, 'session-slot-afternoon')).toBeDefined();
+    act(() => r.unmount());
+  });
+
   it('keeps month navigation inside the valid upcoming-date range', () => {
     jest.setSystemTime(new Date('2026-10-25T00:00:00Z'));
     let r!: ReturnType<typeof create>;

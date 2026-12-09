@@ -203,8 +203,13 @@ export interface WarrantyVisit {
   faultyQuantities?: Record<string, number> | null;
   proof?: WarrantyVisitProof | null;
 }
+export interface TechnicianWarrantyLine { id: string; kind: 'labor' | 'part'; name: string; invoiceItemId: string | null; quantity: number; warrantyDays: number; expiresAt: string; status: string; eligible: boolean }
 export interface TechnicianWarrantyClaim extends WarrantyClaimView {
-  order: { id: string; code: string; serviceName: string; addressSummary: string; customerName: string; customerPhone: string; bookingId?: string; partLines?: { id: string; name: string; quantity: number; partSource: string | null }[] };
+  order: { id: string; code: string; serviceName: string; addressSummary: string; customerName: string; customerPhone: string; bookingId?: string; partLines?: { id: string; name: string; quantity: number; partSource: string | null }[];
+    /** Every warranty line of the order: the technician ticks the faulty ones when proposing. */
+    warrantyLines?: TechnicianWarrantyLine[] };
+  /** The lines found faulty at the inspection (empty until then). */
+  coveredCoverages?: { id: string; itemDescription: string; expiresAt: string }[];
   coverage: { id: string; itemDescription: string; expiresAt: string } | null; visit: WarrantyVisit | null;
   /** Backend 04/11: how a closed claim ended, and what went back to the customer. Absent on an older Backend. */
   outcomeCode?: 'fixed' | 'unfixed' | 'rejected' | null; refundAmount?: number | null;
@@ -257,7 +262,9 @@ export function normalizeTechnicianWarrantyClaim(value: unknown): TechnicianWarr
   return { ...base, order: { id: base.serviceOrderId, code: order.code as string, serviceName: order.serviceName as string, addressSummary: order.addressSummary as string,
     customerName: order.customerName as string, customerPhone: order.customerPhone as string,
       ...(uuid4(order.bookingId) ? { bookingId: order.bookingId as string } : {}),
-      ...(Array.isArray(order.partLines) ? { partLines: order.partLines.filter((l: any) => l && uuid4(l.id) && typeof l.name === 'string').map((l: any) => ({ id: l.id as string, name: l.name as string, quantity: Number(l.quantity) || 1, partSource: typeof l.partSource === 'string' ? l.partSource : null })) } : {}) },
+      ...(Array.isArray(order.partLines) ? { partLines: order.partLines.filter((l: any) => l && uuid4(l.id) && typeof l.name === 'string').map((l: any) => ({ id: l.id as string, name: l.name as string, quantity: Number(l.quantity) || 1, partSource: typeof l.partSource === 'string' ? l.partSource : null })) } : {}),
+      ...(Array.isArray(order.warrantyLines) ? { warrantyLines: order.warrantyLines.filter((l: any) => l && uuid4(l.id) && typeof l.name === 'string' && typeof l.expiresAt === 'string').map((l: any) => ({ id: l.id as string, kind: l.kind === 'part' ? 'part' as const : 'labor' as const, name: l.name as string, invoiceItemId: uuid4(l.invoiceItemId) ? l.invoiceItemId as string : null, quantity: Number(l.quantity) || 1, warrantyDays: Number(l.warrantyDays) || 0, expiresAt: l.expiresAt as string, status: String(l.status ?? ''), eligible: l.eligible === true })) } : {}) },
+    ...(Array.isArray(r.coveredCoverages) ? { coveredCoverages: r.coveredCoverages.filter((c: any) => c && uuid4(c.id) && typeof c.itemDescription === 'string' && typeof c.expiresAt === 'string').map((c: any) => ({ id: c.id as string, itemDescription: c.itemDescription as string, expiresAt: c.expiresAt as string })) } : {}),
     coverage: c ? { id: c.id as string, itemDescription: c.itemDescription as string, expiresAt: c.expiresAt as string } : null, visit,
     outcomeCode: ['fixed', 'unfixed', 'rejected'].includes(String(r.outcomeCode)) ? r.outcomeCode as TechnicianWarrantyClaim['outcomeCode'] : null,
     refundAmount: typeof r.refundAmount === 'number' && Number.isFinite(r.refundAmount) && r.refundAmount >= 0 ? r.refundAmount : null,
@@ -290,9 +297,9 @@ function body(value: unknown) {
 export const technicianWarrantyApi = {
   ...assignedOverviewApi,
   /** The faulty part was brought back to the warehouse. Idempotent on the server, so no command journal is needed. */
-  async returnFaultyPart(partRequestId: string): Promise<void> {
+  async returnFaultyPart(partRequestId: string, proof: { note?: string; evidenceRefs?: string[] } = {}): Promise<void> {
     if (!uuid4(partRequestId)) throw Error('Yêu cầu linh kiện chưa hợp lệ.');
-    await apiClient.post(`/part-requests/${partRequestId}/faulty-return`, {});
+    await apiClient.post(`/part-requests/${partRequestId}/faulty-return`, { ...(proof.note ? { note: proof.note } : {}), ...(proof.evidenceRefs?.length ? { evidenceRefs: proof.evidenceRefs } : {}) });
   },
   /** Moves the inspection time before check-in. Setting the same time twice changes nothing, so no command journal is needed. */
   async rescheduleVisit(claimId: string, scheduledAt: string): Promise<void> {

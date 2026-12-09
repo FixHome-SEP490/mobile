@@ -8,7 +8,7 @@ import {
   sortWarrantyClaimsByPriority,
   warrantyClaimDisplayMeta,
   warrantyCoverageKindLabel,
-  warrantyCoverageShortName,
+  claimLineName,
   warrantyCoverageUiStatus,
   warrantyCustomerPromptCopy,
 } from '../../../screens/customer/customer-warranty';
@@ -22,7 +22,9 @@ import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/T
 import { iconSize, iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import { formatVnd } from '../../../utils/format';
-import { ordersApi, type WarrantyClaimView, type WarrantyTrackingResponse } from '../../../api/orders.api';
+import { formatReviewComment } from '../../../utils/review-tags';
+import { ordersApi, type ServiceOrderItem, type WarrantyClaimView, type WarrantyTrackingResponse } from '../../../api/orders.api';
+import OrderReviewCard from '../../../components/customer/OrderReviewCard';
 import { validateDescriptionText } from '../../../utils/input-validation';
 import PublicOrderTrackingMap from '../../../screens/guest/PublicOrderTrackingMap';
 import WarrantySlotSheet from '../../../components/WarrantySlotSheet';
@@ -52,35 +54,91 @@ function Loading({ children = 'Đang tải dữ liệu…' }: { children?: strin
 export function CustomerReviewScreen() {
   const navigation = useNavigation<any>();
   const { controller, state } = useCustomerAftercare('review');
-  const [rating, setRating] = useState(5); const [comment, setComment] = useState('');
+  const { snapshot } = useOrderSession();
+  const rawOrder = snapshot?.order?.status === 'ready' ? snapshot.order.data : null;
+  const order = rawOrder && !('historical' in rawOrder && rawOrder.historical === true)
+    ? (rawOrder as ServiceOrderItem)
+    : null;
+  const [rating, setRating] = useState(5);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [comment, setComment] = useState('');
   const busy = ['verifying', 'submitting'].includes(state.phase);
   const locked = busy || state.phase === 'confirming' || state.phase === 'unknown' || !!state.confirmation;
   const can = controller.canSubmitReview();
   const confirmed = state.confirmation?.operation === 'review-create';
+  const formattedComment = formatReviewComment(selectedTags, comment);
+
+  const handleSelectRating = (nextRating: number) => {
+    if (locked) return;
+    if (nextRating !== rating) setSelectedTags([]);
+    setRating(nextRating);
+  };
+
+  const handleToggleTag = (tag: string) => {
+    if (locked) return;
+    setSelectedTags((prev) =>
+      prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag],
+    );
+  };
+
+  const handleChangeComment = (nextText: string) => {
+    if (locked) return;
+    setComment(nextText.slice(0, 2000));
+  };
+
   const primary = confirmed
     ? { label: busy ? 'Đang gửi…' : 'Xác nhận gửi đánh giá', disabled: busy || state.phase !== 'confirming', accessibilityHint: 'Gửi đánh giá sau khi xác nhận', onPress: () => void controller.submitConfirmation() }
-    : { label: busy ? 'Đang kiểm tra…' : 'Chuẩn bị gửi đánh giá', disabled: locked || state.phase !== 'idle' || !can || !Number.isInteger(rating) || comment.length > 2000, accessibilityHint: !can ? 'Đánh giá hiện chưa được phép gửi' : 'Kiểm tra điều kiện và xem lại nội dung trước khi gửi', onPress: () => void controller.prepareReview({ rating, ...(comment.trim() ? { comment: comment.trim() } : {}) }) };
+    : {
+        label: busy ? 'Đang kiểm tra…' : 'Chuẩn bị gửi đánh giá',
+        disabled: locked || state.phase !== 'idle' || !can || !Number.isInteger(rating) || formattedComment.length > 2000,
+        accessibilityHint: !can ? 'Đánh giá hiện chưa được phép gửi' : 'Kiểm tra điều kiện và xem lại nội dung trước khi gửi',
+        onPress: () => void controller.prepareReview({ rating, ...(formattedComment ? { comment: formattedComment } : {}) }),
+      };
   const review = state.review.status === 'ready' ? state.review.data : null;
   // A sent review is read-only: no form actions are left to offer, only the way back.
   const footer = review
     ? { primary: undefined, secondary: { label: 'Quay lại', onPress: () => { controller.cancelConfirmation(); navigation.goBack(); } } }
     : { primary, secondary: { label: confirmed ? 'Sửa nội dung' : 'Để sau', disabled: busy, onPress: () => { if (confirmed) controller.cancelConfirmation(); else { controller.cancelConfirmation(); navigation.goBack(); } } } };
-  return <TaskScreenShell title="Đánh giá dịch vụ" onBack={() => { controller.cancelConfirmation(); navigation.goBack(); }} primary={footer.primary} secondary={footer.secondary}>
-    {state.review.status === 'loading' || state.review.status === 'unloaded' ? <Loading /> : null}
-    {state.review.status === 'error' ? <Status>Chưa tải được đánh giá. Hãy quay lại và mở lại màn hình này để thử lại.</Status> : null}
-    {review ? <><Status>Bạn đã gửi đánh giá cho đơn này.</Status><DetailRow label="Số sao" value={`${review.rating} / 5`} /><DetailRow label="Nhận xét" value={review.comment || 'Không có nhận xét'} /><DetailRow label="Ngày gửi" value={vnDateTimeString(review.createdAt)} /></> : null}
-    {!review && state.review.status === 'ready' ? <>
-      <Text accessibilityRole="header" style={{ ...label, fontSize: 20, fontWeight: '700' }}>Chia sẻ trải nghiệm sửa chữa</Text>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Chọn số sao" style={{ flexDirection: 'row', gap: 8 }}>
-        {[1, 2, 3, 4, 5].map(value => <Pressable key={value} disabled={locked} accessibilityRole="radio" accessibilityLabel={`${value} sao`} accessibilityState={{ checked: rating === value, disabled: locked }} onPress={() => setRating(value)} style={{ minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: rating === value ? colors.primaryStrong : colors.border, backgroundColor: rating === value ? '#EAF1FE' : colors.surface, opacity: locked ? 0.6 : 1 }}><Text style={{ color: colors.text, fontSize: 17 }}>{value}★</Text></Pressable>)}
-      </View>
-      <Text style={label}>Nhận xét (không bắt buộc)</Text>
-      <TextInput accessibilityLabel="Nhận xét" value={comment} editable={!locked} onChangeText={setComment} maxLength={2000} multiline style={[field, { minHeight: 120 }]} />
-      {!can ? <Status>Đánh giá chỉ khả dụng khi đơn đã hoàn thành và bạn chưa gửi đánh giá.</Status> : null}
-      {confirmed ? <Status>Đánh giá {state.confirmation?.operation === 'review-create' ? rating : ''} sao sẽ được gửi sau khi bạn xác nhận.</Status> : null}
-    </> : null}
-    {state.message ? <Status>{state.message}</Status> : null}
-  </TaskScreenShell>;
+
+  const reviewCardState = {
+    loading: state.review.status === 'loading' || state.review.status === 'unloaded',
+    busy,
+    error: null,
+    needsVerify: false,
+    review,
+    rating,
+    selectedTags,
+    comment,
+  };
+
+  return (
+    <TaskScreenShell title="Đánh giá dịch vụ" onBack={() => { controller.cancelConfirmation(); navigation.goBack(); }} primary={footer.primary} secondary={footer.secondary}>
+      {state.review.status === 'error' ? (
+        <ReadOnlyNotice tone="error">Chưa tải được đánh giá. Hãy quay lại và mở lại màn hình này để thử lại.</ReadOnlyNotice>
+      ) : (
+        <OrderReviewCard
+          reviewState={reviewCardState}
+          orderCode={order?.code}
+          technician={order?.technician ? { fullName: order.technician.fullName, avatarUrl: order.technician.avatarUrl } : null}
+          hideSubmitButton
+          formLocked={locked}
+          submittedBannerText="Bạn đã gửi đánh giá cho đơn này."
+          onSelectRating={handleSelectRating}
+          onToggleTag={handleToggleTag}
+          onChangeComment={handleChangeComment}
+        />
+      )}
+      {!review && state.review.status === 'ready' && !can ? (
+        <ReadOnlyNotice>Đánh giá chỉ khả dụng khi đơn đã hoàn thành và bạn chưa gửi đánh giá.</ReadOnlyNotice>
+      ) : null}
+      {confirmed ? (
+        <ReadOnlyNotice tone="warning">
+          Đánh giá {state.confirmation?.operation === 'review-create' ? rating : ''} sao sẽ được gửi sau khi bạn xác nhận.
+        </ReadOnlyNotice>
+      ) : null}
+      {state.message ? <Status>{state.message}</Status> : null}
+    </TaskScreenShell>
+  );
 }
 
 let lastWarranty: { orderId: string; coverages: any[]; claims: any[] } | null = null;
@@ -106,10 +164,8 @@ export function CustomerWarrantyScreen() {
   const order: any = snapshot?.order?.status === 'ready' ? snapshot.order.data : null;
   const { coverages, claims, refreshing } = useWarrantySnapshot(state);
   const isOpen = (item: any) => !['resolved', 'rejected', 'closed'].includes(String(item.status).toLowerCase());
-  // One claim for the whole order, filed on the free item covered longest (matches Web WarrantyClaimModal).
-  const free = coverages.filter((coverage: any) => String(coverage.status).toLowerCase() !== 'voided' && !claims.some((item: any) => item.warrantyCoverageId === coverage.id && isOpen(item)));
-  const rank = (coverage: any) => (String(coverage.status).toLowerCase() === 'expired' ? 0 : 1) * 1e15 + (Date.parse(coverage.expiresAt) || 0);
-  const best = [...free].sort((x: any, y: any) => rank(y) - rank(x))[0] as any;
+  // One claim for the whole order, with no line named: the technician finds the fault and names the lines at the inspection.
+  const canCreate = coverages.some((coverage: any) => String(coverage.status).toLowerCase() !== 'voided') && !claims.some(isOpen);
   const loaded = state.coverages.status === 'ready' && state.claims.status === 'ready';
   const nothingOpen = !claims.some(isOpen);
   const returnTab = useRoute<any>().params?.returnTab as string | undefined;
@@ -128,10 +184,6 @@ export function CustomerWarrantyScreen() {
       ? { label: 'Còn hiệu lực', tone: colors.tone.success }
       : { label: 'Đã hết hạn', tone: colors.tone.neutral };
 
-  const coverageTitle = (coverageId: string) => {
-    const cov = coverages.find((c: any) => c.id === coverageId);
-    return cov ? warrantyCoverageShortName(cov) : 'Yêu cầu bảo hành';
-  };
 
   return (
     <TaskScreenShell
@@ -169,11 +221,11 @@ export function CustomerWarrantyScreen() {
             </View>
           </View>
 
-          {best ? (
+          {canCreate ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Tạo yêu cầu bảo hành"
-              onPress={() => navigation.navigate('WarrantyClaimCreate', { coverageId: best.id, returnTab })}
+              onPress={() => navigation.navigate('WarrantyClaimCreate', { returnTab })}
               style={({ pressed }) => [
                 wStyles.ctaButton,
                 { backgroundColor: colors.primaryStrong, opacity: pressed ? 0.88 : 1 },
@@ -218,7 +270,7 @@ export function CustomerWarrantyScreen() {
                 ) : null}
                 <WarrantyClaimLinkCard
                   claim={item}
-                  coverageLabel={coverageTitle(item.warrantyCoverageId)}
+                  coverageLabel={claimLineName(item, coverages)}
                   onPress={() => navigation.navigate('CustomerWarrantyClaimDetail', { claimId: item.id })}
                 />
               </View>
@@ -286,12 +338,8 @@ export function CustomerWarrantyScreen() {
   );
 }
 
+/** One claim for the whole order: no warranty line is chosen here, the technician names the faulty ones at the inspection. */
 export function WarrantyClaimCreateScreen() {
-  const route = useRoute<any>(); const coverageId = route.params?.coverageId as string | undefined;
-  return <WarrantyClaimCreateForCoverage key={coverageId ?? 'missing'} coverageId={coverageId} />;
-}
-
-function WarrantyClaimCreateForCoverage({ coverageId }: { coverageId?: string }) {
   const navigation = useNavigation<any>();
   const { controller, state } = useCustomerAftercare('warranty');
   const [description, setDescription] = useState('');
@@ -304,8 +352,7 @@ function WarrantyClaimCreateForCoverage({ coverageId }: { coverageId?: string })
   const { snapshot } = useOrderSession();
   const order: any = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
   useEffect(() => () => controller.cancelConfirmation(), [controller]);
-  const coverage = useMemo(() => covered.find((item: any) => item.id === coverageId) ?? null, [covered, coverageId]);
-  const can = !!coverageId && controller.canClaim(coverageId);
+  const can = controller.canClaim();
   const confirmed = state.confirmation?.operation === 'warranty-create';
   const busy = ['verifying', 'submitting'].includes(state.phase);
   const locked = busy || state.phase === 'confirming' || state.phase === 'unknown' || !!state.confirmation;
@@ -313,10 +360,10 @@ function WarrantyClaimCreateForCoverage({ coverageId }: { coverageId?: string })
   const descError = trimmedLen >= 10 ? validateDescriptionText(description.trim()) : null;
 
   useEffect(() => {
-    if (state.phase !== 'resolved' || !coverageId || state.claims.status !== 'ready') return;
-    const claim = state.claims.data.find((item: any) => item.warrantyCoverageId === coverageId && item.status === 'submitted');
+    if (state.phase !== 'resolved' || state.claims.status !== 'ready') return;
+    const claim = state.claims.data.find((item: any) => item.status === 'submitted');
     if (claim) navigation.navigate('CustomerWarrantyClaimDetail', { claimId: claim.id });
-  }, [navigation, state.phase, state.claims, coverageId]);
+  }, [navigation, state.phase, state.claims]);
 
   const listedCoverages = showAllCoverages ? covered : covered.slice(0, 3);
 
@@ -333,8 +380,7 @@ function WarrantyClaimCreateForCoverage({ coverageId }: { coverageId?: string })
         label: busy ? 'Đang kiểm tra…' : 'Kiểm tra yêu cầu',
         disabled: locked || state.phase !== 'idle' || !can || !session || trimmedLen < 10 || !!descError,
         accessibilityHint: !can ? 'Chưa xác minh phạm vi bảo hành hoặc không đủ điều kiện' : 'Kiểm tra điều kiện trước khi gửi',
-        onPress: () => coverageId && void controller.prepareClaim({
-          warrantyCoverageId: coverageId,
+        onPress: () => void controller.prepareClaim({
           description: description.trim(),
           ...(session ? { preferredDate: session.date, preferredSlot: session.slot } : {}),
           ...(photos.length ? { evidenceRefs: photos } : {}),
@@ -349,7 +395,7 @@ function WarrantyClaimCreateForCoverage({ coverageId }: { coverageId?: string })
         },
       }}
     >
-      {!coverage ? (
+      {!covered.length ? (
         <Loading>Đang xác minh phạm vi bảo hành…</Loading>
       ) : (
         <>
@@ -395,9 +441,9 @@ function WarrantyClaimCreateForCoverage({ coverageId }: { coverageId?: string })
             ) : null}
           </Section>
 
-          {coverage.status === 'expired' ? (
+          {covered.every((item: any) => String(item.status).toLowerCase() === 'expired') ? (
             <ReadOnlyNotice tone="warning">
-              Hạng mục này đã hết hạn bảo hành. Bạn vẫn có thể gửi yêu cầu, quản lý dịch vụ FixHome sẽ xem xét và phản hồi hướng hỗ trợ.
+              Các hạng mục của đơn này đã hết hạn bảo hành. Bạn vẫn có thể gửi yêu cầu, quản lý dịch vụ FixHome sẽ xem xét và phản hồi hướng hỗ trợ.
             </ReadOnlyNotice>
           ) : null}
 

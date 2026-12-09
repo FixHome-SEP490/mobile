@@ -39,6 +39,18 @@ it.each([new Error('offline'), { response: { status: 401 } }, { response: { stat
   expect(c.getState().phase).toBe('unknown'); expect(f.transport.payWallet).toHaveBeenCalledTimes(1); expect(f.transport.createVnpayUrl).not.toHaveBeenCalled();
   expect(journal.list('customer')[0].status).toBe('unknown');
 });
+it('an unknown wallet payment that is still unpaid after the settle window becomes a known failure, so the customer is not stuck', async () => {
+  const f = setup(); f.transport.payWallet.mockRejectedValue({ response: { status: 409 } }); await pay(f);
+  expect(f.controller.getState().phase).toBe('unknown');
+  const soon = createOrderPaymentController({ ...f.deps, now: () => Date.now() + 30_000 });
+  await soon.verify(); expect(f.journal.list('customer')[0].status).toBe('unknown');
+  const later = createOrderPaymentController({ ...f.deps, now: () => Date.now() + 3 * 60_000 });
+  await later.verify();
+  expect(f.journal.list('customer')[0].status).toBe('failed-known'); expect(later.getState().phase).toBe('failed-known');
+  f.transport.payWallet.mockImplementation(async () => { f.server.invoice!.paymentStatus = 'paid'; return { paid: true }; });
+  await later.requestPayment('wallet'); await later.submitConfirmation();
+  expect(f.transport.payWallet).toHaveBeenCalledTimes(2); expect(later.getState().phase).toBe('resolved');
+});
 it('structured VALIDATION_FAILED wallet transaction rollback is a known failure even if GET fails', async () => {
   const f = setup(); f.transport.payWallet.mockImplementation(async () => { f.server.failOrder = true;
     throw { response: { status: 422, data: { success: false, statusCode: 422, message: 'Dữ liệu không hợp lệ.', error: { code: 'VALIDATION_FAILED', message: 'Số dư ví không đủ.' } } } }; });
@@ -68,6 +80,61 @@ it('VNPay URL creation/opening are separate and opening once cannot initiate ano
   await f.controller.openPaymentUrl(); await f.controller.openPaymentUrl(); await pay(f, 'vnpay');
   expect(f.transport.openUrl).toHaveBeenCalledTimes(1); expect(f.transport.createVnpayUrl).toHaveBeenCalledTimes(1);
   expect(f.controller.getState().phase).toBe('pending'); expect([...f.disk.values()].join('')).not.toContain('https');
+});
+it('leaving mid VNPay and coming back reopens the same link, never signs a new one or opens another method', async () => {
+  // BUG DETECTOR 346: back on the payment screen the order stayed "đang thanh toán" with nothing to press.
+  const f = setup(); await pay(f, 'vnpay'); await f.controller.openPaymentUrl();
+  const marker = f.journal.list('customer')[0];
+  const back = createOrderPaymentController({ ...f.deps, journal: createOrderCommandJournal(f.storage) });
+  await back.verify();
+  expect(back.getState()).toMatchObject({ phase: 'pending', method: 'vnpay', urlReady: true, linkExpiresAt: marker.dispatchedAt + 15 * 60 * 1000 });
+  await back.openPaymentUrl();
+  expect(f.transport.openUrl).toHaveBeenCalledTimes(2);
+  expect(f.transport.openUrl).toHaveBeenLastCalledWith('https://payments.example.test/start');
+  await back.requestPayment('wallet'); await back.submitConfirmation();
+  expect(f.transport.createVnpayUrl).toHaveBeenCalledTimes(1); expect(f.transport.payWallet).not.toHaveBeenCalled();
+  expect([...f.disk.values()].join('')).not.toContain('https');
+});
+it('a link this run never signed (app restarted) is not invented; the screen learns when it expires', async () => {
+  const f = setup(); await pay(f, 'vnpay');
+  const marker = f.journal.list('customer')[0];
+  // A cold start loses the in-memory link (it is never written to disk), so no URL can be offered.
+  let fresh!: typeof createOrderPaymentController;
+  jest.isolateModules(() => { fresh = jest.requireActual<typeof import('./customer-payment-controller')>('./customer-payment-controller').createOrderPaymentController; });
+  const restarted = fresh({ ...f.deps, journal: createOrderCommandJournal(f.storage) });
+  await restarted.verify();
+  expect(restarted.getState()).toMatchObject({ urlReady: false, linkExpiresAt: marker.dispatchedAt + 15 * 60 * 1000 });
+  expect(['unknown', 'pending']).toContain(restarted.getState().phase);
+  await restarted.openPaymentUrl();
+  expect(f.transport.openUrl).not.toHaveBeenCalled(); expect(f.transport.createVnpayUrl).toHaveBeenCalledTimes(1);
+});
+it('opening the gateway sends the app to the background; on return the same link is offered again with its expiry', async () => {
+  // Emulator 07/12: the browser takes the foreground, the screen drops its presentation, and coming back showed only "Chưa xác nhận".
+  const f = setup(); await pay(f, 'vnpay'); await f.controller.openPaymentUrl();
+  const marker = f.journal.list('customer')[0];
+  f.controller.invalidatePresentation();
+  await f.controller.verify();
+  expect(f.controller.getState()).toMatchObject({ phase: 'pending', method: 'vnpay', urlReady: true, linkExpiresAt: marker.dispatchedAt + 15 * 60 * 1000 });
+  await f.controller.openPaymentUrl();
+  expect(f.transport.openUrl).toHaveBeenCalledTimes(2); expect(f.transport.createVnpayUrl).toHaveBeenCalledTimes(1);
+});
+it('a check that starts before the order is on screen never stays on "verifying"', async () => {
+  const f = setup(); await pay(f, 'vnpay');
+  let active = true;
+  const c = createOrderPaymentController({ ...f.deps, isActive: () => active, journal: createOrderCommandJournal(f.storage) });
+  const run = c.verify(); active = false; await run;
+  expect(c.getState().phase).not.toBe('verifying');
+  active = true; await c.verify();
+  expect(c.getState()).toMatchObject({ phase: 'pending', urlReady: true });
+});
+it('once the link has expired unpaid the methods reopen by themselves', async () => {
+  const f = setup(); await pay(f, 'vnpay'); await f.controller.openPaymentUrl();
+  const later = createOrderPaymentController({ ...f.deps, journal: createOrderCommandJournal(f.storage), now: () => Date.now() + 16 * 60 * 1000 });
+  await later.verify();
+  expect(later.getState()).toMatchObject({ phase: 'failed-known', urlReady: false, linkExpiresAt: null });
+  await later.requestPayment('wallet'); await later.submitConfirmation();
+  expect(f.transport.payWallet).toHaveBeenCalledTimes(1);
+  expect(later.getState().phase).toBe('resolved');
 });
 it('browser failure and forged return never authorize PAID or another URL POST', async () => {
   const f = setup(); f.transport.openUrl.mockRejectedValue(Error('browser')); await pay(f, 'vnpay'); await f.controller.openPaymentUrl();

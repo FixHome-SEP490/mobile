@@ -8,6 +8,10 @@ export default function ArrivalStatusScreen() {
   const { snapshot } = useOrderSession();
   const value = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
   const verified = !!value && !isHistoricalOrder(value) && value.arrivalVerified === true;
+  // Once the quote is approved the order stays EN_ROUTE until the technician starts the repair: say so, not "checking" again.
+  const quotes = snapshot?.resources.quotations;
+  const approved = quotes?.status === 'ready' && Array.isArray(quotes.data) && quotes.data.some((q) => String(q.status).toUpperCase() === 'APPROVED');
+  if (verified && approved) return <StatusStepScreen title="Đã duyệt báo giá" stage={2} message="Bạn đã duyệt báo giá thành công. Kỹ thuật viên sẽ bắt đầu sửa chữa." />;
   return verified
     ? <StatusStepScreen title="Kỹ thuật viên đã tới nơi" stage={2} message="Kỹ thuật viên đang kiểm tra tại nhà bạn." />
     : <StatusStepScreen title="Kỹ thuật viên đang đến" stage={1} />;

@@ -1,4 +1,5 @@
 import { orderWarrantyRoute } from './customer-warranty';
+import { serviceOrderDisplayView } from '../technician/technician-status';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { quoteStatusLabel } from '../../utils/quote-status';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, StatusBar, Image, Modal, Alert, TextInput, Linking, AppState, type LayoutChangeEvent, ScrollViewInstance } from 'react-native';
@@ -15,7 +16,7 @@ import { OrderWarrantyClaims } from './OrderWarrantyClaims';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import CustomerSupportCasesSection from './CustomerSupportCasesSection';
 import { useAuthStore } from '../../store/auth.store';
-import { ordersApi, type CanonicalOrderStatus } from '../../api/orders.api';
+import { ordersApi } from '../../api/orders.api';
 import { AWAITING_REPLACEMENT_MESSAGE, AWAITING_REPLACEMENT_TITLE, isAwaitingReplacement } from '../../api/order-work-stopped';
 import { customerBookingsUserId } from './customer-bookings-history';
 import {
@@ -90,6 +91,7 @@ import { findChatForBooking } from '../technician/technician-chat-shortcut';
 import CustomerOrderTimeline from './CustomerOrderTimeline';
 import { actionDetailSection, customerActiveOrderSection, customerOrderTimeline, type OrderDetailSection } from './customer-order-timeline';
 import BackButton from '../../components/BackButton';
+import OrderReviewCard from '../../components/customer/OrderReviewCard';
 import PillText from '../../components/PillText';
 import PartsSourcingNote from '../../components/PartsSourcingNote';
 
@@ -736,6 +738,10 @@ export default function CustomerOrderDetailScreen() {
     Haptics.selectionAsync();
     reviewRef.current?.setRating(rating);
   };
+  const onReviewToggleTag = (tag: string) => {
+    Haptics.selectionAsync();
+    reviewRef.current?.toggleTag(tag);
+  };
   const onReviewComment = (comment: string) => { reviewRef.current?.setComment(comment); };
   const onReviewSubmit = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -867,23 +873,10 @@ export default function CustomerOrderDetailScreen() {
     )
     : null;
 
-  const getStatusBadge = (status: CanonicalOrderStatus) => {
-    const s = String(status).toUpperCase();
-    switch (s) {
-      case 'ACCEPTED':
-        return { label: 'Đã nhận đơn', bg: '#E0E7FF', color: '#4F46E5' };
-      case 'EN_ROUTE':
-        return { label: 'Đang di chuyển', bg: '#FEF3C7', color: '#D97706' };
-      case 'UNDER_REPAIR':
-      case 'IN_PROGRESS':
-        return { label: 'Đang sửa chữa', bg: colors.primaryTint, color: colors.primary };
-      case 'COMPLETED':
-        return { label: 'Hoàn thành', bg: '#DCFCE7', color: '#16A34A' };
-      case 'CANCELLED':
-        return { label: 'Đã hủy', bg: '#FEE2E2', color: colors.error };
-      default:
-        return { label: s, bg: colors.divider, color: colors.textSecondary };
-    }
+  // Same label and tone as the activity list and the order information page.
+  const getStatusBadge = (o: NonNullable<typeof order>) => {
+    const view = serviceOrderDisplayView(o);
+    return { label: view.label, bg: colors.tone[view.tone].bg, color: colors.tone[view.tone].text };
   };
 
   return (
@@ -940,9 +933,9 @@ export default function CustomerOrderDetailScreen() {
           )}
 
           <View style={styles.card}>
-            <View style={[styles.badge, { backgroundColor: getStatusBadge(order.status).bg }]}>
-              <PillText style={[styles.badgeText, { color: getStatusBadge(order.status).color }]}>
-                {getStatusBadge(order.status).label}
+            <View style={[styles.badge, { backgroundColor: getStatusBadge(order).bg }]}>
+              <PillText style={[styles.badgeText, { color: getStatusBadge(order).color }]}>
+                {getStatusBadge(order).label}
               </PillText>
             </View>
             <Text style={styles.title} accessibilityRole="header">{order.serviceName || 'Dịch vụ sửa chữa'}</Text>
@@ -1142,17 +1135,17 @@ export default function CustomerOrderDetailScreen() {
             )}
             {sections.fixedUnitPriceText !== null && (
               <View style={styles.row}>
-                <Text style={styles.meta}>Đơn giá cố định</Text>
+                <Text style={styles.meta}>Giá đã chốt</Text>
                 <Text style={styles.meta}>{sections.fixedUnitPriceText}</Text>
               </View>
             )}
             {sections.totalText !== null ? (
               <View style={styles.row}>
-                <Text style={styles.totalLabel}>Tổng cộng</Text>
+                <Text style={styles.totalLabel}>Tổng tiền</Text>
                 <Text style={styles.totalValue}>{sections.totalText}</Text>
               </View>
             ) : (
-              <Text style={styles.meta}>Chưa có thông tin giá</Text>
+              <Text style={styles.meta}>{String(order.pricingMode ?? '').toUpperCase() === 'INSPECTION_REQUIRED' ? 'Chưa có báo giá' : 'Chưa có thông tin giá'}</Text>
             )}
           </View>
 
@@ -1740,112 +1733,20 @@ export default function CustomerOrderDetailScreen() {
           {reviewEligible && (
             <View onLayout={markActionSection('review')} style={[styles.card, detailSectionStyle('review')]} testID="order-detail-section-review-14">
               {/* K09_A_SERVER_REVIEW */}
-              <Text style={styles.sectionTitle}>Đánh giá dịch vụ</Text>
-              {reviewState.loading && !reviewState.review ? (
-                <Text style={styles.meta}>Đang kiểm tra đánh giá hiện có...</Text>
-              ) : reviewState.review ? (
-                <>
-                  <Text style={[styles.meta, { fontWeight: '700', color: '#047857' }]}>
-                    Đã đánh giá {reviewState.review.rating}/5 sao
-                  </Text>
-                  {!!reviewState.review.comment && (
-                    <Text style={styles.meta}>{reviewState.review.comment}</Text>
-                  )}
-                  {!!reviewState.review.createdAt && (
-                    <Text style={styles.meta}>
-                      Gửi lúc: {vnDateTimeString(reviewState.review.createdAt)}
-                    </Text>
-                  )}
-                </>
-              ) : reviewState.needsVerify ? (
-                <View style={styles.evidenceError}>
-                  <Text style={styles.meta}>
-                    Kết quả gửi đánh giá trước chưa xác định. Không gửi lại.
-                  </Text>
-                  <TouchableOpacity
-                    onPress={onReviewReconcile}
-                    disabled={reviewState.busy}
-                    accessibilityRole="button"
-                  >
-                    <Text style={styles.retryText}>
-                      {reviewState.busy ? 'Đang kiểm tra...' : 'Kiểm tra đánh giá'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              ) : (
-                <>
-                  <Text style={styles.meta}>
-                    Chỉ đơn đã hoàn thành thật mới được đánh giá. Mỗi đơn sửa chữa chỉ có một đánh giá.
-                  </Text>
-                  <View style={[styles.decisionBtnRow, { flexWrap: 'wrap' }]}>
-                    {[1, 2, 3, 4, 5].map((rating) => (
-                      <TouchableOpacity
-                        key={rating}
-                        onPress={() => onReviewRating(rating)}
-                        disabled={reviewState.busy}
-                        accessibilityRole="radio"
-                        accessibilityState={{ checked: reviewState.rating === rating }}
-                        accessibilityLabel={String(rating) + ' sao'}
-                        style={[
-                          styles.decisionBtn,
-                          {
-                            minWidth: 48,
-                            backgroundColor:
-                              reviewState.rating === rating ? '#F59E0B' : colors.divider,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.decisionBtnText,
-                            { color: reviewState.rating === rating ? colors.surface : '#334155' },
-                          ]}
-                        >
-                          {rating}★
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                  <TextInput
-                    value={reviewState.comment}
-                    onChangeText={onReviewComment}
-                    editable={!reviewState.busy}
-                    maxLength={2000}
-                    multiline
-                    placeholder="Nhận xét thêm (không bắt buộc)"
-                    placeholderTextColor={colors.muted}
-                    style={{
-                      minHeight: 88,
-                      borderWidth: 1,
-                      borderColor: colors.border,
-                      borderRadius: 10,
-                      padding: 12,
-                      color: colors.text,
-                      backgroundColor: colors.surface,
-                      textAlignVertical: 'top',
-                    }}
-                    accessibilityLabel="Nhận xét đánh giá dịch vụ"
-                  />
-                  <TouchableOpacity
-                    style={[styles.decisionBtn, { backgroundColor: colors.primaryStrong, alignSelf: 'flex-start' }]}
-                    onPress={onReviewSubmit}
-                    disabled={reviewState.busy}
-                    accessibilityRole="button"
-                    accessibilityLabel="Gửi đánh giá dịch vụ"
-                  >
-                    {reviewState.busy ? (
-                      <ActivityIndicator size="small" color={colors.surface} />
-                    ) : (
-                      <Text style={styles.decisionBtnText}>Gửi đánh giá</Text>
-                    )}
-                  </TouchableOpacity>
-                </>
-              )}
-              {!!reviewState.error && (
-                <Text style={[styles.meta, { color: '#B91C1C' }]}>
-                  {reviewState.error}
-                </Text>
-              )}
+              <OrderReviewCard
+                reviewState={reviewState}
+                orderCode={order.code}
+                technician={{
+                  fullName: order.technician?.fullName,
+                  avatarUrl: order.technician?.avatarUrl,
+                }}
+                showTitle
+                onSelectRating={onReviewRating}
+                onToggleTag={onReviewToggleTag}
+                onChangeComment={onReviewComment}
+                onSubmit={onReviewSubmit}
+                onReconcile={onReviewReconcile}
+              />
             </View>
           )}
 

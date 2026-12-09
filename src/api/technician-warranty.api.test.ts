@@ -321,6 +321,14 @@ describe('technicianWarrantyApi.returnFaultyPart', () => {
     expect(api.post).toHaveBeenCalledWith(`/part-requests/${CLAIM_ID}/faulty-return`, {});
   });
 
+  it('sends the note and photos with the hand-in when there are any', async () => {
+    api.post.mockResolvedValue({ data: { data: {} } });
+
+    await technicianWarrantyApi.returnFaultyPart(CLAIM_ID, { note: 'Đã giao thủ kho', evidenceRefs: ['https://x/1.jpg'] });
+
+    expect(api.post).toHaveBeenCalledWith(`/part-requests/${CLAIM_ID}/faulty-return`, { note: 'Đã giao thủ kho', evidenceRefs: ['https://x/1.jpg'] });
+  });
+
   it('refuses an id that is not a UUID before sending anything', async () => {
     await expect(technicianWarrantyApi.returnFaultyPart('nope')).rejects.toThrow();
     expect(api.post).not.toHaveBeenCalled();

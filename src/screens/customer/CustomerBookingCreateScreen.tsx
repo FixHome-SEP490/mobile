@@ -10,7 +10,7 @@ import {
 } from '@gorhom/bottom-sheet';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { Banknote, CircleAlert, Clock, Plus, Trash2, Image as ImageIcon, MapPin, Pencil, MessageSquareText, Sparkles, Wrench, type LucideIcon } from 'lucide-react-native';
+import { Banknote, CircleAlert, Clock, FileText, Plus, Trash2, Image as ImageIcon, MapPin, Pencil, MessageSquareText, Sparkles, Wrench, type LucideIcon } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import {
   useFocusEffect,
@@ -44,6 +44,7 @@ import {
   type BookingCreationAttempt,
 } from './customer-booking-create';
 import PendingVisitLimitBanner from '../../components/PendingVisitLimitBanner';
+import PhoneVerifyNotice from '../../components/account/PhoneVerifyNotice';
 import { createProductionBookingAttempt, entryAttemptJournal } from '../../features/order-flow/runtime/entry-attempt-production';
 
 import {
@@ -61,7 +62,9 @@ import {
 import { buildDraftSnapshot, draftTextProblem, draftToFormState, hasDraftInput, vnTodayKey } from './customer-booking-draft';
 import { newUuidV4 } from '../../features/order-flow/customer/voucher-checkout';
 import { confirmAction } from '../../utils/confirm-action';
-import { deviceProblem, duplicatePhoto, photoKey, visitProblem, type VisitDeviceDraft } from './customer-visit-draft';
+import { devicePrice, deviceProblem, duplicatePhoto, photoKey, visitProblem, type VisitDeviceDraft } from './customer-visit-draft';
+import { formatVnd } from '../../utils/format';
+import { summarizeVisitDevicePrices, visitPriceText, type SummaryPrice } from '../../utils/visit-device-pricing';
 import { sendVisit } from './customer-visit-send';
 import { pickVisitPhotos } from './customer-visit-photos';
 import { useAuthStore } from '../../store';
@@ -69,8 +72,7 @@ import { UserRole, type RootStackParamList } from '../../types';
 import { extractApiErrorMessage } from '../../utils/input-validation';
 import BookingSessionPicker from '../../components/BookingSessionPicker';
 import { bookingMediaIds, chatAttachmentSummary, type ChatAttachmentId } from './ai-chat-logic';
-import type { BookingSchedule } from '../../utils/booking-session';
-import { BookingReviewSummary } from '../../components/BookingReviewSheet';
+import { scheduleSummary, type BookingSchedule } from '../../utils/booking-session';
 import {
   buildBookingReviewSnapshot,
   type BookingPhotoPreview,
@@ -275,6 +277,8 @@ export default function CustomerBookingCreateScreen() {
   const [touchedKeys, setTouchedKeys] = useState<string[]>([]);
   const [visitBusy, setVisitBusy] = useState(false);
   const [visitUnknown, setVisitUnknown] = useState(false);
+  // Several devices: last look at the whole visit before it is sent (single booking has its own review snapshot).
+  const [visitReview, setVisitReview] = useState(false);
   const visitKey = useRef(createIdempotencyKey('visit'));
   // The saved draft this form came from or was saved to: its version guards every save and the send (one key per send).
   const [draft, setDraft] = useState<{ id: string; version: number; expiresAt: string } | null>(null);
@@ -651,7 +655,7 @@ export default function CustomerBookingCreateScreen() {
     ...(selectedService ? [{
       key: 'main', serviceId: selectedService.id, serviceName: selectedService.name, priceSummary: selectedService.priceSummary ?? null, description,
       photos: bookingPhotos.map((p) => ({ uri: p.uri, name: p.name, type: p.type, assetId: p.assetId, sizeBytes: p.sizeBytes, uploadId: p.uploadId })),
-      ...(showDeviceDetails ? { deviceAttributes: device.attrs, selectedVariantCode: device.code } : {}),
+      ...(showDeviceDetails ? { deviceAttributes: device.attrs, selectedVariantCode: device.code, preview: device.preview } : {}),
     }] : []),
     ...extras,
   ];
@@ -855,7 +859,7 @@ export default function CustomerBookingCreateScreen() {
         schedule: schedule ?? undefined,
         customerNote,
         aiSessionId: prefill?.aiSessionId ?? null,
-        ...(showDeviceDetails ? { deviceAttributes: device.attrs, selectedVariantCode: device.code } : {}),
+        ...(showDeviceDetails ? { deviceAttributes: device.attrs, selectedVariantCode: device.code, preview: device.preview } : {}),
         photos: bookingPhotos.map(({ uri, name, type, sizeBytes }) => ({
           uri,
           name,
@@ -1282,7 +1286,7 @@ export default function CustomerBookingCreateScreen() {
     const problem = visitProblem(visitDevices(), selectedAddressReady, schedule, deviceLimit);
     if (problem) { setReviewError(problem); return; }
     setReviewError('');
-    void sendVisitNow();
+    setVisitReview(true);
   };
 
   const action = (label: string, onPress: () => void, disabled = false, accessibilityLabel = label) => (
@@ -1297,10 +1301,13 @@ export default function CustomerBookingCreateScreen() {
     </TouchableOpacity>
   );
 
+  const fixReviewPhotos = () => { dismissReview(); showBookingStage(0); };
+
   /** One step back inside this screen (address editor → review → previous stage), or false when none is left. */
   const stepBack = (): boolean => {
     if (leavingRef.current) return false;
     if (addressEditorOpen) { setAddressEditorOpen(false); return true; }
+    if (visitReview && !visitBusy) { setVisitReview(false); return true; }
     if (visibleReviewSnapshot && !visibleCreatedBookingId) { dismissReview(); return true; }
     if (bookingStage > 0 && !visibleCreatedBookingId) { showBookingStage((bookingStage - 1) as 0 | 1); return true; }
     return false;
@@ -1327,7 +1334,7 @@ export default function CustomerBookingCreateScreen() {
   const backBtn = <BackButton onPress={() => { if (!stepBack()) navigation.goBack(); }} />;
 
   const headerTitleText = addressEditorOpen && bookingStage === 1 && !visibleReviewSnapshot && !visibleCreatedBookingId ? 'Chọn địa chỉ'
-    : visibleReviewSnapshot ? 'Kiểm tra lần cuối'
+    : visibleReviewSnapshot || visitReview ? 'Kiểm tra lần cuối'
     : bookingStage === 0 ? 'Tình trạng cần sửa' : 'Địa chỉ & thời gian';
   const headerBar = (
     <View style={[styles.screenHeader, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
@@ -1420,6 +1427,7 @@ export default function CustomerBookingCreateScreen() {
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
+        <PhoneVerifyNotice purpose="book" />
         {durableBlocked && !isSubmitting && !visibleCreatedBookingId && !visibleUncertainAttempt && (
           <View style={styles.section}>
             <Text accessibilityRole="alert" style={{ color: colors.error }}>Chưa xác minh được lần gửi trước hoặc bộ nhớ bảo vệ. Không gửi lại.</Text>
@@ -1460,7 +1468,7 @@ export default function CustomerBookingCreateScreen() {
             </TouchableOpacity>
           </View>
         )}
-        {!loading && !loadError && !visibleCreatedBookingId && !visibleReviewSnapshot && (
+        {!loading && !loadError && !visibleCreatedBookingId && !visibleReviewSnapshot && !visitReview && (
           <>
             {!!draftNotice && <Text testID="booking-draft-notice" accessibilityLiveRegion="polite" style={[styles.note, { color: colors.textSecondary }]}>{draftNotice}</Text>}
             {bookingStage === 0 && (
@@ -1953,26 +1961,198 @@ export default function CustomerBookingCreateScreen() {
           </>
         )}
 
-        {visibleReviewSnapshot && !visibleCreatedBookingId && (
-          <View testID="booking-review-full-screen" style={[styles.section, { backgroundColor: colors.surface }]}>
-            <BookingReviewSummary snapshot={visibleReviewSnapshot} colors={colors} />
-            {!!visibleReviewError && (
-              <Text accessibilityRole="alert" style={{ color: colors.error }}>{visibleReviewError}</Text>
-            )}
-            {!!photoUploadError && (
-              <Text accessibilityRole="alert" style={[styles.photoError, { color: colors.error }]}>
-                {photoUploadError}
+        {(visitReview || visibleReviewSnapshot) && !visibleCreatedBookingId && (() => {
+          const isVisit = !!visitReview;
+          const deviceSummaryPrice = (d: VisitDeviceDraft): SummaryPrice => {
+            if (d.preview?.selectedVariant) return { kind: 'firm', amount: d.preview.selectedVariant.laborPriceVnd };
+            if (d.preview?.priceRange) return { kind: 'range', min: d.preview.priceRange.minLaborVnd, max: d.preview.priceRange.maxLaborVnd };
+            return devicePrice(d.priceSummary);
+          };
+          const devicePriceLabel = (d: VisitDeviceDraft): string => (
+            d.preview?.selectedVariant
+              ? `${formatVnd(d.preview.selectedVariant.laborPriceVnd)} · ${d.preview.selectedVariant.scopeVi}`
+              : visitPriceText(deviceSummaryPrice(d), formatVnd) || 'Thợ báo giá tại nhà'
+          );
+
+          const reviewDevices = isVisit ? visitDevices() : [];
+          const items = isVisit
+            ? reviewDevices.map((d, i) => ({
+              key: d.key,
+              testID: `visit-review-device-${i + 1}`,
+              eyebrow: `Máy ${i + 1}`,
+              serviceName: d.serviceName,
+              serviceCode: d.serviceCode ?? services.find((x) => x.id === d.serviceId)?.code,
+              description: d.description,
+              priceLabel: 'Giá công tạm tính',
+              priceValue: devicePriceLabel(d),
+              quantity: undefined as number | undefined,
+              photos: d.photos.map((p, n) => ({ uri: p.uri, alt: `Ảnh máy ${i + 1}, ${n + 1}` })),
+            }))
+            : [{
+              key: 'single',
+              testID: 'booking-review-device-1',
+              eyebrow: 'Dịch vụ',
+              serviceName: visibleReviewSnapshot!.serviceName,
+              serviceCode: selectedService?.code,
+              description: visibleReviewSnapshot!.request.description,
+              priceLabel: 'Giá dịch vụ',
+              priceValue: visibleReviewSnapshot!.pricingLabel,
+              quantity: visibleReviewSnapshot!.request.quantity ?? 1,
+              photos: visibleReviewSnapshot!.photos.map((p, n) => ({ uri: p.uri, alt: `Ảnh đính kèm ${n + 1}` })),
+            }];
+
+          const fullAddress = isVisit
+            ? [selectedAddress?.line1, selectedAddress?.ward, selectedAddress?.district, selectedAddress?.province].filter(Boolean).join(', ')
+            : visibleReviewSnapshot!.addressDescription;
+          const addressDisplay = isVisit
+            ? [selectedAddress?.label, fullAddress].filter(Boolean).join(' · ')
+            : [visibleReviewSnapshot!.addressLabel, fullAddress].filter(Boolean).join(' · ');
+          const timeDisplay = isVisit ? (schedule ? scheduleSummary(schedule) : '') : visibleReviewSnapshot!.scheduleLabel;
+          const noteDisplay = (isVisit ? customerNote : visibleReviewSnapshot!.request.customerNote ?? '').trim();
+          const totalSummary = isVisit ? summarizeVisitDevicePrices(reviewDevices.map(deviceSummaryPrice)) : null;
+          const errorDisplay = isVisit ? reviewError : visibleReviewError;
+
+          return (
+            <View testID={isVisit ? 'visit-review-full-screen' : 'booking-review-full-screen'} style={styles.visitReviewWrap}>
+              <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text, marginTop: 0 }]}>
+                {isVisit ? `Thiết bị trong lượt (${items.length})` : 'Thông tin dịch vụ'}
               </Text>
-            )}
-            {(hasUncertainReviewPhoto || !!photoUploadError) && (
-              <TouchableOpacity testID="review-fix-photos" accessibilityRole="button" accessibilityLabel="Sửa ảnh sự cố"
-                disabled={isSubmitting} style={styles.stageEdit}
-                onPress={() => { dismissReview(); showBookingStage(0); }}>
-                <Text style={{ color: colors.primary, fontWeight: '600' }}>Sửa ảnh sự cố</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        )}
+              {items.map((item) => {
+                const art = getServicePresentation(item.serviceCode);
+                return (
+                  <View
+                    key={item.key}
+                    testID={item.testID}
+                    style={[styles.section, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                  >
+                    <View style={styles.serviceRow}>
+                      {art ? (
+                        <Image source={art.imageSource} style={styles.reviewDeviceArt} resizeMode="contain" accessible={false} />
+                      ) : (
+                        <View style={[styles.reviewDeviceArt, styles.serviceArtFallback, { backgroundColor: colors.primarySoft }]} accessible={false}>
+                          <Wrench size={18} color={colors.primaryStrong} strokeWidth={1.75} />
+                        </View>
+                      )}
+                      <View style={styles.serviceCopy}>
+                        <Text style={[styles.stepEyebrow, { color: colors.primaryStrong }]}>{item.eyebrow}</Text>
+                        <Text style={{ color: colors.text, fontSize: 15, lineHeight: 21, fontWeight: '700' }}>{item.serviceName}</Text>
+                      </View>
+                    </View>
+                    <ReceiptLine icon={FileText} color={colors.textSecondary}>
+                      <View style={{ gap: 2 }}>
+                        <Text style={[styles.stepEyebrow, { color: colors.textSecondary }]}>Mô tả sự cố</Text>
+                        <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>{item.description}</Text>
+                      </View>
+                    </ReceiptLine>
+                    <ReceiptLine icon={Banknote} color={colors.textSecondary}>
+                      <View style={{ gap: 2 }}>
+                        <Text style={[styles.stepEyebrow, { color: colors.textSecondary }]}>{item.priceLabel}</Text>
+                        <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600' }}>{item.priceValue}</Text>
+                        {item.quantity !== undefined && (
+                          <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 18, fontWeight: '600' }}>
+                            {`Số lượng: ${item.quantity}`}
+                          </Text>
+                        )}
+                      </View>
+                    </ReceiptLine>
+                    {item.photos.length > 0 && (
+                      <View style={styles.reviewPhotos}>
+                        <Text style={[styles.stepEyebrow, { color: colors.textSecondary }]}>{`Ảnh sự cố (${item.photos.length})`}</Text>
+                        <View style={styles.photoList}>
+                          {item.photos.map((p) => (
+                            <Image
+                              key={p.uri}
+                              source={{ uri: p.uri }}
+                              style={[styles.reviewPhotoThumb, { backgroundColor: colors.divider }]}
+                              resizeMode="cover"
+                              accessible
+                              accessibilityLabel={p.alt}
+                            />
+                          ))}
+                        </View>
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
+
+              <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text, marginTop: 4 }]}>
+                {totalSummary ? 'Lịch hẹn & chi phí' : 'Lịch hẹn'}
+              </Text>
+              <View style={[styles.section, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                <ReceiptLine icon={MapPin} color={colors.primary}>
+                  <View style={{ gap: 2 }}>
+                    <Text style={[styles.stepEyebrow, { color: colors.textSecondary }]}>Địa chỉ sửa chữa</Text>
+                    <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '500' }}>{addressDisplay}</Text>
+                  </View>
+                </ReceiptLine>
+                {!!timeDisplay && (
+                  <ReceiptLine icon={Clock} color={colors.primary}>
+                    <View style={{ gap: 2 }}>
+                      <Text style={[styles.stepEyebrow, { color: colors.textSecondary }]}>Ngày và giờ</Text>
+                      <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '500' }}>{timeDisplay}</Text>
+                    </View>
+                  </ReceiptLine>
+                )}
+                {!!noteDisplay && (
+                  <ReceiptLine icon={MessageSquareText} color={colors.primary}>
+                    <View style={{ gap: 2 }}>
+                      <Text style={[styles.stepEyebrow, { color: colors.textSecondary }]}>Ghi chú cho thợ</Text>
+                      <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>{noteDisplay}</Text>
+                    </View>
+                  </ReceiptLine>
+                )}
+                {totalSummary && (
+                  <ReceiptLine icon={Banknote} color={colors.primary}>
+                    <View style={{ gap: 2 }}>
+                      <Text style={[styles.stepEyebrow, { color: colors.textSecondary }]}>Tổng giá công tạm tính</Text>
+                      <Text style={{ color: colors.primaryStrong, fontSize: 15, lineHeight: 21, fontWeight: '700' }}>
+                        {visitPriceText(totalSummary, formatVnd) || 'Thợ báo giá tại nhà'}
+                      </Text>
+                    </View>
+                  </ReceiptLine>
+                )}
+              </View>
+
+              {isVisit && (
+                <View style={[styles.reviewInfoNote, { backgroundColor: colors.tone.warning.bg }]}>
+                  <Text style={{ color: colors.tone.warning.text, fontSize: 13, lineHeight: 19 }}>
+                    Một kỹ thuật viên nhận cả lượt, bạn thanh toán một lần cho các máy đã sửa xong.
+                  </Text>
+                </View>
+              )}
+              {!isVisit && visibleReviewSnapshot?.hasAiSummary && (
+                <View testID="booking-ai-summary-note" style={[styles.reviewInfoNote, { backgroundColor: colors.tone.warning.bg }]}>
+                  <Text style={{ color: colors.tone.warning.text, fontSize: 13, lineHeight: 19 }}>
+                    Kỹ thuật viên nhận việc sẽ thấy tóm tắt phần bạn trao đổi với trợ lý AI, nên bạn không cần kể lại từ đầu.
+                  </Text>
+                </View>
+              )}
+              {!!errorDisplay && (
+                <View accessibilityRole="alert" style={[styles.reviewInfoNote, { backgroundColor: colors.tone.danger?.bg ?? '#FEECEB' }]}>
+                  <Text style={{ color: colors.tone.danger?.text ?? colors.error, fontSize: 13, lineHeight: 19 }}>{errorDisplay}</Text>
+                </View>
+              )}
+              {!isVisit && !!photoUploadError && (
+                <View accessibilityRole="alert" style={[styles.reviewInfoNote, { backgroundColor: colors.tone.danger?.bg ?? '#FEECEB' }]}>
+                  <Text style={{ color: colors.tone.danger?.text ?? colors.error, fontSize: 13, lineHeight: 19 }}>{photoUploadError}</Text>
+                </View>
+              )}
+              {!isVisit && (hasUncertainReviewPhoto || !!photoUploadError) && (
+                <TouchableOpacity
+                  testID="review-fix-photos"
+                  accessibilityRole="button"
+                  accessibilityLabel="Sửa ảnh sự cố"
+                  disabled={isSubmitting}
+                  style={styles.stageEdit}
+                  onPress={fixReviewPhotos}
+                >
+                  <Text style={{ color: colors.primary, fontWeight: '600' }}>Sửa ảnh sự cố</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          );
+        })()}
         {!!visibleCreatedBookingId && (
           <View testID="booking-submitted-receipt" style={[styles.section, { backgroundColor: colors.surface }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -2018,18 +2198,28 @@ export default function CustomerBookingCreateScreen() {
       </ScrollView>
       {((!loading && !loadError) || visibleReviewSnapshot || visibleCreatedBookingId) && (
         <BookingActionBar>
-          {!visibleReviewSnapshot && !visibleCreatedBookingId && !loading && !loadError && (
+          {!visibleReviewSnapshot && !visitReview && !visibleCreatedBookingId && !loading && !loadError && (
             <TouchableOpacity testID="booking-draft-save" accessibilityRole="button" accessibilityLabel="Lưu bản nháp"
               disabled={draftBusy || isSubmitting} accessibilityState={{ disabled: draftBusy || isSubmitting, busy: draftBusy }}
               style={styles.stageEdit} onPress={() => void saveDraft()}>
               <Text style={{ color: colors.primary, fontWeight: '600' }}>{draftBusy ? 'Đang lưu…' : draft ? 'Lưu lại bản nháp' : 'Lưu bản nháp'}</Text>
             </TouchableOpacity>
           )}
-          {!visibleReviewSnapshot && !visibleCreatedBookingId && (
+          {visitReview && !visibleCreatedBookingId && (
+            <>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Chỉnh sửa" disabled={visitBusy}
+                accessibilityState={{ disabled: visitBusy }} style={styles.stageEdit} onPress={() => setVisitReview(false)}>
+                <Text style={{ color: colors.primary, fontWeight: '600' }}>Chỉnh sửa</Text>
+              </TouchableOpacity>
+              <BookingPrimaryAction label={visitBusy ? 'Đang gửi yêu cầu...' : 'Xác nhận đặt lịch'} onPress={() => void sendVisitNow()}
+                disabled={visitBusy || visitUnknown} colors={colors} accessibilityLabel="Xác nhận đặt lịch" />
+            </>
+          )}
+          {!visibleReviewSnapshot && !visitReview && !visibleCreatedBookingId && (
             bookingStage === 0
               ? <BookingPrimaryAction label="Tiếp tục: Chọn địa chỉ" onPress={continueToAddress} disabled={reviewDisabled || !pricingReady} colors={colors} />
               : !addressEditorOpen && (extras.length > 0
-                ? <BookingPrimaryAction label={visitBusy ? 'Đang gửi yêu cầu...' : `Gửi yêu cầu ${extras.length + 1} thiết bị`}
+                ? <BookingPrimaryAction label={visitBusy ? 'Đang gửi yêu cầu...' : `Xem lại ${extras.length + 1} thiết bị`}
                   onPress={confirmVisit} disabled={reviewDisabled || visitBusy || visitUnknown} colors={colors} />
                 : <BookingPrimaryAction label={isSubmitting ? 'Đang gửi yêu cầu...'
                   : visibleUncertainAttempt ? 'Chờ xác minh yêu cầu' : 'Xem lại yêu cầu'}
@@ -2218,6 +2408,11 @@ const styles = StyleSheet.create({
   serviceArt: { width: 56, height: 56, borderRadius: 12 },
   serviceArtFallback: { alignItems: 'center', justifyContent: 'center' },
   serviceCopy: { flex: 1, gap: 2 },
+  visitReviewWrap: { gap: 12 },
+  reviewDeviceArt: { width: 40, height: 40, borderRadius: 10 },
+  reviewPhotos: { gap: 6, paddingLeft: 30 },
+  reviewPhotoThumb: { width: 64, height: 64, borderRadius: 10 },
+  reviewInfoNote: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
   input: { minHeight: 94, padding: 12, borderWidth: 1, borderRadius: 14, textAlignVertical: 'top', fontSize: 16, lineHeight: 24 },
   hiddenForm: { display: 'none' },
   descriptionSuggestions: { gap: 8, marginTop: 10 },

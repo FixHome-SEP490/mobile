@@ -116,6 +116,8 @@ export default function TechnicianOnboardingScreen() {
   // Lần đầu vào bước 1 thợ chọn quét QR CCCD hoặc nhập thủ công; sau đó luôn ở form.
   const [entryMode, setEntryMode] = useState<'choose' | 'scan' | 'form'>('form');
   const [scannedFromCccd, setScannedFromCccd] = useState(false);
+  // What the scan filled in is locked so it keeps matching the card; a field the card did not carry stays editable.
+  const [scanFilled, setScanFilled] = useState({ name: false, dob: false });
 
   // Chuỗi QR chỉ được phân tích tại máy rồi điền vào form như nhập tay; không lưu, không gửi đi đâu.
   const handleCccdScan = (raw: string): boolean => {
@@ -126,6 +128,7 @@ export default function TechnicianOnboardingScreen() {
     if (info.dob) setDob(info.dob);
     setGender(info.gender);
     setScannedFromCccd(true);
+    setScanFilled({ name: !!info.fullName, dob: !!info.dob });
     setEntryMode('form');
     return true;
   };
@@ -260,6 +263,11 @@ export default function TechnicianOnboardingScreen() {
   const kycNeedsUpdate = !status?.kycSubmitted || kycRejected;
   // Đã nộp giấy tờ xác minh (chờ duyệt hoặc đã duyệt) thì thông tin cá nhân phải khớp giấy tờ, không sửa nữa.
   const personalLocked = !!status?.kycSubmitted && !kycRejected;
+  const nameLocked = personalLocked || (scannedFromCccd && scanFilled.name);
+  const dobLocked = personalLocked || (scannedFromCccd && scanFilled.dob);
+  const idLocked = personalLocked || scannedFromCccd;
+  // Số đã xác thực OTP thì giữ nguyên ở bước này.
+  const phoneLocked = personalLocked || !!status?.phoneVerified;
 
   const servicesByCategory = useMemo(() => {
     const names = new Map(categories.map((c) => [c.id, c.name]));
@@ -547,9 +555,14 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
             Thông tin này khớp với giấy tờ bạn đã nộp để xác minh nên không thể sửa.
           </ToneNote>
         ) : null}
+        {!personalLocked && status?.phoneVerified ? (
+          <ToneNote tone="info" icon={Info}>
+            Số điện thoại đã xác thực bằng OTP nên không đổi được ở bước này.
+          </ToneNote>
+        ) : null}
         {!personalLocked && scannedFromCccd ? (
           <ToneNote tone="success" icon={CheckCircle2}>
-            Đã điền từ CCCD. Vui lòng kiểm tra lại thông tin.
+            Đã điền từ CCCD và khóa lại cho khớp với thẻ. Nếu có sai, hãy quét lại.
           </ToneNote>
         ) : null}
         {!personalLocked && scannedFromCccd && !dob ? (
@@ -573,8 +586,8 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
         'Họ và tên',
         showStep1Errors ? step1Errors.fullName : '',
         <TextInput
-          style={[styles.input, personalLocked && styles.inputLocked]}
-          editable={!personalLocked}
+          style={[styles.input, nameLocked && styles.inputLocked]}
+          editable={!nameLocked}
           value={fullName}
           onChangeText={setFullName}
           placeholder="Nguyễn Văn An"
@@ -586,8 +599,8 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
         'Ngày sinh',
         showStep1Errors ? step1Errors.dob : '',
         <TextInput
-          style={[styles.input, personalLocked && styles.inputLocked]}
-          editable={!personalLocked}
+          style={[styles.input, dobLocked && styles.inputLocked]}
+          editable={!dobLocked}
           value={dob}
           onChangeText={(text) => setDob(formatDobInput(text))}
           placeholder="dd/MM/yyyy"
@@ -604,12 +617,12 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
           {GENDERS.map((g) => (
             <TouchableOpacity
               key={g.value}
-              style={[styles.chip, gender === g.value && styles.chipActive, personalLocked && gender !== g.value && { opacity: 0.5 }]}
+              style={[styles.chip, gender === g.value && styles.chipActive, idLocked && gender !== g.value && { opacity: 0.5 }]}
               onPress={() => setGender(g.value)}
-              disabled={personalLocked}
+              disabled={idLocked}
               accessibilityRole="radio"
               accessibilityLabel={g.label}
-              accessibilityState={{ selected: gender === g.value, disabled: personalLocked }}
+              accessibilityState={{ selected: gender === g.value, disabled: idLocked }}
             >
               <PillText style={[styles.chipText, gender === g.value && styles.chipTextActive]}>
                 {g.label}
@@ -622,8 +635,8 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
         'Số CCCD',
         showStep1Errors ? step1Errors.citizenId : '',
         <TextInput
-          style={[styles.input, personalLocked && styles.inputLocked]}
-          editable={!personalLocked}
+          style={[styles.input, idLocked && styles.inputLocked]}
+          editable={!idLocked}
           value={citizenId}
           onChangeText={(t) => setCitizenId(t.replace(/\D/g, '').slice(0, 12))}
           placeholder="079123456789"
@@ -637,8 +650,8 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
         'Số điện thoại',
         showStep1Errors ? step1Errors.phone : '',
         <TextInput
-          style={[styles.input, personalLocked && styles.inputLocked]}
-          editable={!personalLocked}
+          style={[styles.input, phoneLocked && styles.inputLocked]}
+          editable={!phoneLocked}
           value={phone}
           onChangeText={setPhone}
           placeholder="0901234567"

@@ -653,6 +653,11 @@ export function createCustomerQuotationDecisionController(deps: CustomerQuotatio
         if (sameKey(key)) publish({ ...state, phase: 'unknown', message: unknownMessage });
       } finally {
         busy = false;
+        // A check cut short (screen not in front yet, or the order not loaded) never leaves the screen on "Đang xử lý…".
+        if (state.phase === 'verifying') {
+          const open = deps.journal.hasUnresolved(key);
+          publish({ ...state, phase: open ? 'unknown' : 'idle', message: open ? unknownMessage : null });
+        }
       }
     },
   };

@@ -21,6 +21,7 @@ import type { RootStackParamList } from '../../types';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
 import {
+  canDeclareMoreQty,
   createIdempotencyKey,
   isPartReturnsUnavailableError,
   partReturnsApi,
@@ -30,13 +31,14 @@ import {
   type TechnicianRestrictionStatus,
 } from '../../api/part-requests.api';
 import { technicianWarrantyApi, type TechnicianWarrantyClaim } from '../../api/technician-warranty.api';
+import { FaultyReturnCard, owesFaultyPart } from '../../features/order-flow/technician/FaultyReturnCard';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { openOrResume } from '../../features/order-flow/navigation/resume-order';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import BackButton from '../../components/BackButton';
 import { extractApiErrorMessage } from '../../utils/input-validation';
 import { vnDateString, vnDateTimeString } from '../../utils/vn-time';
-import { filterPartReturns, groupPartReturns, type PartReturnFilter } from './technician-part-returns';
+import { filterPartReturns, groupPartReturns, openReturnGroup, type PartReturnFilter } from './technician-part-returns';
 import PillText from '../../components/PillText';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -115,7 +117,7 @@ export default function TechnicianPartReturnsScreen() {
       const { data } = await technicianWarrantyApi.listMine({ pageSize: 100 });
       const now = Date.now();
       setFaulty(data
-        .filter(c => c.partRequest && ['received', 'completed'].includes(String(c.partRequest.status).toLowerCase()) && !c.partRequest.faultyReturnedAt)
+        .filter(c => owesFaultyPart(c.partRequest) && !c.partRequest!.faultyReturnedAt)
         .sort((x, y) => (x.partRequest?.faultyReturnDueAt ?? '9').localeCompare(y.partRequest?.faultyReturnDueAt ?? '9'))
         .map(claim => ({ claim, due: faultyDue(claim, now) })));
     } catch { /* the ledger still works; the next visit or change reads again */ }
@@ -125,20 +127,8 @@ export default function TechnicianPartReturnsScreen() {
   // The manager received a return or a part moved: the list follows without a pull (PO 22/11/2026).
   useLiveRefresh(['order:updated'], (batch) => { if (batch.resync || !batch.kinds || batch.kinds.includes('part')) void load(); });
 
-  const pendingByCustodyItem = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const req of submittedRequests) {
-      if (req.status === 'PENDING') {
-        map.set(req.partRequestItemId, (map.get(req.partRequestItemId) ?? 0) + req.declaredQty);
-      }
-    }
-    return map;
-  }, [submittedRequests]);
-
-  const maxDeclarable = useCallback((row: PartCustodyReturnRecord) => {
-    const pendingReqQty = pendingByCustodyItem.get(row.partRequestItemId) ?? 0;
-    return Math.max(0, row.outstandingQty - pendingReqQty);
-  }, [pendingByCustodyItem]);
+  // Outstanding minus what is declared and not yet received, requests waiting for the SM included (pendingRequestQty from the Backend).
+  const maxDeclarable = canDeclareMoreQty;
 
   const openDeclareModal = (row: PartCustodyReturnRecord) => {
     const avail = maxDeclarable(row);
@@ -171,6 +161,11 @@ export default function TechnicianPartReturnsScreen() {
       Alert.alert('Đã gửi khai báo', 'Quản lý dịch vụ sẽ kiểm tra thực tế và xác nhận yêu cầu hoàn trả của bạn.');
       void load();
     } catch (err) {
+      if ((err as { response?: { status?: number } } | null)?.response?.status === 409) {
+        void load();
+        Alert.alert('Số liệu đã thay đổi', 'Đã tải lại số liệu mới nhất, vui lòng kiểm tra lại số lượng.');
+        return;
+      }
       Alert.alert('Chưa gửi được', extractApiErrorMessage(err, 'Không thể gửi khai báo hoàn trả. Vui lòng thử lại.'));
     } finally {
       setSubmittingDeclare(false);
@@ -277,8 +272,8 @@ export default function TechnicianPartReturnsScreen() {
               <Text style={styles.faultyTitle} accessibilityRole="header">{`Linh kiện hỏng cần nộp (bảo hành) · ${faulty.length}`}</Text>
               {faulty.map(({ claim, due }) => {
                 return (
+                  <React.Fragment key={claim.id}>
                   <TouchableOpacity
-                    key={claim.id}
                     style={styles.faultyRow}
                     testID={`faulty-return-${claim.id}`}
                     onPress={() => navigation.navigate('TechnicianWarrantyTask', { claimId: claim.id })}
@@ -292,6 +287,8 @@ export default function TechnicianPartReturnsScreen() {
                     </View>
                     <ChevronRight size={iconSize.md} color={colors.primaryStrong} strokeWidth={iconStroke} />
                   </TouchableOpacity>
+                  <FaultyReturnCard request={claim.partRequest!} onDone={loadFaulty} />
+                  </React.Fragment>
                 );
               })}
             </View>
@@ -339,7 +336,7 @@ export default function TechnicianPartReturnsScreen() {
                 </TouchableOpacity>
                 {group.rows.map((row) => {
                   const avail = maxDeclarable(row);
-                  const pendingQty = pendingByCustodyItem.get(row.partRequestItemId) ?? 0;
+                  const pendingQty = row.pendingRequestQty ?? 0;
                   return (
                     <View key={row.partRequestItemId} style={styles.line}>
                       <View style={styles.flex1}>
@@ -347,6 +344,7 @@ export default function TechnicianPartReturnsScreen() {
                         <Text style={styles.lineSubMeta}>
                           {`Xuất ${row.issuedQty} · Dùng ${row.usedQty} · Phải trả ${row.returnDueQty ?? (row.issuedQty - row.usedQty)}`}
                           {pendingQty > 0 ? ` · Chờ duyệt ${pendingQty}` : ''}
+                          {row.usageRecorded === false && openReturnGroup(row) === 'declare' ? ' · Chưa ghi dùng' : ''}
                         </Text>
                       </View>
                       <View style={styles.lineRight}>

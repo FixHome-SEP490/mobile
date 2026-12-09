@@ -70,6 +70,9 @@ describe('technicianNotificationOpensInvitations', () => {
     expect(technicianNotificationOpensInvitations({ type: 'BOOKING_INVITATION', referenceType: 'BOOKING', referenceId: orderId })).toBe(true);
     expect(technicianNotificationOpensInvitations({ type: 'BOOKING_INVITATION', referenceType: null, referenceId: null })).toBe(true);
   });
+  it('sends a new warranty claim notice to the Invitations tab even when referencing the service order', () => {
+    expect(technicianNotificationOpensInvitations({ type: 'WARRANTY_CLAIM_SUBMITTED', referenceType: 'SERVICE_ORDER', referenceId: orderId })).toBe(true);
+  });
   it('still opens the order when the notice names a real order', () => {
     expect(technicianNotificationOpensInvitations({ type: 'INVITATION_AUTO_ACCEPTED', referenceType: 'SERVICE_ORDER', referenceId: orderId })).toBe(false);
     expect(technicianNotificationOpensInvitations({ type: 'QUOTATION_APPROVED', referenceType: 'SERVICE_ORDER', referenceId: orderId })).toBe(false);

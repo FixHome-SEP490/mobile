@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import type { InvitationItem } from '../../../api/bookings.api';
-import { lightTheme as colors } from '../../../constants/theme';
+import { useAppTheme } from '../../../constants/theme';
 
 export interface InvitationDecisionViewProps {
   invitation: InvitationItem;
@@ -34,15 +34,25 @@ export default function InvitationDecisionView({
   onAccept,
   onDecline,
 }: InvitationDecisionViewProps) {
+  const { colors } = useAppTheme();
   const [confirmingDecline, setConfirmingDecline] = useState(false);
   const booking = invitation.booking;
   const disabled = !actionable || inFlight !== null;
   const busy = inFlight !== null;
 
   return (
-    <View style={{ gap: 12 }}>
-      <Text style={{ fontSize: 14, lineHeight: 20, fontWeight: '700', color: colors.text }}>Trước khi nhận việc</Text>
-      <Text style={{ fontSize: 14, lineHeight: 22, color: colors.textSecondary }}>
+    <View
+      style={{
+        gap: 12,
+        padding: 16,
+        borderRadius: 16,
+        backgroundColor: colors.surface,
+        borderWidth: 1,
+        borderColor: colors.border,
+      }}
+    >
+      <Text style={{ fontSize: 15, lineHeight: 21, fontWeight: '700', color: colors.text }}>Trước khi nhận việc</Text>
+      <Text style={{ fontSize: 14, lineHeight: 20, color: colors.textSecondary }}>
         Địa chỉ chi tiết và thông tin liên hệ của khách chỉ mở sau khi bạn nhận việc.
       </Text>
       {!actionable && (

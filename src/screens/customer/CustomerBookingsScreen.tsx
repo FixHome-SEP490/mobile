@@ -854,6 +854,9 @@ export default function CustomerBookingsScreen() {
               </Pressable>
             </View>
           )}
+          {activeKind === 'request' && (
+            <VisitGroupsPanel pendingOnly search={activitySearch} onOpen={(visit) => navigation.navigate('CustomerVisit', { visitGroupId: visit.id })} />
+          )}
           {activeKind === 'request' && shownRequests.map(renderActiveCard)}
           {filteredCards.length > 0 && (activeKind === 'repair' ? repairCards.length === 0 : shownRequests.length === 0) && (
             <View style={styles.kindEmpty} testID="activity-kind-empty">
@@ -869,6 +872,10 @@ export default function CustomerBookingsScreen() {
           )}
         </ScrollView>
       ) : (
+        <>
+        {activeKind === 'request' && (
+          <VisitGroupsPanel pendingOnly search={activitySearch} onOpen={(visit) => navigation.navigate('CustomerVisit', { visitGroupId: visit.id })} />
+        )}
         <View style={styles.emptyContainer}>
           <Image source={CUSTOMER_UI_ARTWORK.emptySearch} style={{ width: 144, height: 112 }} resizeMode="contain" accessible={false} testID="activity-empty-art" />
           <Text style={styles.emptyTitle}>{emptyTitle}</Text>
@@ -884,6 +891,7 @@ export default function CustomerBookingsScreen() {
             <Text style={styles.retryText}>Làm mới</Text>
           </TouchableOpacity>
         </View>
+        </>
       )}
       </View>
       {staleConfirmOpen && (

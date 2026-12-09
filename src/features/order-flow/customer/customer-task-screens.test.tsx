@@ -84,6 +84,45 @@ it('arrival status after the technician checked in no longer says the technician
   await act(async () => renderer.unmount());
 });
 
+it('arrival status after the quote is approved confirms the approval instead of saying the technician is still checking', async () => {
+  mockSnapshot = customerSnapshot('EN_ROUTE');
+  (mockSnapshot.order as any).data.arrivalVerified = true;
+  (mockSnapshot.resources as any).quotations = readyResource([{ id: 'q1', serviceOrderId: 'order-1', status: 'APPROVED' }], 1, 1);
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => {
+    renderer = create(<ArrivalStatusScreen />);
+  });
+  const text = JSON.stringify(renderer.toJSON());
+  expect(text).toContain('Đã duyệt báo giá');
+  expect(text).not.toContain('đang kiểm tra tại nhà bạn');
+  await act(async () => renderer.unmount());
+});
+
+it('an assigned order offers a one-tap cancel entry; repair status does not', async () => {
+  mockSnapshot = customerSnapshot('ACCEPTED');
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<AssignedOrderScreen />); });
+  await act(async () => { renderer.root.findByProps({ testID: 'task-cancel-order' }).props.onPress(); });
+  expect(mockNavigate).toHaveBeenCalledWith('OrderException');
+  await act(async () => renderer.unmount());
+  mockSnapshot = customerSnapshot('UNDER_REPAIR');
+  await act(async () => { renderer = create(<RepairStatusScreen />); });
+  expect(renderer.root.findAllByProps({ testID: 'task-cancel-order' }).length).toBe(0);
+  await act(async () => renderer.unmount());
+});
+
+it('repair status says what is happening and shows the approved cost and warranty', async () => {
+  mockSnapshot = customerSnapshot('UNDER_REPAIR');
+  Object.assign((mockSnapshot.order as any).data, { laborTotal: 300000, partsTotal: 100000, grandTotal: 400000, laborWarrantyDays: 30 });
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<RepairStatusScreen />); });
+  const text = JSON.stringify(renderer.toJSON());
+  expect(text).toContain('Kỹ thuật viên đang sửa');
+  expect(text).toContain('Chi phí đã duyệt');
+  expect(text).toContain('30 ngày');
+  await act(async () => renderer.unmount());
+});
+
 it('withdrawn technician: says a replacement is being sought and opens the booking instead of calling', async () => {
   mockSnapshot = customerSnapshot('ACCEPTED');
   (mockSnapshot.order as any).data.technician = undefined;

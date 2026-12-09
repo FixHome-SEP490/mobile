@@ -1,4 +1,5 @@
 import type { ReviewItem } from '../../api/orders.api';
+import { formatReviewComment, REVIEW_COMMENT_MAX_LENGTH } from '../../utils/review-tags';
 import { orderDetailTarget } from './customer-order-detail';
 
 export interface CustomerReviewOrderGate {
@@ -14,6 +15,7 @@ export interface CustomerOrderReviewState {
   needsVerify: boolean;
   review: ReviewItem | null;
   rating: number;
+  selectedTags: string[];
   comment: string;
 }
 
@@ -24,6 +26,7 @@ export const initialCustomerOrderReviewState: CustomerOrderReviewState = {
   needsVerify: false,
   review: null,
   rating: 5,
+  selectedTags: [],
   comment: '',
 };
 
@@ -162,12 +165,29 @@ export function createCustomerOrderReviewController(
   function setRating(value: number) {
     if (state.busy || state.needsVerify || state.review) return;
     if (!Number.isInteger(value) || value < 1 || value > 5) return;
-    publish({ rating: value, error: null });
+    publish({
+      rating: value,
+      selectedTags: state.rating !== value ? [] : state.selectedTags,
+      error: null,
+    });
+  }
+
+  function toggleTag(tag: string) {
+    if (state.busy || state.needsVerify || state.review) return;
+    const clean = tag.trim();
+    if (!clean) return;
+    const exists = state.selectedTags.includes(clean);
+    publish({
+      selectedTags: exists
+        ? state.selectedTags.filter((item) => item !== clean)
+        : [...state.selectedTags, clean],
+      error: null,
+    });
   }
 
   function setComment(value: string) {
     if (state.busy || state.needsVerify || state.review) return;
-    publish({ comment: value.slice(0, 2000), error: null });
+    publish({ comment: value.slice(0, REVIEW_COMMENT_MAX_LENGTH), error: null });
   }
 
   async function reconcile(): Promise<void> {
@@ -259,11 +279,13 @@ export function createCustomerOrderReviewController(
         return;
       }
 
+      const formattedComment = formatReviewComment(
+        state.selectedTags,
+        state.comment,
+      );
       const body = {
         rating: state.rating,
-        ...(state.comment.trim()
-          ? { comment: state.comment.trim() }
-          : {}),
+        ...(formattedComment ? { comment: formattedComment } : {}),
       };
 
       try {
@@ -391,6 +413,7 @@ export function createCustomerOrderReviewController(
   return {
     load,
     setRating,
+    toggleTag,
     setComment,
     submit,
     reconcile,

@@ -47,7 +47,8 @@ function snapshotWith(invoice: unknown): OrderSessionSnapshot {
   return snapshot;
 }
 
-const invoice = { id: 'invoice-1', serviceOrderId: 'order-1', paymentStatus: 'unpaid', grandTotal: '120000' };
+const invoice = { id: 'invoice-1', serviceOrderId: 'order-1', paymentStatus: 'unpaid', grandTotal: '120000',
+  items: [{ id: 'l1', description: 'Công sửa máy', quantity: 1, lineTotal: 100000, type: 'LABOR' }, { id: 'p1', description: 'Tụ điện quạt', quantity: 1, lineTotal: 20000, type: 'PARTS' }] };
 
 beforeEach(() => { mockNavigate.mockClear(); mockGoBack.mockClear(); mockRefresh.mockClear(); });
 
@@ -59,6 +60,9 @@ it('handover shows actual after, note and server invoice; continue is navigation
   expect(text).toContain('Đã thay linh kiện');
   expect(text).toContain('1 ảnh từ máy chủ');
   expect(text).toContain('#INVOICE-');
+  // The lines stay behind "Chi tiết hóa đơn"; the handover shows the total and a count.
+  expect(text).toContain('1 dòng tiền công, 1 linh kiện');
+  expect(text).not.toContain('Tụ điện quạt');
   expect(text).not.toMatch(/POST|GET/);
   await act(async () => { renderer.root.findByProps({ testID: 'handover-continue-payment' }).props.onPress(); });
   expect(mockNavigate).toHaveBeenCalledWith('OrderTask');

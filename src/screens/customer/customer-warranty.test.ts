@@ -1,6 +1,6 @@
 import type { WarrantyClaimView, WarrantyCoverageItem } from '../../api/orders.api';
 import {
-  busyWarrantyCoverageIds,
+  orderHasOpenWarrantyClaim,
   claimNeedsCustomerResponse,
   customerNextStep,
   formatWarrantyDate,
@@ -53,8 +53,9 @@ describe('customer warranty helpers', () => {
     (status) => expect(isOpenWarrantyClaim(status)).toBe(false),
   );
 
-  it('prevents duplicate unresolved claims per coverage', () => {
-    expect(busyWarrantyCoverageIds([claim(), claim({ id: 'c2', status: 'resolved' })])).toEqual([coverage().id]);
+  it('allows one unresolved claim per order', () => {
+    expect(orderHasOpenWarrantyClaim([claim(), claim({ id: 'c2', status: 'resolved' })])).toBe(true);
+    expect(orderHasOpenWarrantyClaim([claim({ status: 'resolved' })])).toBe(false);
     expect(isWarrantyCoverageClaimable(coverage(), [claim()])).toBe(false);
     expect(isWarrantyCoverageClaimable(coverage(), [claim({ status: 'resolved' })])).toBe(true);
   });

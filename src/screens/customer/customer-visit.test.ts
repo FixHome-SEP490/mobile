@@ -73,6 +73,10 @@ describe('visitDeviceStatusText', () => {
     expect(visitDeviceStatusText({ ...base, deviceState: 'interrupted' })).toBe('Đã dừng sửa · Tiền cũ cần đối soát');
     expect(visitDeviceStatusText({ ...base, deviceState: 'quote_declined', visit: visit({ status: 'cancelled' }) })).toBe('Bạn không duyệt báo giá, không tính tiền');
   });
+  it('shows the order\'s own label for an open device, and the generic one when the order is unread', () => {
+    expect(visitDeviceStatusText({ ...base, deviceState: 'open', hasOrder: true, orderLabel: 'Đang sửa chữa' })).toBe('Đang sửa chữa');
+    expect(visitDeviceStatusText({ ...base, deviceState: 'open', hasOrder: true })).toBe('Đang xử lý');
+  });
   it('flags a quotation waiting for the customer', () => {
     expect(visitDeviceStatusText({ ...base, deviceState: 'open', quoteWaiting: true, hasOrder: true })).toBe('Chờ bạn duyệt báo giá');
   });
@@ -127,8 +131,7 @@ describe('payment', () => {
 describe('visitStep', () => {
   it('walks from choosing the technician to paying once for the whole visit', () => {
     expect(visitStep({ payState: 'waiting', orderStatuses: {} })).toBe(2);
-    expect(visitStep({ payState: 'waiting', orderStatuses: { a: 'ACCEPTED', b: 'EN_ROUTE' } })).toBe(3);
-    expect(visitStep({ payState: 'waiting', orderStatuses: { a: 'EN_ROUTE', b: 'UNDER_REPAIR' } })).toBe(4);
+    expect(visitStep({ payState: 'waiting', orderStatuses: { a: 'ACCEPTED', b: 'EN_ROUTE' } })).toBe(3);    expect(visitStep({ payState: 'waiting', orderStatuses: { a: 'EN_ROUTE', b: 'UNDER_REPAIR' } })).toBe(4);
     expect(visitStep({ payState: 'ready', orderStatuses: { a: 'UNDER_REPAIR' } })).toBe(5);
     expect(visitStep({ payState: 'paid', orderStatuses: null })).toBe(5);
   });

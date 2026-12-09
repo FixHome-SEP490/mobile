@@ -1,7 +1,8 @@
 // src/navigation/AppNavigator.tsx
 import CustomerWarrantyClaimDetailScreen from '../screens/customer/CustomerWarrantyClaimDetailScreen';
 import React, { useEffect } from 'react';
-import { Linking } from 'react-native';
+import { DeviceEventEmitter, Linking } from 'react-native';
+import { PHONE_NOT_VERIFIED_EVENT, promptPhoneVerification } from '../utils/phone-verification';
 import { NavigationContainer, useRoute } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types';
@@ -123,6 +124,12 @@ function CustomerWalletReturnGate() {
 
 export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: boolean }) {
   const { isAuthenticated, user, sessionGeneration } = useAuthStore();
+
+  // The backend refused an action because the phone is not verified: offer the way to verify it.
+  useEffect(() => {
+    const subscription = DeviceEventEmitter.addListener(PHONE_NOT_VERIFIED_EVENT, promptPhoneVerification);
+    return () => subscription.remove();
+  }, []);
 
   // A push tapped on a cold start waits for the signed-in screens; open it once they are mounted.
   useEffect(() => {

@@ -33,6 +33,7 @@ it('lists the faulty warranty parts still to hand in even when the ledger is emp
   mockListMine.mockResolvedValue({ data: [
     claim('later', part({ faultyReturnDueAt: '2099-06-01T00:00:00.000Z' })), claim('soon', part({ faultyReturnDueAt: '2099-02-01T00:00:00.000Z' })),
     claim('done', part({ faultyReturnedAt: '2026-11-20T00:00:00.000Z' })), claim('waiting', part({ status: 'ready' })), claim('none', null),
+    claim('unused', part({ items: [{ id: 'i1', name: 'Van', quantity: 1, usageStatus: 'returned', faultyStatus: null, faultyReceivedQty: 0 }] })),
   ] });
   const tree = await render();
   const text = textOf(tree);

@@ -18,6 +18,7 @@ import {
   ArrowRight,
   Briefcase,
   CheckCircle2,
+  ChevronRight,
   Clock,
   MapPin,
   MessageCircle,
@@ -29,7 +30,7 @@ import {
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
 import { ordersApi, type ServiceOrderItem } from '../../api/orders.api';
 import { createJobsLoader, getCachedJobsState, technicianJobsUserId } from './technician-jobs-loader';
-import { historicalSummaryDates, isHistoricalOrder, resolveJobsView, techOrderDetailTarget } from './technician-order-detail';
+import { historicalCancelNote, historicalSummaryDates, isHistoricalOrder, resolveJobsView, techOrderDetailTarget } from './technician-order-detail';
 import { findChatForBooking } from './technician-chat-shortcut';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
@@ -346,6 +347,7 @@ export default function TechnicianJobsScreen() {
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.modeScroll} contentContainerStyle={styles.modeRow} accessibilityRole="tablist">
         {([['orders', 'Công việc đơn'], ['visits', 'Nhiều thiết bị'], ['warranty', 'Bảo hành']] as const).map(([mode, label]) => {
           const selected = mode === 'warranty' ? warrantyMode : mode === 'visits' ? visitMode && !warrantyMode : !visitMode && !warrantyMode;
+          const badgeCount = mode === 'warranty' && warrantyWaiting > 0 ? warrantyWaiting : null;
           return (
             <TouchableOpacity
               key={mode}
@@ -358,11 +360,17 @@ export default function TechnicianJobsScreen() {
                 if (mode === 'visits') setVisitSeen(true);
               }}
               accessibilityRole="tab"
+              accessibilityLabel={badgeCount !== null ? `${label}, ${badgeCount}` : label}
               accessibilityState={{ selected }}
             >
               <PillText style={selected ? styles.segmentTextActive : styles.segmentText}>
-                {label}{mode === 'warranty' && warrantyWaiting > 0 ? ` (${warrantyWaiting})` : ''}
+                {label}
               </PillText>
+              {badgeCount !== null && (
+                <View style={[styles.modeCount, { backgroundColor: colors.tone.warning.bg }]}>
+                  <Text style={[styles.modeCountText, { color: colors.tone.warning.text }]}>{badgeCount}</Text>
+                </View>
+              )}
             </TouchableOpacity>
           );
         })}
@@ -525,7 +533,9 @@ export default function TechnicianJobsScreen() {
                       <View style={styles.info}>
                         <View style={styles.badgeRow}>
                           <StatusBadge view={serviceOrderDisplayView(job)} />
-                          <Text style={styles.jobCode}>#{code}</Text>
+                          <View style={styles.codeChip}>
+                            <Text style={styles.jobCode}>#{code}</Text>
+                          </View>
                         </View>
                         <Text style={styles.jobTitle}>{job.serviceName || 'Dịch vụ sửa chữa'}</Text>
                         {!!job.scheduledAt && (
@@ -568,18 +578,23 @@ export default function TechnicianJobsScreen() {
                 const statusView = serviceOrderDisplayView(job);
                 if (isHistoricalOrder(job)) {
                   const dates = historicalSummaryDates(job);
+                  const cancelNote = historicalCancelNote(job);
+                  const cancelledAt = job.status === 'CANCELLED' && job.cancelledAt ? vnDateTimeString(job.cancelledAt) : null;
                   return (
                     <View key={job.id || job.code} style={[styles.jobCard, styles.jobCardMuted]}>
                       <View style={styles.badgeRow}>
-                        <StatusBadge view={statusView} />
-                        <Archive size={18} color={colors.muted} strokeWidth={1.75} />
+                        <StatusBadge view={job.cancelledBy === 'technician' ? { ...statusView, label: 'Bạn đã rút' } : statusView} />
+                        {!cancelNote && <Archive size={18} color={colors.muted} strokeWidth={1.75} />}
                       </View>
                       <Text style={styles.jobTitle}>
                         #{job.code || (typeof job.id === 'string' ? job.id.slice(0, 8) : '—')}
                       </Text>
+                      {!!job.serviceName && <Text style={styles.jobMeta}>{job.serviceName}</Text>}
                       {!!dates.created && <Text style={styles.jobMeta}>Tạo: {dates.created}</Text>}
-                      {!!dates.ended && <Text style={styles.jobMeta}>Kết thúc: {dates.ended}</Text>}
-                      <Text style={styles.jobMeta}>Đơn lưu trữ — chỉ xem tóm tắt.</Text>
+                      {cancelledAt
+                        ? <Text style={styles.jobMeta}>Hủy lúc: {cancelledAt}</Text>
+                        : !!dates.ended && <Text style={styles.jobMeta}>Kết thúc: {dates.ended}</Text>}
+                      <Text style={styles.jobMeta}>{cancelNote ?? 'Bạn không còn phụ trách đơn này, chỉ xem được tóm tắt.'}</Text>
                     </View>
                   );
                 }
@@ -587,27 +602,27 @@ export default function TechnicianJobsScreen() {
                 const isActioning = actionLoading === job.id;
                 const detailId = techOrderDetailTarget(job);
                 const code = job.code || job.id.slice(0, 8);
-                const hasActions =
-                  !!job.bookingId || s === 'ACCEPTED' || s === 'EN_ROUTE';
+                const hasActions = s === 'ACCEPTED' || s === 'EN_ROUTE';
+                const showAmount =
+                  typeof job.grandTotal === 'number' &&
+                  s !== 'CANCELLED' &&
+                  (s === 'COMPLETED' || job.grandTotal > 0);
 
                 const info = (
                   <View style={styles.info}>
                     <View style={styles.badgeRow}>
                       <StatusBadge view={statusView} />
-                      <Text style={styles.jobCode}>#{code}</Text>
+                      <View style={styles.codeChip}>
+                        <Text style={styles.jobCode}>#{code}</Text>
+                      </View>
                     </View>
                     <Text style={styles.jobTitle}>{job.serviceName || 'Dịch vụ sửa chữa'}</Text>
-                    <View style={styles.jobMetaRow}>
-                      {!!job.scheduledAt && (
-                        <View style={styles.iconRow}>
-                          <Clock size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
-                          <Text style={styles.jobMeta}>{vnDateTimeString(job.scheduledAt, VN_DATETIME)}</Text>
-                        </View>
-                      )}
-                      {typeof job.grandTotal === 'number' && s !== 'CANCELLED' && (s === 'COMPLETED' || job.grandTotal > 0) && (
-                        <Text style={styles.jobAmount}>{s === 'COMPLETED' ? 'Tổng thu' : 'Dự kiến thu'}: {formatVnd(job.grandTotal)}</Text>
-                      )}
-                    </View>
+                    {!!job.scheduledAt && (
+                      <View style={styles.iconRow}>
+                        <Clock size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
+                        <Text style={styles.jobMeta}>{vnDateTimeString(job.scheduledAt, VN_DATETIME)}</Text>
+                      </View>
+                    )}
                     {!!job.customerName && (
                       <View style={styles.iconRow}>
                         <User size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
@@ -621,6 +636,24 @@ export default function TechnicianJobsScreen() {
                       <View style={styles.iconRow}>
                         <MapPin size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
                         <Text style={styles.jobAddress} numberOfLines={2}>{job.addressSummary}</Text>
+                      </View>
+                    )}
+                    {(showAmount || detailId) && (
+                      <View style={styles.cardFooter}>
+                        {showAmount ? (
+                          <View style={styles.priceBlock}>
+                            <Text style={styles.priceLabel}>{s === 'COMPLETED' ? 'Tổng thu' : 'Dự kiến thu'}</Text>
+                            <Text style={styles.jobAmount}>{formatVnd(job.grandTotal)}</Text>
+                          </View>
+                        ) : (
+                          <View />
+                        )}
+                        {detailId ? (
+                          <View style={styles.detailCue}>
+                            <Text style={styles.detailCueText}>Xem chi tiết</Text>
+                            <ChevronRight size={iconSize.sm} strokeWidth={iconStroke} color={colors.primaryStrong} />
+                          </View>
+                        ) : null}
                       </View>
                     )}
                   </View>
@@ -798,7 +831,7 @@ export default function TechnicianJobsScreen() {
 }
 
 const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: colors.surface },
+  safeArea: { flex: 1, backgroundColor: colors.background },
   container: { flex: 1, backgroundColor: colors.background },
   header: {
     paddingHorizontal: 16,
@@ -830,12 +863,14 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
     color: colors.text,
   },
   chipScroll: { flexGrow: 0, flexShrink: 0, minHeight: 68 },
-  modeScroll: { flexGrow: 0, flexShrink: 0, marginTop: 12 },
+  modeScroll: { flexGrow: 0, flexShrink: 0, marginTop: 8 },
   modeRow: { flexGrow: 1, paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: colors.border },
-  segment: { flexGrow: 1, paddingHorizontal: 14, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent', marginBottom: -1 },
+  segment: { flexGrow: 1, flexDirection: 'row', paddingHorizontal: 14, minHeight: 48, gap: 6, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent', marginBottom: -1 },
   segmentActive: { borderBottomColor: colors.primary },
   segmentText: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: colors.textSecondary },
   segmentTextActive: { fontSize: 14, lineHeight: 20, fontWeight: '700', color: colors.primaryStrong },
+  modeCount: { minWidth: 22, height: 22, paddingHorizontal: 6, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  modeCountText: { fontSize: 12, fontWeight: '700' },
   chipRow: { paddingHorizontal: 16, paddingVertical: 12, gap: 8, alignItems: 'center' },
   chip: {
     minHeight: 44,
@@ -873,13 +908,18 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
   detailTarget: { minHeight: 44 },
   info: { gap: 6 },
   badgeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  jobCode: { fontSize: 12, lineHeight: 16, fontWeight: '600', color: colors.textSecondary },
+  codeChip: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: colors.background, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  jobCode: { fontSize: 12, lineHeight: 16, fontWeight: '600', color: colors.textSecondary, fontVariant: ['tabular-nums'] },
   jobTitle: { fontSize: 16, lineHeight: 24, fontWeight: '700', color: colors.text },
-  jobMetaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 },
   iconRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, flexShrink: 1 },
   rowIcon: { marginTop: 2 },
   jobMeta: { fontSize: 14, lineHeight: 20, color: colors.textSecondary },
-  jobAmount: { flexGrow: 1, textAlign: 'right', fontSize: 14, lineHeight: 20, fontWeight: '700', color: colors.primaryStrong },
+  cardFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 6, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider },
+  priceBlock: { gap: 1 },
+  priceLabel: { fontSize: 12, lineHeight: 16, fontWeight: '500', color: colors.textSecondary },
+  jobAmount: { fontSize: 16, lineHeight: 22, fontWeight: '700', color: colors.primaryStrong, fontVariant: ['tabular-nums'] },
+  detailCue: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  detailCueText: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: colors.primaryStrong },
   jobAddress: { flexShrink: 1, fontSize: 14, lineHeight: 20, color: colors.textSecondary },
   actionsRow: {
     marginTop: 12,

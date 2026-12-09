@@ -9,6 +9,7 @@ let mockPaymentState: any;
 const mockRequestPayment: jest.Mock = jest.fn(async () => {});
 const mockSubmitConfirmation: jest.Mock = jest.fn(async () => {});
 const mockCancelConfirmation: jest.Mock = jest.fn();
+const mockLoadWallet: jest.Mock = jest.fn(async () => {});
 const mockNavigate: jest.Mock = jest.fn();
 const mockGoBack: jest.Mock = jest.fn();
 const mockRefresh: jest.Mock = jest.fn(async () => {});
@@ -28,6 +29,8 @@ jest.mock('./useCustomerOrderPayment', () => ({
       requestPayment: (...args: unknown[]) => mockRequestPayment(...args),
       submitConfirmation: (...args: unknown[]) => mockSubmitConfirmation(...args),
       cancelConfirmation: (...args: unknown[]) => mockCancelConfirmation(...args),
+      loadWallet: (...args: unknown[]) => mockLoadWallet(...args),
+      getState: () => mockPaymentState,
     },
     state: mockPaymentState,
   }),
@@ -67,9 +70,16 @@ function snapshotFor(): OrderSessionSnapshot {
 
 beforeEach(() => {
   mockNavigate.mockClear(); mockGoBack.mockClear(); mockRefresh.mockClear();
-  mockRequestPayment.mockClear(); mockSubmitConfirmation.mockClear(); mockCancelConfirmation.mockClear();
+  mockRequestPayment.mockClear(); mockSubmitConfirmation.mockClear(); mockCancelConfirmation.mockClear(); mockLoadWallet.mockClear();
   mockSnapshot = snapshotFor();
   mockPaymentState = { ...baseState };
+});
+
+it('reads the wallet balance on open, without a debit and without a button press', async () => {
+  await act(async () => { create(<WalletPaymentScreen />); });
+  expect(mockLoadWallet).toHaveBeenCalledTimes(1);
+  expect(mockRequestPayment).not.toHaveBeenCalled();
+  expect(mockSubmitConfirmation).not.toHaveBeenCalled();
 });
 
 it('request checks the wallet without sending a debit; confirm sheet freezes exact target', async () => {
@@ -90,6 +100,24 @@ it('request checks the wallet without sending a debit; confirm sheet freezes exa
   expect(renderer.root.findByProps({ testID: 'wallet-confirm-sheet' })).toBeTruthy();
   await act(async () => { renderer.root.findByProps({ testID: 'wallet-confirm-submit' }).props.onPress(); });
   expect(mockSubmitConfirmation).toHaveBeenCalledTimes(1);
+  await act(async () => renderer.unmount());
+});
+
+it('with a sufficient balance the main button pays: it reads "Thanh toán", and one press opens the confirm sheet', async () => {
+  const wallet = { status: 'ready', requestSeq: 1, fetchedAt: 1, data: { balance: '200000', transactions: [], meta: { page: 1, limit: 20, total: 0, totalPages: 0 } } };
+  mockPaymentState = { ...baseState, wallet };
+  mockRequestPayment.mockImplementationOnce(async () => {
+    mockPaymentState = { ...baseState, wallet, phase: 'confirming', confirmation: { key: mockSnapshot.key, invoiceId: 'invoice-1', amount: 120000, method: 'wallet' } };
+  });
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<WalletPaymentScreen />); });
+  const rendered = JSON.stringify(renderer.toJSON());
+  expect(rendered).toContain('Thanh toán 120.000');
+  expect(rendered).not.toContain('Kiểm tra số dư ví');
+  await act(async () => { renderer.root.findByProps({ testID: 'wallet-request' }).props.onPress(); });
+  await act(async () => { renderer.update(<WalletPaymentScreen />); });
+  expect(renderer.root.findByProps({ testID: 'wallet-confirm-sheet' })).toBeTruthy();
+  expect(mockSubmitConfirmation).not.toHaveBeenCalled();
   await act(async () => renderer.unmount());
 });
 

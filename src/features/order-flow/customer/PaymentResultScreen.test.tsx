@@ -109,3 +109,36 @@ it('pending browser return reuses one link; failed-known links back without rese
   expect(mockVerify).not.toHaveBeenCalled();
   await act(async () => renderer.unmount());
 });
+
+it('a VNPay link still open says until when it pays, reopens the same link and does not contradict itself', async () => {
+  // Emulator 07/12: back on this screen the customer saw "pending" and "chưa xác nhận" together, with no expiry.
+  const expiresAt = Date.UTC(2026, 11, 7, 13, 10);
+  mockSnapshot = snapshotWith('unpaid', true);
+  mockPaymentState = { ...baseState, phase: 'pending', method: 'vnpay', urlReady: true, linkExpiresAt: expiresAt };
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<PaymentResultScreen />); });
+  const text = JSON.stringify(renderer.toJSON());
+  expect(renderer.root.findAllByProps({ testID: 'payment-result-vnpay-open' }).length).toBeGreaterThan(0);
+  expect(text).toContain('20:10');
+  expect(text).not.toContain('Chưa xác nhận được kết quả');
+  await act(async () => { renderer.root.findByProps({ testID: 'payment-reopen-browser' }).props.onPress(); });
+  expect(mockOpenPaymentUrl).toHaveBeenCalledTimes(1);
+  await act(async () => renderer.unmount());
+});
+
+it('when the open VNPay link expires the screen checks once by itself', async () => {
+  jest.useFakeTimers();
+  try {
+    const now = Date.now();
+    mockSnapshot = snapshotWith('unpaid', true);
+    mockPaymentState = { ...baseState, phase: 'pending', method: 'vnpay', urlReady: false, linkExpiresAt: now + 60_000 };
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<PaymentResultScreen />); });
+    expect(mockVerify).not.toHaveBeenCalled();
+    await act(async () => { jest.advanceTimersByTime(62_500); });
+    expect(mockVerify).toHaveBeenCalledTimes(1);
+    await act(async () => renderer.unmount());
+  } finally {
+    jest.useRealTimers();
+  }
+});

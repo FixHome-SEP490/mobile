@@ -101,10 +101,8 @@ describe('legacy lists opt out of visit-group devices', () => {
 });
 
 describe('visit device orders', () => {
-  it('treats a listed-price device of a visit as an inspection order, keeping its listed price', async () => {
+  it('keeps a listed-price device of a visit as a fixed-price order (no quotation, PO 04/12/2026)', async () => {
     api.get.mockResolvedValue({ data: { data: { id: 'o', status: 'accepted', paymentStatus: 'unpaid', pricingMode: 'FIXED_PRICE', fixedUnitPrice: 300000, visitGroupId: 'v1' } } });
-    expect(await ordersApi.getOrder('o')).toMatchObject({ pricingMode: 'INSPECTION_REQUIRED', fixedUnitPrice: 300000 });
-    api.get.mockResolvedValue({ data: { data: { id: 'o', status: 'accepted', paymentStatus: 'unpaid', pricingMode: 'FIXED_PRICE', fixedUnitPrice: 300000 } } });
-    expect((await ordersApi.getOrder('o')).pricingMode).toBe('FIXED_PRICE');
+    expect(await ordersApi.getOrder('o')).toMatchObject({ pricingMode: 'FIXED_PRICE', fixedUnitPrice: 300000 });
   });
 });

@@ -295,3 +295,23 @@ it('an earlier requested part can be used in a smaller quantity, never above wha
   expect(mockConfirm.mock.calls[0][0].items[1]).toMatchObject({ partCatalogId: 'part-1', quantity: '2' });
   await act(async () => r.unmount());
 });
+
+it('review groups labor, parts, note and displays subtotals before sending', async () => {
+  withParts([request()]);
+  mockFetchPartById.mockResolvedValue(serverPart('part-1', 500000));
+  const r = await render();
+  await press(r, 'quote-earlier-i1');
+  await fillLabor(r);
+  await act(async () => { bySuffix(r.root, '-warranty')[0].props.onChangeText('30'); });
+  await act(async () => { r.root.findByProps({ testID: 'quote-note' }).props.onChangeText('Kiểm tra kỹ đường ống'); });
+  await press(r, 'quote-review');
+  const sheet = r.root.findByProps({ testID: 'quote-review-sheet' });
+  const reviewText = sheet.findAll(n => n.children.some(c => typeof c === 'string')).map(n => n.children.filter(c => typeof c === 'string').join('')).join(' ');
+  expect(reviewText).toContain('Tiền công');
+  expect(reviewText).toContain('Linh kiện');
+  expect(reviewText).toContain('Bảo hành công 30 ngày');
+  expect(reviewText).toContain('Bảo hành 365 ngày theo FixHome');
+  expect(reviewText).toContain('Kiểm tra kỹ đường ống');
+  expect(reviewText).toContain('Ước tính (2 hạng mục)');
+  await act(async () => r.unmount());
+});

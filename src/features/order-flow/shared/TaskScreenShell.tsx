@@ -28,8 +28,8 @@ export function FixedActionFooter({ primary, secondary, summary, bottomInset, ke
     <View style={styles.actionRow}>
       {secondary && <TouchableOpacity testID={secondary.testID} accessibilityRole="button" accessibilityHint={secondary.accessibilityHint}
         accessibilityState={{ disabled: !!secondary.disabled }}
-        disabled={secondary.disabled} onPress={secondary.onPress} style={[styles.secondaryButton, primary && styles.secondarySlot, secondary.disabled && styles.disabled]}>
-        <Text style={styles.secondaryText}>{secondary.label}</Text>
+        disabled={secondary.disabled} onPress={secondary.onPress} style={[styles.secondaryButton, secondary.destructive && styles.secondaryDanger, primary && styles.secondarySlot, secondary.disabled && styles.disabled]}>
+        <Text style={[styles.secondaryText, secondary.destructive && styles.secondaryTextDanger]}>{secondary.label}</Text>
       </TouchableOpacity>}
       {primary && <TouchableOpacity testID={primary.testID} accessibilityRole="button" accessibilityHint={primary.accessibilityHint}
         accessibilityState={{ disabled: !!primary.disabled, busy: !!primary.loading }}
@@ -154,6 +154,8 @@ const styles = StyleSheet.create({
   primaryText: { color: colors.surface, fontSize: 16, fontWeight: '700', textAlign: 'center' },
   secondaryButton: { flex: 1, minHeight: 52, paddingHorizontal: spacing.md, paddingVertical: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   secondaryText: { color: colors.text, fontSize: 15, fontWeight: '600', textAlign: 'center' },
+  secondaryDanger: { borderColor: colors.error },
+  secondaryTextDanger: { color: colors.error },
   disabled: { opacity: 0.5 },
   notice: { padding: spacing.md, backgroundColor: colors.tone.info.bg, borderRadius: 12 },
   noticeText: { color: colors.text, fontSize: 14, lineHeight: 21 },

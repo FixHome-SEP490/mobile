@@ -14,7 +14,7 @@ export type CustomerOrderFlowParamList = {
   HandoverReview: undefined;
   CustomerReview: undefined;
   CustomerWarranty: { returnTab?: string } | undefined;
-  WarrantyClaimCreate: { coverageId: string; returnTab?: string };
+  WarrantyClaimCreate: { returnTab?: string } | undefined;
   CustomerWarrantyClaim: { claimId: string };
   SupportCases: undefined;
   SupportCreate: undefined;

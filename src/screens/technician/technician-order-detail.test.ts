@@ -1,5 +1,6 @@
 import {
   createTechOrderDetailLoader,
+  historicalCancelNote,
   historicalSummaryDates,
   isHistoricalOrder,
   resolveJobsView,
@@ -285,4 +286,13 @@ it('clears active private detail and refuses a verified receipt when assignment 
   expect(await h.loader.refreshVerified()).toBe(false);
   expect(h.state()).toMatchObject({ order: null, loading: false, refreshing: false });
   expect(h.state().error).toContain('tóm tắt lưu trữ');
+});
+
+describe('historicalCancelNote', () => {
+  it('says who ended the order and never invents a reason', () => {
+    expect(historicalCancelNote({ cancelledBy: 'customer', cancelReason: 'PRIVATE' })).toBe('Khách hàng đã hủy đơn.');
+    expect(historicalCancelNote({ cancelledBy: 'system' })).toContain('Bắt đầu di chuyển');
+    expect(historicalCancelNote({ cancelledBy: 'technician', cancelReason: 'Xe hỏng' })).toContain('Xe hỏng');
+    expect(historicalCancelNote({})).toBeNull();
+  });
 });
