@@ -1,6 +1,4 @@
 import type { CostRequest, EvidenceResponse, TechnicianOrderItem } from '../../../api/orders.api';
-import type { PartRequest, PartRequestItem } from '../../../api/part-requests.api';
-import type { FaultyPartStatus } from '../../../api/technician-warranty.api';
 
 export type OrderRole = 'customer' | 'technician';
 export interface OrderSessionKey {
@@ -82,26 +80,8 @@ export interface OrderCashSettlement {
   declaredAt?: string;
   technicianNotes?: string | null;
 }
-export interface OrderPartReadModel {
-  id: string;
-  serviceOrderId: string;
-  status: PartRequest['status'];
-  /** Omitted from the customer projection. Missing holder never proves technician readiness. */
-  technicianId?: string;
-  requestType?: PartRequest['requestType'];
-  fulfillmentMethod?: PartRequest['fulfillmentMethod'];
-  /** Present on the technician's own read; they tie a request to the quotation or additional cost it serves. */
-  quotationId?: string | null;
-  additionalCostId?: string | null;
-  receivedAt?: string | null;
-  /** W3 delivery path: latest warehouse delivery event. */
-  w3DeliveryStage?: string | null;
-  /** Warranty requests only: the deadline for bringing the faulty part back, when it was handed in, when the overdue price was charged. */
-  faultyReturnDueAt?: string | null;
-  faultyReturnedAt?: string | null;
-  faultyReturnChargedAt?: string | null;
-  items: (Pick<PartRequestItem, 'id' | 'partNameSnapshot' | 'quantity' | 'usageStatus'> & Partial<Pick<PartRequestItem, 'partCatalogId' | 'partSource'>> & { faultyStatus?: FaultyPartStatus | null; faultyReceivedQty?: number })[];
-}
+/** Parts left the platform: the read model is always empty and only kept so old consumers type-check. */
+export type OrderPartReadModel = { id: string; serviceOrderId: string; status: string; technicianId?: string; items: { id: string; usageStatus?: string; quantity: number; partNameSnapshot?: string | null }[] };
 export interface OrderResourceData {
   evidence: EvidenceResponse[];
   quotations: OrderQuotation[];

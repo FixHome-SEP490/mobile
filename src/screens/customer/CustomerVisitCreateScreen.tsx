@@ -11,7 +11,7 @@ import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { servicesApi, type ServiceItem } from '../../api/services.api';
 import { usersApi, type AddressData } from '../../api/users.api';
 import { mediaApi } from '../../api/media.api';
-import { createIdempotencyKey } from '../../api/part-requests.api';
+import { createIdempotencyKey } from '../../utils/idempotency';
 import { VISIT_DEVICE_LIMIT, visitGroupsApi } from '../../api/visit-groups.api';
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
 import type { RootStackParamList } from '../../types';

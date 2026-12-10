@@ -131,21 +131,8 @@ describe('technician warranty link from the order', () => {
     await act(async () => { renderer.root.findByProps({ testID: 'task-link-TechnicianWarrantyInbox' }).props.onPress(); });
     await act(async () => renderer.unmount());
   };
-  const claim = (id: string, serviceOrderId: string, status: string) => ({ id, serviceOrderId, status });
-
-  it("opens this order's open claim instead of the list", async () => {
-    mockListMine.mockResolvedValue({ data: [claim('c-other', 'order-9', 'submitted'), claim('c-old', 'order-1', 'resolved'), claim('c-open', 'order-1', 'in_progress')] });
+  it('opens the order warranty overview, not a claim', async () => {
     await press();
-    expect(mockNavigate).toHaveBeenCalledWith('TechnicianWarrantyTask', { claimId: 'c-open' });
-  });
-
-  it('falls back to the warranty list when the order has no claim or the read fails', async () => {
-    mockListMine.mockResolvedValue({ data: [claim('c-other', 'order-9', 'submitted')] });
-    await press();
-    expect(mockNavigate).toHaveBeenCalledWith('TechnicianWarrantyInbox');
-    mockNavigate.mockClear();
-    mockListMine.mockRejectedValue(new Error('offline'));
-    await press();
-    expect(mockNavigate).toHaveBeenCalledWith('TechnicianWarrantyInbox');
+    expect(mockNavigate).toHaveBeenCalledWith('TechnicianOrderWarranty', { serviceOrderId: 'order-1' });
   });
 });

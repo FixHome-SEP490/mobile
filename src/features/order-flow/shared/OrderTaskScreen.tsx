@@ -34,8 +34,6 @@ import RepairWorkspaceScreen from '../technician/RepairWorkspaceScreen';
 import ExtraDecisionScreen from '../customer/ExtraDecisionScreen';
 import ExtraWaitingScreen from '../technician/ExtraWaitingScreen';
 import ExtraProposalScreen from '../technician/ExtraProposalScreen';
-import PartsLifecycleScreen from '../technician/PartsLifecycleScreen';
-import AcceptedPartsScreen from '../technician/AcceptedPartsScreen';
 import HandoverReviewScreen from '../customer/HandoverReviewScreen';
 import PaymentMethodScreen from '../customer/PaymentMethodScreen';
 import CashConfirmationScreen from '../customer/CashConfirmationScreen';
@@ -45,7 +43,7 @@ import CompletedOrderScreen from './CompletedOrderScreen';
 import AfterEvidenceScreen from '../technician/AfterEvidenceScreen';
 import CompletionRequestScreen from '../technician/CompletionRequestScreen';
 import CashDeclarationScreen from '../technician/CashDeclarationScreen';
-import { getRestoredExtraRecovery, getRestoredPartsRecovery } from '../domain/extra-and-parts-recovery';
+import { getRestoredExtraRecovery } from '../domain/extra-and-parts-recovery';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from './TaskScreenShell';
 import { serviceOrderDisplayView } from '../../../screens/technician/technician-status';
 import { isOrderWorkStopped, STOPPED_WORK_TITLE } from '../../../api/order-work-stopped';
@@ -163,7 +161,6 @@ export default function OrderTaskScreen({ role }: { role: 'customer' | 'technici
         stage={null}
         onBack={() => backFromFlow(navigation)}
         primary={{ label: 'Quay lại', testID: 'task-go-back', onPress: () => backFromFlow(navigation) }}
-        secondary={stopped ? { label: 'Xem linh kiện cần trả', testID: 'task-part-returns', onPress: () => navigation.navigate('TechnicianPartReturns') } : undefined}
       >
         <ReadOnlyNotice tone={cancelled ? 'warning' : 'info'}>
           {cancelled ? `Đơn #${gone.code} đã bị hủy nên không còn bước nào cần bạn làm.`
@@ -250,11 +247,6 @@ export default function OrderTaskScreen({ role }: { role: 'customer' | 'technici
       }
     }
     if (role === 'technician') {
-      const partsRec = getRestoredPartsRecovery(journal, key, snapshot);
-      if (partsRec.hasRecovery && partsRec.isUnresolved) {
-        if (partsRec.operation === 'parts-create') return <AcceptedPartsScreen />;
-        return <PartsLifecycleScreen />;
-      }
       // M6 scoped recoveries: owned unresolved markers render their focused
       // GET-only screen. Completion/cash markers map to their manual screens
       // only as recovery surfaces; normal entry stays on explicit navigation.

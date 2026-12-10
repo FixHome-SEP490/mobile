@@ -55,7 +55,7 @@ import {
 } from './service-catalog';
 import { usersApi, type AddressData } from '../../api/users.api';
 import { VISIT_DEVICE_LIMIT, visitGroupsApi } from '../../api/visit-groups.api';
-import { createIdempotencyKey } from '../../api/part-requests.api';
+import { createIdempotencyKey } from '../../utils/idempotency';
 import {
   bookingDraftsApi, DRAFT_CHANGED, DRAFT_PHOTOS_NOTE, DRAFT_SUBMIT_CHANGED, fetchCurrentBookingDraft, formatDraftExpiry, isDraftConflict,
 } from '../../api/booking-drafts.api';

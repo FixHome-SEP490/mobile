@@ -41,7 +41,6 @@ import type { RootStackParamList } from '../../types';
 import { useAppTheme, type ToneName } from '../../constants/theme';
 import { notificationsApi, type NotificationItem } from '../../api/notifications.api';
 import { usePendingPushNotice } from '../../hooks/usePendingPushNotice';
-import { partRequestsApi } from '../../api/part-requests.api';
 import { useBadgeStore } from '../../store/badge.store';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import PillText from '../../components/PillText';
@@ -49,7 +48,7 @@ import {
   formatNotificationTime,
   groupNotificationsByDay,
   mergeNotificationPage,
-  resolveTechnicianNotificationOrderId,
+  technicianNotificationOrderId,
   technicianNotificationOpensInvitations,
 } from './technician-notifications';
 import BackButton from '../../components/BackButton';
@@ -302,10 +301,8 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
       navigation.navigate('TechnicianMain', { screen: 'Jobs', params: { mode: 'warranty' } });
       return;
     }
-    void resolveTechnicianNotificationOrderId(item, partRequestsApi.getById).then(
-      (serviceOrderId) => { if (serviceOrderId) openOrResume([serviceOrderId], () => navigation.navigate('TechnicianOrderDetail', { serviceOrderId })); },
-      () => setLoadError('Không mở được máy liên quan. Vui lòng tải lại thông báo và thử lại.'),
-    );
+    const serviceOrderId = technicianNotificationOrderId(item);
+    if (serviceOrderId) openOrResume([serviceOrderId], () => navigation.navigate('TechnicianOrderDetail', { serviceOrderId }));
   };
 
   // A tapped phone push opens its notice exactly as a tap in this list would.

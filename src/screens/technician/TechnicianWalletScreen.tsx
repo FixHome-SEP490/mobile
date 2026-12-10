@@ -30,7 +30,6 @@ import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useAuthStore } from '../../store';
 import { walletApi } from '../../api/wallet.api';
-import { partReturnsApi, type TechnicianRestrictionStatus } from '../../api/part-requests.api';
 import { useAppTheme, type Tone } from '../../constants/theme';
 import { useReduceMotion } from '../../hooks/useReduceMotion';
 import StatusBadge from '../../components/StatusBadge';
@@ -95,7 +94,6 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
   const { user } = useAuthStore();
 
   const [state, setState] = useState<WalletUiState>(initialWalletState);
-  const [partRestriction, setPartRestriction] = useState<TechnicianRestrictionStatus | null>(null);
   const focusAliveRef = useRef(false);
   const controllerRef = useRef<ReturnType<typeof createWalletController> | null>(null);
   const technicianId = user?.id ?? null;
@@ -131,7 +129,6 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
     useCallback(() => {
       focusAliveRef.current = true;
       void controllerRef.current?.focus();
-      void partReturnsApi.getMyRestrictions?.().then(setPartRestriction).catch(() => {});
       return () => {
         focusAliveRef.current = false;
       };
@@ -169,9 +166,8 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
   const summary = state.summary;
   const openWithdrawal = openWithdrawalOf(state);
   const minimumWithdrawal = minimumWithdrawalOf(summary);
-  const withdrawRestricted = !!partRestriction?.restricted;
   const canWithdraw =
-    !!summary && !openWithdrawal && !withdrawRestricted && summary.withdrawableBalance >= minimumWithdrawal;
+    !!summary && !openWithdrawal && summary.withdrawableBalance >= minimumWithdrawal;
   const summaryMetrics = summary ? getWalletSummaryDisplayRows(summary) : [];
 
   const selectedBank = state.banks.find((b) => b.bin === bankBin) ?? null;
@@ -345,15 +341,6 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
                   <Text style={styles.secondaryBtnText}>Rút tiền</Text>
                 </TouchableOpacity>
             </View>
-
-            {withdrawRestricted && (
-              <Banner
-                styles={styles}
-                tone={colors.tone.danger}
-                Icon={AlertTriangle}
-                text={`Tạm khóa rút tiền do vi phạm hoàn trả linh kiện. Số dư ví không bị tự động trừ. (${partRestriction?.blockReasons[0] || 'Vui lòng hoàn tất hoàn trả với quản lý.'})`}
-              />
-            )}
 
             {!summary.eligibleForJobs && !balanceNegative && (
               <Banner

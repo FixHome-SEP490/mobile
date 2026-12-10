@@ -2,16 +2,12 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { NOT_OPENABLE } from '../shared/notice-copy';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { additionalCostStatusLabel, type AdditionalCostStatus } from '../../../screens/customer/order-additional-costs';
-import { BottomSheetBackdrop, BottomSheetModal } from '@gorhom/bottom-sheet';
-import * as Haptics from 'expo-haptics';
 import { useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import { isHistoricalOrder, type CreateAdditionalCostPayload, type CreateAdditionalCostItem, type CostRequest } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { sameOrderSession } from '../domain/order-session.types';
 import { QUOTE_MAX_ITEMS, validateQuotationPayload } from './technician-quotation-controller';
 import { useTechnicianExtraCost } from './useTechnicianExtraCost';
-import { fetchStrictCatalog, fetchStrictPartById } from './parts-catalog-adapter';
-import { PART_QUANTITY_MAX } from './parts-controller';
 import { getRestoredExtraRecovery } from '../domain/extra-and-parts-recovery';
 import { isCostDecisionBlocked } from '../../../screens/customer/customer-additional-cost-decision';
 import {
@@ -19,16 +15,12 @@ import {
   costItemRowSubtotal,
   createCostItemRow,
   validateCostItemRows,
-  type CostItemCatalogOption,
-  type CostItemCatalogPanel,
   type CostItemFieldErrors,
   type CostItemRow,
 } from '../shared/CostItemEditor';
 import { ConfirmSummary } from '../shared/ConfirmSummary';
 import { EVIDENCE_MAX, EvidencePhotoPicker } from './EvidencePhotoPicker';
-import { PartPickerRow } from '../shared/PartPickerRow';
-import { heldParts as computeHeldParts } from './held-parts';
-import { AddRow, GroupLabel, HeldPartCard, LaborCard, PartLineCard, Section } from './QuotationItemCards';
+import { AddRow, GroupLabel, LaborCard, Section } from './QuotationItemCards';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import { formatVnd } from '../../../utils/format';
@@ -36,15 +28,12 @@ import { vnDateTimeString } from '../../../utils/vn-time';
 import PillText from '../../../components/PillText';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { backFromFlow } from '../navigation/resume-order';
-import BackClosableBottomSheetModal from '../../../components/BackClosableBottomSheetModal';
 
 export const EXTRA_REASON_MAX = 2000;
 // Compare the same private server asset across renewed short-lived signatures.
 const evidenceAsset = (url: string) => url.replace(/\/s--[^/]+\//, '/').split('?')[0];
 
 const newLabor = (): CostItemRow => ({ ...createCostItemRow('labor'), quantity: '1' });
-const newPart = (): CostItemRow => ({ ...createCostItemRow('parts_equipment'), partSource: 'fixhome', quantity: '1' });
-const isPart = (row: CostItemRow) => row.kind === 'parts_equipment';
 
 export default function ExtraProposalScreen() {
   const { key, snapshot, refresh, loadResource, journal } = useOrderSession();
@@ -54,7 +43,7 @@ export default function ExtraProposalScreen() {
 
   const focused = useIsFocused();
   const revisingCostId: string | undefined = route.params?.proposalId ?? route.params?.costId;
-  useLoadUnloadedResources(snapshot, ['extras', 'evidence', 'parts', 'quotations'], loadResource);
+  useLoadUnloadedResources(snapshot, ['extras', 'evidence'], loadResource);
   const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
   const order = orderValue && !isHistoricalOrder(orderValue) ? orderValue : null;
   const current = focused && !!key && !!order && snapshot?.access === 'current' && sameOrderSession(snapshot.key, key) && key.role === 'technician' && order.id === key.serviceOrderId && order.technician?.id === key.userId;
@@ -68,16 +57,11 @@ export default function ExtraProposalScreen() {
     .filter(c => c.serviceOrderId === key?.serviceOrderId && c.technicianId === key?.userId)
     .sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
   const [initialRow] = useState(newLabor);
-  const [picked, setPicked] = useState<CostItemRow[]>([]);
-  const [pickError, setPickError] = useState<string | null>(null);
-  const sheetRef = useRef<BottomSheetModal>(null);
-  const wanted = useRef(new Set<string>());
   const [rows, setRows] = useState<CostItemRow[]>([initialRow]);
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [evidenceRefs, setEvidenceRefs] = useState<string[]>([]);
   const [expandedKey, setExpandedKey] = useState<string | null>(initialRow.key);
-  const [catalog, setCatalog] = useState<CostItemCatalogPanel>({ status: 'idle', parts: [], error: null });
   const [confirmation, setConfirmation] = useState<{ payload: CreateAdditionalCostPayload; key: NonNullable<typeof key>; revision: string | undefined; signature: string } | null>(null);
   // The summary the technician just confirmed: stays on screen while sending and after it is sent, instead of falling back to the empty form.
   const [submitted, setSubmitted] = useState<(NonNullable<typeof confirmation> & { from: typeof state }) | null>(null);
@@ -89,22 +73,18 @@ export default function ExtraProposalScreen() {
   // Prefill exactly once per owned revision. Never infer the latest root.
   if (!(draftScope.key === key || !!key && sameOrderSession(draftScope.key, key)) || draftScope.current !== current || draftScope.revision !== revisingCostId || (!draftScope.hydrated && current && canRevise && !!revisingTarget)) {
     const target = current && canRevise ? revisingTarget : null;
-    // Only labor and FixHome parts go back into the form; other parts of an older proposal stay read-only (legacyParts).
-    const kept = target?.items.filter(i => String(i.type).toLowerCase() === 'labor' || i.partSource === 'fixhome') ?? [];
+    // Only labor goes back into the form; parts of an older proposal stay read-only (legacyParts).
+    const kept = target?.items.filter(i => String(i.type).toLowerCase() === 'labor') ?? [];
     const next = kept.length ? kept.map(rawItem => { const item = rawItem as unknown as CreateAdditionalCostItem; return ({
-      ...createCostItemRow(String(item.type).toLowerCase() === 'labor' ? 'labor' : 'parts_equipment'),
+      ...createCostItemRow('labor'),
       description: item.description, quantity: String(item.quantity), unitPrice: String(item.unitPrice),
-      partSource: 'fixhome',
-      partCatalogId: item.partCatalogId ?? '', partNameSnapshot: item.partNameSnapshot ?? '', partSku: item.partSku ?? '', warrantyPolicy: item.warrantyPolicy ?? '',
-      partWarrantyOption: item.partWarrantyOption === 'paid_warranty' ? 'paid_warranty' : 'no_warranty',
-      warrantyTermDays: item.warrantyTermDays == null ? '' : String(item.warrantyTermDays), warrantyFee: item.warrantyFee == null ? '' : String(item.warrantyFee),
       laborWarrantyDays: item.warrantyDays == null ? '' : String(item.warrantyDays),
     } as CostItemRow); }) : [newLabor()];
     setDraftScope({ key, revision: revisingCostId, current, hydrated: !!target });
     setRows(next); setExpandedKey(next[0].key); setReason(target?.reason ?? '');
     setNote((target as (CostRequest & { note?: string }) | null)?.note ?? '');
     setEvidenceRefs(target?.evidenceUrls ?? []);
-    setConfirmation(null); setSubmitted(null); setFormError(null); setRowErrors({}); setReasonError(null); setCatalog({ status: 'idle', parts: [], error: null }); setPicked([]); setPickError(null);
+    setConfirmation(null); setSubmitted(null); setFormError(null); setRowErrors({}); setReasonError(null);
   }
   const recovery = useMemo(() => key && snapshot ? getRestoredExtraRecovery(journal, key, snapshot) : { hasRecovery: false as const, isUnresolved: false as const }, [journal, key, snapshot]);
   const showRecovery = recovery.hasRecovery && recovery.isUnresolved && (recovery.operation === 'extra-create' || recovery.operation === 'extra-revise');
@@ -116,32 +96,21 @@ export default function ExtraProposalScreen() {
   const shown = confirming ? confirmation : submitted && !(state.phase === 'denied' && state !== submitted.from) ? submitted : null;
   const canEdit = current && isUnderRepair && canRevise && extrasResource?.status === 'ready' && !frozen && state.phase !== 'resolved' && !confirming;
   const refreshing = snapshot?.order.status === 'loading' || extrasResource?.status === 'loading';
-  // What the technician still holds once the approved quotation has taken its share (e.g. received 2, quote uses 1 -> 1 left).
-  const partsResource = snapshot?.resources.parts;
-  const quotationsResource = snapshot?.resources.quotations;
-  const heldParts = current && key && partsResource?.status === 'ready' && Array.isArray(partsResource.data) && quotationsResource?.status === 'ready'
-    ? computeHeldParts(partsResource.data, quotationsResource.data, key.serviceOrderId, key.userId)
-    : [];
-  const heldReady = partsResource?.status === 'ready' && quotationsResource?.status === 'ready';
-  const legacyParts = (revisingTarget?.items ?? []).filter(i => String(i.type).toLowerCase() !== 'labor' && i.partSource !== 'fixhome');
-  const hasFixHome = rows.some(r => r.kind === 'parts_equipment' && r.partSource === 'fixhome');
+  const legacyParts = (revisingTarget?.items ?? []).filter(i => String(i.type).toLowerCase() !== 'labor');
   const buildPayload = (): CreateAdditionalCostPayload => {
     const trimmedReason = reason.trim();
     if (!trimmedReason || trimmedReason.length > EXTRA_REASON_MAX) throw new Error('Vui lòng nhập lý do phát sinh, tối đa 2000 ký tự.');
-    if (rows.some(row => row.partNameSnapshot.length > 255 || row.partSku.length > 100 || row.warrantyPolicy.length > 255)) throw new Error('Thông tin linh kiện vượt giới hạn cho phép. Hãy chọn lại danh mục.');
     const valid = validateQuotationPayload({ items: rows.map(costItemRowToPayloadItem), note });
     if (evidenceRefs.some(ref => !evidence.some(e => evidenceAsset(e.mediaUrl) === evidenceAsset(ref)))) throw new Error('Ảnh đã chọn không còn khả dụng. Hãy tải lại ảnh.');
     const evidenceUrls = evidence.filter(e => evidenceRefs.some(ref => evidenceAsset(e.mediaUrl) === evidenceAsset(ref))).map(e => e.mediaUrl);
     if (evidenceUrls.length > 10) throw new Error('Chọn tối đa 10 ảnh bằng chứng.');
-    return { reason: trimmedReason, ...valid, ...(hasFixHome ? { fulfillmentMethod: 'pickup', shippingFee: 0 } : {}), ...(evidenceUrls.length ? { evidenceUrls } : {}) };
+    return { reason: trimmedReason, ...valid, ...(evidenceUrls.length ? { evidenceUrls } : {}) };
   };
   const rowSubtotals = rows.map(costItemRowSubtotal);
   const estimatedTotal: number | null = rowSubtotals.some(v => v === null)
     ? null
     : (rowSubtotals as number[]).reduce((sum, v) => sum + v, 0);
   const missingForTotal = rowSubtotals.filter(v => v === null).length;
-  const mountedRef = useRef(true);
-  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
   // Explicit return from AFTER capture: reload owned evidence once so a newly
   // confirmed image can be attached. Draft rows/reason/note stay untouched;
   // selection below still admits only authorized BEFORE/AFTER server assets.
@@ -153,81 +122,11 @@ export default function ExtraProposalScreen() {
   }, [capturedAfterReturn, focused, current, navigation, loadResource]);
   const latest = useRef({ key, current, rows, canEdit, confirmation, confirming, frozen });
   useLayoutEffect(() => { latest.current = { key, current, rows, canEdit, confirmation, confirming, frozen }; });
-  const loadGeneration = useRef(0);
   const picks = useRef<Record<string, number>>({});
-  useLayoutEffect(() => { loadGeneration.current += 1; picks.current = {}; wanted.current.clear(); }, [key?.userId, key?.role, key?.sessionGeneration, key?.serviceOrderId, current]);
-  const loadCatalog = async (search?: string) => {
-    if (!canEdit) return;
-    const generation = ++loadGeneration.current;
-    const owner = key;
-    setCatalog({ status: 'loading', parts: [], error: null });
-    const valid = () => mountedRef.current && generation === loadGeneration.current && !!latest.current.key && sameOrderSession(owner, latest.current.key) && latest.current.canEdit;
-    try {
-      const result = await fetchStrictCatalog({ limit: 50, ...(search?.trim() ? { search: search.trim() } : {}) });
-      if (!valid()) return;
-      setCatalog({ status: result.data.length ? 'ready' : 'empty', parts: result.data, error: null });
-    } catch { if (valid()) setCatalog({ status: 'error', parts: [], error: 'Không tải được danh mục. Hãy thử tải lại.' }); }
-  };
-  /** Tick or untick a stock part; picks outlive new searches. Price and name come from the by-ID read. */
-  const togglePick = async (option: CostItemCatalogOption) => {
-    if (!canEdit) return;
-    setPickError(null);
-    if (wanted.current.has(option.id)) {
-      wanted.current.delete(option.id);
-      setPicked(prev => prev.filter(r => r.partCatalogId !== option.id));
-      return;
-    }
-    wanted.current.add(option.id);
-    const owner = key;
-    try {
-      const part = await fetchStrictPartById(option.id);
-      const live = latest.current;
-      if (!mountedRef.current || !live.key || !sameOrderSession(owner, live.key) || !live.canEdit || !wanted.current.has(option.id)) return;
-      setPicked(prev => prev.some(r => r.partCatalogId === part.id) ? prev : [...prev, {
-        ...newPart(), partCatalogId: part.id, unitPrice: String(part.sellingPrice), description: part.name, partNameSnapshot: part.name,
-        partSku: part.sku ?? '', warrantyPolicy: part.warrantyPolicy ?? '', warrantyTermDays: part.warrantyDays != null ? String(part.warrantyDays) : '',
-      }]);
-    } catch {
-      if (!wanted.current.has(option.id)) return;
-      wanted.current.delete(option.id);
-      if (mountedRef.current) setPickError('Không tải được linh kiện đã chọn. Hãy chọn lại.');
-    }
-  };
-  const setPickQuantity = (rowKey: string, quantity: string) => {
-    if (!canEdit) return;
-    setPickError(null);
-    setPicked(prev => prev.map(r => (r.key === rowKey ? { ...r, quantity } : r)));
-  };
-  /** Moves every pick into the proposal; a FixHome part already listed adds up its quantity. */
-  const addPicked = () => {
-    if (!canEdit || !picked.length) return;
-    if (picked.some(r => !/^\d+$/.test(r.quantity.trim()) || Number(r.quantity) < 1 || Number(r.quantity) > PART_QUANTITY_MAX)) {
-      setPickError(`Nhập số lượng từ 1 đến ${PART_QUANTITY_MAX} cho mọi linh kiện đã chọn.`);
-      return;
-    }
-    const merged = [...rows];
-    for (const item of picked) {
-      const i = merged.findIndex(r => isPart(r) && r.partSource === 'fixhome' && r.partCatalogId === item.partCatalogId);
-      if (i >= 0) merged[i] = { ...merged[i], quantity: String(Math.min(PART_QUANTITY_MAX, Number(merged[i].quantity) + Number(item.quantity))) };
-      else merged.push(item);
-    }
-    if (merged.length > QUOTE_MAX_ITEMS) { setPickError(`Số lượng hạng mục tối đa ${QUOTE_MAX_ITEMS}.`); return; }
-    setRows(merged);
-    wanted.current.clear();
-    setPicked([]);
-    setFormError(null);
-    void Haptics.selectionAsync();
-    sheetRef.current?.dismiss();
-  };
-  const onSheetDismiss = () => {
-    wanted.current.clear();
-    setPicked([]);
-    setPickError(null);
-    setCatalog({ status: 'idle', parts: [], error: null });
-  };
-  const onAddRow = (kind: 'labor' | 'parts_equipment') => {
+  useLayoutEffect(() => { picks.current = {}; }, [key?.userId, key?.role, key?.sessionGeneration, key?.serviceOrderId, current]);
+  const onAddRow = () => {
     if (!canEdit || rows.length >= QUOTE_MAX_ITEMS) return;
-    const row = kind === 'labor' ? newLabor() : newPart(); setRows(prev => [...prev, row]); setExpandedKey(row.key);
+    const row = newLabor(); setRows(prev => [...prev, row]); setExpandedKey(row.key);
   };
   const onRemoveRow = (rowKey: string) => {
     if (!canEdit || rows.length <= 1) return;
@@ -335,8 +234,7 @@ export default function ExtraProposalScreen() {
             <Text accessibilityRole="header" style={styles.sectionTitle}>Hạng mục chi phí</Text>
             <View style={styles.card}>
               {t.items.map(item => <DetailRow key={item.id} label={item.description} value={`${item.quantity} × ${formatVnd(item.unitPrice)} = ${formatVnd(item.lineTotal)}`} />)}
-              {t.shippingFee ? <DetailRow label="Phí giao linh kiện" value={formatVnd(t.shippingFee)} /> : null}
-              <DetailRow label="Tổng" value={formatVnd((t.totalLaborDelta ?? 0) + (t.totalPartsDelta ?? 0) + (t.shippingFee ?? 0))} />
+              <DetailRow label="Tổng" value={formatVnd((t.totalLaborDelta ?? 0) + (t.totalPartsDelta ?? 0))} />
             </View>
             {st === 'PENDING_APPROVAL' ? <ReadOnlyNotice>Đề xuất đã hết hạn duyệt, không sửa được. Hãy tạo đề xuất mới nếu cần.</ReadOnlyNotice> : null}
           </View>
@@ -426,7 +324,7 @@ export default function ExtraProposalScreen() {
           {history.map(cost => {
             const status = replacedIds.has(cost.id) ? 'SUPERSEDED' : String(cost.status).toUpperCase();
             const tone = colors.tone[status === 'PENDING_APPROVAL' ? 'warning' : status === 'APPROVED' ? 'success' : status === 'REJECTED' ? 'danger' : 'neutral'];
-            const total = (cost.totalLaborDelta ?? 0) + (cost.totalPartsDelta ?? 0) + (cost.shippingFee ?? 0);
+            const total = (cost.totalLaborDelta ?? 0) + (cost.totalPartsDelta ?? 0);
             return (
               <Pressable key={cost.id} testID={`proposal-history-${cost.id}`} accessibilityRole="button" accessibilityLabel={`Xem đề xuất ${cost.reason ?? ''}`}
                 onPress={() => navigation.push('ExtraProposal', { proposalId: cost.id })} style={({ pressed }) => [styles.historyCard, pressed && { backgroundColor: colors.divider }]}>
@@ -449,12 +347,11 @@ export default function ExtraProposalScreen() {
           intro={confirming ? 'Khách hàng sẽ nhận thông báo để duyệt đề xuất này. Bấm nút xác nhận bên dưới để gửi.' : state.phase === 'resolved' ? 'Khách hàng sẽ nhận thông báo để duyệt đề xuất này.' : 'Đang gửi đề xuất…'}
           items={shown.payload.items.map(item => ({
             title: item.description,
-            detail: `${item.type === 'labor' ? 'Tiền công' : item.partSource === 'fixhome' ? 'Linh kiện FixHome' : item.partSource === 'external' ? 'Linh kiện mua ngoài' : 'Linh kiện thợ tự mang'} · ${item.quantity} × ${formatVnd(item.unitPrice)}`,
+            detail: `Tiền công · ${item.quantity} × ${formatVnd(item.unitPrice)}`,
             amount: formatVnd(item.quantity * item.unitPrice),
           }))}
           lines={[
             { label: 'Lý do', value: shown.payload.reason },
-            ...(shown.payload.fulfillmentMethod ? [{ label: 'Nhận linh kiện', value: 'Tự lấy tại kho' }] : []),
             ...(shown.payload.note ? [{ label: 'Ghi chú', value: shown.payload.note }] : []),
             { label: 'Ảnh bằng chứng', value: `${shown.payload.evidenceUrls?.length ?? 0} ảnh` },
           ]}
@@ -486,31 +383,21 @@ export default function ExtraProposalScreen() {
           {canEdit ? (
             <>
               <Section title="Tiền công">
-                {rows.filter(row => !isPart(row)).map((row, index) => (
+                {rows.map((row, index) => (
                   <LaborCard key={row.key} row={row} index={index} errors={rowErrors[row.key]} disabled={!canEdit}
                     onChange={next => onRowChange(next)} onRemove={() => onRemoveRow(row.key)} />
                 ))}
-                <AddRow testID="proposal-add-labor" label="Thêm tiền công" disabled={rows.length >= QUOTE_MAX_ITEMS} onPress={() => onAddRow('labor')} />
+                <AddRow testID="proposal-add-labor" label="Thêm tiền công" disabled={rows.length >= QUOTE_MAX_ITEMS} onPress={onAddRow} />
               </Section>
 
-              <Section title="Linh kiện">
-                <GroupLabel title="Còn lại sau báo giá" />
-                {heldParts.length
-                  ? heldParts.map(part => <HeldPartCard key={part.key} name={part.name} available={part.quantity} disabled readOnly onToggle={() => undefined} onQuantity={() => undefined} />)
-                  : <Text style={styles.heldEmpty}>{heldReady ? 'Không còn linh kiện sau báo giá.' : 'Đang tải…'}</Text>}
+              <Section title="Linh kiện, vật tư" hint="Không báo giá trên FixHome.">
+                <Text style={styles.heldEmpty}>Linh kiện/vật tư do bạn thỏa thuận và thu trực tiếp với khách, ngoài FixHome.</Text>
                 {legacyParts.length ? (
                   <View testID="proposal-legacy-parts">
-                    <GroupLabel title="Linh kiện trong đề xuất cũ · chỉ xem" hint="Không gửi lại. Chỉ linh kiện FixHome được đề xuất mới." />
+                    <GroupLabel title="Linh kiện trong đề xuất cũ · chỉ xem" hint="Không gửi lại." />
                     {legacyParts.map(part => <Text key={part.id} style={styles.heldEmpty}>{`${part.description} × ${part.quantity} · ${formatVnd(part.lineTotal)}`}</Text>)}
                   </View>
                 ) : null}
-                <GroupLabel title="Cần thêm từ kho" hint="Kho cấp sau khi khách duyệt." />
-                {rows.filter(isPart).map(row => (
-                  <PartLineCard key={row.key} row={row} maxQuantity={PART_QUANTITY_MAX} disabled={!canEdit}
-                    onQuantity={quantity => onRowChange({ ...row, quantity })} onRemove={() => onRemoveRow(row.key)} />
-                ))}
-                <AddRow testID="proposal-add-parts" label="Chọn linh kiện từ kho FixHome" hint="Mở khung tìm và chọn linh kiện trong kho FixHome"
-                  disabled={rows.length >= QUOTE_MAX_ITEMS} onPress={() => sheetRef.current?.present()} />
               </Section>
             </>
           ) : (
@@ -521,14 +408,6 @@ export default function ExtraProposalScreen() {
                 return <View key={row.key} style={styles.card}><DetailRow label={row.description || 'Hạng mục'} value={subtotal === null ? `${row.quantity || '—'} × ${row.unitPrice || '—'}` : `${row.quantity} × ${formatVnd(Number(row.unitPrice))} = ${formatVnd(subtotal)}`} /></View>;
               })}
             </View>
-          )}
-
-          {hasFixHome && (
-            <Section title="Hình thức nhận linh kiện">
-              <View style={styles.pad}>
-                <Text style={styles.infoText}>Tự lấy tại kho FixHome (0đ).</Text>
-              </View>
-            </Section>
           )}
 
           <Section title="Ghi chú">
@@ -551,32 +430,6 @@ export default function ExtraProposalScreen() {
             </View>
           </Section>
         </>
-      )}
-      {canEdit && (
-        <BackClosableBottomSheetModal
-          ref={sheetRef}
-          snapPoints={['90%']}
-          enableDynamicSizing={false}
-          enablePanDownToClose
-          keyboardBehavior="interactive"
-          keyboardBlurBehavior="restore"
-          android_keyboardInputMode="adjustResize"
-          onDismiss={onSheetDismiss}
-          backdropComponent={props => <BottomSheetBackdrop {...props} appearsOnIndex={0} disappearsOnIndex={-1} opacity={0.5} />}
-        >
-          <PartPickerRow
-            picked={picked}
-            catalog={catalog}
-            error={pickError}
-            maxQuantity={PART_QUANTITY_MAX}
-            canAdd={canEdit}
-            onToggle={option => { void togglePick(option); }}
-            onQuantity={setPickQuantity}
-            onAdd={addPicked}
-            onClose={() => sheetRef.current?.dismiss()}
-            onLoadCatalog={search => { void loadCatalog(search); }}
-          />
-        </BackClosableBottomSheetModal>
       )}
     </TaskScreenShell>
   );

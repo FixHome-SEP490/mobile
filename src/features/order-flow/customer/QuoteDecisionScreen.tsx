@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { NOT_OPENABLE } from '../shared/notice-copy';
-import PartsSourcingNote from '../../../components/PartsSourcingNote';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -321,7 +320,6 @@ export default function QuoteDecisionScreen() {
           <ReadOnlyNotice>{APPROVE_NOT_PAYMENT_NOTE}</ReadOnlyNotice>
         </>
       )}
-      {quote && state.phase !== 'resolved' && <PartsSourcingNote quote={quote} audience="customer" refreshKey={state.phase} />}
 
       {state.phase === 'resolved' && state.resolvedQuotation && (
         <View style={{ gap: 8 }}>

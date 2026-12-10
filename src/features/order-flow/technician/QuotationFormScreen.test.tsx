@@ -40,10 +40,6 @@ jest.mock('./useTechnicianQuotation', () => ({
     state: mockState,
   }),
 }));
-jest.mock('./parts-catalog-adapter', () => ({
-  fetchStrictCatalog: (...args: unknown[]) => mockFetchCatalog(...args),
-  fetchStrictPartById: (...args: unknown[]) => mockFetchPartById(...args),
-}));
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ navigate: (...args: unknown[]) => mockNavigate(...args), goBack: jest.fn() }),
   useIsFocused: () => true,
@@ -148,71 +144,6 @@ it('an empty form marks the fields and never reaches the controller', async () =
   await act(async () => r.unmount());
 });
 
-it('an earlier requested part can be ticked: whole line, server price and FixHome warranty, no new stock pick needed', async () => {
-  withParts([request()]);
-  mockFetchPartById.mockResolvedValue(serverPart('part-1', 500000));
-  const r = await render();
-  await press(r, 'quote-earlier-i1');
-  expect(mockFetchPartById).toHaveBeenCalledWith('part-1');
-  expect(JSON.stringify(r.toJSON())).toMatch(/Bảo hành 365 ngày theo FixHome/);
-  await fillLabor(r);
-  await press(r, 'quote-review');
-  expect(mockConfirm.mock.calls[0][0].items).toEqual([
-    { type: 'labor', description: 'Vệ sinh dàn lạnh', quantity: '1', unitPrice: '150000' },
-    { type: 'parts_equipment', description: 'Bo mạch', quantity: '2', unitPrice: '500000', partSource: 'fixhome', partCatalogId: 'part-1', partNameSnapshot: 'Bo mạch' },
-  ]);
-  await act(async () => r.unmount());
-});
-
-it('lists only live FixHome pre-repair lines of this technician and unticking removes the line', async () => {
-  withParts([
-    request(),
-    request({ id: 'pr-2', status: 'cancelled' }, [{ id: 'i2', partCatalogId: 'part-2', partSource: 'fixhome', partNameSnapshot: 'Tụ', quantity: 1, usageStatus: 'pending' }]),
-    request({ id: 'pr-3', requestType: 'additional' }, [{ id: 'i3', partCatalogId: 'part-3', partSource: 'fixhome', partNameSnapshot: 'Quạt', quantity: 1, usageStatus: 'pending' }]),
-    request({ id: 'pr-4', technicianId: 'tech-2' }, [{ id: 'i4', partCatalogId: 'part-4', partSource: 'fixhome', partNameSnapshot: 'Van', quantity: 1, usageStatus: 'pending' }]),
-    request({ id: 'pr-5' }, [{ id: 'i5', partCatalogId: 'part-5', partSource: 'fixhome', partNameSnapshot: 'Gas', quantity: 1, usageStatus: 'returned' }]),
-    request({ id: 'pr-6' }, [{ id: 'i6', partCatalogId: 'part-6', partSource: 'external', partNameSnapshot: 'Ngoài', quantity: 1, usageStatus: 'pending' }]),
-  ]);
-  mockFetchPartById.mockResolvedValue(serverPart('part-1', 500000));
-  const r = await render();
-  expect(uniqIds(r.root.findAll((n: any) => String(n.props?.testID ?? '').startsWith('quote-earlier-')))).toEqual(['quote-earlier-i1']);
-  await press(r, 'quote-earlier-i1');
-  await press(r, 'quote-earlier-i1');
-  expect(JSON.stringify(r.toJSON())).not.toMatch(/Bảo hành 365 ngày/);
-  await act(async () => r.unmount());
-});
-
-it('offers no outside-part source and no paid warranty anywhere', async () => {
-  withParts([request()]);
-  const r = await render();
-  expect(JSON.stringify(r.toJSON())).not.toMatch(/Nguồn linh kiện|ngoài|Thợ tự|Bảo hành có phí|Phí \(đ/i);
-  await act(async () => r.unmount());
-});
-
-it('a failed price lookup drops the ticked line and says so', async () => {
-  withParts([request()]);
-  mockFetchPartById.mockRejectedValue(new Error('Catalog part ID mismatch'));
-  const r = await render();
-  await press(r, 'quote-earlier-i1');
-  expect(JSON.stringify(r.toJSON())).toMatch(/Không lấy được giá linh kiện/);
-  await fillLabor(r);
-  await press(r, 'quote-review');
-  expect(mockConfirm.mock.calls[0][0].items).toHaveLength(1);
-  await act(async () => r.unmount());
-});
-
-it('review waits while a ticked part price is still loading', async () => {
-  withParts([request()]);
-  mockFetchPartById.mockReturnValue(new Promise(() => {}));
-  const r = await render();
-  await press(r, 'quote-earlier-i1');
-  await fillLabor(r);
-  await press(r, 'quote-review');
-  expect(mockConfirm).not.toHaveBeenCalled();
-  expect(JSON.stringify(r.toJSON())).toMatch(/Đang lấy giá linh kiện/);
-  await act(async () => r.unmount());
-});
-
 it('denied validation surfaces the controller message and sends nothing', async () => {
   mockConfirm.mockImplementation(() => {
     mockState = { ...idleState(), phase: 'denied', message: 'Số lượng phải là số nguyên.' };
@@ -275,43 +206,5 @@ it('back cancels the review with zero POST', async () => {
   expect(mockSubmit).not.toHaveBeenCalled();
   await act(async () => { r.update(<QuotationFormScreen />); });
   expect(r.root.findAllByProps({ testID: 'quote-review-sheet' })).toHaveLength(0);
-  await act(async () => r.unmount());
-});
-
-it('an earlier requested part can be used in a smaller quantity, never above what was requested', async () => {
-  withParts([request({}, [{ id: 'i1', partCatalogId: 'part-1', partSource: 'fixhome', partNameSnapshot: 'Bo mạch', quantity: 3, usageStatus: 'pending' }])]);
-  mockFetchPartById.mockResolvedValue(serverPart('part-1', 500000));
-  const r = await render();
-  await press(r, 'quote-earlier-i1');
-  const plus = () => r.root.findAll((n: any) => n.props?.testID === 'quote-earlier-i1-plus' && !!n.props.accessibilityState)[0];
-  expect(plus().props.accessibilityState.disabled).toBe(true);
-  await press(r, 'quote-earlier-i1-minus');
-  await press(r, 'quote-earlier-i1-minus');
-  await press(r, 'quote-earlier-i1-minus');
-  expect(JSON.stringify(r.toJSON())).toContain('Số lượng dùng 1');
-  await press(r, 'quote-earlier-i1-plus');
-  await fillLabor(r);
-  await press(r, 'quote-review');
-  expect(mockConfirm.mock.calls[0][0].items[1]).toMatchObject({ partCatalogId: 'part-1', quantity: '2' });
-  await act(async () => r.unmount());
-});
-
-it('review groups labor, parts, note and displays subtotals before sending', async () => {
-  withParts([request()]);
-  mockFetchPartById.mockResolvedValue(serverPart('part-1', 500000));
-  const r = await render();
-  await press(r, 'quote-earlier-i1');
-  await fillLabor(r);
-  await act(async () => { bySuffix(r.root, '-warranty')[0].props.onChangeText('30'); });
-  await act(async () => { r.root.findByProps({ testID: 'quote-note' }).props.onChangeText('Kiểm tra kỹ đường ống'); });
-  await press(r, 'quote-review');
-  const sheet = r.root.findByProps({ testID: 'quote-review-sheet' });
-  const reviewText = sheet.findAll(n => n.children.some(c => typeof c === 'string')).map(n => n.children.filter(c => typeof c === 'string').join('')).join(' ');
-  expect(reviewText).toContain('Tiền công');
-  expect(reviewText).toContain('Linh kiện');
-  expect(reviewText).toContain('Bảo hành công 30 ngày');
-  expect(reviewText).toContain('Bảo hành 365 ngày theo FixHome');
-  expect(reviewText).toContain('Kiểm tra kỹ đường ống');
-  expect(reviewText).toContain('Ước tính (2 hạng mục)');
   await act(async () => r.unmount());
 });

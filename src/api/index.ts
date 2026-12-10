@@ -12,6 +12,4 @@ export { publicOrderTrackingApi } from './public-order-tracking.api';
 export { technicianOnboardingApi } from './technician-onboarding.api';
 export { technicianProfileApi } from './technician-profile.api';
 export { messagingApi } from './messaging.api';
-export { partRequestsApi } from './part-requests.api';
-export { partsCatalogApi } from './parts-catalog.api';
 export { walletApi } from './wallet.api';

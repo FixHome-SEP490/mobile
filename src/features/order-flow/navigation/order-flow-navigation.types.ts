@@ -39,10 +39,8 @@ export type TechnicianOrderFlowParamList = Omit<CustomerOrderFlowParamList, 'Ord
   CannotContinue: undefined;
   ExtraProposal: { proposalId?: string; costId?: string; capturedAfter?: boolean } | undefined;
   ExtraWaiting: undefined;
-  PartsLifecycle: undefined;
   /** Navigation-only continuation of the base scope while extras await approval. */
   RepairWorkspace: undefined;
-  AcceptedParts: undefined;
   /** Manual T13 AFTER capture. Distinct route, never an automatic OrderTask taskId. */
   AfterEvidence: { fromProposal?: boolean; proposalId?: string } | undefined;
   /** Manual T14 completion request. Distinct route, never an automatic OrderTask taskId. */
@@ -51,4 +49,5 @@ export type TechnicianOrderFlowParamList = Omit<CustomerOrderFlowParamList, 'Ord
   CashDeclaration: undefined;
   TechnicianWarrantyInbox: undefined;
   TechnicianWarrantyTask: { claimId: string };
+  TechnicianOrderWarranty: { serviceOrderId: string };
 };
