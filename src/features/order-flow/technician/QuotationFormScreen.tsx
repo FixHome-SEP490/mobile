@@ -24,14 +24,12 @@ import { formatVnd } from '../../../utils/format';
 import { iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
 import { backFromFlow } from '../navigation/resume-order';
 
-const newLabor = (): CostItemRow => ({ ...createCostItemRow('labor'), quantity: '1' });
+const newLabor = (): CostItemRow => ({ ...createCostItemRow(), quantity: '1' });
 const sum = (rows: CostItemRow[]) => rows.reduce((total, row) => total + (costItemRowSubtotal(row) ?? 0), 0);
 
 /**
  * T07 — technician inspection-quotation form. The frozen controller validator owns every DTO rule;
- * this screen only shapes row drafts into raw validator input. Parts are FixHome parts only: either
- * a part already asked for before the repair (ticked as a whole line) or a new one from the stock
- * list. Price and warranty always come from the server by exact catalog ID; the server total is authoritative.
+ * this screen only shapes labor row drafts into raw validator input. The quotation is labor only; the server total is authoritative.
  */
 export default function QuotationFormScreen() {
   const { key, snapshot, refresh, loadResource, journal } = useOrderSession();
@@ -358,16 +356,12 @@ export default function QuotationFormScreen() {
 
       {canEdit && (
         <>
-          <Section title="Tiền công" hint="Công kiểm tra, sửa chữa, lắp đặt. Bảo hành công do bạn khai báo.">
+          <Section title="Tiền công" hint="Công kiểm tra, sửa chữa, lắp đặt. Linh kiện/vật tư bạn tự thỏa thuận với khách, ngoài FixHome.">
             {laborRows.map((row, index) => (
               <LaborCard key={row.key} row={row} index={index} errors={fieldErrors[row.key]} disabled={frozen}
                 onChange={next => updateRow(row.key, next)} onRemove={() => removeRow(row.key)} />
             ))}
             <AddRow testID="quote-add-item" label="Thêm tiền công" disabled={frozen} onPress={addLabor} />
-          </Section>
-
-          <Section title="Linh kiện, vật tư" hint="Không báo giá trên FixHome.">
-            <Text style={styles.empty}>Linh kiện/vật tư do bạn thỏa thuận và thu trực tiếp với khách, ngoài FixHome. FixHome chỉ báo giá và thu tiền công.</Text>
           </Section>
 
           <Section title="Ghi chú" hint="Thông tin thêm cho khách hàng (tùy chọn).">
@@ -413,7 +407,6 @@ const styles = StyleSheet.create({
   totalLabel: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
   totalValue: { color: colors.text, fontSize: 18, lineHeight: 26, fontWeight: '700', fontVariant: ['tabular-nums'] },
   emptyRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: spacing.md },
-  empty: { flex: 1, color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
   emptyBox: { padding: spacing.md, gap: 8 },
   outlineBtn: { minHeight: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12 },
   outlineText: { color: colors.primaryStrong, fontSize: 15, fontWeight: '600' },

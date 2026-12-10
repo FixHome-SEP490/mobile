@@ -164,7 +164,7 @@ export default function OrderTaskScreen({ role }: { role: 'customer' | 'technici
       >
         <ReadOnlyNotice tone={cancelled ? 'warning' : 'info'}>
           {cancelled ? `Đơn #${gone.code} đã bị hủy nên không còn bước nào cần bạn làm.`
-            : stopped ? `Bạn đã dừng công việc đơn #${gone.code}, phân công đã được nhả. Tiền và linh kiện cũ do FixHome đối soát riêng; linh kiện đã nhận vẫn cần khai trả.`
+            : stopped ? `Bạn đã dừng công việc đơn #${gone.code}, phân công đã được nhả. Tiền cũ do FixHome đối soát riêng.`
               : `Đơn #${gone.code} không còn do bạn phụ trách.`}
         </ReadOnlyNotice>
         <VisitTechnicianPanel section="devices" />

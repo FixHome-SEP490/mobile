@@ -12,11 +12,9 @@ const invoice: InvoiceView = {
   id: 'invoice-1',
   paymentStatus: 'UNPAID',
   laborText: '100.000',
-  partsText: '0',
   totalText: '100.000',
   issuedText: null,
   paidText: null,
-  shipping: null,
   voucher: null,
   items: [],
 };

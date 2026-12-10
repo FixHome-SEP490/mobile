@@ -61,7 +61,7 @@ it('handover shows actual after, note and server invoice; continue is navigation
   expect(text).toContain('1 ảnh từ máy chủ');
   expect(text).toContain('#INVOICE-');
   // The lines stay behind "Chi tiết hóa đơn"; the handover shows the total and a count.
-  expect(text).toContain('1 dòng tiền công, 1 linh kiện');
+  expect(text).toContain('1 dòng tiền công');
   expect(text).not.toContain('Tụ điện quạt');
   expect(text).not.toMatch(/POST|GET/);
   await act(async () => { renderer.root.findByProps({ testID: 'handover-continue-payment' }).props.onPress(); });

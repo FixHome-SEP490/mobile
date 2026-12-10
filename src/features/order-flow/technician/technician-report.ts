@@ -8,7 +8,6 @@ export const technicianReportReasons: { code: TechnicianReportReasonCode; label:
   { code: 'skill_gap', label: 'Thiếu kỹ năng hoặc thao tác chưa đúng' },
   { code: 'device_too_old', label: 'Thiết bị đã quá cũ' },
   { code: 'severe_damage', label: 'Thiết bị hư hỏng nặng' },
-  { code: 'no_compatible_part', label: 'Không có linh kiện phù hợp' },
   { code: 'manufacturer_warranty_or_workshop', label: 'Cần trung tâm hoặc bảo hành hãng' },
   { code: 'customer_absent', label: 'Khách không có mặt' },
   { code: 'customer_cancelled', label: 'Khách đề nghị hủy · chỉ báo quản lý' },

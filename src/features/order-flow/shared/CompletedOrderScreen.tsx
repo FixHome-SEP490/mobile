@@ -16,7 +16,7 @@ import { vnDateTimeString } from '../../../utils/vn-time';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { useLoadUnloadedResources } from './useLoadUnloadedResources';
 import { HubSection, type HubLink } from './TechnicianOrderHub';
-import { Camera, Headset, History, Info, Package, ReceiptText, ShieldCheck, Star, Wrench } from 'lucide-react-native';
+import { Camera, Headset, History, Info, ReceiptText, ShieldCheck, Star, Wrench } from 'lucide-react-native';
 import VisitTechnicianPanel from '../technician/VisitTechnicianPanel';
 import { backFromFlow } from '../navigation/resume-order';
 
@@ -32,7 +32,6 @@ const AFTER_CUSTOMER: HubLink[] = [
   { screen: 'SupportCases', label: 'Yêu cầu hỗ trợ', Icon: Headset },
 ];
 const AFTER_TECHNICIAN: HubLink[] = [
-  { screen: 'PartsLifecycle', label: 'Linh kiện và khai trả', Icon: Package },
   { screen: 'TechnicianWarrantyInbox', label: 'Công việc bảo hành', Icon: Wrench },
   { screen: 'SupportCases', label: 'Yêu cầu hỗ trợ', Icon: Headset },
 ];

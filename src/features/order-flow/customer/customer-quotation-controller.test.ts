@@ -1,7 +1,5 @@
 import {
   createCustomerQuotationDecisionController,
-  getEligibleWarrantyOptions,
-  calculateReviewPreview,
   parseSafeIntegerMoney,
   REJECT_WHOLE_ORDER_WARNING,
   APPROVE_NOT_PAYMENT_NOTE,
@@ -9,7 +7,7 @@ import {
   type CustomerQuotationDecisionTransport,
 } from './customer-quotation-controller';
 import { createOrderCommandJournal } from '../runtime/order-command-journal';
-import type { OrderSessionKey, OrderSessionSnapshot, OrderQuotation } from '../domain/order-session.types';
+import type { OrderSessionKey, OrderSessionSnapshot } from '../domain/order-session.types';
 import { createOrderSessionSnapshot, readyResource } from '../domain/order-session.types';
 
 function createMemoryStorage() {
@@ -24,85 +22,7 @@ function createMemoryStorage() {
   };
 }
 
-const sampleQuote: OrderQuotation = {
-  id: 'quote-1',
-  serviceOrderId: 'order-1',
-  technicianId: 'tech-1',
-  status: 'SENT',
-  version: 1,
-  laborTotal: '150000',
-  partsTotal: '300000',
-  items: [
-    {
-      id: '11111111-1111-4111-8111-111111111111',
-      type: 'labor',
-      description: 'Công thợ',
-      quantity: 1,
-      unitPrice: 150000,
-    },
-    {
-      id: '22222222-2222-4222-8222-222222222222',
-      type: 'parts_equipment',
-      partSource: 'fixhome',
-      partCatalogId: '33333333-3333-4333-8333-333333333333',
-      description: 'Linh kiện FixHome',
-      quantity: 1,
-      unitPrice: 200000,
-      warrantyFee: 50000, // Should be ignored because partSource is fixhome
-    },
-    {
-      id: '44444444-4444-4444-8444-444444444444',
-      type: 'parts_equipment',
-      partSource: 'technician',
-      partWarrantyOption: 'paid_warranty',
-      description: 'Tụ ngậm thợ (có phí BH)',
-      quantity: 5, // Qty > 1 to test sum once per line
-      unitPrice: 50000,
-      warrantyFee: 20000,
-      warrantyTermDays: 90,
-    },
-    {
-      id: '55555555-5555-4555-8555-555555555555',
-      type: 'parts_equipment',
-      partSource: 'technician',
-      partWarrantyOption: 'paid_warranty',
-      description: 'Rơ le thợ (phí 0đ)',
-      quantity: 1,
-      unitPrice: 50000,
-      warrantyFee: 0,
-      warrantyTermDays: 30,
-    },
-  ],
-};
-
-describe('Warranty helpers & review preview', () => {
-  it('getEligibleWarrantyOptions selects only technician paid_warranty lines with UUID and valid term', () => {
-    const eligible = getEligibleWarrantyOptions(sampleQuote);
-    expect(eligible).toHaveLength(2);
-    expect(eligible[0].itemId).toBe('44444444-4444-4444-8444-444444444444');
-    expect(eligible[0].fee).toBe(20000);
-    expect(eligible[0].termDays).toBe(90);
-
-    expect(eligible[1].itemId).toBe('55555555-5555-4555-8555-555555555555');
-    expect(eligible[1].fee).toBe(0); // Zero fee supported
-  });
-
-  it('calculateReviewPreview sums labor, parts, and selected warrantyFee once per line (not qty * fee)', () => {
-    // Default OFF (empty selection)
-    const previewEmpty = calculateReviewPreview(sampleQuote, []);
-    expect(previewEmpty).not.toBeNull();
-    expect(previewEmpty!.baseLabor).toBe(150000);
-    expect(previewEmpty!.baseParts).toBe(300000);
-    expect(previewEmpty!.warrantyTotal).toBe(0);
-    expect(previewEmpty!.previewGrandTotal).toBe(450000);
-
-    // Selected item with quantity 5 and fee 20000 -> warrantyTotal must be 20000, NOT 100000!
-    const previewSelected = calculateReviewPreview(sampleQuote, ['44444444-4444-4444-8444-444444444444']);
-    expect(previewSelected).not.toBeNull();
-    expect(previewSelected!.warrantyTotal).toBe(20000);
-    expect(previewSelected!.previewGrandTotal).toBe(470000);
-  });
-
+describe('Decision copy', () => {
   it('exact warnings and notes match required strings', () => {
     expect(REJECT_WHOLE_ORDER_WARNING).toBe('Từ chối báo giá sẽ hủy toàn bộ đơn dịch vụ, không chỉ báo giá');
     expect(APPROVE_NOT_PAYMENT_NOTE).toBe('Duyệt báo giá chưa phải thanh toán.');
@@ -118,7 +38,7 @@ describe('createCustomerQuotationDecisionController', () => {
   let deps: CustomerQuotationDecisionDependencies;
 
   const quoteId = '11111111-2222-4333-8444-555555555555';
-  const warrantyItemId = '66666666-7777-4888-8999-000000000000';
+  const laborItemId = '66666666-7777-4888-8999-000000000000';
 
   beforeEach(async () => {
     key = { userId: 'cust-1', role: 'customer', sessionGeneration: 1, serviceOrderId: 'order-1' };
@@ -153,19 +73,9 @@ describe('createCustomerQuotationDecisionController', () => {
           status: 'SENT',
           version: 1,
           laborTotal: 150000,
-          partsTotal: 100000,
+          partsTotal: 0,
           items: [
-            {
-              id: warrantyItemId,
-              type: 'parts_equipment',
-              partSource: 'technician',
-              partWarrantyOption: 'paid_warranty',
-              description: 'Linh kiện thợ',
-              quantity: 1,
-              unitPrice: 100000,
-              warrantyFee: 25000,
-              warrantyTermDays: 90,
-            },
+            { id: laborItemId, type: 'labor', description: 'Công thợ', quantity: 1, unitPrice: 150000 },
           ],
         },
       ] as any,
@@ -199,13 +109,8 @@ describe('createCustomerQuotationDecisionController', () => {
 
   it('approve EN_ROUTE: submits approved decision and resolves when quote is APPROVED', async () => {
     const ctrl = createCustomerQuotationDecisionController(deps);
-    // Select warranty item
-    ctrl.toggleWarrantyItem(warrantyItemId);
-    expect(ctrl.getState().selectedWarrantyItemIds).toEqual([warrantyItemId]);
-
     expect(ctrl.confirm('APPROVE')).toBe(true);
     expect(ctrl.getState().confirmDraft?.action).toBe('APPROVE');
-    expect(ctrl.getState().confirmDraft?.selectedWarrantyItemIds).toEqual([warrantyItemId]);
 
     let postCalled = false;
     transport.approveQuotation = jest.fn(async () => {
@@ -221,7 +126,7 @@ describe('createCustomerQuotationDecisionController', () => {
 
     await ctrl.submit();
     expect(transport.approveQuotation).toHaveBeenCalledTimes(1);
-    expect(transport.approveQuotation).toHaveBeenCalledWith(quoteId, [warrantyItemId]);
+    expect(transport.approveQuotation).toHaveBeenCalledWith(quoteId);
     expect(ctrl.getState().phase).toBe('resolved');
     expect(ctrl.getState().decidedAction).toBe('APPROVE');
   });
@@ -353,70 +258,6 @@ describe('createCustomerQuotationDecisionController', () => {
     expect(parseSafeIntegerMoney('abc')).toBeNull();
   });
 
-  it('getEligibleWarrantyOptions and calculateReviewPreview fail closed on invalid components', () => {
-    // Missing laborTotal -> calculateReviewPreview returns null
-    const brokenLaborQuote = { ...sampleQuote, laborTotal: undefined };
-    expect(calculateReviewPreview(brokenLaborQuote as any, [])).toBeNull();
-
-    // Fractional partsTotal -> calculateReviewPreview returns null
-    const fractionalPartsQuote = { ...sampleQuote, partsTotal: 150000.5 };
-    expect(calculateReviewPreview(fractionalPartsQuote as any, [])).toBeNull();
-
-    // Ineligible selected ID -> calculateReviewPreview returns null
-    expect(calculateReviewPreview(sampleQuote, ['unknown-id'])).toBeNull();
-
-    // Labor item with paid_warranty is excluded
-    const laborPaidQuote: OrderQuotation = {
-      ...sampleQuote,
-      items: [{
-        id: '11111111-1111-4111-8111-111111111111',
-        type: 'labor',
-        description: 'Công thợ',
-        quantity: 1,
-        unitPrice: 100000,
-        partSource: 'technician',
-        partWarrantyOption: 'paid_warranty',
-        warrantyFee: 20000,
-        warrantyTermDays: 30,
-      }],
-    };
-    expect(getEligibleWarrantyOptions(laborPaidQuote)).toHaveLength(0);
-
-    // Missing warrantyFee does NOT default to 0 -> excluded
-    const missingFeeQuote: OrderQuotation = {
-      ...sampleQuote,
-      items: [{
-        id: '44444444-4444-4444-8444-444444444444',
-        type: 'parts_equipment',
-        partSource: 'technician',
-        partWarrantyOption: 'paid_warranty',
-        description: 'Tụ',
-        quantity: 1,
-        unitPrice: 50000,
-        warrantyFee: undefined,
-        warrantyTermDays: 30,
-      }],
-    };
-    expect(getEligibleWarrantyOptions(missingFeeQuote)).toHaveLength(0);
-
-    // Warranty term out of bounds (1..3650)
-    const outOfBoundsTermQuote: OrderQuotation = {
-      ...sampleQuote,
-      items: [{
-        id: '44444444-4444-4444-8444-444444444444',
-        type: 'parts_equipment',
-        partSource: 'technician',
-        partWarrantyOption: 'paid_warranty',
-        description: 'Tụ',
-        quantity: 1,
-        unitPrice: 50000,
-        warrantyFee: 20000,
-        warrantyTermDays: 5000,
-      }],
-    };
-    expect(getEligibleWarrantyOptions(outOfBoundsTermQuote)).toHaveLength(0);
-  });
-
   it('foreign holder quote or fixed-price order cannot be confirmed', async () => {
     // Fixed price order
     ((snapshot.order as any).data).pricingMode = 'FIXED_PRICE';
@@ -496,25 +337,14 @@ describe('createCustomerQuotationDecisionController', () => {
         status: 'APPROVED',
         version: 1,
         laborTotal: 150000,
-        partsTotal: 100000,
+        partsTotal: 0,
         items: [
-          {
-            id: warrantyItemId,
-            type: 'parts_equipment',
-            partSource: 'technician',
-            partWarrantyOption: 'paid_warranty',
-            description: 'Linh kiện thợ',
-            quantity: 1,
-            unitPrice: 100000,
-            warrantyFee: 25000,
-            warrantyTermDays: 90,
-          },
+          { id: laborItemId, type: 'labor', description: 'Công thợ', quantity: 1, unitPrice: 150000 },
         ],
       },
     }));
 
     const ctrl = createCustomerQuotationDecisionController(deps);
-    ctrl.toggleWarrantyItem(warrantyItemId);
     ctrl.confirm('APPROVE');
 
     await ctrl.submit();
@@ -540,7 +370,6 @@ describe('createCustomerQuotationDecisionController', () => {
     }));
 
     const ctrl = createCustomerQuotationDecisionController(deps);
-    ctrl.toggleWarrantyItem(warrantyItemId);
     ctrl.confirm('APPROVE');
 
     await ctrl.submit();

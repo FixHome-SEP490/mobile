@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { FileText, Package, ShieldCheck, Wrench } from 'lucide-react-native';
+import { FileText, ShieldCheck, Wrench } from 'lucide-react-native';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useLoadUnloadedResources } from './useLoadUnloadedResources';
 import { ReadOnlyNotice } from './TaskScreenShell';
@@ -58,11 +58,10 @@ function LineRow({ line, first }: { line: Line; first: boolean }) {
 }
 
 /** Labour and parts are told apart by a heading and a subtotal, not by a prefix on every line. */
-function Groups({ lines, labor, parts }: { lines: Line[]; labor: string; parts: string }) {
+function Groups({ lines, labor }: { lines: Line[]; labor: string }) {
   const isLabor = (line: Line) => String(line.type ?? '').toLowerCase() === 'labor';
   const groups = [
     { title: 'Tiền công', Icon: Wrench, rows: lines.filter(isLabor), subtotal: labor },
-    { title: 'Linh kiện', Icon: Package, rows: lines.filter(line => !isLabor(line)), subtotal: parts },
   ].filter(group => group.rows.length);
   return <>{groups.map(group => (
     <View key={group.title} style={styles.group}>
@@ -133,10 +132,10 @@ export default function OrderCostHistory({ onlyId }: { onlyId?: string } = {}) {
                 </View>
                 <Chip status={quote.status} map={QUOTE_STATUS} />
               </View>
-              <Groups lines={quote.items} labor={money(quote.laborTotal)} parts={money(quote.partsTotal)} />
-              {num(quote.laborTotal) !== undefined && num(quote.partsTotal) !== undefined ? (
+              <Groups lines={quote.items} labor={money(quote.laborTotal)} />
+              {num(quote.laborTotal) !== undefined ? (
                 <View style={styles.summarySection}>
-                  <Total strong label="Tổng báo giá" value={formatVnd(num(quote.laborTotal)! + num(quote.partsTotal)!)} />
+                  <Total strong label="Tổng báo giá" value={formatVnd(num(quote.laborTotal)!)} />
                 </View>
               ) : null}
               {quote.note?.trim() ? (
@@ -158,8 +157,6 @@ export default function OrderCostHistory({ onlyId }: { onlyId?: string } = {}) {
           {onlyId ? null : <Text accessibilityRole="header" style={styles.title}>Chi phí phát sinh</Text>}
           {shownExtras.map(({ cost, index }) => {
             const labor = num(cost.totalLaborDelta);
-            const parts = num(cost.totalPartsDelta);
-            const shipping = num(cost.shippingFee) ?? 0;
             return (
               <View key={cost.id} testID={`cost-extra-${cost.id}`} style={styles.card}>
                 <View style={styles.head}>
@@ -170,11 +167,10 @@ export default function OrderCostHistory({ onlyId }: { onlyId?: string } = {}) {
                   <Chip status={cost.status} map={EXTRA_STATUS} />
                 </View>
                 {cost.reason ? <Text style={styles.reason}>{cost.reason}</Text> : null}
-                <Groups lines={cost.items} labor={formatVnd(labor)} parts={formatVnd(parts)} />
-                {(shipping > 0 || (labor !== undefined && parts !== undefined)) ? (
+                <Groups lines={cost.items} labor={formatVnd(labor)} />
+                {labor !== undefined ? (
                   <View style={styles.summarySection}>
-                    {shipping > 0 ? <Total label="Phí giao linh kiện" value={formatVnd(shipping)} /> : null}
-                    {labor !== undefined && parts !== undefined ? <Total strong label="Tổng phát sinh" value={formatVnd(labor + parts + shipping)} /> : null}
+                    <Total strong label="Tổng phát sinh" value={formatVnd(labor)} />
                   </View>
                 ) : null}
               </View>

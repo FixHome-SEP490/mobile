@@ -4,7 +4,6 @@ import { act, create } from 'react-test-renderer';
 import type { OrderSessionSnapshot } from '../domain/order-session.types';
 import { createOrderSessionSnapshot, readyResource } from '../domain/order-session.types';
 import CompletedOrderScreen from './CompletedOrderScreen';
-import { technicianWarrantyApi } from '../../../api/technician-warranty.api';
 
 let mockSnapshot: OrderSessionSnapshot;
 const mockNavigate: jest.Mock = jest.fn();
@@ -12,7 +11,6 @@ const mockGoBack: jest.Mock = jest.fn();
 const mockRefresh: jest.Mock = jest.fn(async () => {});
 const mockClipboardSetString: jest.Mock = jest.fn(async () => {});
 jest.mock('../../../api/technician-warranty.api', () => ({ technicianWarrantyApi: { listMine: jest.fn() } }));
-const mockListMine = technicianWarrantyApi.listMine as jest.Mock;
 
 jest.mock('expo-clipboard', () => ({ setStringAsync: (value: string) => mockClipboardSetString(value) }));
 

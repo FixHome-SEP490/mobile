@@ -12,7 +12,7 @@ const quotation = {
 
 it('shows the technician-declared warranty days on the quote line', () => {
   let r!: ReturnType<typeof create>;
-  act(() => { r = create(<DecisionSummary quotation={quotation} eligible={[]} selectedIds={[]} preview={null} interactive={false} />); });
+  act(() => { r = create(<DecisionSummary quotation={quotation} />); });
   const out = JSON.stringify(r.toJSON()).replace(/","/g, '');
   expect(out).toContain('Bảo hành 90 ngày');
   expect(out.match(/Bảo hành \d+ ngày/g)).toHaveLength(1);

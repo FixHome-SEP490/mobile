@@ -523,7 +523,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-11-28 09:12 (UTC+7) | Hgnv11 | dev | Thợ đang ở luồng đơn nhận hộp thoại ngay trên màn hình khi khách đồng ý hoặc từ chối đề xuất chi phí phát sinh (socket notification:new, loại ADDITIONAL_COST_APPROVED/REJECTED), không chỉ trong chuông.
 - 2026-11-28 08:19 (UTC+7) | Hgnv11 | dev | Màn báo hoàn tất bảo hành của thợ (TW05) thêm phần chụp hoặc chọn ảnh sau sửa (WarrantyPhotos, tối đa 5, không bắt buộc), gửi qua evidenceRefs của complete; backend vốn đã nhận ảnh tuỳ chọn; CHƯA kiểm trên máy thật
 - 2026-11-27 23:12 (UTC+7) | Hgnv11 | dev | Khi thợ rút trước khi tới, màn đơn của khách hiện "Đang tìm thợ thay thế" thay vì "đã nhận đơn"; màn chi tiết yêu cầu đặt lịch và màn chọn thợ tự đọc lại theo socket.
-- 2026-11-27 17:35 (UTC+7) | Hgnv11 | dev | Bảo hành mobile dùng một bộ nhãn chung, chi tiết kỹ thuật viên thêm ảnh/ghi chú hoàn tất và phản hồi khách, bỏ chọn lý do từ chối ở màn nhận yêu cầu.
 
 
 ### Lịch sử giữ lại khi tích hợp

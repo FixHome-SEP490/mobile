@@ -9,8 +9,6 @@ import { useCustomerQuotationDecision } from '../customer/useCustomerQuotationDe
 import { getRestoredQuotationRecovery } from '../domain/quotation-recovery';
 import {
   APPROVE_NOT_PAYMENT_NOTE,
-  calculateReviewPreview,
-  getEligibleWarrantyOptions,
   REJECT_WHOLE_ORDER_WARNING,
   type DecisionAction,
 } from '../customer/customer-quotation-controller';
@@ -36,14 +34,11 @@ interface FrozenSheet {
   quoteId: string;
   quoteVersion?: number;
   technicianId?: string;
-  selectedIds: string[];
 }
 
 /**
- * C05 — customer inspection-quotation decision. Server scope only: paid
- * warranty defaults OFF, preview is explicitly estimated (null stays
- * unavailable, never 0), and the confirm sheet freezes the exact
- * ID/version/action/selected IDs. Back, detail links and refresh never POST.
+ * C05 — customer inspection-quotation decision. Server scope only (labor
+ * only): the confirm sheet freezes the exact ID/version/action. Back, detail links and refresh never POST.
  */
 export default function QuoteDecisionScreen() {
   const { key, snapshot, refresh, loadResource, journal } = useOrderSession();
@@ -80,23 +75,6 @@ export default function QuoteDecisionScreen() {
     [journal, key, snapshot],
   );
   const showRecovery = recovery.hasRecovery && recovery.operation === 'quote-decision';
-
-  const eligible = useMemo(() => getEligibleWarrantyOptions(quote), [quote]);
-  const preview = useMemo(() => calculateReviewPreview(quote, state.selectedWarrantyItemIds), [quote, state.selectedWarrantyItemIds]);
-
-  // Persisted approval scope: derive accepted warranty IDs from the ACTUAL
-  // resolved quotation (Backend clears unselected technician warranties to
-  // no_warranty/null, so current eligible paid rows are persisted selections).
-  // Local selection/draft is never proof — cold reload leaves decidedAction
-  // undefined while resolvedQuotation still carries the true scope.
-  const persistedIds = useMemo(
-    () => (state.resolvedQuotation ? getEligibleWarrantyOptions(state.resolvedQuotation).map(option => option.itemId) : []),
-    [state.resolvedQuotation],
-  );
-  const persistedPreview = useMemo(
-    () => (state.resolvedQuotation ? calculateReviewPreview(state.resolvedQuotation, persistedIds) : null),
-    [state.resolvedQuotation, persistedIds],
-  );
 
   const busy = state.phase === 'submitting' || state.phase === 'verifying';
   const verifyAvailable = state.phase === 'unknown' || (state.phase === 'idle' && showRecovery);
@@ -136,7 +114,6 @@ export default function QuoteDecisionScreen() {
       quoteId: draft.target.quoteId,
       quoteVersion: draft.target.quoteVersion,
       technicianId: draft.target.technicianId,
-      selectedIds: [...draft.selectedWarrantyItemIds],
     });
   };
 
@@ -188,9 +165,7 @@ export default function QuoteDecisionScreen() {
       </View>
       {sheet.action === 'APPROVE' ? (
         <Text style={styles.confirmMeta}>
-          {eligible.length > 0
-            ? `Bảo hành có phí đã chọn: ${sheet.selectedIds.length ? `${sheet.selectedIds.length} hạng mục` : 'không chọn'}. Duyệt báo giá chưa phải thanh toán.`
-            : 'Duyệt báo giá chưa phải thanh toán.'}
+          Duyệt báo giá chưa phải thanh toán.
         </Text>
       ) : (
         <View style={styles.rejectWarn}>
@@ -309,14 +284,7 @@ export default function QuoteDecisionScreen() {
 
       {quote && state.phase !== 'resolved' && (
         <>
-          <DecisionSummary
-            quotation={quote}
-            eligible={eligible}
-            selectedIds={state.selectedWarrantyItemIds}
-            preview={preview}
-            interactive={!frozen}
-            onToggleItem={itemId => controller.toggleWarrantyItem(itemId)}
-          />
+          <DecisionSummary quotation={quote} />
           <ReadOnlyNotice>{APPROVE_NOT_PAYMENT_NOTE}</ReadOnlyNotice>
         </>
       )}
@@ -324,13 +292,7 @@ export default function QuoteDecisionScreen() {
       {state.phase === 'resolved' && state.resolvedQuotation && (
         <View style={{ gap: 8 }}>
           <ReadOnlyNotice>Đã ghi nhận quyết định theo dữ liệu máy chủ dưới đây.</ReadOnlyNotice>
-          <DecisionSummary
-            quotation={state.resolvedQuotation}
-            eligible={getEligibleWarrantyOptions(state.resolvedQuotation)}
-            selectedIds={String(state.resolvedQuotation.status).toUpperCase() === 'APPROVED' ? persistedIds : []}
-            preview={String(state.resolvedQuotation.status).toUpperCase() === 'APPROVED' ? persistedPreview : null}
-            interactive={false}
-          />
+          <DecisionSummary quotation={state.resolvedQuotation} />
         </View>
       )}
 

@@ -101,11 +101,11 @@ describe('OrderInformationScreen cost history', () => {
     expect(out).toContain('Đã được thay thế');
     expect(out).toContain('Báo giá lần 2');
     expect(out).toContain('Đã duyệt báo giá');
-    expect(out).toContain('Co đồng Φ12');
+    expect(out).not.toContain('Co đồng Φ12');
     expect(out).toContain('Phát sinh lần 1');
     expect(out).toContain('Hỏng van');
     expect(out).toContain('Tổng phát sinh');
-    expect(out).toContain('525.000');
+    expect(out).toContain('50.000');
     act(() => tree.unmount());
   });
 });

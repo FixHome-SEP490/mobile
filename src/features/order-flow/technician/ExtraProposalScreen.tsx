@@ -20,7 +20,7 @@ import {
 } from '../shared/CostItemEditor';
 import { ConfirmSummary } from '../shared/ConfirmSummary';
 import { EVIDENCE_MAX, EvidencePhotoPicker } from './EvidencePhotoPicker';
-import { AddRow, GroupLabel, LaborCard, Section } from './QuotationItemCards';
+import { AddRow, LaborCard, Section } from './QuotationItemCards';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import { formatVnd } from '../../../utils/format';
@@ -33,7 +33,7 @@ export const EXTRA_REASON_MAX = 2000;
 // Compare the same private server asset across renewed short-lived signatures.
 const evidenceAsset = (url: string) => url.replace(/\/s--[^/]+\//, '/').split('?')[0];
 
-const newLabor = (): CostItemRow => ({ ...createCostItemRow('labor'), quantity: '1' });
+const newLabor = (): CostItemRow => ({ ...createCostItemRow(), quantity: '1' });
 
 export default function ExtraProposalScreen() {
   const { key, snapshot, refresh, loadResource, journal } = useOrderSession();
@@ -73,10 +73,10 @@ export default function ExtraProposalScreen() {
   // Prefill exactly once per owned revision. Never infer the latest root.
   if (!(draftScope.key === key || !!key && sameOrderSession(draftScope.key, key)) || draftScope.current !== current || draftScope.revision !== revisingCostId || (!draftScope.hydrated && current && canRevise && !!revisingTarget)) {
     const target = current && canRevise ? revisingTarget : null;
-    // Only labor goes back into the form; parts of an older proposal stay read-only (legacyParts).
+    // Only labor goes back into the form; non-labor rows of an older proposal are dropped.
     const kept = target?.items.filter(i => String(i.type).toLowerCase() === 'labor') ?? [];
     const next = kept.length ? kept.map(rawItem => { const item = rawItem as unknown as CreateAdditionalCostItem; return ({
-      ...createCostItemRow('labor'),
+      ...createCostItemRow(),
       description: item.description, quantity: String(item.quantity), unitPrice: String(item.unitPrice),
       laborWarrantyDays: item.warrantyDays == null ? '' : String(item.warrantyDays),
     } as CostItemRow); }) : [newLabor()];
@@ -96,7 +96,6 @@ export default function ExtraProposalScreen() {
   const shown = confirming ? confirmation : submitted && !(state.phase === 'denied' && state !== submitted.from) ? submitted : null;
   const canEdit = current && isUnderRepair && canRevise && extrasResource?.status === 'ready' && !frozen && state.phase !== 'resolved' && !confirming;
   const refreshing = snapshot?.order.status === 'loading' || extrasResource?.status === 'loading';
-  const legacyParts = (revisingTarget?.items ?? []).filter(i => String(i.type).toLowerCase() !== 'labor');
   const buildPayload = (): CreateAdditionalCostPayload => {
     const trimmedReason = reason.trim();
     if (!trimmedReason || trimmedReason.length > EXTRA_REASON_MAX) throw new Error('Vui lòng nhập lý do phát sinh, tối đa 2000 ký tự.');
@@ -234,7 +233,7 @@ export default function ExtraProposalScreen() {
             <Text accessibilityRole="header" style={styles.sectionTitle}>Hạng mục chi phí</Text>
             <View style={styles.card}>
               {t.items.map(item => <DetailRow key={item.id} label={item.description} value={`${item.quantity} × ${formatVnd(item.unitPrice)} = ${formatVnd(item.lineTotal)}`} />)}
-              <DetailRow label="Tổng" value={formatVnd((t.totalLaborDelta ?? 0) + (t.totalPartsDelta ?? 0))} />
+              <DetailRow label="Tổng" value={formatVnd(t.totalLaborDelta ?? 0)} />
             </View>
             {st === 'PENDING_APPROVAL' ? <ReadOnlyNotice>Đề xuất đã hết hạn duyệt, không sửa được. Hãy tạo đề xuất mới nếu cần.</ReadOnlyNotice> : null}
           </View>
@@ -254,7 +253,7 @@ export default function ExtraProposalScreen() {
             <Text style={styles.totalLabel}>Tổng ước tính (chưa phải hóa đơn)</Text>
             <Text style={styles.totalValue}>{estimatedTotal === null ? 'Chưa xác định' : formatVnd(estimatedTotal)}</Text>
           </View>
-          {estimatedTotal === null && <Text style={styles.totalHint}>{missingForTotal > 0 ? `Nhập đủ số lượng và đơn giá cho ${missingForTotal} hạng mục để tính tổng.` : 'Nhập phí giao linh kiện để tính tổng.'}</Text>}
+          {estimatedTotal === null && <Text style={styles.totalHint}>{missingForTotal > 0 ? `Nhập đủ số lượng và đơn giá cho ${missingForTotal} hạng mục để tính tổng.` : 'Nhập đủ thông tin để tính tổng.'}</Text>}
         </View>
       }
       secondary={
@@ -324,7 +323,7 @@ export default function ExtraProposalScreen() {
           {history.map(cost => {
             const status = replacedIds.has(cost.id) ? 'SUPERSEDED' : String(cost.status).toUpperCase();
             const tone = colors.tone[status === 'PENDING_APPROVAL' ? 'warning' : status === 'APPROVED' ? 'success' : status === 'REJECTED' ? 'danger' : 'neutral'];
-            const total = (cost.totalLaborDelta ?? 0) + (cost.totalPartsDelta ?? 0);
+            const total = (cost.totalLaborDelta ?? 0);
             return (
               <Pressable key={cost.id} testID={`proposal-history-${cost.id}`} accessibilityRole="button" accessibilityLabel={`Xem đề xuất ${cost.reason ?? ''}`}
                 onPress={() => navigation.push('ExtraProposal', { proposalId: cost.id })} style={({ pressed }) => [styles.historyCard, pressed && { backgroundColor: colors.divider }]}>
@@ -382,22 +381,12 @@ export default function ExtraProposalScreen() {
 
           {canEdit ? (
             <>
-              <Section title="Tiền công">
+              <Section title="Tiền công" hint="Linh kiện/vật tư bạn tự thỏa thuận với khách, ngoài FixHome.">
                 {rows.map((row, index) => (
                   <LaborCard key={row.key} row={row} index={index} errors={rowErrors[row.key]} disabled={!canEdit}
                     onChange={next => onRowChange(next)} onRemove={() => onRemoveRow(row.key)} />
                 ))}
                 <AddRow testID="proposal-add-labor" label="Thêm tiền công" disabled={rows.length >= QUOTE_MAX_ITEMS} onPress={onAddRow} />
-              </Section>
-
-              <Section title="Linh kiện, vật tư" hint="Không báo giá trên FixHome.">
-                <Text style={styles.heldEmpty}>Linh kiện/vật tư do bạn thỏa thuận và thu trực tiếp với khách, ngoài FixHome.</Text>
-                {legacyParts.length ? (
-                  <View testID="proposal-legacy-parts">
-                    <GroupLabel title="Linh kiện trong đề xuất cũ · chỉ xem" hint="Không gửi lại." />
-                    {legacyParts.map(part => <Text key={part.id} style={styles.heldEmpty}>{`${part.description} × ${part.quantity} · ${formatVnd(part.lineTotal)}`}</Text>)}
-                  </View>
-                ) : null}
               </Section>
             </>
           ) : (
@@ -449,7 +438,6 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     padding: spacing.md,
   },
-  heldEmpty: { color: colors.textSecondary, fontSize: 14, lineHeight: 21, padding: spacing.md },
   pad: { padding: spacing.md, gap: 8 },
   section: { gap: 8 },
   sectionTitle: { color: colors.text, fontSize: 16, lineHeight: 24, fontWeight: '700' },

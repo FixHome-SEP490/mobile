@@ -1,14 +1,11 @@
 import { orderDetailTarget } from './customer-order-detail';
-import { extractApiErrorMessage } from '../../utils/input-validation';
 
 /**
- * P3B7 bounded CUSTOMER quotation APPROVE/REJECT with paid-warranty opt-in.
+ * P3B7 bounded CUSTOMER quotation APPROVE/REJECT (labor only).
  * Runs only for the signed-in customer on the same focused real ServiceOrder
  * in EN_ROUTE with the latest quotation SENT. Approval is NOT payment, and
  * REJECT closes the whole order — the exact warning below must precede any
- * REJECT POST. Paid-warranty selection accepts ONLY genuinely eligible
- * TECHNICIAN PAID_WARRANTY lines (valid UUID id, Backend fee/term); FixHome
- * INCLUDED warranty is never selectable and nothing is ever invented.
+ * REJECT POST.
  */
 
 /** Exact owner-approved whole-order-close warning; screen renders this verbatim. */
@@ -17,26 +14,6 @@ export const REJECT_WHOLE_ORDER_WARNING =
 
 /** Approval confirmation must carry this: approval itself is not payment. */
 export const APPROVE_NOT_PAYMENT_NOTE = 'Duyệt báo giá chưa phải thanh toán.';
-
-export interface RawQuoteItem {
-  id?: unknown;
-  description?: unknown;
-  quantity?: unknown;
-  lineTotal?: unknown;
-  partSource?: unknown;
-  partWarrantyOption?: unknown;
-  warrantyFee?: unknown;
-  warrantyTermDays?: unknown;
-  warrantyDays?: unknown;
-}
-
-export interface WarrantyOption {
-  itemId: string;
-  description: string;
-  fee: number;
-  feeText: string;
-  termDays: number;
-}
 
 export interface DecisionContext {
   orderId: string;
@@ -49,8 +26,6 @@ export interface DecisionContext {
 export type DecisionKind = 'approve' | 'reject';
 
 export interface DecisionState {
-  /** Exact valid UUIDs from eligible lines only; default OFF (empty). */
-  selectedIds: string[];
   confirming: DecisionKind | null;
   busy: boolean;
   error: string | null;
@@ -60,7 +35,6 @@ export interface DecisionState {
 }
 
 export const initialDecisionState: DecisionState = {
-  selectedIds: [],
   confirming: null,
   busy: false,
   error: null,
@@ -72,7 +46,7 @@ export interface QuotationDecisionDeps {
   getContext: () => DecisionContext | null;
   getCustomerId: () => string | null;
   isFocused: () => boolean;
-  approveQuotation: (quoteId: string, paidWarrantyItemIds: string[]) => Promise<unknown>;
+  approveQuotation: (quoteId: string) => Promise<unknown>;
   rejectQuotation: (quoteId: string) => Promise<unknown>;
   /** GET-only reconciliation: reload the authorized detail (incl. quote). */
   refreshDetail: () => Promise<void>;
@@ -82,46 +56,6 @@ export interface QuotationDecisionDeps {
 
 function statusOf(error: unknown): number | undefined {
   return (error as { response?: { status?: number } } | null)?.response?.status;
-}
-
-export function decisionMoneyText(value: number): string {
-  return `${value.toLocaleString('vi-VN')}đ`;
-}
-
-/**
- * Genuinely eligible paid-warranty lines only: item id is a real UUID,
- * partSource is technician, partWarrantyOption is paid_warranty (lowercase),
- * fee is a finite nonnegative Backend number, term a positive integer.
- * Anything else — including FixHome INCLUDED catalog warranty — is excluded.
- */
-export function eligibleWarrantyOptions(items: unknown): WarrantyOption[] {
-  if (!Array.isArray(items)) return [];
-  const options: WarrantyOption[] = [];
-  for (const entry of items) {
-    if (typeof entry !== 'object' || entry === null) continue;
-    const record = entry as Record<string, unknown>;
-    const id = typeof record.id === 'string' ? record.id.trim() : '';
-    if (!id || !orderDetailTarget(id)) continue;
-    const partSource = typeof record.partSource === 'string' ? record.partSource.toLowerCase() : '';
-    const warrantyOption = typeof record.partWarrantyOption === 'string'
-      ? record.partWarrantyOption.toLowerCase()
-      : '';
-    if (partSource !== 'technician' || warrantyOption !== 'paid_warranty') continue;
-    const fee = record.warrantyFee;
-    if (typeof fee !== 'number' || !Number.isFinite(fee) || fee < 0) continue;
-    const termRaw = record.warrantyTermDays ?? record.warrantyDays;
-    if (typeof termRaw !== 'number' || !Number.isInteger(termRaw) || termRaw <= 0) continue;
-    const description = typeof record.description === 'string' ? record.description.trim() : '';
-    if (!description) continue;
-    options.push({
-      itemId: id,
-      description,
-      fee,
-      feeText: decisionMoneyText(fee),
-      termDays: termRaw,
-    });
-  }
-  return options;
 }
 
 /** Decision gate: same customer, focus, real order, EN_ROUTE, latest quote SENT by UUID. */
@@ -141,7 +75,7 @@ export function createQuotationDecisionController(
   deps: QuotationDecisionDeps,
   write: (state: DecisionState) => void,
 ) {
-  let state: DecisionState = { ...initialDecisionState, selectedIds: [] };
+  let state: DecisionState = { ...initialDecisionState };
   let busy = false;
 
   const publish = (patch: Partial<DecisionState>) => {
@@ -151,22 +85,8 @@ export function createQuotationDecisionController(
 
   function reset() {
     busy = false;
-    state = { ...initialDecisionState, selectedIds: [] };
+    state = { ...initialDecisionState };
     write(state);
-  }
-
-  function eligibleNow(): WarrantyOption[] {
-    return eligibleWarrantyOptions(deps.getContext()?.items);
-  }
-
-  function toggleWarranty(itemId: string): void {
-    if (busy || state.needsVerify) return;
-    if (!deps.getCustomerId() || !deps.isFocused()) return;
-    if (!eligibleNow().some((option) => option.itemId === itemId)) return;
-    const selected = state.selectedIds.includes(itemId)
-      ? state.selectedIds.filter((id) => id !== itemId)
-      : [...state.selectedIds, itemId];
-    publish({ selectedIds: selected, decided: null });
   }
 
   function requestConfirm(kind: DecisionKind): void {
@@ -198,12 +118,8 @@ export function createQuotationDecisionController(
       deps.notify('Báo giá đã thay đổi', 'Báo giá không còn ở trạng thái chờ duyệt. Vui lòng tải lại chi tiết đơn.');
       return;
     }
-    // Re-derive eligible lines at submit time: only exact valid UUIDs from
-    // the current SENT quote are ever sent; stale ids are dropped, never posted.
-    const eligibleIds = new Set(eligibleNow().map((option) => option.itemId));
-    const selectedIds = state.selectedIds.filter((id) => eligibleIds.has(id));
     busy = true;
-    publish({ busy: true, error: null, selectedIds });
+    publish({ busy: true, error: null });
     const sameSession = () =>
       deps.getCustomerId() === customerId &&
       deps.isFocused() &&
@@ -211,7 +127,7 @@ export function createQuotationDecisionController(
       decisionTarget(deps.getContext())?.quoteId === target.quoteId;
     try {
       if (kind === 'approve') {
-        await deps.approveQuotation(target.quoteId, selectedIds);
+        await deps.approveQuotation(target.quoteId);
       } else {
         await deps.rejectQuotation(target.quoteId);
       }
@@ -219,7 +135,7 @@ export function createQuotationDecisionController(
         reset();
         return;
       }
-      state = { ...initialDecisionState, selectedIds: [], decided: kind === 'approve' ? 'APPROVED' : 'REJECTED' };
+      state = { ...initialDecisionState, decided: kind === 'approve' ? 'APPROVED' : 'REJECTED' };
       write(state);
       if (kind === 'approve') {
         deps.notify('Đã duyệt báo giá', 'Đã ghi nhận duyệt báo giá. Đây chưa phải thanh toán.');
@@ -264,7 +180,6 @@ export function createQuotationDecisionController(
   }
 
   return {
-    toggleWarranty,
     requestConfirm,
     cancelConfirm,
     submit,

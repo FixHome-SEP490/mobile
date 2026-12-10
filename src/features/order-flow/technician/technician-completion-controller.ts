@@ -78,7 +78,7 @@ export function createTechnicianCompletionController(deps: TechnicianCompletionD
       await deps.journal.restore(); if (!same(key) || generation !== epoch) return;
       if (deps.journal.hasUnresolved(key)) { finish(key, pending(key)[0]); return; }
       await refresh(key, resources(operation)); if (!same(key) || generation !== epoch) return;
-      if (!allowed(key, operation, entityId)) { publish({ phase: 'denied', message: 'Hãy kiểm tra ảnh sau sửa chữa, báo giá, phát sinh và linh kiện trước khi tiếp tục.' }); return; }
+      if (!allowed(key, operation, entityId)) { publish({ phase: 'denied', message: 'Hãy kiểm tra ảnh sau sửa chữa, báo giá và phát sinh trước khi tiếp tục.' }); return; }
       publish({ phase: 'confirming', message: null, confirmation: Object.freeze({ key: Object.freeze({ ...key }), operation, entityId, ...(completionNote ? { completionNote } : {}) }) });
     } catch { if (same(key)) publish({ phase: 'unknown', message: FINANCIAL_UNKNOWN }); }
     finally { busy = false; }

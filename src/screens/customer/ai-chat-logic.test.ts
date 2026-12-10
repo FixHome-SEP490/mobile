@@ -155,7 +155,7 @@ describe('photo labels, price breakdown and disagreement', () => {
   });
   it('explains a price made of labour and parts, and stays silent without parts', () => {
     expect(priceBreakdown({ priceEstimate: { min: 1, currency: 'VND', requiresAssessment: false, labourMin: 150000, labourMax: 250000, partsMax: 400000 } }))
-      .toBe('Gồm tiền công dịch vụ 150.000đ – 250.000đ, cộng linh kiện nếu phải thay (tới 400.000đ).');
+      .toBe('Gồm tiền công dịch vụ 150.000đ – 250.000đ. Linh kiện/vật tư (nếu có) bạn thỏa thuận trực tiếp với thợ, ngoài FixHome.');
     expect(priceBreakdown({ priceEstimate: { min: 1, currency: 'VND', requiresAssessment: false, labourMin: 150000, partsMax: 0 } })).toBeNull();
     expect(priceBreakdown({})).toBeNull();
   });

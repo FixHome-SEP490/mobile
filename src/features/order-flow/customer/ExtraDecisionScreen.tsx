@@ -6,10 +6,7 @@ import { sameOrderSession, type OrderSessionKey } from '../domain/order-session.
 import { isHistoricalOrder, type CostRequest } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useCustomerExtraCostDecision } from './useCustomerExtraCostDecision';
-import {
-  isCostDecisionBlocked,
-  eligibleExtraWarrantyOptions,
-} from '../../../screens/customer/customer-additional-cost-decision';
+import { isCostDecisionBlocked } from '../../../screens/customer/customer-additional-cost-decision';
 import { getRestoredExtraRecovery } from '../domain/extra-and-parts-recovery';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
@@ -24,12 +21,11 @@ interface FrozenConfirmSheet {
   ownerKey: string | null;
   key: OrderSessionKey;
   signature: string;
-  selectedIds: string[];
 }
 
 function costTotal(c: CostRequest | null | undefined): number | null {
-  if (!c || !Number.isFinite(c.totalLaborDelta) || !Number.isFinite(c.totalPartsDelta) || c.shippingFee !== undefined && !Number.isFinite(c.shippingFee)) return null;
-  return c.totalLaborDelta + c.totalPartsDelta + (c.shippingFee ?? 0);
+  if (!c || !Number.isFinite(c.totalLaborDelta) || false) return null;
+  return c.totalLaborDelta;
 }
 
 export default function ExtraDecisionScreen() {
@@ -67,7 +63,6 @@ export default function ExtraDecisionScreen() {
 
   const [activeCostId, setActiveCostId] = useState<string | null>(null);
   const [sheet, setSheet] = useState<FrozenConfirmSheet | null>(null);
-  const [selection, setSelection] = useState<string[]>([]);
   const [draftKey, setDraftKey] = useState(key);
   const [draftCurrent, setDraftCurrent] = useState(current);
   if (draftCurrent !== current || !(draftKey === key || !!key && sameOrderSession(draftKey, key))) {
@@ -75,7 +70,6 @@ export default function ExtraDecisionScreen() {
     setDraftKey(key);
     setActiveCostId(null);
     setSheet(null);
-    setSelection([]);
   }
 
   // Chọn proposal đầu tiên nếu chưa chọn hoặc id đã chọn không còn trong list
@@ -88,15 +82,10 @@ export default function ExtraDecisionScreen() {
     return pendingProposals[0];
   }, [pendingProposals, activeCostId]);
 
-  const eligibleWarranty = useMemo(() => {
-    if (!selectedCost || !selectedCost.items) return [];
-    return eligibleExtraWarrantyOptions(selectedCost.items);
-  }, [selectedCost]);
-
   const targetKey = selectedCost ? selectedCost.id : null;
   const signature = JSON.stringify(selectedCost);
   const [selectionTarget, setSelectionTarget] = useState(targetKey);
-  if (selectionTarget !== targetKey) { setSelectionTarget(targetKey); setSelection([]); setSheet(null); }
+  if (selectionTarget !== targetKey) { setSelectionTarget(targetKey); setSheet(null); }
   const sheetValid = current && sheet !== null && sameOrderSession(sheet.key, key) && sheet.ownerKey === ownerKey && sheet.costId === targetKey && sheet.signature === signature;
 
   const recovery = useMemo(
@@ -125,13 +114,11 @@ export default function ExtraDecisionScreen() {
   const openConfirm = (action: 'approve' | 'reject') => {
     if (!canDecide || !selectedCost || !key || !latest.current.canDecide || latest.current.targetKey !== selectedCost.id || latest.current.signature !== signature || !sameOrderSession(latest.current.key, key)) return;
     controller.prepareDecision(key, selectedCost.id, action);
-    const selectedIds = action === 'approve' ? selection.filter(id => eligibleWarranty.some(w => w.itemId === id)) : [];
-    selectedIds.forEach(id => controller.toggleWarranty(id));
     setSheet({
       costId: selectedCost.id,
       action,
       ownerKey,
-      key: { ...key }, signature, selectedIds,
+      key: { ...key }, signature,
     });
   };
 
@@ -283,7 +270,6 @@ export default function ExtraDecisionScreen() {
                       setActiveCostId(prop.id);
                       controller.reset();
                       setSheet(null);
-                      setSelection([]);
                       latest.current = { ...latest.current, sheet: null };
                     }
                   }}
@@ -307,9 +293,6 @@ export default function ExtraDecisionScreen() {
                 label="Hạn duyệt"
                 value={`${vnDateTimeString(selectedCost.expiresAt)}${isExpired ? ' (Đã hết hạn)' : ''}`}
               />
-            ) : null}
-            {typeof selectedCost.shippingFee === 'number' && selectedCost.shippingFee > 0 ? (
-              <DetailRow label="Phí giao linh kiện" value={formatVnd(selectedCost.shippingFee)} />
             ) : null}
           </View>
 
@@ -342,38 +325,15 @@ export default function ExtraDecisionScreen() {
               const lineTotal = typeof it.lineTotal === 'number'
                 ? it.lineTotal
                 : (it.unitPrice ?? 0) * (it.quantity ?? 1);
-              const isLabor = String(it.type).toLowerCase() === 'labor';
-              const eligibleW = eligibleWarranty.find((w) => w.itemId === it.id);
-              const isWarrantyChecked = !!eligibleW && selection.includes(eligibleW.itemId);
-
               return (
                 <View key={it.id || String(idx)} style={styles.itemRow} testID={`extra-item-${it.id || idx}`}>
                   <View style={styles.itemMain}>
                     <Text style={styles.itemDescription}>{it.description}</Text>
                     <Text style={styles.itemSubtext}>
-                      {isLabor ? 'Công thợ' : 'Linh kiện'} · {it.quantity ?? 1} x {formatVnd(it.unitPrice ?? 0)}
+                      Công thợ · {it.quantity ?? 1} x {formatVnd(it.unitPrice ?? 0)}
                     </Text>
                   </View>
                   <Text style={styles.itemLineTotal}>{formatVnd(lineTotal)}</Text>
-                  {eligibleW && (
-                    <TouchableOpacity
-                      testID={`extra-toggle-warranty-${eligibleW.itemId}`}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: isWarrantyChecked, disabled: !canDecide || sheetValid }}
-                      disabled={!canDecide || (sheetValid && !!sheet)}
-                      onPress={() => {
-                        if (canDecide && !sheetValid) setSelection(ids => ids.includes(eligibleW.itemId) ? ids.filter(id => id !== eligibleW.itemId) : [...ids, eligibleW.itemId]);
-                      }}
-                      style={styles.warrantyToggleRow}
-                    >
-                      <View style={[styles.checkbox, isWarrantyChecked && styles.checkboxChecked]}>
-                        {isWarrantyChecked && <Text style={styles.checkmark}>✓</Text>}
-                      </View>
-                      <Text style={styles.warrantyToggleLabel}>
-                        Bảo hành thợ ({eligibleW.termDays} ngày, +{eligibleW.feeText})
-                      </Text>
-                    </TouchableOpacity>
-                  )}
                 </View>
               );
             })}
@@ -384,7 +344,6 @@ export default function ExtraDecisionScreen() {
               label="Tổng tiền phát sinh"
               value={quoteMoneyText(costTotal(selectedCost))}
             />
-            <DetailRow label="Bảo hành đã chọn (tính một lần mỗi hạng mục)" value={formatVnd(eligibleWarranty.filter(w => selection.includes(w.itemId)).reduce((sum, w) => sum + w.fee, 0))} />
           </View>
         </>
       ) : (
@@ -505,34 +464,5 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.text,
     marginTop: 2,
-  },
-  warrantyToggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 8,
-    minHeight: 48,
-  },
-  checkbox: {
-    width: 22,
-    height: 22,
-    borderRadius: 4,
-    borderWidth: 2,
-    borderColor: colors.border,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 8,
-  },
-  checkboxChecked: {
-    borderColor: colors.primary,
-    backgroundColor: colors.primaryStrong,
-  },
-  checkmark: {
-    color: colors.surface,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  warrantyToggleLabel: {
-    fontSize: 14,
-    color: colors.text,
   },
 });

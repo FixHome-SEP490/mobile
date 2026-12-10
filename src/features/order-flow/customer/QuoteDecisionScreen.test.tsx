@@ -5,7 +5,6 @@ import { createOrderSessionSnapshot, readyResource } from '../domain/order-sessi
 import QuoteDecisionScreen from './QuoteDecisionScreen';
 
 const QUOTE_ID = 'quote-1';
-const WARRANTY_ID = '66666666-7777-4888-8999-000000000000';
 
 let mockKey: OrderSessionKey;
 let mockSnapshot: OrderSessionSnapshot;
@@ -14,7 +13,6 @@ let mockFocused = true;
 // App in the foreground; the hook reports active = focused && foreground.
 let mockForeground = true;
 let mockState: any;
-const mockToggle = jest.fn();
 const mockConfirm = jest.fn();
 const mockCancelConfirm = jest.fn();
 const mockSubmit = jest.fn();
@@ -38,7 +36,6 @@ jest.mock('../runtime/OrderSessionProvider', () => ({
 jest.mock('./useCustomerQuotationDecision', () => ({
   useCustomerQuotationDecision: () => ({
     controller: {
-      toggleWarrantyItem: (...args: unknown[]) => mockToggle(...args),
       confirm: (...args: unknown[]) => mockConfirm(...args),
       cancelConfirm: (...args: unknown[]) => mockCancelConfirm(...args),
       submit: (...args: unknown[]) => mockSubmit(...args),
@@ -92,21 +89,8 @@ function decisionSnapshot(overrides: { pricingMode?: string; quoteVersion?: numb
         status: overrides.quoteStatus ?? 'SENT',
         version: overrides.quoteVersion ?? 1,
         laborTotal: 150000,
-        partsTotal: 100000,
-        items: [
-          { id: 'labor-1', type: 'labor', description: 'Công thợ', quantity: 1, unitPrice: 150000 },
-          {
-            id: WARRANTY_ID,
-            type: 'parts_equipment',
-            partSource: 'technician',
-            partWarrantyOption: 'paid_warranty',
-            description: 'Tụ thợ',
-            quantity: 1,
-            unitPrice: 100000,
-            warrantyFee: 25000,
-            warrantyTermDays: 90,
-          },
-        ],
+        partsTotal: 0,
+        items: [{ id: 'labor-1', type: 'labor', description: 'Công thợ', quantity: 1, unitPrice: 150000 }],
       },
     ] as any,
     1,
@@ -116,7 +100,7 @@ function decisionSnapshot(overrides: { pricingMode?: string; quoteVersion?: numb
 }
 
 function idleState() {
-  return { phase: 'idle', message: null, selectedWarrantyItemIds: [], confirmDraft: null };
+  return { phase: 'idle', message: null, confirmDraft: null };
 }
 
 function sheetCount(renderer: any): number {
@@ -142,12 +126,11 @@ beforeEach(() => {
         owner: 'cust-1/1/order-1',
         target: { orderId: 'order-1', quoteId: QUOTE_ID, quoteVersion: 1, technicianId: 'tech-1' },
         action,
-        selectedWarrantyItemIds: [],
       },
     };
     return true;
   });
-  for (const mock of [mockToggle, mockConfirm, mockCancelConfirm, mockSubmit, mockVerify, mockNavigate, mockGoBack, mockRefresh, mockLoadResource]) {
+  for (const mock of [mockConfirm, mockCancelConfirm, mockSubmit, mockVerify, mockNavigate, mockGoBack, mockRefresh, mockLoadResource]) {
     mock.mockClear();
   }
 });
@@ -157,9 +140,6 @@ it('approve freezes the exact target in a sheet and posts once on explicit confi
   await act(async () => {
     renderer = create(<QuoteDecisionScreen />);
   });
-  const toggle = renderer.root.findByProps({ testID: `warranty-toggle-${WARRANTY_ID}` });
-  expect(toggle.props.accessibilityState).toEqual({ checked: false });
-
   await act(async () => {
     renderer.root.findByProps({ testID: 'quote-approve' }).props.onPress();
   });
@@ -354,85 +334,12 @@ it('quote version change invalidates the frozen sheet', async () => {
   await act(async () => renderer.unmount());
 });
 
-function approvedScope(withPaid: boolean) {
-  return {
-    id: QUOTE_ID,
-    serviceOrderId: 'order-1',
-    technicianId: 'tech-1',
-    status: 'APPROVED',
-    version: 1,
-    laborTotal: 150000,
-    partsTotal: 100000,
-    items: [
-      { id: 'labor-1', type: 'labor', description: 'Công thợ', quantity: 1, unitPrice: 150000 },
-      withPaid
-        ? {
-          id: WARRANTY_ID,
-          type: 'parts_equipment',
-          partSource: 'technician',
-          partWarrantyOption: 'paid_warranty',
-          description: 'Tụ thợ',
-          quantity: 1,
-          unitPrice: 100000,
-          warrantyFee: 25000,
-          warrantyTermDays: 90,
-        }
-        : {
-          id: WARRANTY_ID,
-          type: 'parts_equipment',
-          partSource: 'technician',
-          partWarrantyOption: 'no_warranty',
-          description: 'Tụ thợ',
-          quantity: 1,
-          unitPrice: 100000,
-        },
-    ],
-  };
-}
-
-it('resolved scope derives accepted warranties from persisted rows, not local selection', async () => {
-  // Cold reload: local selection is empty and decidedAction undefined, yet the
-  // persisted APPROVED rows still prove the accepted opt-in.
-  mockState = {
-    ...idleState(),
-    phase: 'resolved',
-    decidedAction: undefined,
-    selectedWarrantyItemIds: [],
-    resolvedQuotation: approvedScope(true),
-  };
-  let renderer!: ReturnType<typeof create>;
-  await act(async () => {
-    renderer = create(<QuoteDecisionScreen />);
-  });
-  expect(JSON.stringify(renderer.toJSON())).toMatch(/Đã chọn bảo hành dòng này/);
-  await act(async () => renderer.unmount());
-});
-
-it('a local choice differing from the actual scope is never shown as accepted', async () => {
-  // Backend cleared the opt-in to no_warranty; stale local selection must not
-  // render as accepted scope.
-  mockState = {
-    ...idleState(),
-    phase: 'resolved',
-    decidedAction: 'APPROVE',
-    selectedWarrantyItemIds: [WARRANTY_ID],
-    resolvedQuotation: approvedScope(false),
-  };
-  let renderer!: ReturnType<typeof create>;
-  await act(async () => {
-    renderer = create(<QuoteDecisionScreen />);
-  });
-  expect(JSON.stringify(renderer.toJSON())).not.toMatch(/Đã chọn bảo hành dòng này/);
-  await act(async () => renderer.unmount());
-});
-
-it('unknown freezes selection and destructive confirms while keeping GET verify', async () => {
+it('unknown freezes destructive confirms while keeping GET verify', async () => {
   mockState = { ...idleState(), phase: 'unknown', message: 'Kết quả chưa xác định.' };
   let renderer!: ReturnType<typeof create>;
   await act(async () => {
     renderer = create(<QuoteDecisionScreen />);
   });
-  expect(renderer.root.findAll(node => String(node.props?.testID ?? '').startsWith('warranty-toggle-'))).toHaveLength(0);
   expect(renderer.root.findAllByProps({ testID: 'quote-reject' })).toHaveLength(0);
   expect(renderer.root.findAllByProps({ testID: 'quote-approve' })).toHaveLength(0);
   await act(async () => {

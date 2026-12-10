@@ -119,95 +119,36 @@ it('strict quotations normalization rejects missing/fractional/unsafe totals', (
   expect(() => normalizeOrderResource('quotations', [{ ...baseValid, laborTotal: undefined }], 'o', 'customer')).toThrow('Invalid quotation laborTotal');
   // Fractional laborTotal
   expect(() => normalizeOrderResource('quotations', [{ ...baseValid, laborTotal: 100.5 }], 'o', 'customer')).toThrow('Invalid quotation laborTotal');
-  // Unsafe partsTotal
-  expect(() => normalizeOrderResource('quotations', [{ ...baseValid, partsTotal: Number.MAX_SAFE_INTEGER + 10 }], 'o', 'customer')).toThrow('Invalid quotation partsTotal');
 });
 
-it('strict quotations normalization requires explicit item type and validates warranty boundaries', () => {
-  const baseValid = {
-    id: 'q-1', serviceOrderId: 'o', status: 'sent', technicianId: 't-1', version: 1, laborTotal: 100000, partsTotal: 50000,
-  };
+it('quotation items need an explicit type and only labor rows are kept', () => {
+  const baseValid = { id: 'q-1', serviceOrderId: 'o', status: 'sent', technicianId: 't-1', version: 1, laborTotal: 100000 };
 
-  // Missing item type
   expect(() => normalizeOrderResource('quotations', [{
     ...baseValid,
     items: [{ description: 'Item', quantity: 1, unitPrice: 1000 }],
   }], 'o', 'customer')).toThrow('Invalid quotation item type');
 
-  // Unknown item type
-  expect(() => normalizeOrderResource('quotations', [{
+  // An old payload may still carry parts rows: they are dropped, never modelled, and never crash.
+  const [quote] = normalizeOrderResource('quotations', [{
     ...baseValid,
-    items: [{ description: 'Item', quantity: 1, unitPrice: 1000, type: 'unknown_type' }],
-  }], 'o', 'customer')).toThrow('Invalid quotation item type');
-
-  // Fractional warrantyFee
-  expect(() => normalizeOrderResource('quotations', [{
-    ...baseValid,
-    items: [{ description: 'Item', quantity: 1, unitPrice: 1000, type: 'parts_equipment', warrantyFee: 50.5 }],
-  }], 'o', 'customer')).toThrow('Invalid quotation item warrantyFee');
-
-  // Genuine zero warrantyFee is valid
-  const res = normalizeOrderResource('quotations', [{
-    ...baseValid,
-    items: [{ description: 'Item', quantity: 1, unitPrice: 1000, type: 'parts_equipment', warrantyFee: 0, warrantyTermDays: 30 }],
+    items: [
+      { description: 'Công', quantity: 1, unitPrice: 1000, type: 'labor' },
+      { description: 'Tụ', quantity: 1, unitPrice: 1000, type: 'parts_equipment', partSource: 'technician', warrantyTermDays: 30 },
+    ],
   }], 'o', 'customer');
-  expect(res[0].items[0].warrantyFee).toBe(0);
-
-  // WarrantyTermDays out of bounds for paid_warranty (1..3650)
-  expect(() => normalizeOrderResource('quotations', [{
-    ...baseValid,
-    items: [{ description: 'Item', quantity: 1, unitPrice: 1000, type: 'parts_equipment', partSource: 'technician', partWarrantyOption: 'paid_warranty', warrantyFee: 0, warrantyTermDays: 0 }],
-  }], 'o', 'customer')).toThrow('Invalid quotation item warrantyTermDays');
-  expect(() => normalizeOrderResource('quotations', [{
-    ...baseValid,
-    items: [{ description: 'Item', quantity: 1, unitPrice: 1000, type: 'parts_equipment', warrantyTermDays: 4000 }],
-  }], 'o', 'customer')).toThrow('Invalid quotation item warrantyTermDays');
+  expect(quote.items).toHaveLength(1);
+  expect(quote.items[0]).toMatchObject({ type: 'labor', description: 'Công' });
+  expect(quote.items[0]).not.toHaveProperty('partSource');
 });
 
-it('non-paid warrantyTermDays 0 is authoritative (EXTERNAL fee0/term0, FixHome catalog days 0); malformed still rejected', () => {
-  const baseValid = {
-    id: 'q-1', serviceOrderId: 'o', status: 'sent', technicianId: 't-1', version: 1, laborTotal: 100000, partsTotal: 50000,
-  };
-
-  const ext = normalizeOrderResource('quotations', [{
-    ...baseValid,
-    items: [{ description: 'Ống ngoài', quantity: 1, unitPrice: 1000, type: 'parts_equipment', partSource: 'external', partWarrantyOption: 'no_warranty', warrantyFee: 0, warrantyTermDays: 0 }],
-  }], 'o', 'customer');
-  expect(ext[0].items[0].warrantyTermDays).toBe(0);
-  expect(ext[0].items[0].warrantyFee).toBe(0);
-
-  const fixhome = normalizeOrderResource('quotations', [{
-    ...baseValid,
-    items: [{ description: 'Bo mạch', quantity: 1, unitPrice: 1000, type: 'parts_equipment', partSource: 'fixhome', warrantyTermDays: 0, warrantyDaysSnapshot: 0 }],
-  }], 'o', 'customer');
-  expect(fixhome[0].items[0].warrantyTermDays).toBe(0);
-
-  const techNoWarranty = normalizeOrderResource('quotations', [{
-    ...baseValid,
-    items: [{ description: 'Băng keo thợ', quantity: 1, unitPrice: 1000, type: 'parts_equipment', partSource: 'technician', partWarrantyOption: 'no_warranty', warrantyTermDays: 0 }],
-  }], 'o', 'customer');
-  expect(techNoWarranty[0].items[0].warrantyTermDays).toBe(0);
-
-  expect(() => normalizeOrderResource('quotations', [{
-    ...baseValid,
-    items: [{ description: 'Item', quantity: 1, unitPrice: 1000, type: 'parts_equipment', warrantyTermDays: -1 }],
-  }], 'o', 'customer')).toThrow('Invalid quotation item warrantyTermDays');
-  expect(() => normalizeOrderResource('quotations', [{
-    ...baseValid,
-    items: [{ description: 'Item', quantity: 1, unitPrice: 1000, type: 'parts_equipment', warrantyTermDays: 1.5 }],
-  }], 'o', 'customer')).toThrow('Invalid quotation item warrantyTermDays');
-  expect(() => normalizeOrderResource('quotations', [{
-    ...baseValid,
-    items: [{ description: 'Item', quantity: 1, unitPrice: 1000, type: 'parts_equipment', warrantyTermDays: '30' }],
-  }], 'o', 'customer')).toThrow('Invalid quotation item warrantyTermDays');
-});
 it('additional-cost money arrives as digit strings and is read as numbers', () => {
   const [cost] = normalizeOrderResource('extras', [{
-    id: 'e', serviceOrderId: 'o', status: 'pending_approval', totalLaborDelta: '100000', totalPartsDelta: '480000', shippingFee: '0',
-    items: [{ id: 'i', type: 'parts_equipment', quantity: 1, unitPrice: '450000', lineTotal: '450000', warrantyFee: '20000' }],
+    id: 'e', serviceOrderId: 'o', status: 'pending_approval', totalLaborDelta: '100000',
+    items: [{ id: 'i', type: 'labor', quantity: 1, unitPrice: '450000', lineTotal: '450000' }],
   }], 'o', 'customer') as any[];
-  expect(cost).toMatchObject({ totalLaborDelta: 100000, totalPartsDelta: 480000, shippingFee: 0 });
-  expect(cost.items[0]).toMatchObject({ unitPrice: 450000, lineTotal: 450000, warrantyFee: 20000 });
+  expect(cost).toMatchObject({ totalLaborDelta: 100000 });
+  expect(cost.items[0]).toMatchObject({ unitPrice: 450000, lineTotal: 450000 });
 });
 
 describe('invoice voucher lines (PO 22/11/2026: bill showed 445.000, customer paid 422.750)', () => {

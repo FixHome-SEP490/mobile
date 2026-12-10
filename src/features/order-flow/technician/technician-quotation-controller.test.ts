@@ -44,116 +44,25 @@ describe('validateQuotationPayload', () => {
     expect(() => validateQuotationPayload({ items: hundredOneItems })).toThrow(/từ 1 đến 100/);
   });
 
-  it('validates exact DTO sources: labor with warrantyDays, FixHome catalog UUID, external, and technician parts', () => {
+  it('keeps labor lines with warrantyDays and rejects any non-labor line', () => {
     const payload = validateQuotationPayload({
       note: 'Ghi chú tổng thể',
-      items: [
-        {
-          type: 'labor',
-          description: 'Công sửa chữa',
-          quantity: 2,
-          unitPrice: 150000,
-          warrantyDays: 180,
-        },
-        {
-          type: 'parts_equipment',
-          partSource: 'fixhome',
-          partCatalogId: '123e4567-e89b-12d3-a456-426614174000',
-          description: 'Bo mạch chính',
-          quantity: 1,
-          unitPrice: 500000,
-          partNameSnapshot: 'Main PCB',
-          partSku: 'SKU-PCB-01',
-          warrantyPolicy: 'Chính hãng 1 đổi 1',
-        },
-        {
-          type: 'parts_equipment',
-          partSource: 'external',
-          description: 'Ống bảo ôn ngoài',
-          quantity: 3,
-          unitPrice: 50000,
-        },
-        {
-          type: 'parts_equipment',
-          partSource: 'technician',
-          partWarrantyOption: 'paid_warranty',
-          description: 'Tụ ngậm thợ',
-          quantity: 1,
-          unitPrice: 200000,
-          warrantyTermDays: 90,
-          warrantyFee: 30000,
-        },
-        {
-          type: 'parts_equipment',
-          partSource: 'technician',
-          partWarrantyOption: 'no_warranty',
-          description: 'Băng keo thợ',
-          quantity: 2,
-          unitPrice: 10000,
-        },
-      ],
+      items: [{ type: 'labor', description: 'Công sửa chữa', quantity: 2, unitPrice: 150000, warrantyDays: 180 }],
     });
 
     expect(payload.note).toBe('Ghi chú tổng thể');
-    expect(payload.items).toHaveLength(5);
-    expect(payload.items[0]).toEqual({
-      type: 'labor',
-      description: 'Công sửa chữa',
-      quantity: 2,
-      unitPrice: 150000,
-      warrantyDays: 180,
-    });
-    expect((payload.items[0] as any).partSource).toBeUndefined();
+    expect(payload.items).toEqual([
+      { type: 'labor', description: 'Công sửa chữa', quantity: 2, unitPrice: 150000, warrantyDays: 180 },
+    ]);
 
-    expect(payload.items[1]).toEqual({
-      type: 'parts_equipment',
-      partSource: 'fixhome',
-      partCatalogId: '123e4567-e89b-12d3-a456-426614174000',
-      description: 'Bo mạch chính',
-      quantity: 1,
-      unitPrice: 500000,
-      partNameSnapshot: 'Main PCB',
-      partSku: 'SKU-PCB-01',
-      warrantyPolicy: 'Chính hãng 1 đổi 1',
-    });
-
-    expect(payload.items[2]).toEqual({
-      type: 'parts_equipment',
-      partSource: 'external',
-      partWarrantyOption: 'no_warranty',
-      description: 'Ống bảo ôn ngoài',
-      quantity: 3,
-      unitPrice: 50000,
-    });
-
-    expect(payload.items[3]).toEqual({
-      type: 'parts_equipment',
-      partSource: 'technician',
-      partWarrantyOption: 'paid_warranty',
-      description: 'Tụ ngậm thợ',
-      quantity: 1,
-      unitPrice: 200000,
-      warrantyTermDays: 90,
-      warrantyFee: 30000,
-    });
+    for (const type of ['parts_equipment', 'unknown']) {
+      expect(() => validateQuotationPayload({
+        items: [{ type, description: 'Tụ', quantity: 1, unitPrice: 100000 }],
+      })).toThrow(/không hợp lệ/);
+    }
   });
 
-  it('rejects invalid FixHome catalog ID and out-of-bound quantities/prices', () => {
-    expect(() =>
-      validateQuotationPayload({
-        items: [
-          {
-            type: 'parts_equipment',
-            partSource: 'fixhome',
-            partCatalogId: 'invalid-not-uuid',
-            description: 'Linh kiện',
-            quantity: 1,
-            unitPrice: 100000,
-          },
-        ],
-      }),
-    ).toThrow(/ID danh mục hợp lệ/);
-
+  it('rejects out-of-bound quantities/prices', () => {
     expect(() =>
       validateQuotationPayload({
         items: [

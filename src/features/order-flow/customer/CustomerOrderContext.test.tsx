@@ -99,7 +99,7 @@ it('sums a quotation whose totals arrive as decimal strings, as the order API se
   mockSnapshot = snapshotFor('customer', 'UNDER_REPAIR', { id: 'q1', status: 'SENT', laborTotal: '100000', partsTotal: '50000', items: [] });
   const r = await mount();
   const chip = r.root.findAllByType(Text).map(n => [n.props.children].flat().join('')).find(t => t.startsWith('Báo giá'));
-  expect(chip).toBe('Báo giá 150.000 ₫ · Chờ duyệt');
+  expect(chip).toBe('Báo giá 100.000 ₫ · Chờ duyệt');
   await act(async () => r.unmount());
 });
 

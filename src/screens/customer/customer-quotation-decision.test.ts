@@ -1,7 +1,5 @@
 import {
   createQuotationDecisionController,
-  decisionMoneyText,
-  eligibleWarrantyOptions,
   initialDecisionState,
   APPROVE_NOT_PAYMENT_NOTE,
   REJECT_WHOLE_ORDER_WARNING,
@@ -13,22 +11,6 @@ import type { ServiceOrderItem } from '../../api/orders.api';
 
 const ORDER_ID = '11111111-1111-4111-8111-111111111111';
 const QUOTE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const PART_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-const PART_ID_2 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
-
-const paidPart = (overrides: Record<string, unknown> = {}) => ({
-  id: PART_ID,
-  type: 'PARTS',
-  description: 'Tụ 450V chính hãng',
-  quantity: 2,
-  unitPrice: 25000,
-  lineTotal: 50000,
-  partSource: 'technician',
-  partWarrantyOption: 'paid_warranty',
-  warrantyFee: 20000,
-  warrantyTermDays: 90,
-  ...overrides,
-});
 
 const laborLine = () => ({
   id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
@@ -44,7 +26,7 @@ const context = (overrides: Record<string, unknown> = {}) => ({
   orderStatus: 'EN_ROUTE',
   quoteId: QUOTE_ID,
   quoteStatus: 'SENT',
-  items: [laborLine(), paidPart()],
+  items: [laborLine()],
   ...overrides,
 });
 
@@ -100,7 +82,7 @@ const denied = (h: Harness) => h.deps.onAccessDenied as jest.Mock;
 it('exposes only the decision surface: no pay/invoice/quote-create', () => {
   const { controller } = setup();
   expect(Object.keys(controller).sort()).toEqual(
-    ['cancelConfirm', 'markReverified', 'requestConfirm', 'reset', 'submit', 'toggleWarranty'].sort(),
+    ['cancelConfirm', 'markReverified', 'requestConfirm', 'reset', 'submit'].sort(),
   );
 });
 
@@ -113,42 +95,28 @@ it('pins the exact owner-approved whole-order-close warning copy', () => {
 
 it('makes zero API calls before explicit confirm + submit', async () => {
   const h = setup();
-  h.controller.toggleWarranty(PART_ID);
   h.controller.requestConfirm('approve');
   expect(approve(h)).not.toHaveBeenCalled();
   expect(reject(h)).not.toHaveBeenCalled();
 });
 
-it('approves with default-OFF empty warranty ids when nothing is toggled', async () => {
+it('approves the quotation by id only', async () => {
   const h = setup();
   h.controller.requestConfirm('approve');
   expect(h.state().confirming).toBe('approve');
   await h.controller.submit();
   expect(approve(h)).toHaveBeenCalledTimes(1);
-  expect(approve(h)).toHaveBeenCalledWith(QUOTE_ID, []);
+  expect(approve(h)).toHaveBeenCalledWith(QUOTE_ID);
   expect(reject(h)).not.toHaveBeenCalled();
-  expect(h.state()).toMatchObject({ decided: 'APPROVED', busy: false, confirming: null, selectedIds: [] });
+  expect(h.state()).toMatchObject({ decided: 'APPROVED', busy: false, confirming: null });
   expect(notified(h).mock.calls[notified(h).mock.calls.length - 1]).toEqual(
     ['Đã duyệt báo giá', 'Đã ghi nhận duyệt báo giá. Đây chưa phải thanh toán.'],
   );
   expect(refreshed(h)).toHaveBeenCalledTimes(1);
 });
 
-it('sends only toggled eligible paid-warranty UUIDs on approve', async () => {
+it('rejects with the existing reject client and whole-order copy', async () => {
   const h = setup();
-  h.setContext(context({ items: [laborLine(), paidPart(), paidPart({ id: PART_ID_2, warrantyFee: 30000 })] }));
-  h.controller.toggleWarranty(PART_ID);
-  h.controller.toggleWarranty(PART_ID_2);
-  h.controller.toggleWarranty(PART_ID_2);
-  expect(h.state().selectedIds).toEqual([PART_ID]);
-  h.controller.requestConfirm('approve');
-  await h.controller.submit();
-  expect(approve(h)).toHaveBeenCalledWith(QUOTE_ID, [PART_ID]);
-});
-
-it('rejects with the existing reject client and whole-order copy, no warranty ids', async () => {
-  const h = setup();
-  h.controller.toggleWarranty(PART_ID);
   h.controller.requestConfirm('reject');
   expect(h.state().confirming).toBe('reject');
   await h.controller.submit();
@@ -199,18 +167,6 @@ it('notifies a changed quote instead of posting a stale decision', async () => {
   expect(notified(h).mock.calls[notified(h).mock.calls.length - 1][0]).toBe('Báo giá đã thay đổi');
 });
 
-it('ignores toggles for ineligible, unknown, or malformed ids', () => {
-  const h = setup();
-  h.controller.toggleWarranty('not-a-uuid');
-  h.controller.toggleWarranty(QUOTE_ID);
-  h.controller.toggleWarranty(laborLine().id);
-  expect(approve(h)).not.toHaveBeenCalled();
-  expect(reject(h)).not.toHaveBeenCalled();
-  expect(notified(h)).not.toHaveBeenCalled();
-  h.controller.toggleWarranty(PART_ID);
-  expect(h.state().selectedIds).toEqual([PART_ID]);
-});
-
 it('throttles duplicate submits to a single POST', async () => {
   const h = setup();
   const gatePromise = deferred<unknown>();
@@ -237,14 +193,13 @@ it('drops a stale approved response after logout without notify or refresh', asy
   expect(h.state().decided).toBeNull();
 });
 
-it.each([401, 403])('purges selection and confirmation on %s with re-login copy', async (status) => {
+it.each([401, 403])('purges confirmation on %s with re-login copy', async (status) => {
   const h = setup();
-  h.controller.toggleWarranty(PART_ID);
   h.controller.requestConfirm('reject');
   reject(h).mockRejectedValue({ response: { status } });
   await h.controller.submit();
   expect(denied(h)).toHaveBeenCalledTimes(1);
-  expect(h.state()).toMatchObject({ selectedIds: [], confirming: null, busy: false, decided: null });
+  expect(h.state()).toMatchObject({ confirming: null, busy: false, decided: null });
   expect(notified(h).mock.calls[notified(h).mock.calls.length - 1][0]).toBe('Phiên đăng nhập đã hết');
 });
 
@@ -279,68 +234,15 @@ it.each([
   expect(h.state().needsVerify).toBe(false);
 });
 
-it('reset clears selection and confirmation on blur/order change', () => {
+it('reset clears confirmation on blur/order change', () => {
   const h = setup();
-  h.controller.toggleWarranty(PART_ID);
   h.controller.requestConfirm('approve');
   h.controller.reset();
-  expect(h.state()).toMatchObject({ selectedIds: [], confirming: null, decided: null, needsVerify: false });
-});
-
-describe('eligibleWarrantyOptions (production helper)', () => {
-  it('accepts a genuine technician paid-warranty line with fee and term', () => {
-    expect(eligibleWarrantyOptions([laborLine(), paidPart()])).toMatchObject([
-      { itemId: PART_ID, description: 'Tụ 450V chính hãng', fee: 20000, termDays: 90 },
-    ]);
-  });
-
-  it('excludes FixHome INCLUDED catalog warranty and non-technician sources', () => {
-    const items = [
-      paidPart({ partWarrantyOption: 'included' }),
-      paidPart({ partWarrantyOption: 'INCLUDED' }),
-      paidPart({ partSource: 'fixhome' }),
-      paidPart({ partSource: undefined }),
-    ];
-    expect(eligibleWarrantyOptions(items)).toEqual([]);
-  });
-
-  it('fails closed on malformed id, unsafe fee, or missing term', () => {
-    const items = [
-      paidPart({ id: 'p1' }),
-      paidPart({ id: '' }),
-      paidPart({ warrantyFee: NaN }),
-      paidPart({ warrantyFee: -5 }),
-      paidPart({ warrantyFee: '20000' }),
-      paidPart({ warrantyTermDays: 0, warrantyDays: undefined }),
-      paidPart({ warrantyTermDays: 1.5 }),
-      paidPart({ warrantyTermDays: undefined, warrantyDays: undefined }),
-      paidPart({ description: '   ' }),
-      'not-an-object',
-    ];
-    expect(eligibleWarrantyOptions(items)).toEqual([]);
-  });
-
-  it('falls back to warrantyDays for the term and accepts zero fees', () => {
-    expect(
-      eligibleWarrantyOptions([paidPart({ warrantyTermDays: undefined, warrantyDays: 30, warrantyFee: 0 })]),
-    ).toMatchObject([{ termDays: 30, fee: 0 }]);
-  });
-
-  it.each([[null], [undefined], ['items'], [{ items: [] }]])(
-    'returns empty for non-array payload %s',
-    (payload) => {
-      expect(eligibleWarrantyOptions(payload)).toEqual([]);
-    },
-  );
-});
-
-it('formats decision money without float corruption', () => {
-  expect(decisionMoneyText(20000)).toBe('20.000đ');
+  expect(h.state()).toMatchObject({ confirming: null, decided: null, needsVerify: false });
 });
 
 it('shares the initial state shape', () => {
   expect(initialDecisionState).toMatchObject({
-    selectedIds: [],
     confirming: null,
     busy: false,
     error: null,

@@ -12,8 +12,6 @@ export const QUOTE_UNIT_PRICE_MAX = 999999999;
 export const QUOTE_NOTE_MAX = 5000;
 export const QUOTE_MIN_ITEMS = 1;
 export const QUOTE_MAX_ITEMS = 100;
-export const QUOTE_WARRANTY_TERM_MIN = 1;
-export const QUOTE_WARRANTY_TERM_MAX = 3650;
 export const LABOR_WARRANTY_DAYS_MIN = 0;
 export const LABOR_WARRANTY_DAYS_MAX = 3650;
 export const LABOR_WARRANTY_DAYS_DEFAULT = 365;
@@ -100,77 +98,7 @@ export function validateQuotationPayload(payload: unknown): CreateQuotationPaylo
       };
     }
 
-    if (itemType === 'parts_equipment') {
-      const partSource = String(item.partSource ?? '').toLowerCase();
-      if (partSource === 'fixhome') {
-        if (!isValidUuid(item.partCatalogId)) {
-          throw new Error(`Linh kiện FixHome ở hạng mục ${index + 1} phải có ID danh mục hợp lệ.`);
-        }
-        return {
-          type: 'parts_equipment',
-          partSource: 'fixhome',
-          partCatalogId: String(item.partCatalogId).trim(),
-          description,
-          quantity,
-          unitPrice,
-          ...(typeof item.partNameSnapshot === 'string' && item.partNameSnapshot.trim() ? { partNameSnapshot: item.partNameSnapshot.trim() } : {}),
-          ...(typeof item.partSku === 'string' && item.partSku.trim() ? { partSku: item.partSku.trim() } : {}),
-          ...(typeof item.warrantyPolicy === 'string' && item.warrantyPolicy.trim() ? { warrantyPolicy: item.warrantyPolicy.trim() } : {}),
-        };
-      }
-
-      if (partSource === 'external') {
-        return {
-          type: 'parts_equipment',
-          partSource: 'external',
-          partWarrantyOption: 'no_warranty',
-          description,
-          quantity,
-          unitPrice,
-        };
-      }
-
-      if (partSource === 'technician') {
-        const warrantyOption = String(item.partWarrantyOption ?? 'no_warranty').toLowerCase();
-        if (warrantyOption === 'paid_warranty') {
-          const term = parseSafeInteger(item.warrantyTermDays);
-          if (term === null || term < QUOTE_WARRANTY_TERM_MIN || term > QUOTE_WARRANTY_TERM_MAX) {
-            throw new Error(`Thời hạn bảo hành linh kiện thợ phải từ ${QUOTE_WARRANTY_TERM_MIN} đến ${QUOTE_WARRANTY_TERM_MAX} ngày.`);
-          }
-          let warrantyFee: number | undefined;
-          if (item.warrantyFee !== undefined && item.warrantyFee !== null) {
-            const fee = parseSafeInteger(item.warrantyFee);
-            if (fee === null || fee < QUOTE_UNIT_PRICE_MIN || fee > QUOTE_UNIT_PRICE_MAX) {
-              throw new Error(`Phí bảo hành linh kiện thợ phải từ ${QUOTE_UNIT_PRICE_MIN} đến ${QUOTE_UNIT_PRICE_MAX}đ.`);
-            }
-            warrantyFee = fee;
-          }
-          return {
-            type: 'parts_equipment',
-            partSource: 'technician',
-            partWarrantyOption: 'paid_warranty',
-            description,
-            quantity,
-            unitPrice,
-            warrantyTermDays: term,
-            ...(warrantyFee !== undefined ? { warrantyFee } : {}),
-          };
-        }
-
-        return {
-          type: 'parts_equipment',
-          partSource: 'technician',
-          partWarrantyOption: 'no_warranty',
-          description,
-          quantity,
-          unitPrice,
-        };
-      }
-
-      throw new Error(`Nguồn linh kiện '${partSource}' ở hạng mục ${index + 1} không hợp lệ.`);
-    }
-
-    throw new Error(`Loại hạng mục '${itemType}' ở hạng mục ${index + 1} không hợp lệ. Phải là 'labor' hoặc 'parts_equipment'.`);
+    throw new Error(`Loại hạng mục '${itemType}' ở hạng mục ${index + 1} không hợp lệ. Báo giá chỉ gồm công thợ (labor).`);
   });
 
   return { items, ...(note ? { note } : {}) };

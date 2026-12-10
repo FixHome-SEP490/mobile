@@ -15,18 +15,12 @@ export type Resource<T> =
 export interface OrderQuotationItem {
   id?: string;
   quotationId?: string;
-  type: 'labor' | 'parts_equipment' | 'LABOR' | 'PARTS';
+  type: 'labor' | 'LABOR';
   description: string;
   quantity: number;
   unitPrice: number;
   lineTotal?: number;
   warrantyDays?: number;
-  partSource?: string;
-  partCatalogId?: string | null;
-  partNameSnapshot?: string | null;
-  partWarrantyOption?: string;
-  warrantyFee?: number | string | null;
-  warrantyTermDays?: number | null;
   warrantyDaysSnapshot?: number | null;
 }
 export interface OrderQuotation {
@@ -37,7 +31,6 @@ export interface OrderQuotation {
   version?: number;
   supersedesId?: string | null;
   laborTotal?: number | string;
-  partsTotal?: number | string;
   note?: string | null;
   sentAt?: string | null;
   decidedAt?: string | null;

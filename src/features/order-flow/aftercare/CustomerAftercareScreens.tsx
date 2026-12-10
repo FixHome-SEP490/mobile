@@ -448,7 +448,7 @@ export function WarrantyClaimCreateScreen() {
           ) : null}
 
           <ReadOnlyNotice>
-            Một yêu cầu áp dụng cho cả đơn. Kỹ thuật viên sẽ kiểm tra và xác định lỗi do công hay do linh kiện.
+            Một yêu cầu áp dụng cho cả đơn. Kỹ thuật viên sẽ kiểm tra và xác định lỗi do tay nghề hay không.
           </ReadOnlyNotice>
 
           <View style={wStyles.inputCard}>

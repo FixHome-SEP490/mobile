@@ -56,12 +56,8 @@ describe('createCustomerExtraCostController', () => {
           items: [
             {
               id: validUuid,
-              type: 'parts',
-              partSource: 'technician',
-              partWarrantyOption: 'paid_warranty',
-              warrantyFee: 50000,
-              warrantyTermDays: 30,
-              description: 'Tụ điện chính hãng',
+              type: 'labor',
+              description: 'Công thay tụ',
             },
           ],
         } as any,
@@ -109,25 +105,14 @@ describe('createCustomerExtraCostController', () => {
     };
   });
 
-  describe('prepareDecision and toggleWarranty', () => {
-    it('prepares approve decision and allows toggling eligible paid warranty options', () => {
+  describe('prepareDecision', () => {
+    it('prepares an approve decision', () => {
       const controller = createCustomerExtraCostDecisionController(deps);
 
       controller.prepareDecision(key, 'cost-1', 'approve');
 
       expect(controller.getState().phase).toBe('confirming');
       expect(controller.getState().action).toBe('approve');
-      expect(controller.getState().eligibleWarrantyOptions).toHaveLength(1);
-      expect(controller.getState().eligibleWarrantyOptions[0]?.itemId).toBe(validUuid);
-      expect(controller.getState().selectedWarrantyIds).toEqual([]);
-
-      // Toggle warranty on
-      controller.toggleWarranty(validUuid);
-      expect(controller.getState().selectedWarrantyIds).toEqual([validUuid]);
-
-      // Toggle warranty off
-      controller.toggleWarranty(validUuid);
-      expect(controller.getState().selectedWarrantyIds).toEqual([]);
     });
 
     it('denies prepareDecision when proposal is missing from extras', () => {
@@ -141,14 +126,13 @@ describe('createCustomerExtraCostController', () => {
   });
 
   describe('submitDecision approve', () => {
-    it('approves cost proposal with selected warranty ids and resolves via exact readback', async () => {
+    it('approves cost proposal and resolves via exact readback', async () => {
       const controller = createCustomerExtraCostDecisionController(deps);
       controller.prepareDecision(key, 'cost-1', 'approve');
-      controller.toggleWarranty(validUuid);
 
       await controller.submitDecision(key, 'cost-1', 'approve');
 
-      expect(transport.approveCost).toHaveBeenCalledWith('cost-1', [validUuid]);
+      expect(transport.approveCost).toHaveBeenCalledWith('cost-1');
       expect(transport.getAdditionalCosts).toHaveBeenCalledWith('order-1');
       expect(controller.getState().phase).toBe('resolved');
       expect(controller.getState().actionSuccess).toMatch(/Đã duyệt/);

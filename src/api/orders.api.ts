@@ -204,16 +204,12 @@ export interface ServiceOrderItem {
 
 export interface QuotationLineItem {
   id?: string;
-  type: 'LABOR' | 'PARTS';
+  type: 'LABOR';
   description: string;
   quantity: number;
   unitPrice: number;
   lineTotal: number;
   warrantyDays?: number;
-  partSource?: string;
-  partWarrantyOption?: string;
-  warrantyFee?: number;
-  warrantyTermDays?: number;
 }
 
 export interface EvidenceResponse {
@@ -251,46 +247,7 @@ export interface CreateQuotationLaborItem {
   warrantyDays?: number;
 }
 
-export interface CreateQuotationFixHomePartItem {
-  type: 'parts_equipment';
-  description: string;
-  quantity: number;
-  unitPrice: number;
-  partSource: 'fixhome';
-  partCatalogId: string;
-  partNameSnapshot?: string;
-  partSku?: string;
-  warrantyPolicy?: string;
-}
-
-export interface CreateQuotationExternalPartItem {
-  type: 'parts_equipment';
-  description: string;
-  quantity: number;
-  unitPrice: number;
-  partSource: 'external';
-  partWarrantyOption: 'no_warranty';
-  warrantyDays?: number;
-  warrantyFee?: number;
-  warrantyTermDays?: number;
-}
-
-export interface CreateQuotationTechnicianPartItem {
-  type: 'parts_equipment';
-  description: string;
-  quantity: number;
-  unitPrice: number;
-  partSource: 'technician';
-  partWarrantyOption: 'no_warranty' | 'paid_warranty';
-  warrantyFee?: number;
-  warrantyTermDays?: number;
-}
-
-export type CreateQuotationItem =
-  | CreateQuotationLaborItem
-  | CreateQuotationFixHomePartItem
-  | CreateQuotationExternalPartItem
-  | CreateQuotationTechnicianPartItem;
+export type CreateQuotationItem = CreateQuotationLaborItem;
 
 export interface CreateQuotationPayload {
   items: CreateQuotationItem[];
@@ -298,18 +255,10 @@ export interface CreateQuotationPayload {
 }
 
 export interface CreateAdditionalCostItem {
-  type: 'labor' | 'parts_equipment';
+  type: 'labor';
   description: string;
   quantity: number;
   unitPrice: number;
-  partSource?: 'fixhome' | 'technician' | 'external';
-  partCatalogId?: string;
-  partNameSnapshot?: string;
-  partSku?: string;
-  warrantyPolicy?: string;
-  partWarrantyOption?: 'no_warranty' | 'technician_free' | 'paid_warranty';
-  warrantyFee?: number;
-  warrantyTermDays?: number;
   warrantyDays?: number;
 }
 
@@ -318,8 +267,6 @@ export interface CreateAdditionalCostPayload {
   items: CreateAdditionalCostItem[];
   note?: string;
   evidenceUrls?: string[];
-  fulfillmentMethod?: 'pickup' | 'delivery';
-  shippingFee?: number;
 }
 
 export interface CostRequest {
@@ -332,23 +279,12 @@ export interface CostRequest {
   supersedesId?: string | null;
   reason: string;
   totalLaborDelta: number;
-  totalPartsDelta: number;
   createdAt: string;
   expiresAt?: string;
   decidedAt?: string | null;
   decidedByCustomerId?: string | null;
   evidenceUrls?: string[] | null;
-  fulfillmentMethod?: 'pickup' | 'delivery' | null;
-  shippingFee?: number;
-  items: (QuotationLineItem & {
-    id: string;
-    lineTotal: number;
-    partSource?: string | null;
-    partCatalogId?: string | null;
-    partWarrantyOption?: string | null;
-    warrantyFee?: number | null;
-    warrantyTermDays?: number | null;
-  })[];
+  items: (QuotationLineItem & { id: string; lineTotal: number })[];
 }
 
 export interface RepairHistoryItem {
@@ -487,11 +423,10 @@ const normalizeOrder = (order: ServiceOrderItem): ServiceOrderItem => ({
     ? {
         ...order.quotation,
         status: order.quotation.status?.toUpperCase?.() || order.quotation.status,
-        items: (Array.isArray(order.quotation.items) ? order.quotation.items : []).map((item) => ({
-          ...item,
-          type:
-            String(item.type).toLowerCase() === 'labor' ? 'LABOR' : 'PARTS',
-        })),
+        // Old payloads may still carry non-labor rows; drop them.
+        items: (Array.isArray(order.quotation.items) ? order.quotation.items : [])
+          .filter((item) => String(item.type).toLowerCase() === 'labor')
+          .map((item) => ({ ...item, type: 'LABOR' as const })),
       }
     : undefined,
 });
@@ -793,14 +728,8 @@ export const ordersApi = {
     return post(`/additional-costs/${proposalId}/revise`, payload);
   },
 
-  async approveQuotation(
-    id: string,
-    paidWarrantyItemIds: string[] = [],
-  ) {
-    return post(`/quotations/${id}/decision`, {
-      action: 'APPROVE',
-      paidWarrantyItemIds,
-    });
+  async approveQuotation(id: string) {
+    return post(`/quotations/${id}/decision`, { action: 'APPROVE' });
   },
 
   async rejectQuotation(id: string) {
@@ -811,15 +740,8 @@ export const ordersApi = {
     return get(`/service-orders/${id}/additional-costs`);
   },
 
-  async decideAdditionalCost(
-    id: string,
-    action: 'APPROVE' | 'REJECT',
-    paidWarrantyItemIds: string[] = [],
-  ) {
-    return post(`/additional-costs/${id}/decision`, {
-      action,
-      paidWarrantyItemIds,
-    });
+  async decideAdditionalCost(id: string, action: 'APPROVE' | 'REJECT') {
+    return post(`/additional-costs/${id}/decision`, { action });
   },
 
   /** "Không sửa được" on a device of a multi-device visit: 0 đồng, no points taken. */

@@ -98,7 +98,7 @@ export default function ExtraWaitingScreen() {
   }
 
   const customerName = order.customerName || 'Khách hàng';
-  const totalAmount = latestCost ? (latestCost.totalLaborDelta ?? 0) + (latestCost.totalPartsDelta ?? 0) + (latestCost.shippingFee ?? 0) : 0;
+  const totalAmount = latestCost ? (latestCost.totalLaborDelta ?? 0) : 0;
 
   return (
     <TaskScreenShell
@@ -171,8 +171,6 @@ export default function ExtraWaitingScreen() {
           </View>
           <View style={styles.totals}>
             <View style={styles.row}><Text style={styles.label}>Tiền công</Text><Text style={styles.value}>{quoteMoneyText(latestCost.totalLaborDelta ?? 0)}</Text></View>
-            <View style={styles.row}><Text style={styles.label}>Linh kiện</Text><Text style={styles.value}>{quoteMoneyText(latestCost.totalPartsDelta ?? 0)}</Text></View>
-            {latestCost.shippingFee ? <View style={styles.row}><Text style={styles.label}>Phí giao hàng</Text><Text style={styles.value}>{quoteMoneyText(latestCost.shippingFee)}</Text></View> : null}
             <View style={styles.row}><Text style={styles.totalLabel}>Tổng đề xuất</Text><Text style={styles.totalValue}>{formatVnd(totalAmount)}</Text></View>
           </View>
         </View>
@@ -183,7 +181,7 @@ export default function ExtraWaitingScreen() {
       {canRevise && (
         <View style={styles.actionPrompt}>
           <Text style={styles.promptText}>
-            Bạn có thể chỉnh sửa lại đề xuất nếu muốn thay đổi chi tiết hoặc số lượng linh kiện trước khi khách duyệt.
+            Bạn có thể chỉnh sửa lại đề xuất nếu muốn thay đổi chi tiết hoặc số lượng trước khi khách duyệt.
           </Text>
         </View>
       )}

@@ -13,8 +13,8 @@ describe('voucher labels', () => {
   it('words a percent and a fixed discount and their conditions', () => {
     expect(discountLabel({ discount: 'PERCENT', value: 10, capVnd: null, minimumVnd: 0 })).toBe('Giảm 10%');
     expect(discountLabel({ discount: 'FIXED', value: 50000, capVnd: null, minimumVnd: 0 })).toContain('50.000');
-    expect(conditionLabel({ discount: 'PERCENT', value: 10, capVnd: 50000, minimumVnd: 100000 })).toMatch(/^Đơn từ .*100\.000.* · Giảm tối đa .*50\.000.* · Tiền công và linh kiện$/);
-    expect(conditionLabel({ discount: 'FIXED', value: 1, capVnd: null, minimumVnd: 0 })).toBe('Tiền công và linh kiện');
+    expect(conditionLabel({ discount: 'PERCENT', value: 10, capVnd: 50000, minimumVnd: 100000 })).toMatch(/^Đơn từ .*100\.000.* · Giảm tối đa .*50\.000.* · Áp dụng cho tiền công$/);
+    expect(conditionLabel({ discount: 'FIXED', value: 1, capVnd: null, minimumVnd: 0 })).toBe('Áp dụng cho tiền công');
   });
 });
 

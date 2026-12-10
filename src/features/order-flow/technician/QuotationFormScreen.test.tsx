@@ -108,10 +108,6 @@ beforeEach(() => {
   mockFetchPartById.mockRejectedValue(new Error('Catalog part ID mismatch'));
 });
 
-const serverPart = (id: string, sellingPrice: number) => ({ id, sku: null, name: 'Bo mạch', description: null, sellingPrice, warrantyDays: 365, warrantyPolicy: null, isActive: true, createdAt: '', updatedAt: '' });
-const request = (over: Record<string, unknown> = {}, items: unknown[] = [{ id: 'i1', partCatalogId: 'part-1', partSource: 'fixhome', partNameSnapshot: 'Bo mạch', quantity: 2, usageStatus: 'pending' }]) =>
-  ({ id: 'pr-1', serviceOrderId: 'order-1', technicianId: 'tech-1', requestType: 'pre_repair', status: 'received', fulfillmentMethod: 'pickup', items, ...over });
-const withParts = (requests: unknown[]) => { mockSnapshot.resources.parts = readyResource(requests as any, 1, 1); };
 const render = async () => { let r!: ReturnType<typeof create>; await act(async () => { r = create(<QuotationFormScreen />); }); return r; };
 const press = async (r: ReturnType<typeof create>, testID: string) => {
   await act(async () => { r.root.findByProps({ testID }).props.onPress(); });

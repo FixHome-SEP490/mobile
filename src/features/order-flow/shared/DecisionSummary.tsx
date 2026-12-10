@@ -1,20 +1,12 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Check, FileText, Package, ShieldCheck, Wrench } from 'lucide-react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { FileText, ShieldCheck, Wrench } from 'lucide-react-native';
 import { iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
 import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import type { OrderQuotation, OrderQuotationItem } from '../domain/order-session.types';
-import type { EligibleWarrantyOption } from '../customer/customer-quotation-controller';
 import { QUOTE_STATUS } from './OrderCostHistory';
 import PillText from '../../../components/PillText';
-
-export interface DecisionPreview {
-  baseLabor: number;
-  baseParts: number;
-  warrantyTotal: number;
-  previewGrandTotal: number;
-}
 
 /** Display-only money: Backend owns math; unknown values never render as 0. */
 export function quoteMoneyText(value: unknown): string {
@@ -25,36 +17,14 @@ export function quoteMoneyText(value: unknown): string {
 
 export interface DecisionSummaryProps {
   quotation: OrderQuotation;
-  eligible: EligibleWarrantyOption[];
-  selectedIds: string[];
-  /** Null means unavailable (invalid components), which is distinct from a 0 preview. */
-  preview: DecisionPreview | null;
-  previewError?: string | null;
-  interactive: boolean;
-  onToggleItem?: (itemId: string) => void;
-  approveNote?: string | null;
 }
 
 const isLabor = (item: OrderQuotationItem) => String(item.type).toLowerCase() === 'labor';
 
 /**
- * Shared server-quotation summary. Renders actual Backend items and totals,
- * paid-warranty opt-ins default OFF, and an explicitly estimated preview.
- * The same module renders the persisted approval scope read-only.
+ * Shared server-quotation summary (labor only). Renders actual Backend items and totals.
  */
-export function DecisionSummary({
-  quotation,
-  eligible,
-  selectedIds,
-  preview,
-  previewError,
-  interactive,
-  onToggleItem,
-  approveNote,
-}: DecisionSummaryProps) {
-  const eligibleIds = new Set(eligible.map(option => option.itemId));
-  const eligibleById = new Map(eligible.map(option => [option.itemId, option]));
-  const selectedSet = new Set(selectedIds);
+export function DecisionSummary({ quotation }: DecisionSummaryProps) {
   const status = QUOTE_STATUS[String(quotation.status).toUpperCase()];
   const tone = status ? colors.tone[status.tone] : colors.tone.neutral;
   const rows = quotation.items.map((item, index) => ({
@@ -63,8 +33,6 @@ export function DecisionSummary({
   }));
 
   const renderRow = ({ item, key }: { item: OrderQuotationItem; key: string }, last: boolean) => {
-    const isEligible = eligibleIds.has(key);
-    const checked = selectedSet.has(key);
     const total = item.lineTotal ?? item.unitPrice * item.quantity;
     return (
       <View key={key} style={[styles.item, !last && styles.itemDivider]}>
@@ -77,33 +45,6 @@ export function DecisionSummary({
           <View style={styles.warrantyRow}>
             <ShieldCheck size={15} strokeWidth={iconStroke} color={colors.tone.success.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
             <Text style={styles.warrantyText}>{`Bảo hành ${item.warrantyDays} ngày`}</Text>
-          </View>
-        ) : null}
-        {isEligible && interactive ? (
-          <TouchableOpacity
-            testID={`warranty-toggle-${key}`}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked }}
-            accessibilityHint="Chọn hoặc bỏ bảo hành có phí cho dòng này"
-            onPress={() => onToggleItem?.(key)}
-            style={[styles.checkbox, checked && styles.checkboxChecked]}
-          >
-            <View style={[styles.checkSquare, checked && styles.checkSquareChecked]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              {checked ? <Check size={14} strokeWidth={2.5} color={colors.surface} /> : null}
-            </View>
-            <Text style={checked ? styles.checkboxTextChecked : styles.checkboxText}>
-              {checked ? 'Đã chọn bảo hành' : 'Chọn bảo hành'}
-            </Text>
-            {(() => {
-              const option = eligibleById.get(key);
-              return option ? <Text style={[styles.checkboxFee, checked && styles.checkboxTextChecked]}>{`${quoteMoneyText(option.fee)} · ${option.termDays} ngày`}</Text> : null;
-            })()}
-          </TouchableOpacity>
-        ) : null}
-        {isEligible && !interactive && checked ? (
-          <View style={styles.warrantyRow}>
-            <ShieldCheck size={15} strokeWidth={iconStroke} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-            <Text style={styles.chosen}>Đã chọn bảo hành dòng này.</Text>
           </View>
         ) : null}
       </View>
@@ -138,7 +79,6 @@ export function DecisionSummary({
       </View>
 
       {section('Tiền công', Wrench, rows.filter(r => isLabor(r.item)))}
-      {section('Linh kiện', Package, rows.filter(r => !isLabor(r.item)))}
 
       {quotation.note?.trim() ? (
         <View style={styles.noteBox}>
@@ -155,40 +95,7 @@ export function DecisionSummary({
           <Text style={styles.totalLabel}>Tiền công</Text>
           <Text style={styles.totalValue}>{quoteMoneyText(quotation.laborTotal)}</Text>
         </View>
-        <View style={styles.totalRow}>
-          <Text style={styles.totalLabel}>Linh kiện</Text>
-          <Text style={styles.totalValue}>{quoteMoneyText(quotation.partsTotal)}</Text>
-        </View>
-        {eligible.length > 0 && (
-          <Text style={styles.meta}>Phí bảo hành tính một lần cho mỗi dòng, không nhân theo số lượng.</Text>
-        )}
       </View>
-
-      {previewError ? (
-        <Text testID="decision-preview-error" accessibilityRole="alert" style={styles.errorText}>
-          {previewError}
-        </Text>
-      ) : preview ? (
-        <View testID="decision-preview" style={styles.preview}>
-          {(eligible.length > 0 || preview.warrantyTotal > 0) && (
-            <View style={styles.totalRow}>
-              <Text style={styles.previewSubLabel}>Tạm tính bảo hành</Text>
-              <Text style={styles.previewSubValue}>{quoteMoneyText(preview.warrantyTotal)}</Text>
-            </View>
-          )}
-          <View style={styles.previewTotalRow}>
-            <Text style={styles.previewLabel}>Ước tính</Text>
-            <Text style={styles.previewTotal}>{quoteMoneyText(preview.previewGrandTotal)}</Text>
-          </View>
-          <Text style={styles.meta}>Số ước tính để tham khảo; tổng theo máy chủ trên chi tiết đã duyệt mới có hiệu lực.</Text>
-        </View>
-      ) : (
-        <Text testID="decision-preview-unavailable" style={styles.meta}>
-          Chưa tính được xem trước vì thiếu hoặc sai dữ liệu giá. Tổng theo máy chủ vẫn hiển thị ở trên.
-        </Text>
-      )}
-
-      {approveNote ? <Text style={styles.meta}>{approveNote}</Text> : null}
     </View>
   );
 }
@@ -215,37 +122,10 @@ const styles = StyleSheet.create({
   itemTotal: { color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '700', ...money },
   warrantyRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
   warrantyText: { flex: 1, color: colors.tone.success.text, fontSize: 13, lineHeight: 19 },
-  chosen: { color: colors.primaryStrong, fontSize: 13, lineHeight: 19, fontWeight: '600' },
-  checkbox: {
-    minHeight: 48,
-    marginTop: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  checkboxChecked: { borderColor: colors.primaryStrong, backgroundColor: colors.primarySoft },
-  checkSquare: { width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, borderColor: colors.muted, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
-  checkSquareChecked: { borderColor: colors.primaryStrong, backgroundColor: colors.primaryStrong },
-  checkboxText: { flex: 1, color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600' },
-  checkboxTextChecked: { color: colors.primaryStrong, fontWeight: '700' },
-  checkboxFee: { color: colors.textSecondary, fontSize: 13, lineHeight: 18, fontWeight: '600', ...money },
   noteBox: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 10, gap: 4 },
   noteText: { color: colors.text, fontSize: 14, lineHeight: 20 },
   totals: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 10, gap: 6 },
   totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 },
   totalLabel: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
   totalValue: { color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600', ...money },
-  preview: { backgroundColor: colors.primarySoft, borderRadius: 12, padding: spacing.md, gap: 6 },
-  previewSubLabel: { color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
-  previewSubValue: { color: colors.text, fontSize: 13, lineHeight: 19, fontWeight: '600', ...money },
-  previewTotalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
-  previewLabel: { color: colors.primaryStrong, fontSize: 15, lineHeight: 22, fontWeight: '600' },
-  previewTotal: { color: colors.primaryStrong, fontSize: 20, lineHeight: 28, fontWeight: '700', ...money },
-  errorText: { color: colors.error, fontSize: 14, lineHeight: 21 },
 });

@@ -261,7 +261,6 @@ export const visitGroupsApi = {
 
 /** Why an approved device of a visit could not be made to work; the technician taps one. */
 export const REPAIR_FAILURE_REASONS = [
-  { code: 'no_part', label: 'Không có linh kiện thay thế phù hợp' },
   { code: 'beyond_repair', label: 'Máy hỏng nặng, không sửa được' },
   { code: 'needs_workshop', label: 'Cần mang về xưởng để sửa' },
   { code: 'other', label: 'Lý do khác' },

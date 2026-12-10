@@ -53,15 +53,15 @@ it('check-in sends valid object device metadata unchanged in the exact POST body
   expect(await ordersApi.checkIn('o', payload)).toEqual({ result: 'valid' });
   expect(api.post).toHaveBeenCalledWith('/service-orders/o/check-in', payload);
 });
-it('revision is POST to proposal ID; completionNote and warranty selection retain exact DTO names', async () => {
+it('revision is POST to proposal ID; completionNote and decision retain exact DTO names', async () => {
   api.post.mockResolvedValue({ data: { data: { id: 'new' } } });
   const payload = { reason: 'Fixture', items: [{ type: 'labor' as const, description: 'Fixture', quantity: 1, unitPrice: 0 }] };
   await ordersApi.reviseAdditionalCost('old', payload);
   expect(api.post).toHaveBeenLastCalledWith('/additional-costs/old/revise', payload);
   await ordersApi.requestCompletion('o', { completionNote: 'Fixture' });
   expect(api.post).toHaveBeenLastCalledWith('/service-orders/o/request-completion', { completionNote: 'Fixture' });
-  await ordersApi.decideAdditionalCost('new', 'APPROVE', ['item']);
-  expect(api.post).toHaveBeenLastCalledWith('/additional-costs/new/decision', { action: 'APPROVE', paidWarrantyItemIds: ['item'] });
+  await ordersApi.decideAdditionalCost('new', 'APPROVE');
+  expect(api.post).toHaveBeenLastCalledWith('/additional-costs/new/decision', { action: 'APPROVE' });
 });
 it('invoice and cash null remain null', async () => {
   api.get.mockResolvedValue({ data: { success: true, data: null } });

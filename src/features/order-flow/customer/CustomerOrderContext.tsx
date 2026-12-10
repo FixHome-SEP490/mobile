@@ -100,7 +100,7 @@ function CustomerOrderSummary() {
     <DelayNoticeCard order={order} />
     {!!quote && !!quoteLabel && <TouchableOpacity testID="order-quote-chip" accessibilityRole="button" onPress={() => setSheet('detail')} style={styles.quote}>
       <Text numberOfLines={1} style={styles.quoteText}>
-        Báo giá {quoteTotalText(quote.laborTotal, quote.partsTotal)} · {quoteLabel}
+        Báo giá {quoteTotalText(quote.laborTotal)} · {quoteLabel}
       </Text>
     </TouchableOpacity>}
     <View style={styles.shortcuts}>
@@ -119,9 +119,9 @@ function CustomerOrderSummary() {
 
 const slot = { Stepper: CustomerOrderStepper, Summary: CustomerOrderSummary };
 /** The order's quotation arrives with money as decimal strings ("100000"); adding them as-is joined the text instead of summing. */
-function quoteTotalText(labor: unknown, parts: unknown): string {
-  const l = parseSafeIntegerMoney(labor ?? 0), p = parseSafeIntegerMoney(parts ?? 0);
-  return l === null || p === null ? '—' : formatVnd(l + p);
+function quoteTotalText(labor: unknown): string {
+  const l = parseSafeIntegerMoney(labor ?? 0);
+  return l === null ? '—' : formatVnd(l);
 }
 
 export function CustomerOrderContextProvider({ children }: { children: React.ReactNode }) {

@@ -23,7 +23,6 @@ function snapshotWith(status: string, parts: unknown[]): OrderSessionSnapshot {
   snapshot.resources.parts = readyResource(parts as never, 1, 1);
   return snapshot;
 }
-const part = (fulfillmentMethod: string, status: string) => ({ id: `${fulfillmentMethod}-${status}`, serviceOrderId: 'order-1', technicianId: 'tech-1', fulfillmentMethod, status });
 const render = async () => { let r!: ReturnType<typeof create>; await act(async () => { r = create(<TechnicianOrderHub />); }); return r; };
 
 beforeEach(() => { mockNavigate.mockClear(); mockNextOrders = []; });
@@ -36,14 +35,6 @@ it('lists the delay-report page only while Backend has a next order to report la
   expect(JSON.stringify(r.toJSON())).toMatch(/1 đơn/);
   await act(async () => r.root.findByProps({ testID: 'task-link-DelayReport' }).props.onPress());
   expect(mockNavigate).toHaveBeenCalledWith('DelayReport');
-});
-
-it('counts only pickup parts the technician can receive now and opens the parts screen', async () => {
-  mockSnapshot = snapshotWith('EN_ROUTE', [part('delivery', 'delivering'), part('pickup', 'ready'), part('pickup', 'requested'), part('delivery', 'received')]);
-  const r = await render();
-  expect(JSON.stringify(r.toJSON())).toMatch(/1 chờ nhận/);
-  await act(async () => r.root.findByProps({ testID: 'task-link-PartsLifecycle' }).props.onPress());
-  expect(mockNavigate).toHaveBeenCalledWith('PartsLifecycle');
 });
 
 it('shows repair-only shortcuts only while under repair', async () => {

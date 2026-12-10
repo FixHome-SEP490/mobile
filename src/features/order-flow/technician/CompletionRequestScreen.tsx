@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
@@ -20,7 +20,7 @@ export default function CompletionRequestScreen() {
   const { key, snapshot, refresh, loadResource } = useOrderSession();
   const { controller, state } = useTechnicianCompletion();
   const navigation = useNavigation<any>();
-  useLoadUnloadedResources(snapshot, ['evidence', 'quotations', 'extras', 'invoice'], loadResource);
+  useLoadUnloadedResources(snapshot, ['evidence', 'quotations', 'extras', 'parts', 'invoice'], loadResource);
 
   const [note, setNote] = useState('');
   const [confirming, setConfirming] = useState(false);

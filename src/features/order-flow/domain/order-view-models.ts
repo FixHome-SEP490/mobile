@@ -106,11 +106,10 @@ export function normalizeOrderResource<K extends OrderResourceKind>(kind: K, pay
       const money = (value: unknown) => (typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value);
       return {
         ...row, status,
-        totalLaborDelta: money(row.totalLaborDelta), totalPartsDelta: money(row.totalPartsDelta),
-        ...(row.shippingFee !== undefined ? { shippingFee: money(row.shippingFee) } : {}),
+        totalLaborDelta: money(row.totalLaborDelta),
         ...(Array.isArray(row.items) ? { items: row.items.map(item => {
           const i = record(item);
-          return { ...i, unitPrice: money(i.unitPrice), lineTotal: money(i.lineTotal), ...(i.warrantyFee != null ? { warrantyFee: money(i.warrantyFee) } : {}) };
+          return { ...i, unitPrice: money(i.unitPrice), lineTotal: money(i.lineTotal) };
         }) } : {}),
       };
     }) as OrderResourceData[K];
@@ -163,10 +162,10 @@ function isSafeIntegerMoney(value: unknown): boolean {
         throw new Error('Invalid quotation version');
       }
       if (!isSafeIntegerMoney(row.laborTotal)) throw new Error('Invalid quotation laborTotal');
-      if (!isSafeIntegerMoney(row.partsTotal)) throw new Error('Invalid quotation partsTotal');
       if (!Array.isArray(row.items) || row.items.length < 1 || row.items.length > 100) {
         throw new Error('Invalid quotation items');
       }
+      // Old payloads may still carry non-labor rows; they are dropped, never modelled.
       const items = row.items.map(item => {
         const i = record(item);
         if (typeof i.description !== 'string' || !i.description.trim()) throw new Error('Invalid quotation item description');
@@ -175,43 +174,20 @@ function isSafeIntegerMoney(value: unknown): boolean {
         }
         if (!isSafeIntegerMoney(i.unitPrice)) throw new Error('Invalid quotation item unitPrice');
         if (typeof i.type !== 'string') throw new Error('Invalid quotation item type');
-        const rawType = i.type.toLowerCase();
-        if (rawType !== 'labor' && rawType !== 'parts_equipment') throw new Error('Invalid quotation item type');
-        const type = rawType as 'labor' | 'parts_equipment';
+        if (i.type.toLowerCase() !== 'labor') return null;
         if (i.lineTotal !== undefined && !isSafeIntegerMoney(i.lineTotal)) throw new Error('Invalid quotation item lineTotal');
-        if (i.warrantyFee !== undefined && i.warrantyFee !== null && !isSafeIntegerMoney(i.warrantyFee)) {
-          throw new Error('Invalid quotation item warrantyFee');
-        }
-        // Authoritative Backend zero is valid for non-paid/included/no-warranty lines
-        // (EXTERNAL normalized fee0/term0/days0; FixHome catalog days may be 0).
-        // Only genuine technician paid_warranty requires 1..3650. Missing/nullable
-        // legacy non-paid fields stay per source; malformed/negative/fractional still rejected.
-        const isPaidWarranty =
-          type === 'parts_equipment' &&
-          String(i.partSource ?? '').toLowerCase() === 'technician' &&
-          String(i.partWarrantyOption ?? '').toLowerCase() === 'paid_warranty';
-        const minWarrantyTermDays = isPaidWarranty ? 1 : 0;
-        if (i.warrantyTermDays !== undefined && i.warrantyTermDays !== null && (typeof i.warrantyTermDays !== 'number' || !Number.isSafeInteger(i.warrantyTermDays) || i.warrantyTermDays < minWarrantyTermDays || i.warrantyTermDays > 3650)) {
-          throw new Error('Invalid quotation item warrantyTermDays');
-        }
         return {
           id: typeof i.id === 'string' ? i.id : undefined,
           quotationId: typeof i.quotationId === 'string' ? i.quotationId : undefined,
-          type,
+          type: 'labor' as const,
           description: i.description.trim(),
           quantity: i.quantity,
           unitPrice: typeof i.unitPrice === 'number' ? i.unitPrice : Number(i.unitPrice),
           lineTotal: i.lineTotal !== undefined ? (typeof i.lineTotal === 'number' ? i.lineTotal : Number(i.lineTotal)) : undefined,
           warrantyDays: typeof i.warrantyDays === 'number' ? i.warrantyDays : undefined,
-          partSource: typeof i.partSource === 'string' ? i.partSource : undefined,
-          partCatalogId: typeof i.partCatalogId === 'string' ? i.partCatalogId : undefined,
-          partNameSnapshot: typeof i.partNameSnapshot === 'string' ? i.partNameSnapshot : undefined,
-          partWarrantyOption: typeof i.partWarrantyOption === 'string' ? i.partWarrantyOption : undefined,
-          warrantyFee: i.warrantyFee !== undefined && i.warrantyFee !== null ? (typeof i.warrantyFee === 'number' ? i.warrantyFee : Number(i.warrantyFee)) : undefined,
-          warrantyTermDays: typeof i.warrantyTermDays === 'number' ? i.warrantyTermDays : undefined,
           warrantyDaysSnapshot: typeof i.warrantyDaysSnapshot === 'number' ? i.warrantyDaysSnapshot : undefined,
         };
-      });
+      }).filter(item => item !== null);
       return {
         id: row.id as string,
         serviceOrderId: orderId,
@@ -220,7 +196,6 @@ function isSafeIntegerMoney(value: unknown): boolean {
         version: row.version,
         supersedesId: typeof row.supersedesId === 'string' ? row.supersedesId : null,
         laborTotal: row.laborTotal,
-        partsTotal: row.partsTotal,
         note: typeof row.note === 'string' ? row.note : null,
         sentAt: typeof row.sentAt === 'string' ? row.sentAt : null,
         decidedAt: typeof row.decidedAt === 'string' ? row.decidedAt : null,

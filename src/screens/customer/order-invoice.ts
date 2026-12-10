@@ -20,10 +20,7 @@ export interface InvoiceView {
   id: string;
   paymentStatus: InvoicePaymentStatus;
   laborText: string | null;
-  partsText: string | null;
   totalText: string | null;
-  /** W3 delivery fee on the invoice: shown only when the server sent a positive fee and both shares. */
-  shipping: { feeText: string; customerShareText: string; technicianShareText: string } | null;
   /** Voucher discount the server committed and what the customer pays after it; null without a voucher. */
   voucher: { discountText: string; dueText: string } | null;
   issuedText: string | null;
@@ -112,24 +109,6 @@ function itemsList(value: unknown): InvoiceItemView[] {
   return items;
 }
 
-/**
- * Validate a raw /invoice payload into a renderable view. Returns null for
- * absent (server null) and for top-level mismatches that must never render
- * (wrong order, blank id); only allowlisted display fields enter the view, so
- * commission/provider internals can never leak into state, logs, or UI.
- */
-/** Server snapshot only (shippingFee = customer + technician share); never derived on the client. */
-export function shippingOf(record: Record<string, unknown>): InvoiceView['shipping'] {
-  const fee = record.shippingFee;
-  const customer = record.customerShippingShare;
-  const technician = record.technicianShippingShare;
-  if (typeof fee !== 'number' || !Number.isSafeInteger(fee) || fee <= 0) return null;
-  if (typeof customer !== 'number' || !Number.isSafeInteger(customer) || customer < 0) return null;
-  if (typeof technician !== 'number' || !Number.isSafeInteger(technician) || technician < 0) return null;
-  if (customer + technician !== fee) return null;
-  return { feeText: moneyText(fee)!, customerShareText: moneyText(customer)!, technicianShareText: moneyText(technician)! };
-}
-
 /** Server voucher lines (PO 22/11/2026: the bill showed 445.000 while the customer paid 422.750). */
 export function voucherOf(record: Record<string, unknown>): InvoiceView['voucher'] {
   const discount = record.voucherDiscount;
@@ -139,6 +118,12 @@ export function voucherOf(record: Record<string, unknown>): InvoiceView['voucher
   return { discountText: moneyText(discount)!, dueText: moneyText(due)! };
 }
 
+/**
+ * Validate a raw /invoice payload into a renderable view. Returns null for
+ * absent (server null) and for top-level mismatches that must never render
+ * (wrong order, blank id); only allowlisted display fields enter the view, so
+ * commission/provider internals can never leak into state, logs, or UI.
+ */
 export function sanitizeInvoice(
   serviceOrderId: string,
   payload: unknown,
@@ -153,9 +138,7 @@ export function sanitizeInvoice(
     id,
     paymentStatus: paymentStatusOf(record.paymentStatus),
     laborText: moneyText(record.laborTotal),
-    partsText: moneyText(record.partsTotal),
     totalText: moneyText(record.grandTotal),
-    shipping: shippingOf(record),
     voucher: voucherOf(record),
     issuedText: dateText(record.issuedAt),
     paidText: dateText(record.paidAt),

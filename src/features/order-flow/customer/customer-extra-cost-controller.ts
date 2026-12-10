@@ -9,12 +9,10 @@ import type { OrderCommandJournal, OrderCommandOperation } from '../runtime/orde
 import type { OrderReadCoordinator } from '../runtime/order-read-coordinator';
 import {
   isCostDecisionBlocked,
-  eligibleExtraWarrantyOptions,
-  type ExtraWarrantyOption,
 } from '../../../screens/customer/customer-additional-cost-decision';
 
 export interface CustomerExtraCostDecisionTransport {
-  approveCost: (costId: string, paidWarrantyItemIds?: string[]) => Promise<unknown>;
+  approveCost: (costId: string) => Promise<unknown>;
   rejectCost: (costId: string, reason?: string) => Promise<unknown>;
   getAdditionalCosts: (orderId: string) => Promise<CostRequest[]>;
 }
@@ -32,15 +30,13 @@ export interface CustomerExtraCostDecisionState {
   operation: 'extra-decision' | null;
   targetCostId: string | null;
   action: 'approve' | 'reject' | null;
-  selectedWarrantyIds: string[];
-  eligibleWarrantyOptions: ExtraWarrantyOption[];
   error: string | null;
   actionSuccess: string | null;
   resolvedEntityId: string | null;
 }
 
 const defaultTransport: CustomerExtraCostDecisionTransport = {
-  approveCost: (costId, paidWarrantyItemIds = []) => ordersApi.decideAdditionalCost(costId, 'APPROVE', paidWarrantyItemIds),
+  approveCost: (costId) => ordersApi.decideAdditionalCost(costId, 'APPROVE'),
   rejectCost: (costId) => ordersApi.decideAdditionalCost(costId, 'REJECT'),
   getAdditionalCosts: (orderId) => ordersApi.getAdditionalCosts(orderId),
 };
@@ -83,8 +79,6 @@ export function createCustomerExtraCostDecisionController(deps: CustomerExtraCos
     operation: null,
     targetCostId: null,
     action: null,
-    selectedWarrantyIds: [],
-    eligibleWarrantyOptions: [],
     error: null,
     actionSuccess: null,
     resolvedEntityId: null,
@@ -102,8 +96,6 @@ export function createCustomerExtraCostDecisionController(deps: CustomerExtraCos
       operation: null,
       targetCostId: null,
       action: null,
-      selectedWarrantyIds: [],
-      eligibleWarrantyOptions: [],
       error: null,
       actionSuccess: null,
       resolvedEntityId: null,
@@ -128,31 +120,14 @@ export function createCustomerExtraCostDecisionController(deps: CustomerExtraCos
       return;
     }
 
-    const eligible = action === 'approve' ? eligibleExtraWarrantyOptions(targetCost.items) : [];
     publish({
       phase: 'confirming',
       operation: 'extra-decision',
       targetCostId: costId,
       action,
-      selectedWarrantyIds: [],
-      eligibleWarrantyOptions: eligible,
       error: null,
       actionSuccess: null,
     });
-  }
-
-  function toggleWarranty(itemId: string): void {
-    if (state.phase !== 'confirming' || state.action !== 'approve') return;
-    const isEligible = state.eligibleWarrantyOptions.some((opt) => opt.itemId === itemId);
-    if (!isEligible) return;
-
-    const current = new Set(state.selectedWarrantyIds);
-    if (current.has(itemId)) {
-      current.delete(itemId);
-    } else {
-      current.add(itemId);
-    }
-    publish({ selectedWarrantyIds: Array.from(current) });
   }
 
   async function submitDecision(
@@ -213,7 +188,6 @@ export function createCustomerExtraCostDecisionController(deps: CustomerExtraCos
       return;
     }
 
-    const selectedWarrantyIds = action === 'approve' ? state.selectedWarrantyIds : [];
     const intentId = `extra-decision-${Date.now()}`;
     const stableKey = `decision:${action}:${costId}`;
     publish({ phase: 'submitting', operation: 'extra-decision', targetCostId: costId, action, error: null, actionSuccess: null });
@@ -249,7 +223,7 @@ export function createCustomerExtraCostDecisionController(deps: CustomerExtraCos
         }
 
         if (action === 'approve') {
-          await transport.approveCost(costId, selectedWarrantyIds.length > 0 ? selectedWarrantyIds : undefined);
+          await transport.approveCost(costId);
         } else {
           await transport.rejectCost(costId, reason);
         }
@@ -347,7 +321,6 @@ export function createCustomerExtraCostDecisionController(deps: CustomerExtraCos
       return () => listeners.delete(fn);
     },
     prepareDecision,
-    toggleWarranty,
     submitDecision,
     verify,
     reset,

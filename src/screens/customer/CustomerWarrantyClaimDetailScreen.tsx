@@ -468,7 +468,7 @@ export default function CustomerWarrantyClaimDetailScreen() {
                   <View style={styles.sectionTitleGroup}>
                     <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>Bảo hành của đơn này</Text>
                     <View style={[styles.countPill, { backgroundColor: colors.divider }]}>
-                      <Text style={[styles.countPillText, { color: colors.textSecondary }]}>{lineRows.length}</Text>
+                      <PillText style={[styles.countPillText, { color: colors.textSecondary }]}>{lineRows.length}</PillText>
                     </View>
                   </View>
                 </View>
