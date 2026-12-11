@@ -68,30 +68,23 @@ it.each(['customer', 'technician'] as const)('completed order shows server facts
   await act(async () => renderer.unmount());
 });
 
-it('shows the record of the installed parts on the finished order, and hides it when there are none', async () => {
-  const part = {
-    id: 'decl-1', serviceOrderId: 'order-1', quotationId: 'q-1', additionalCostRequestId: null, name: 'Tụ đề 35uF', brandModel: 'Daikin', quantity: 1,
-    source: 'technician_bought', referencePriceVnd: 250000, note: null, status: 'installed', serial: 'SN-77', noSerial: false, noOldPart: false,
-    noOldPartReason: null, oldPartDisposition: 'customer_kept', receiptRequired: false, receiptAmountVnd: null, notUsedReason: null, installedAt: null,
-    photos: { partOld: [], partNew: [], partInstalled: [], partReceipt: [] }, missing: [],
-  };
+it('lists the installed parts briefly in the order card and adds the Hồ sơ linh kiện row, only when parts were installed', async () => {
+  const part = { id: 'decl-1', serviceOrderId: 'order-1', name: 'Tụ đề 35uF', status: 'installed', source: 'technician_bought', photos: { partOld: [], partNew: [], partInstalled: [], partReceipt: [] }, missing: [] };
   mockSnapshot = snapshotFor('customer', 'COMPLETED');
-  mockSnapshot.resources.parts = readyResource([part, { ...part, id: 'decl-2', name: 'Quạt', status: 'not_used' }] as any, 1, 1);
+  mockSnapshot.resources.parts = readyResource([part, { ...part, id: 'decl-2', status: 'not_used' }] as any, 1, 1);
   let renderer!: ReturnType<typeof create>;
   await act(async () => { renderer = create(<CompletedOrderScreen role="customer" />); });
+  await act(async () => { renderer.root.findByProps({ testID: 'task-link-InstalledParts' }).props.onPress(); });
+  expect(mockNavigate).toHaveBeenCalledWith('InstalledParts');
   const text = JSON.stringify(renderer.toJSON()).replace(/","/g, '');
-  expect(text).toContain('Hồ sơ linh kiện');
-  expect(text).toContain('Tụ đề 35uF');
-  expect(text).toContain('SN-77');
-  expect(text).not.toContain('Bạn giữ');
-  await act(async () => { renderer.root.findAllByProps({ testID: 'installed-part-decl-1' })[0].props.onPress(); });
-  expect(mockNavigate).toHaveBeenCalledWith('InstalledPartDetail', { declarationId: 'decl-1' });
-  expect(text).not.toContain('Quạt');
+  expect(text).toContain('Linh kiện đã lắp');
+  expect(text).toContain('Tụ đề 35uF · Serial:');
   await act(async () => renderer.unmount());
 
   mockSnapshot = snapshotFor('customer', 'COMPLETED');
   await act(async () => { renderer = create(<CompletedOrderScreen role="customer" />); });
-  expect(renderer.root.findAllByProps({ testID: 'completed-installed-parts' })).toHaveLength(0);
+  expect(renderer.root.findAllByProps({ testID: 'task-link-InstalledParts' })).toHaveLength(0);
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('Linh kiện đã lắp');
   await act(async () => renderer.unmount());
 });
 

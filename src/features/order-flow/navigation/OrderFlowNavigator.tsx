@@ -17,6 +17,7 @@ import OrderInformationScreen from '../shared/OrderInformationScreen';
 import OrderProgressHistoryScreen from '../shared/OrderProgressHistoryScreen';
 import EvidenceGalleryScreen from '../shared/EvidenceGalleryScreen';
 import InstalledPartDetailScreen from '../shared/InstalledPartDetailScreen';
+import InstalledPartsScreen from '../shared/InstalledPartsScreen';
 import EvidenceViewerScreen from '../shared/EvidenceViewerScreen';
 import InvoiceDetailScreen from '../shared/InvoiceDetailScreen';
 import ProposalDetailScreen from '../shared/ProposalDetailScreen';
@@ -52,6 +53,7 @@ function Screens({ Stack, role, reduceMotion }: { Stack: { Navigator: React.Comp
     <Stack.Screen name="OrderInformation" component={OrderInformationScreen} />
     <Stack.Screen name="OrderProgressHistory" component={OrderProgressHistoryScreen} />
     <Stack.Screen name="EvidenceGallery" component={EvidenceGalleryScreen} />
+    <Stack.Screen name="InstalledParts" component={InstalledPartsScreen} />
     <Stack.Screen name="InstalledPartDetail" component={InstalledPartDetailScreen} />
     <Stack.Screen name="EvidenceViewer" component={EvidenceViewerScreen} />
     <Stack.Screen name="InvoiceDetail" component={InvoiceDetailScreen} />

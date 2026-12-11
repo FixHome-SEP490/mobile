@@ -3,9 +3,10 @@
 // Photos the technician has just taken and not sent yet: one large photo with a counter and, from two
 // photos on, a thumbnail strip to switch between them. Same layout as BookingMediaViewer (the customer's
 // photos in the invitation detail), so any number of photos takes the same height.
-import React from 'react';
-import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useState } from 'react';
+import { Image, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useAppTheme } from '../../constants/theme';
+import { EvidencePhotoModal } from './EvidencePhotoPreview';
 
 export default function PhotoDraftGallery({ photos, index, onSelect, previewTestID, label }: {
   photos: { uri: string }[];
@@ -15,11 +16,17 @@ export default function PhotoDraftGallery({ photos, index, onSelect, previewTest
   label: string;
 }) {
   const { colors } = useAppTheme();
+  const [zoomed, setZoomed] = useState(false);
   if (photos.length === 0) return null;
   const current = Math.min(index, photos.length - 1);
   return (
     <View style={styles.list}>
-      <View style={[styles.stage, { backgroundColor: colors.border }]}>
+      <Pressable
+        accessibilityRole="imagebutton"
+        accessibilityLabel={`${label} ${current + 1}. Chạm để xem toàn màn hình`}
+        onPress={() => setZoomed(true)}
+        style={[styles.stage, { backgroundColor: colors.border }]}
+      >
         <Image
           testID={previewTestID}
           source={{ uri: photos[current].uri }}
@@ -32,7 +39,8 @@ export default function PhotoDraftGallery({ photos, index, onSelect, previewTest
             <Text style={styles.counterText}>{`${current + 1}/${photos.length}`}</Text>
           </View>
         ) : null}
-      </View>
+      </Pressable>
+      <EvidencePhotoModal uri={zoomed ? photos[current].uri : null} onClose={() => setZoomed(false)} />
       {photos.length > 1 ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbRow}>
           {photos.map((photo, i) => (

@@ -5,6 +5,8 @@ export type CustomerOrderFlowParamList = {
   OrderInformation: undefined;
   OrderProgressHistory: undefined;
   EvidenceGallery: undefined;
+  /** The installed parts of the order, read-only. */
+  InstalledParts: undefined;
   /** Read-only record of one installed part, opened from the lists of installed parts. */
   InstalledPartDetail: { declarationId: string };
   EvidenceViewer: { evidenceId: string };
