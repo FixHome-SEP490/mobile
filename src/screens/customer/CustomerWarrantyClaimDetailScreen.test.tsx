@@ -272,4 +272,61 @@ describe('CustomerWarrantyClaimDetailScreen UI polish', () => {
       act(() => tree.unmount());
     }
   });
+
+  it('shows partChecks inside inspection card and supports part_defect label', async () => {
+    mockGetWarrantyClaim.mockResolvedValue({
+      id: CLAIM_ID,
+      serviceOrderId: ORDER_ID,
+      warrantyCoverageId: null,
+      coveredCoverageIds: [],
+      status: 'rejected',
+      description: 'Điều hòa báo lỗi lại.',
+      evidenceRefs: null,
+      submittedAfterExpiry: false,
+      customerResponse: null,
+      awaitingPrompt: null,
+      resolutionNotes: null,
+      submittedAt: '2026-12-07T13:03:00.000Z',
+      resolvedAt: '2026-12-07T14:30:00.000Z',
+      order: { id: ORDER_ID, code: 'FH-9999', serviceName: 'Sửa điều hòa' },
+      technician: { id: 'tech-1', fullName: 'Nguyễn Văn A' },
+      originalPartRecords: [{ id: 'pd-1', name: 'Tụ đề 35uF' }],
+      inspection: {
+        result: 'not_covered',
+        reasonCode: 'part_defect',
+        findings: 'Linh kiện lỗi do nhà sản xuất',
+        evidenceRefs: [],
+        reServiceNotes: null,
+        reServiceEvidenceRefs: [],
+        completedAt: null,
+      },
+      partChecks: [
+        {
+          declarationId: 'pd-1',
+          sealStatus: 'intact',
+          observedSerial: 'SN-123',
+          serialMatches: true,
+          photoRef: 'https://example.com/seal.jpg',
+        },
+      ],
+      outcomeCode: 'rejected',
+      proof: null,
+    });
+
+    let tree!: ReactTestRenderer;
+    await act(async () => { tree = create(renderScreen()); });
+    await act(async () => {});
+
+    try {
+      const allText = tree.root.findAllByType(Text).map((t) =>
+        Array.isArray(t.props.children) ? t.props.children.join('') : String(t.props.children ?? ''),
+      );
+      expect(allText.some((s) => s.includes('Linh kiện lỗi do nhà sản xuất'))).toBe(true);
+      const checksBlock = tree.root.findByProps({ testID: 'claim-part-checks' });
+      expect(checksBlock).toBeTruthy();
+      expect(allText.some((s) => s.includes('Tem còn nguyên') && s.includes('Serial khớp'))).toBe(true);
+    } finally {
+      act(() => tree.unmount());
+    }
+  });
 });

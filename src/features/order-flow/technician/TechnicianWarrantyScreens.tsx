@@ -48,7 +48,15 @@ import {
   warrantyCoverageShortName,
   warrantyCoverageStanding,
 } from '../../../screens/customer/customer-warranty';
-import { ordersApi, type CheckInFaceChallenge, type EvidenceUploadImage, type WarrantyCoverageItem } from '../../../api/orders.api';
+import { mediaApi } from '../../../api/media.api';
+import {
+  ordersApi,
+  type CheckInFaceChallenge,
+  type EvidenceUploadImage,
+  type PartDeclarationView,
+  type PartSealStatus,
+  type WarrantyCoverageItem,
+} from '../../../api/orders.api';
 import { findChatForBooking } from '../../../screens/technician/technician-chat-shortcut';
 import { backFromFlow } from '../navigation/resume-order';
 import { goHome } from '../../../components/BackButton';
@@ -205,6 +213,7 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
   const commands = controller.availableCommands();
   const [slot, setSlot] = useState<string | null>(null); const [slotSummary, setSlotSummary] = useState(''); const [moving, setMoving] = useState(false); const [moveError, setMoveError] = useState<string | null>(null); const [note, setNote] = useState(''); const [reason] = useState<'busy' | 'on_leave' | 'out_of_area' | 'other'>('busy');
   const [result, setResult] = useState<'covered_workmanship' | 'not_covered' | null>(null); const [findings, setFindings] = useState(''); const [notCoveredReasonCode, setNotCoveredReasonCode] = useState('customer_misuse'); const [photos, setPhotos] = useState<string[]>([]); const [coveredIds, setCoveredIds] = useState<string[]>([]); const [faultyCounts, setFaultyCounts] = useState<Record<string, number>>({});
+  const [partChecksMap, setPartChecksMap] = useState<Record<string, { sealStatus?: PartSealStatus; observedSerial?: string; photoRef?: string; previewUri?: string }>>({});
   const [proofBusy, setProofBusy] = useState(false); const [gpsCapturing, setGpsCapturing] = useState(false); const [proofError, setProofError] = useState<string | null>(null); const [evidences, setEvidences] = useState<WarrantyEvidenceItem[]>([]); const [faceChallenge, setFaceChallenge] = useState<CheckInFaceChallenge | null>(null);
   const [reasonSheetOpen, setReasonSheetOpen] = useState(false); const [descExpanded, setDescExpanded] = useState(false);
   const [zoomPhoto, setZoomPhoto] = useState<{ url: string; label: string } | null>(null);
@@ -236,9 +245,83 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
   // Warranty covers workmanship only: the technician ticks which labor lines are faulty.
   const warrantyLines = (claim?.order.warrantyLines ?? []).filter(line => line.eligible && line.kind !== 'part');
   const useLines = warrantyLines.length > 0;
+  const originalParts = useMemo(() => claim?.originalPartRecords ?? [], [claim?.originalPartRecords]);
+  const isPartMismatch = useCallback((part: PartDeclarationView, draft?: { sealStatus?: PartSealStatus; observedSerial?: string }) => {
+    if (!draft) return false;
+    if (draft.sealStatus === 'broken' || draft.sealStatus === 'missing') return true;
+    if (!part.noSerial && part.serial && draft.observedSerial?.trim()) {
+      return draft.observedSerial.trim().toUpperCase() !== part.serial.trim().toUpperCase();
+    }
+    return false;
+  }, []);
+  const hasPartMismatch = originalParts.some(p => isPartMismatch(p, partChecksMap[p.id]));
+  const allPartsChecked = originalParts.length === 0 || originalParts.every(p => {
+    const d = partChecksMap[p.id];
+    return !!d?.sealStatus && !!d?.photoRef;
+  });
+
   const pickResult = (value: 'covered_workmanship' | 'not_covered') => {
     setResult(value);
     if (useLines) setCoveredIds(value === 'covered_workmanship' ? warrantyLines.filter(line => line.kind === 'labor').map(line => line.id) : []);
+  };
+  const applyMismatchSuggestion = (nextDrafts: typeof partChecksMap) => {
+    if (result === null && originalParts.some(p => isPartMismatch(p, nextDrafts[p.id]))) {
+      pickResult('not_covered');
+      setNotCoveredReasonCode('third_party_repair');
+    }
+  };
+  const capturePartSealPhoto = async (partId: string) => {
+    if (!claim || locked) return;
+    setProofBusy(true); setProofError(null);
+    try {
+      const shot = await captureCameraPhoto();
+      if (!shot.ok) {
+        if (shot.reason !== 'cancelled') setProofError(shot.message);
+        return;
+      }
+      let uploadAsset: EvidenceUploadImage = shot.asset;
+      if (Platform.OS !== 'web') {
+        try {
+          const normalized = await manipulateAsync(
+            shot.asset.uri,
+            [{ resize: { width: 1600 } }],
+            { compress: 0.85, format: SaveFormat.JPEG },
+          );
+          if (normalized?.uri) {
+            uploadAsset = {
+              uri: normalized.uri,
+              name: `${shot.asset.name.replace(/\.[^.]+$/, '') || 'seal'}.jpg`,
+              type: 'image/jpeg',
+            };
+          }
+        } catch {
+          // Keep original captured camera asset if image manipulator is unavailable.
+        }
+      }
+      let ref = '';
+      try {
+        const res = await technicianWarrantyApi.uploadEvidence(claim.id, 'before', uploadAsset) as { mediaUrl?: unknown; url?: unknown; id?: unknown } | null;
+        if (typeof res?.url === 'string' && res.url.trim()) ref = res.url.trim();
+        else if (typeof res?.mediaUrl === 'string' && res.mediaUrl.trim()) ref = res.mediaUrl.trim();
+        else if (typeof res?.id === 'string' && res.id.trim()) ref = res.id.trim();
+      } catch {
+        // Fallback to public media upload when visit proof evidence endpoint is unavailable.
+      }
+      if (!ref) {
+        const mime = uploadAsset.type === 'image/png' || uploadAsset.type === 'image/webp'
+          ? uploadAsset.type
+          : 'image/jpeg';
+        ref = (await mediaApi.uploadPublicImage({ uri: uploadAsset.uri, name: uploadAsset.name, type: mime })).url;
+      }
+      setPartChecksMap(prev => ({
+        ...prev,
+        [partId]: { ...prev[partId], photoRef: ref, previewUri: shot.asset.uri },
+      }));
+    } catch (err) {
+      setProofError(extractApiErrorMessage(err, 'Chưa tải được ảnh tem lên máy chủ. Vui lòng chụp lại.'));
+    } finally {
+      setProofBusy(false);
+    }
   };
   const reschedule = async () => {
     if (!claim || !slot || moving) return;
@@ -369,7 +452,24 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
     let dto: WarrantyCommandDto = {};
     if (op === 'accept') dto = claim?.preferredSlot ? {} : { scheduledAt: slot ?? undefined };
     if (op === 'decline') dto = { reasonCode: reason, ...(reason === 'other' || note.trim() ? { note: note.trim() } : {}) };
-    if (op === 'propose') dto = { result: result ?? undefined, ...(useLines && result && result !== 'not_covered' ? { coveredCoverageIds: coveredIds } : {}) , findings: findings.trim(), ...(result === 'not_covered' ? { notCoveredReasonCode } : {}), ...(!proofRequired && result !== 'covered_workmanship' && photos.length ? { evidenceRefs: photos } : {}) };
+    if (op === 'propose') dto = {
+      result: result ?? undefined,
+      ...(useLines && result && result !== 'not_covered' ? { coveredCoverageIds: coveredIds } : {}),
+      findings: findings.trim(),
+      ...(result === 'not_covered' ? { notCoveredReasonCode } : {}),
+      ...(!proofRequired && result !== 'covered_workmanship' && photos.length ? { evidenceRefs: photos } : {}),
+      ...(originalParts.length > 0 ? {
+        partChecks: originalParts.map(p => {
+          const d = partChecksMap[p.id];
+          return {
+            declarationId: p.id,
+            sealStatus: d!.sealStatus!,
+            ...(!p.noSerial && d?.observedSerial?.trim() ? { observedSerial: d.observedSerial.trim() } : {}),
+            photoRef: d!.photoRef!,
+          };
+        }),
+      } : {}),
+    };
     if (op === 'complete') {
       let gps: { lat?: number; lng?: number; accuracyMeters?: number } = {};
       if (proofRequired) {
@@ -393,11 +493,12 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
   const footerSummaryText = !claim || confirmed ? null
     : task === 'TW02' ? (!slot && !claim?.preferredSlot ? 'Chọn ngày và buổi kiểm tra để bật nút nhận yêu cầu' : null)
     : task === 'TW04' ? (
-      !result ? 'Hãy chọn loại kết luận kiểm tra'
-        : findings.trim().length < 10 ? `Mô tả phát hiện tối thiểu 10 ký tự (${findings.trim().length}/10)`
-          : useLines && result !== 'not_covered' && coveredIds.length === 0 ? 'Hãy chọn ít nhất 1 hạng mục bảo hành bị lỗi'
-            : !proofRequired && result === 'not_covered' && photos.length === 0 ? 'Cần tải lên ít nhất 1 ảnh kiểm tra'
-              : null
+      !allPartsChecked ? 'Hãy kiểm tra đủ tem và chụp ảnh cho mọi linh kiện đã lắp'
+        : !result ? 'Hãy chọn loại kết luận kiểm tra'
+          : findings.trim().length < 10 ? `Mô tả phát hiện tối thiểu 10 ký tự (${findings.trim().length}/10)`
+            : useLines && result !== 'not_covered' && coveredIds.length === 0 ? 'Hãy chọn ít nhất 1 hạng mục bảo hành bị lỗi'
+              : !proofRequired && result === 'not_covered' && photos.length === 0 ? 'Cần tải lên ít nhất 1 ảnh kiểm tra'
+                : null
     ) : task === 'TW05' ? (
       proofRequired && afterPhotoCount < 1 ? 'Cần chụp ít nhất 1 ảnh sau bảo hành'
           : note.trim().length < 10 ? `Ghi chú hoàn tất tối thiểu 10 ký tự (${note.trim().length}/10)`
@@ -416,7 +517,7 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
             : { label: 'Xác nhận đã đến kiểm tra', disabled: locked || !commands.includes('check-in'), testID: 'technician-warranty-primary-action', onPress: () => void prepare('check-in') })
             : task === 'TW03b' ? (proof?.faceStatus === 'pending' ? undefined : { label: proofBusy ? 'Đang xử lý…' : 'Chụp khuôn mặt xác minh', disabled: locked, testID: 'technician-warranty-primary-action', onPress: () => void openFaceCapture() })
               : task === 'TW03c' ? { label: proofBusy ? 'Đang tải ảnh…' : 'Chụp ảnh trước kiểm tra', disabled: locked, testID: 'technician-warranty-primary-action', onPress: () => void captureProofEvidence('before') }
-                : task === 'TW04' ? { label: 'Đề xuất kết quả kiểm tra', disabled: locked || !commands.includes('propose') || !result || findings.trim().length < 10 || (useLines && result !== 'not_covered' && coveredIds.length === 0) || (!proofRequired && result === 'not_covered' && photos.length === 0) || (result === 'not_covered' && !notCoveredReasonCode), testID: 'technician-warranty-primary-action', onPress: () => void prepare('propose') }
+                : task === 'TW04' ? { label: 'Đề xuất kết quả kiểm tra', disabled: locked || !commands.includes('propose') || !allPartsChecked || !result || findings.trim().length < 10 || (useLines && result !== 'not_covered' && coveredIds.length === 0) || (!proofRequired && result === 'not_covered' && photos.length === 0) || (result === 'not_covered' && !notCoveredReasonCode), testID: 'technician-warranty-primary-action', onPress: () => void prepare('propose') }
                   : task === 'TW05' ? { label: 'Đề xuất hoàn tất bảo hành', disabled: locked || !commands.includes('complete') || note.trim().length < 10 || (proofRequired && afterPhotoCount < 1), testID: 'technician-warranty-primary-action', onPress: () => void prepare('complete') }
                     : task === 'TW06' ? { label: 'Về trang chủ', testID: 'technician-warranty-home', onPress: goHome }
                     : undefined;
@@ -742,6 +843,99 @@ function TechnicianWarrantyTaskForClaim({ claimId }: { claimId?: string }) {
         <ReadOnlyNotice>{result === 'covered_workmanship' ? 'Lỗi lắp đặt được duyệt tự động (đơn gửi sau hạn chờ quản lý duyệt).' : 'Chờ quản lý duyệt trước khi sửa.'}</ReadOnlyNotice>
       </Card> : null}
 
+      {task === 'TW04' && originalParts.length > 0 ? (
+        <Card title="Kiểm tra linh kiện đã lắp">
+          <View testID="warranty-part-checks-card" style={{ gap: 12 }}>
+            {hasPartMismatch ? (
+              <ReadOnlyNotice tone="warning">
+                Tem hoặc serial không khớp, gợi ý: Không bảo hành, lý do sửa chữa bên thứ ba
+              </ReadOnlyNotice>
+            ) : null}
+            {originalParts.map(part => {
+              const draft = partChecksMap[part.id] ?? {};
+              const installedPhoto = part.photos?.partInstalled?.[0]?.mediaUrl ?? null;
+              return (
+                <View key={part.id} testID={`warranty-part-check-${part.id}`} style={ui.partItemCard}>
+                  <Text style={ui.cardHeading}>{part.name}</Text>
+                  <Text style={ui.infoLineMuted}>
+                    {`${part.brandModel ? `${part.brandModel} · ` : ''}SL ${part.quantity} · Serial gốc: ${part.noSerial ? 'Không có serial' : (part.serial || 'Chưa ghi')}`}
+                  </Text>
+                  {installedPhoto ? (
+                    <PhotoRow urls={[installedPhoto]} name={`Ảnh lắp đặt ${part.name}`} onPressPhoto={openZoom} />
+                  ) : null}
+                  <Text style={ui.inputLabel}>Tình trạng tem</Text>
+                  {(
+                    [
+                      { value: 'intact' as const, label: 'Còn nguyên' },
+                      { value: 'broken' as const, label: 'Bị rách, bóc' },
+                      { value: 'missing' as const, label: 'Không còn tem' },
+                    ]
+                  ).map(opt => {
+                    const selected = draft.sealStatus === opt.value;
+                    return (
+                      <Pressable
+                        key={opt.value}
+                        testID={`warranty-part-${part.id}-seal-${opt.value}`}
+                        disabled={locked}
+                        accessibilityRole="radio"
+                        accessibilityLabel={`${part.name}: ${opt.label}`}
+                        accessibilityState={{ disabled: locked, checked: selected }}
+                        onPress={() => {
+                          const next = { ...partChecksMap, [part.id]: { ...draft, sealStatus: opt.value } };
+                          setPartChecksMap(next);
+                          applyMismatchSuggestion(next);
+                        }}
+                        style={[choice, ui.radioRow, selected && ui.radioRowSelected]}
+                      >
+                        {selected ? <CircleDot size={18} strokeWidth={2} color={colors.primaryStrong} /> : <Circle size={18} strokeWidth={1.75} color={colors.muted} />}
+                        <Text style={[choiceText, { flex: 1, fontWeight: selected ? '700' : '500', color: selected ? colors.primaryStrong : colors.text }]}>{opt.label}</Text>
+                      </Pressable>
+                    );
+                  })}
+                  {!part.noSerial ? (
+                    <View style={{ gap: 4 }}>
+                      <Text style={ui.inputLabel}>Serial đang thấy</Text>
+                      <TextInput
+                        testID={`warranty-part-${part.id}-observed-serial`}
+                        accessibilityLabel={`Serial đang thấy của ${part.name}`}
+                        editable={!locked}
+                        value={draft.observedSerial ?? ''}
+                        maxLength={120}
+                        autoCapitalize="characters"
+                        onChangeText={(observedSerial) => {
+                          const next = { ...partChecksMap, [part.id]: { ...draft, observedSerial } };
+                          setPartChecksMap(next);
+                          applyMismatchSuggestion(next);
+                        }}
+                        placeholder="Nhập serial hiện tại trên linh kiện"
+                        placeholderTextColor={colors.muted}
+                        style={field}
+                      />
+                    </View>
+                  ) : null}
+                  {draft.previewUri ? (
+                    <PhotoRow urls={[draft.previewUri]} name={`Ảnh tem hiện tại ${part.name}`} onPressPhoto={openZoom} />
+                  ) : null}
+                  <Pressable
+                    testID={`warranty-part-${part.id}-capture-seal`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Chụp tem hiện tại cho ${part.name}`}
+                    disabled={locked}
+                    onPress={() => void capturePartSealPhoto(part.id)}
+                    style={[ui.primaryOutlineBtn, { opacity: locked ? 0.5 : 1 }]}
+                  >
+                    <Camera size={16} strokeWidth={1.75} color={colors.primaryStrong} />
+                    <PillText style={ui.primaryOutlineBtnText}>
+                      {draft.photoRef ? 'Chụp lại tem hiện tại' : 'Chụp tem hiện tại'}
+                    </PillText>
+                  </Pressable>
+                </View>
+              );
+            })}
+          </View>
+        </Card>
+      ) : null}
+
       {task === 'TW05' ? <Card title="Báo hoàn tất bảo hành">
         <View style={ui.checklistBox}>
           {proofRequired ? (
@@ -1001,7 +1195,7 @@ function ProofEvidenceGallery({ items, label, disabled, onDelete, onPressPhoto }
     })}
   </View>;
 }
-const reasonLabel: Record<string, string> = { busy: 'Đang bận', on_leave: 'Đang nghỉ', out_of_area: 'Ngoài khu vực', other: 'Lý do khác', customer_misuse: 'Sử dụng không đúng cách', normal_wear: 'Hao mòn thông thường', other_component: 'Linh kiện khác', not_workmanship_related: 'Không liên quan chất lượng sửa chữa', expired: 'Đã hết hạn', cannot_reproduce: 'Không tái hiện được sự cố', customer_unavailable: 'Không liên hệ được khách hàng', third_party_repair: 'Đã có người khác sửa', force_majeure: 'Thiên tai, cháy nổ, ngập', transport_damage: 'Hỏng do vận chuyển' };
+const reasonLabel: Record<string, string> = { busy: 'Đang bận', on_leave: 'Đang nghỉ', out_of_area: 'Ngoài khu vực', other: 'Lý do khác', customer_misuse: 'Sử dụng không đúng cách', normal_wear: 'Hao mòn thông thường', other_component: 'Linh kiện khác', not_workmanship_related: 'Không liên quan chất lượng sửa chữa', expired: 'Đã hết hạn', cannot_reproduce: 'Không tái hiện được sự cố', customer_unavailable: 'Không liên hệ được khách hàng', third_party_repair: 'Đã có người khác sửa', force_majeure: 'Thiên tai, cháy nổ, ngập', transport_damage: 'Hỏng do vận chuyển', part_defect: 'Linh kiện lỗi do nhà sản xuất' };
 function PhotoRow({ urls, name, onPressPhoto }: { urls?: string[] | null; name: string; onPressPhoto?: (url: string, label: string) => void }) {
   const { colors } = useAppTheme();
   const ui = useMemo(() => getUi(colors), [colors]);
@@ -1025,7 +1219,7 @@ function PhotoRow({ urls, name, onPressPhoto }: { urls?: string[] | null; name: 
     })}
   </View> : null;
 }
-const reasonCodes = ['customer_misuse', 'normal_wear', 'other_component', 'not_workmanship_related', 'expired', 'cannot_reproduce', 'customer_unavailable', 'third_party_repair', 'force_majeure', 'transport_damage', 'other'];
+const reasonCodes = ['customer_misuse', 'normal_wear', 'other_component', 'not_workmanship_related', 'expired', 'cannot_reproduce', 'customer_unavailable', 'third_party_repair', 'force_majeure', 'transport_damage', 'part_defect', 'other'];
 
 const getUi = (colors: ThemeColors) => StyleSheet.create({
   sectionWrap: { gap: spacing.sm },

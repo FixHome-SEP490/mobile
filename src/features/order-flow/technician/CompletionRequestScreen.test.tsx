@@ -87,6 +87,23 @@ it('known blockers disable sending with zero writes', async () => {
   await act(async () => renderer.unmount());
 });
 
+it('approved part blocks handover with part name; afterMinimum shows after-photo blocker only when below minimum', async () => {
+  mockSnapshot.resources.parts = readyResource([{
+    id: 'pd-1', serviceOrderId: 'order-1', quotationId: 'q1', additionalCostRequestId: null, name: 'Tụ đề 35uF',
+    brandModel: null, quantity: 1, source: 'technician_bought', referencePriceVnd: 500000, note: null, status: 'approved',
+    serial: null, noSerial: false, noOldPart: false, noOldPartReason: null, oldPartDisposition: null,
+    receiptRequired: true, receiptAmountVnd: null, notUsedReason: null, installedAt: null,
+    photos: { partOld: [], partNew: [], partInstalled: [], partReceipt: [] }, missing: ['PART_NEW_PHOTO'],
+  }] as any, 1, 1);
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<CompletionRequestScreen />); });
+  const text = JSON.stringify(renderer.toJSON());
+  expect(text).toContain('Linh kiện Tụ đề 35uF chưa hoàn tất hồ sơ.');
+  expect(text).not.toContain('Ảnh sau sửa chữa chưa đạt điều kiện gửi bàn giao.');
+  expect(renderer.root.findByProps({ testID: 'completion-open-sheet' }).props.disabled).toBe(true);
+  await act(async () => renderer.unmount());
+});
+
 it('manual after next never requests; explicit confirm sends once', async () => {
   let renderer!: ReturnType<typeof create>;
   await act(async () => { renderer = create(<CompletionRequestScreen />); });
@@ -108,5 +125,22 @@ it('oversized note is denied locally and cancel sends nothing', async () => {
   await act(async () => { renderer.root.findByProps({ testID: 'completion-note' }).props.onChangeText('x'.repeat(2001)); });
   expect(renderer.root.findByProps({ testID: 'completion-open-sheet' }).props.disabled).toBe(true);
   expect(mockRequestCompletion).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});
+
+it('approved part blocks handover with part name; afterMinimum shows after-photo blocker only when below minimum', async () => {
+  mockSnapshot.resources.parts = readyResource([{
+    id: 'pd-1', serviceOrderId: 'order-1', quotationId: 'q1', additionalCostRequestId: null, name: 'Tụ đề 35uF',
+    brandModel: null, quantity: 1, source: 'technician_bought', referencePriceVnd: 500000, note: null, status: 'approved',
+    serial: null, noSerial: false, noOldPart: false, noOldPartReason: null, oldPartDisposition: null,
+    receiptRequired: true, receiptAmountVnd: null, notUsedReason: null, installedAt: null,
+    photos: { partOld: [], partNew: [], partInstalled: [], partReceipt: [] }, missing: ['PART_NEW_PHOTO'],
+  }] as any, 1, 1);
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<CompletionRequestScreen />); });
+  const text = JSON.stringify(renderer.toJSON());
+  expect(text).toContain('Linh kiện Tụ đề 35uF chưa hoàn tất hồ sơ.');
+  expect(text).not.toContain('Ảnh sau sửa chữa chưa đạt điều kiện gửi bàn giao.');
+  expect(renderer.root.findByProps({ testID: 'completion-open-sheet' }).props.disabled).toBe(true);
   await act(async () => renderer.unmount());
 });

@@ -204,3 +204,30 @@ it('back cancels the review with zero POST', async () => {
   expect(r.root.findAllByProps({ testID: 'quote-review-sheet' })).toHaveLength(0);
   await act(async () => r.unmount());
 });
+
+it('declares parts separately without adding to labor estimate, shows receipt hint >= 500k, and displays LABOR_BELOW_SERVICE_MINIMUM', async () => {
+  const r = await render();
+  await fillLabor(r);
+  await press(r, 'quote-part-add');
+  await act(async () => {
+    r.root.findByProps({ testID: 'quote-part-0-name' }).props.onChangeText('Tụ máy nén');
+  });
+  await act(async () => {
+    r.root.findByProps({ testID: 'quote-part-0-price' }).props.onChangeText('500000');
+  });
+  expect(r.root.findByProps({ testID: 'quote-part-0-receipt-hint' })).toBeTruthy();
+  await press(r, 'quote-review');
+  expect(mockConfirm).toHaveBeenCalledWith({
+    items: [{ type: 'labor', description: 'Vệ sinh dàn lạnh', quantity: '1', unitPrice: '150000' }],
+    partDeclarations: [{ name: 'Tụ máy nén', quantity: 1, source: 'technician_bought', referencePriceVnd: 500000 }],
+  });
+  expect(r.root.findByProps({ testID: 'quote-review-parts' })).toBeTruthy();
+  const reviewJson = JSON.stringify(r.toJSON());
+  expect(reviewJson).toContain('150.000');
+
+  mockState = { ...idleState(), phase: 'denied', deniedCode: 'LABOR_BELOW_SERVICE_MINIMUM', message: 'Tiền công tối thiểu cho dịch vụ này là 200.000\u00a0₫' };
+  await press(r, 'quote-review-cancel');
+  await act(async () => { r.update(<QuotationFormScreen />); });
+  expect(r.root.findByProps({ testID: 'quote-labor-minimum-error' })).toBeTruthy();
+  await act(async () => r.unmount());
+});

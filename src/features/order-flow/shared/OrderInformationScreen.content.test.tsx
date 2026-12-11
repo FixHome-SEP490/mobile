@@ -108,4 +108,47 @@ describe('OrderInformationScreen cost history', () => {
     expect(out).toContain('50.000');
     act(() => tree.unmount());
   });
+
+  it('shows declared parts in both quotation and extra cost history with direct payment notice', () => {
+    const tree = renderTree('customer');
+    act(() => {
+      mockSnapshot.resources.quotations = readyResource([
+        {
+          id: 'q1',
+          serviceOrderId: 'order-1',
+          status: 'APPROVED',
+          version: 1,
+          laborTotal: '100000',
+          partsTotal: '0',
+          items: [{ id: 'a', type: 'LABOR', description: 'Công kiểm tra', quantity: 1, unitPrice: 100000, lineTotal: 100000 }],
+          partDeclarations: [
+            { id: 'p1', name: 'Tụ đề', brandModel: 'Daikin', quantity: 1, source: 'technician_purchased', referencePriceVnd: 250000 },
+          ],
+        },
+      ] as any, 1, 1);
+      mockSnapshot.resources.extras = readyResource([
+        {
+          id: 'e1',
+          serviceOrderId: 'order-1',
+          status: 'APPROVED',
+          reason: 'Thay van',
+          totalLaborDelta: 50000,
+          totalPartsDelta: 0,
+          items: [{ id: 'b', type: 'LABOR', description: 'Công thay van', quantity: 1, unitPrice: 50000, lineTotal: 50000 }],
+          partDeclarations: [
+            { id: 'p2', name: 'Van khóa', quantity: 1, source: 'customer_supplied', referencePriceVnd: null },
+          ],
+        },
+      ] as any, 1, 1);
+      tree.update(<OrderInformationScreen />);
+    });
+    const out = JSON.stringify(tree.toJSON()).replace(/","/g, '');
+    expect(out).toContain('Linh kiện và vật tư');
+    expect(out).toContain('Tụ đề');
+    expect(out).toContain('250.000');
+    expect(out).toContain('Van khóa');
+    expect(out).toContain('Khách có sẵn');
+    expect(out).toContain('Trả trực tiếp cho kỹ thuật viên, không tính vào tổng thanh toán.');
+    act(() => tree.unmount());
+  });
 });

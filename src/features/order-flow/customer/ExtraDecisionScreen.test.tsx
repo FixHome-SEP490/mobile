@@ -396,4 +396,56 @@ describe('ExtraDecisionScreen (C07)', () => {
     const root = tree.root;
     expect(root.findAllByProps({ testID: 'extra-approve' }).length).toBe(0);
   });
+
+  it('shows partDeclarations block before total without changing total amount', () => {
+    const proposalWithParts = [
+      {
+        id: 'extra-parts-1',
+        serviceOrderId: 'order-1',
+        technicianId: 'tech-1',
+        status: 'PENDING_APPROVAL',
+        reason: 'Thay tụ mới',
+        totalLaborDelta: 150000,
+        expiresAt: '2099-10-15T00:00:00Z',
+        items: [{ id: 'item-1', type: 'labor', description: 'Công thay tụ', quantity: 1, unitPrice: 150000, lineTotal: 150000 }],
+        partDeclarations: [
+          {
+            id: 'pd-1',
+            serviceOrderId: 'order-1',
+            quotationId: null,
+            additionalCostRequestId: 'extra-parts-1',
+            name: 'Tụ 35uF',
+            brandModel: 'Daikin',
+            quantity: 1,
+            source: 'technician_bought',
+            referencePriceVnd: 600000,
+            note: null,
+            status: 'declared',
+            serial: null,
+            noSerial: false,
+            noOldPart: false,
+            noOldPartReason: null,
+            oldPartDisposition: null,
+            receiptRequired: true,
+            receiptAmountVnd: null,
+            notUsedReason: null,
+            installedAt: null,
+            photos: { partOld: [], partNew: [], partInstalled: [], partReceipt: [] },
+            missing: [],
+          },
+        ],
+      },
+    ];
+    const { key, snapshot } = createBaseSnapshot(proposalWithParts);
+    mockKey = key;
+    mockSnapshot = snapshot;
+    let tree: any;
+    act(() => { tree = create(<ExtraDecisionScreen />); });
+    const partsBlock = tree.root.findByProps({ testID: 'extra-part-declarations' });
+    expect(partsBlock).toBeTruthy();
+    const out = JSON.stringify(tree.toJSON()).replace(/","/g, '');
+    expect(out).toContain('Tụ 35uF');
+    expect(out).toContain('Không tính vào tổng thanh toán');
+    expect(out).toContain('150.000');
+  });
 });

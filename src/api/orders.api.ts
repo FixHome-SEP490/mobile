@@ -173,6 +173,7 @@ export interface ServiceOrderItem {
     avatarUrl?: string;
     averageRating: number | null;
   };
+  partRecord?: OrderPartRecordSummary;
   laborTotal: number;
   partsTotal: number;
   grandTotal: number;
@@ -192,6 +193,7 @@ export interface ServiceOrderItem {
     laborTotal: number;
     partsTotal: number;
     items: QuotationLineItem[];
+    partDeclarations?: PartDeclarationView[];
   };
   cashSettlement?: {
     id: string;
@@ -212,11 +214,104 @@ export interface QuotationLineItem {
   warrantyDays?: number;
 }
 
+export type PartDeclarationSource = 'technician_bought' | 'customer_supplied';
+export type PartDeclarationStatus = 'declared' | 'approved' | 'installed' | 'not_used';
+export type OldPartDisposition = 'customer_kept' | 'technician_took';
+export type PartSealStatus = 'intact' | 'broken' | 'missing';
+export type PartEvidenceKind = 'part_old' | 'part_new' | 'part_installed' | 'part_receipt';
+export type PartMissingCode =
+  | 'PART_OLD_PHOTO'
+  | 'OLD_PART_DISPOSITION'
+  | 'PART_NEW_PHOTO'
+  | 'SERIAL'
+  | 'PART_INSTALLED_PHOTO'
+  | 'PART_RECEIPT_PHOTO'
+  | 'RECEIPT_AMOUNT';
+
+export interface PartDeclarationInput {
+  name: string;
+  brandModel?: string;
+  quantity: number;
+  source: PartDeclarationSource;
+  referencePriceVnd: number;
+  note?: string;
+}
+
+export interface PartDeclarationView {
+  id: string;
+  serviceOrderId: string;
+  quotationId: string | null;
+  additionalCostRequestId: string | null;
+  name: string;
+  brandModel: string | null;
+  quantity: number;
+  source: PartDeclarationSource;
+  referencePriceVnd: number;
+  note: string | null;
+  status: PartDeclarationStatus;
+  serial: string | null;
+  noSerial: boolean;
+  noOldPart: boolean;
+  noOldPartReason: string | null;
+  oldPartDisposition: OldPartDisposition | null;
+  receiptRequired: boolean;
+  receiptAmountVnd: number | null;
+  notUsedReason: string | null;
+  installedAt: string | null;
+  photos: {
+    partOld: EvidenceResponse[];
+    partNew: EvidenceResponse[];
+    partInstalled: EvidenceResponse[];
+    partReceipt: EvidenceResponse[];
+  };
+  missing: PartMissingCode[];
+}
+
+export interface PartDeclarationPatch {
+  serial?: string | null;
+  noSerial?: boolean;
+  noOldPart?: boolean;
+  noOldPartReason?: string | null;
+  oldPartDisposition?: OldPartDisposition | null;
+  receiptAmountVnd?: number | null;
+}
+
+export interface OrderPartRecordSummary {
+  approved: number;
+  installed: number;
+  notUsed: number;
+  installedReferenceTotalVnd: number;
+  customerReportedPaidVnd: number | null;
+}
+
+export interface PartCheck {
+  declarationId: string;
+  sealStatus: PartSealStatus;
+  observedSerial: string | null;
+  serialMatches: boolean | null;
+  photoRef: string;
+}
+
+export type WarrantyNotCoveredReason =
+  | 'customer_misuse'
+  | 'normal_wear'
+  | 'other_component'
+  | 'not_workmanship_related'
+  | 'expired'
+  | 'cannot_reproduce'
+  | 'customer_unavailable'
+  | 'third_party_repair'
+  | 'force_majeure'
+  | 'transport_damage'
+  | 'part_defect'
+  | 'other';
+
 export interface EvidenceResponse {
   id: string;
   serviceOrderId: string;
-  type: 'BEFORE' | 'AFTER' | 'ADDITIONAL' | 'CHECKIN_FACE';
+  type: 'BEFORE' | 'AFTER' | 'ADDITIONAL' | 'CHECKIN_FACE' | 'PART_OLD' | 'PART_NEW' | 'PART_INSTALLED' | 'PART_RECEIPT';
   uploaderId?: string;
+  partDeclarationId?: string | null;
   mediaUrl: string;
   note?: string;
   capturedAt?: string;
@@ -252,6 +347,7 @@ export type CreateQuotationItem = CreateQuotationLaborItem;
 export interface CreateQuotationPayload {
   items: CreateQuotationItem[];
   note?: string;
+  partDeclarations?: PartDeclarationInput[];
 }
 
 export interface CreateAdditionalCostItem {
@@ -267,6 +363,7 @@ export interface CreateAdditionalCostPayload {
   items: CreateAdditionalCostItem[];
   note?: string;
   evidenceUrls?: string[];
+  partDeclarations?: PartDeclarationInput[];
 }
 
 export interface CostRequest {
@@ -285,6 +382,7 @@ export interface CostRequest {
   decidedByCustomerId?: string | null;
   evidenceUrls?: string[] | null;
   items: (QuotationLineItem & { id: string; lineTotal: number })[];
+  partDeclarations?: PartDeclarationView[];
 }
 
 export interface RepairHistoryItem {
@@ -382,6 +480,9 @@ export interface WarrantyClaimView {
   canReschedule?: boolean;
   /** Only on the single-claim read. */
   order?: { id: string; code: string; serviceName?: string } | null;
+  originalPartRecords?: PartDeclarationView[];
+  partChecks?: PartCheck[] | null;
+  partSuggestion?: { result: 'not_covered'; reasonCode: 'third_party_repair' } | null;
 }
 
 export interface WarrantyInspectionResult {
@@ -624,6 +725,49 @@ export const ordersApi = {
 
   async deleteEvidence(id: string, evidenceId: string): Promise<void> {
     await del(`/service-orders/${id}/evidence/${evidenceId}`);
+  },
+
+  async getPartDeclarations(orderId: string): Promise<PartDeclarationView[]> {
+    return get<PartDeclarationView[]>(`/service-orders/${orderId}/part-declarations`);
+  },
+
+  async patchPartDeclaration(orderId: string, declId: string, body: PartDeclarationPatch): Promise<PartDeclarationView> {
+    return unwrap<PartDeclarationView>((await apiClient.patch(`/service-orders/${orderId}/part-declarations/${declId}`, body)).data);
+  },
+
+  async installPartDeclaration(orderId: string, declId: string): Promise<PartDeclarationView> {
+    return unwrap<PartDeclarationView>((await apiClient.post(`/service-orders/${orderId}/part-declarations/${declId}/install`, {})).data);
+  },
+
+  async markPartNotUsed(orderId: string, declId: string, reason: string): Promise<PartDeclarationView> {
+    return unwrap<PartDeclarationView>((await apiClient.post(`/service-orders/${orderId}/part-declarations/${declId}/not-used`, { reason })).data);
+  },
+
+  async reopenPartDeclaration(orderId: string, declId: string): Promise<PartDeclarationView> {
+    return unwrap<PartDeclarationView>((await apiClient.post(`/service-orders/${orderId}/part-declarations/${declId}/reopen`, {})).data);
+  },
+
+  async reportCustomerPartsPaid(orderId: string, amountVnd: number): Promise<{ customerReportedPaidVnd: number }> {
+    return unwrap<{ customerReportedPaidVnd: number }>(
+      (await apiClient.post(`/service-orders/${orderId}/part-declarations/customer-paid`, { amountVnd })).data,
+    );
+  },
+
+  async uploadPartPhoto(
+    orderId: string,
+    declId: string,
+    kind: PartEvidenceKind,
+    image: EvidenceUploadImage,
+  ): Promise<{ id: string }> {
+    const form = new FormData();
+    form.append('type', kind);
+    form.append('partDeclarationId', declId);
+    await appendImage(form, await shrinkImage(image));
+    const row = unwrap<{ id?: unknown }>((await apiClient.post(`/service-orders/${orderId}/evidence`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' }, timeout: EVIDENCE_UPLOAD_TIMEOUT,
+    })).data);
+    if (typeof row?.id !== 'string') throw new Error('Chưa xác nhận được ảnh đã tải lên.');
+    return { id: row.id };
   },
 
   /**

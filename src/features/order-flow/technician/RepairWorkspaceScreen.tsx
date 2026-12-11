@@ -20,7 +20,7 @@ const AUTHENTICATED_AFTER = /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/auth
 
 export default function RepairWorkspaceScreen() {
   const { key, snapshot, loadResource } = useOrderSession();
-  useLoadUnloadedResources(snapshot, ['evidence', 'extras'], loadResource);
+  useLoadUnloadedResources(snapshot, ['evidence', 'extras', 'parts'], loadResource);
   const navigation = useNavigation<any>();
 
   const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
@@ -30,9 +30,12 @@ export default function RepairWorkspaceScreen() {
   const isFixedPrice = order?.pricingMode?.toUpperCase() === 'FIXED_PRICE';
   const pending = snapshot ? actionableExtras(snapshot) ?? [] : [];
 
-  const open = (screen: 'EvidenceGallery' | 'AfterEvidence' | 'CompletionRequest') => {
+  const open = (screen: 'EvidenceGallery' | 'AfterEvidence' | 'CompletionRequest' | 'PartRecords') => {
     if (!revoked) navigation.navigate(screen as never);
   };
+
+  const partsList = snapshot?.resources.parts.status === 'ready' ? snapshot.resources.parts.data : [];
+  const hasOpenParts = partsList.some((p) => p.status === 'approved');
 
   // With the after photos already sent, the handover is one tap from here instead of through the photo screen.
   const evidence = snapshot?.resources.evidence;
@@ -55,19 +58,27 @@ export default function RepairWorkspaceScreen() {
         disabled: revoked,
         onPress: () => open('EvidenceGallery'),
       }}
-      primary={canHandOver
+      primary={hasOpenParts
         ? {
-          label: 'Bàn giao',
-          testID: 'task-handover-primary',
-          accessibilityHint: 'Mở bước bàn giao; ảnh sau sửa chữa đã được máy chủ xác nhận',
-          onPress: () => open('CompletionRequest'),
-        }
-        : {
-          label: 'Chụp ảnh sau sửa chữa',
-          testID: 'task-gallery-link',
+          label: 'Hoàn tất hồ sơ linh kiện',
+          testID: 'task-part-records-primary',
+          accessibilityHint: 'Mở danh sách linh kiện cần chụp ảnh và điền thông tin trước khi bàn giao',
           disabled: revoked,
-          onPress: () => open('AfterEvidence'),
-        }}
+          onPress: () => open('PartRecords'),
+        }
+        : canHandOver
+          ? {
+            label: 'Bàn giao',
+            testID: 'task-handover-primary',
+            accessibilityHint: 'Mở bước bàn giao; ảnh sau sửa chữa đã được máy chủ xác nhận',
+            onPress: () => open('CompletionRequest'),
+          }
+          : {
+            label: 'Chụp ảnh sau sửa chữa',
+            testID: 'task-gallery-link',
+            disabled: revoked,
+            onPress: () => open('AfterEvidence'),
+          }}
     >
       <ExtraCostDecisionBanner orderId={order?.id} />
       <View style={{ backgroundColor: colors.surface, borderRadius: 14, paddingHorizontal: spacing.md }}>

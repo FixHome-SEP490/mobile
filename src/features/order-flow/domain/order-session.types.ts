@@ -1,4 +1,4 @@
-import type { CostRequest, EvidenceResponse, TechnicianOrderItem } from '../../../api/orders.api';
+import type { CostRequest, EvidenceResponse, PartDeclarationView, TechnicianOrderItem } from '../../../api/orders.api';
 
 export type OrderRole = 'customer' | 'technician';
 export interface OrderSessionKey {
@@ -37,6 +37,7 @@ export interface OrderQuotation {
   createdAt?: string;
   updatedAt?: string;
   items: OrderQuotationItem[];
+  partDeclarations?: PartDeclarationView[];
 }
 /** Money remains the server numeric/string; no client calculation or missing-to-zero coercion. */
 export interface OrderInvoice {
@@ -73,8 +74,7 @@ export interface OrderCashSettlement {
   declaredAt?: string;
   technicianNotes?: string | null;
 }
-/** Parts left the platform: the read model is always empty and only kept so old consumers type-check. */
-export type OrderPartReadModel = { id: string; serviceOrderId: string; status: string; technicianId?: string; items: { id: string; usageStatus?: string; quantity: number; partNameSnapshot?: string | null }[] };
+export type OrderPartReadModel = PartDeclarationView;
 export interface OrderResourceData {
   evidence: EvidenceResponse[];
   quotations: OrderQuotation[];

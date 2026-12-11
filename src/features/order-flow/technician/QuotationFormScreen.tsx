@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { NOT_OPENABLE, UNKNOWN_RESULT } from '../shared/notice-copy';
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { FileText, Info, ShieldCheck, Wrench } from 'lucide-react-native';
+import { FileText, Info, Package, ShieldCheck, Wrench } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
@@ -19,6 +19,13 @@ import {
 import { ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import VisitTechnicianPanel from './VisitTechnicianPanel';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
+import PartDeclarationEditor, {
+  partRowsToInputs,
+  partSourceLabel,
+  validatePartDeclarationRows,
+  type PartDeclarationFieldErrors,
+  type PartDeclarationRow,
+} from '../shared/PartDeclarationEditor';
 import { AddRow, LaborCard, LinkRow, Section } from './QuotationItemCards';
 import { formatVnd } from '../../../utils/format';
 import { iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
@@ -37,11 +44,13 @@ export default function QuotationFormScreen() {
   const { controller, state } = useTechnicianQuotation();
   const ownerKey = key ? `${key.userId}/${key.sessionGeneration}/${key.serviceOrderId}` : null;
   const [rows, setRows] = useState<CostItemRow[]>(() => [newLabor()]);
+  const [partRows, setPartRows] = useState<PartDeclarationRow[]>([]);
   const [note, setNote] = useState('');
   const [reviewing, setReviewing] = useState(false);
   const [estimate, setEstimate] = useState<number | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, CostItemFieldErrors>>({});
+  const [partErrors, setPartErrors] = useState<Record<string, PartDeclarationFieldErrors>>({});
 
   useLoadUnloadedResources(snapshot, ['quotations'], loadResource);
 
@@ -64,11 +73,13 @@ export default function QuotationFormScreen() {
   if (draftOwner !== ownerKey) {
     setDraftOwner(ownerKey);
     setRows([newLabor()]);
+    setPartRows([]);
     setNote('');
     setReviewing(false);
     setEstimate(null);
     setFormError(null);
     setFieldErrors({});
+    setPartErrors({});
   }
 
   const recovery = useMemo(
@@ -111,16 +122,22 @@ export default function QuotationFormScreen() {
     setFormError(null);
   };
 
-  const buildPayload = () => ({
-    items: laborRows.map(costItemRowToPayloadItem),
-    ...(note.trim() ? { note: note.trim() } : {}),
-  });
+  const buildPayload = () => {
+    const parts = partRowsToInputs(partRows);
+    return {
+      items: laborRows.map(costItemRowToPayloadItem),
+      ...(note.trim() ? { note: note.trim() } : {}),
+      ...(parts.length > 0 ? { partDeclarations: parts } : {}),
+    };
+  };
 
   const openReview = () => {
     if (!canEdit) return;
     const errors = validateCostItemRows(rows);
-    if (Object.keys(errors).length) {
+    const pErrors = validatePartDeclarationRows(partRows);
+    if (Object.keys(errors).length || Object.keys(pErrors).length) {
       setFieldErrors(errors);
+      setPartErrors(pErrors);
       setFormError('Kiểm tra lại các ô được đánh dấu.');
       return;
     }
@@ -137,6 +154,7 @@ export default function QuotationFormScreen() {
       setEstimate(null);
     }
     setFieldErrors({});
+    setPartErrors({});
     setFormError(null);
     setReviewing(true);
   };
@@ -283,6 +301,36 @@ export default function QuotationFormScreen() {
                 </View>
               ))}
 
+              {partRows.length > 0 ? (
+                <View testID="quote-review-parts" style={[styles.reviewBlock, styles.reviewDivider]}>
+                  <View style={styles.reviewGroupHead}>
+                    <View style={styles.reviewGroupTitleRow}>
+                      <Package
+                        size={15}
+                        strokeWidth={iconStroke}
+                        color={colors.primaryStrong}
+                        accessibilityElementsHidden
+                        importantForAccessibility="no-hide-descendants"
+                      />
+                      <Text accessibilityRole="header" style={styles.reviewGroupTitle}>Linh kiện (trả trực tiếp cho kỹ thuật viên)</Text>
+                    </View>
+                    <Text style={styles.reviewGroupCount}>{partRows.length} mục</Text>
+                  </View>
+                  {partRows.map((p, pIdx) => (
+                    <View key={p.key} style={[styles.reviewLine, pIdx > 0 && styles.reviewLineDivider]}>
+                      <View style={styles.reviewLineHead}>
+                        <Text style={styles.reviewName}>{p.name.trim()}</Text>
+                        <Text style={styles.reviewAmount}>{formatVnd(Number(p.referencePriceVnd.trim() || 0))}</Text>
+                      </View>
+                      <Text style={styles.reviewMeta}>
+                        {`${p.brandModel.trim() ? `${p.brandModel.trim()} · ` : ''}SL ${p.quantity.trim()} · ${partSourceLabel(p.source)}`}
+                      </Text>
+                      {p.note.trim() ? <Text style={styles.reviewMeta}>{p.note.trim()}</Text> : null}
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+
               {note.trim() ? (
                 <View style={[styles.reviewBlock, styles.reviewDivider]}>
                   <View style={styles.reviewGroupTitleRow}>
@@ -356,12 +404,41 @@ export default function QuotationFormScreen() {
 
       {canEdit && (
         <>
-          <Section title="Tiền công" hint="Công kiểm tra, sửa chữa, lắp đặt. Linh kiện/vật tư bạn tự thỏa thuận với khách, ngoài FixHome.">
+          <Section title="Tiền công" hint="Công kiểm tra, sửa chữa, lắp đặt.">
             {laborRows.map((row, index) => (
               <LaborCard key={row.key} row={row} index={index} errors={fieldErrors[row.key]} disabled={frozen}
                 onChange={next => updateRow(row.key, next)} onRemove={() => removeRow(row.key)} />
             ))}
+            {state.phase === 'denied' && (state.deniedCode === 'LABOR_BELOW_SERVICE_MINIMUM' || /tiền công tối thiểu/i.test(state.message ?? '')) ? (
+              <View testID="quote-labor-minimum-error" accessibilityRole="alert" style={styles.sectionError}>
+                <Text style={styles.formError}>{state.message}</Text>
+              </View>
+            ) : null}
             <AddRow testID="quote-add-item" label="Thêm tiền công" disabled={frozen} onPress={addLabor} />
+          </Section>
+
+          <Section
+            title="Linh kiện và vật tư"
+            hint="Linh kiện và vật tư khách trả trực tiếp cho kỹ thuật viên, không qua FixHome. Khai báo để làm hồ sơ bảo hành."
+          >
+            <PartDeclarationEditor
+              rows={partRows}
+              errors={partErrors}
+              disabled={frozen}
+              testIDPrefix="quote-part"
+              onChange={next => {
+                if (frozen || reviewing) return;
+                setPartRows(next);
+                setReviewing(false);
+              }}
+              onClearRowError={rowKey =>
+                setPartErrors(prev => {
+                  if (!prev[rowKey]) return prev;
+                  const { [rowKey]: _drop, ...rest } = prev;
+                  return rest;
+                })
+              }
+            />
           </Section>
 
           <Section title="Ghi chú" hint="Thông tin thêm cho khách hàng (tùy chọn).">
@@ -435,5 +512,6 @@ const styles = StyleSheet.create({
   estimateLabel: { flex: 1, color: colors.primaryStrong, fontSize: 14, lineHeight: 20, fontWeight: '600' },
   estimateValue: { color: colors.primaryStrong, fontSize: 18, lineHeight: 26, fontWeight: '700', fontVariant: ['tabular-nums'] },
   errorBanner: { backgroundColor: colors.tone.danger.bg, borderLeftWidth: 4, borderLeftColor: colors.tone.danger.fg, borderRadius: 12, padding: spacing.md },
+  sectionError: { backgroundColor: colors.tone.danger.bg, paddingHorizontal: spacing.md, paddingVertical: 10 },
   formError: { color: colors.tone.danger.text, fontSize: 14, lineHeight: 21, fontWeight: '500' },
 });

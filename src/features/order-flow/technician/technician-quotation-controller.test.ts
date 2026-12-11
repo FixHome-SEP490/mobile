@@ -89,6 +89,46 @@ describe('validateQuotationPayload', () => {
       }),
     ).toThrow(/Đơn giá/);
   });
+
+  it('validates partDeclarations (0..20 items, bounds) and drops empty array', () => {
+    const baseItem = [{ type: 'labor', description: 'Công', quantity: 1, unitPrice: 100000 }];
+    expect(validateQuotationPayload({ items: baseItem, partDeclarations: [] })).toEqual({
+      items: [{ type: 'labor', description: 'Công', quantity: 1, unitPrice: 100000 }],
+    });
+
+    const validPart = {
+      name: ' Tụ điện ',
+      brandModel: ' Daikin ',
+      quantity: 2,
+      source: 'technician_bought' as const,
+      referencePriceVnd: 500000,
+      note: ' Mới ',
+    };
+    expect(validateQuotationPayload({ items: baseItem, partDeclarations: [validPart] }).partDeclarations).toEqual([
+      {
+        name: 'Tụ điện',
+        brandModel: 'Daikin',
+        quantity: 2,
+        source: 'technician_bought',
+        referencePriceVnd: 500000,
+        note: 'Mới',
+      },
+    ]);
+
+    const twentyOne = Array.from({ length: 21 }, (_, i) => ({
+      name: `Linh kiện ${i + 1}`,
+      quantity: 1,
+      source: 'customer_supplied',
+      referencePriceVnd: 0,
+    }));
+    expect(() => validateQuotationPayload({ items: baseItem, partDeclarations: twentyOne })).toThrow(/tối đa 20/);
+    expect(() =>
+      validateQuotationPayload({
+        items: baseItem,
+        partDeclarations: [{ name: 'Tụ', quantity: 101, source: 'technician_bought', referencePriceVnd: 0 }],
+      }),
+    ).toThrow(/Số lượng linh kiện/);
+  });
 });
 
 describe('createTechnicianQuotationController', () => {
@@ -526,5 +566,22 @@ describe('createTechnicianQuotationController', () => {
     });
     await ctrl.submit();
     expect(transport.createQuotation).toHaveBeenCalledTimes(1);
+  });
+
+  it('maps LABOR_BELOW_SERVICE_MINIMUM server rejection cleanly with deniedCode', async () => {
+    transport.createQuotation = jest.fn(async () => {
+      throw {
+        response: {
+          status: 422,
+          data: { error: { code: 'LABOR_BELOW_SERVICE_MINIMUM', message: 'Below minimum', details: { minimumVnd: 200000 } } },
+        },
+      };
+    });
+    const ctrl = createTechnicianQuotationController(deps);
+    ctrl.confirm(validPayload);
+    await ctrl.submit();
+    expect(ctrl.getState().phase).toBe('denied');
+    expect(ctrl.getState().deniedCode).toBe('LABOR_BELOW_SERVICE_MINIMUM');
+    expect(ctrl.getState().message).toBe('Tiền công tối thiểu cho dịch vụ này là 200.000\u00a0₫');
   });
 });

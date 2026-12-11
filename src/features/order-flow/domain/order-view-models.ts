@@ -89,11 +89,12 @@ export function normalizeOrderResource<K extends OrderResourceKind>(kind: K, pay
     for (const row of rows) {
       const type = typeof row.type === 'string' ? row.type.toUpperCase() : '';
       if (role === 'customer' && type === 'CHECKIN_FACE') continue;
-      if (!['BEFORE', 'AFTER', 'ADDITIONAL', 'CHECKIN_FACE'].includes(type) || typeof row.mediaUrl !== 'string') throw new Error('Invalid evidence');
+      if (!['BEFORE', 'AFTER', 'ADDITIONAL', 'CHECKIN_FACE', 'PART_OLD', 'PART_NEW', 'PART_INSTALLED', 'PART_RECEIPT'].includes(type) || typeof row.mediaUrl !== 'string') throw new Error('Invalid evidence');
       data.push({ id: row.id as string, serviceOrderId: orderId, type: type as EvidenceResponse['type'],
         mediaUrl: row.mediaUrl, uploaderId: typeof row.uploaderId === 'string' ? row.uploaderId : undefined,
         createdAt: typeof row.createdAt === 'string' ? row.createdAt : '',
-        note: typeof row.note === 'string' ? row.note : undefined, capturedAt: typeof row.capturedAt === 'string' ? row.capturedAt : undefined });
+        note: typeof row.note === 'string' ? row.note : undefined, capturedAt: typeof row.capturedAt === 'string' ? row.capturedAt : undefined,
+        partDeclarationId: typeof row.partDeclarationId === 'string' ? row.partDeclarationId : null });
     }
     return data as OrderResourceData[K];
   }
@@ -115,28 +116,11 @@ export function normalizeOrderResource<K extends OrderResourceKind>(kind: K, pay
     }) as OrderResourceData[K];
   }
   if (kind === 'parts') {
-    // QR/staff internals are not display data. Current holder is technician-only.
+    // Part records (approved, installed, not_used): server-computed views, passed through after a shape check.
+    const statuses = ['declared', 'approved', 'installed', 'not_used'];
     return rows.map(row => {
-      if (!Array.isArray(row.items)) throw new Error('Invalid parts items');
-      const items = row.items.map(item => {
-        const i = record(item);
-        if (typeof i.id !== 'string' || typeof i.partNameSnapshot !== 'string' || typeof i.quantity !== 'number'
-          || !Number.isInteger(i.quantity) || i.quantity < 1 || !['pending', 'used', 'returned'].includes(String(i.usageStatus))) throw new Error('Invalid parts item');
-        return { id: i.id, partNameSnapshot: i.partNameSnapshot, quantity: i.quantity, usageStatus: i.usageStatus,
-          ...(typeof i.partCatalogId === 'string' ? { partCatalogId: i.partCatalogId } : {}), ...(typeof i.partSource === 'string' ? { partSource: i.partSource } : {}),
-          // Warranty lines: where the faulty units are, for the hand-in card.
-          ...(typeof i.faultyStatus === 'string' ? { faultyStatus: i.faultyStatus } : {}), ...(Number.isSafeInteger(i.faultyReceivedQty) ? { faultyReceivedQty: i.faultyReceivedQty } : {}) };
-      });
-      return { id: row.id, serviceOrderId: row.serviceOrderId, status: row.status, requestType: row.requestType,
-        fulfillmentMethod: row.fulfillmentMethod, ...(role === 'technician' ? { technicianId: row.technicianId } : {}),
-        // What ties a request to the quotation or additional cost it serves, and when it was received: the handover check reads them.
-        ...(typeof row.quotationId === 'string' ? { quotationId: row.quotationId } : {}),
-        ...(typeof row.additionalCostId === 'string' ? { additionalCostId: row.additionalCostId } : {}),
-        ...(typeof row.receivedAt === 'string' ? { receivedAt: row.receivedAt } : {}),
-        // W3 delivery progress: the request keeps 'requested' while the stage moves (label + receipt path).
-        ...(typeof row.w3DeliveryStage === 'string' ? { w3DeliveryStage: row.w3DeliveryStage } : {}),
-        // Warranty only: the deadline and hand-in of the faulty part.
-        ...(['faultyReturnDueAt', 'faultyReturnedAt', 'faultyReturnChargedAt'] as const).reduce((acc, field) => (typeof row[field] === 'string' ? { ...acc, [field]: row[field] } : acc), {}), items };
+      if (typeof row.name !== 'string' || !statuses.includes(String(row.status))) throw new Error('Invalid part declaration');
+      return row;
     }) as unknown as OrderResourceData[K];
   }
 function isSafeIntegerMoney(value: unknown): boolean {
@@ -202,6 +186,8 @@ function isSafeIntegerMoney(value: unknown): boolean {
         createdAt: typeof row.createdAt === 'string' ? row.createdAt : undefined,
         updatedAt: typeof row.updatedAt === 'string' ? row.updatedAt : undefined,
         items,
+        // Declared next to the labor lines; reference prices only, never part of laborTotal.
+        partDeclarations: Array.isArray(row.partDeclarations) ? row.partDeclarations : [],
       };
     }) as unknown as OrderResourceData[K];
   }
