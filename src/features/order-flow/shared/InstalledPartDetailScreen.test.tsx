@@ -36,6 +36,13 @@ it('shows the facts and every photo of one installed part', async () => {
   const text = JSON.stringify(r.toJSON()).replace(/","/g, '');
   for (const s of ['Tụ đề 35uF', 'Daikin', 'SN-77', 'Khách giữ', 'Linh kiện cũ đã tháo', 'Linh kiện mới', 'Đã lắp vào thiết bị kèm tem']) expect(text).toContain(s);
   expect(text).not.toContain('Hóa đơn mua linh kiện');
-  expect(r.root.findAllByProps({ testID: 'evidence-photo-thumb' }).filter(n => typeof n.type === 'string')).toHaveLength(4);
+  for (const kind of ['old', 'new', 'installed']) expect(r.root.findAllByProps({ testID: `installed-part-block-${kind}` })).not.toHaveLength(0);
+  expect(r.root.findAllByProps({ testID: 'installed-part-block-receipt' })).toHaveLength(0);
+  const preview = r.root.findAllByProps({ testID: 'installed-part-old-preview' })[0];
+  expect(r.root.findAllByProps({ testID: 'evidence-photo-close' })).toHaveLength(0);
+  const stage = r.root.findAll(n => n.props.accessibilityRole === 'imagebutton' && typeof n.props.onPress === 'function' && String(n.props.accessibilityLabel).includes('Chạm để xem toàn màn hình'))[0];
+  expect(preview).toBeTruthy();
+  await act(async () => { stage.props.onPress(); });
+  expect(r.root.findAllByProps({ testID: 'evidence-photo-close' }).length).toBeGreaterThan(0);
   await act(async () => r.unmount());
 });

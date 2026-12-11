@@ -9,15 +9,15 @@ import { isHistoricalOrder, ordersApi } from '../../../api/orders.api';
 import { warrantyClaimDisplayMeta } from '../../../screens/customer/customer-warranty';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { goHome } from '../../../components/BackButton';
-import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from './TaskScreenShell';
-import { InstalledPartsList } from './InstalledPartsList';
+import { DetailRow, ReadOnlyNotice, TaskScreenShell } from './TaskScreenShell';
 import { quoteMoneyText } from './DecisionSummary';
 import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { useLoadUnloadedResources } from './useLoadUnloadedResources';
+import { serialText } from './InstalledPartsList';
 import { HubSection, type HubLink } from './TechnicianOrderHub';
-import { Camera, Headset, History, Info, ReceiptText, ShieldCheck, Star, Wrench } from 'lucide-react-native';
+import { Camera, Headset, History, Info, Package, ReceiptText, ShieldCheck, Star, Wrench } from 'lucide-react-native';
 import VisitTechnicianPanel from '../technician/VisitTechnicianPanel';
 import { backFromFlow } from '../navigation/resume-order';
 
@@ -27,6 +27,8 @@ const DETAILS: HubLink[] = [
   { screen: 'EvidenceGallery', label: 'Ảnh và bằng chứng', Icon: Camera },
   { screen: 'OrderProgressHistory', label: 'Tiến độ', Icon: History },
 ];
+/** Only for an order that has installed parts: opens the list of them. */
+const PARTS_RECORD: HubLink = { screen: 'InstalledParts', label: 'Hồ sơ linh kiện', Icon: Package };
 const AFTER_CUSTOMER: HubLink[] = [
   { screen: 'CustomerReview', label: 'Đánh giá dịch vụ', Icon: Star },
   { screen: 'CustomerWarranty', label: 'Bảo hành', Icon: ShieldCheck },
@@ -162,17 +164,16 @@ export default function CompletedOrderScreen({ role }: { role: 'customer' | 'tec
           <DetailRow label="Thực trả" value={formatVnd(invoice.amountDue)} />
         </> : null}
         <DetailRow label="Thanh toán" value={invoice ? paymentStatusLabel(invoice.paymentStatus) : 'Chưa có dữ liệu'} />
+        {installedParts.length > 0 ? (
+          <DetailRow
+            label="Linh kiện đã lắp"
+            value={installedParts.map(part => `${part.name} · Serial: ${serialText(part)}`).join('\n')}
+          />
+        ) : null}
       </View>
       {role === 'customer' ? null : <ReadOnlyNotice>Tiền công đã được ghi nhận vào ví của bạn.</ReadOnlyNotice>}
       {role === 'technician' && <VisitTechnicianPanel section="devices" />}
-      {installedParts.length > 0 ? (
-        <Section title="Hồ sơ linh kiện">
-          <View testID="completed-installed-parts" style={{ paddingVertical: spacing.sm }}>
-            <InstalledPartsList parts={installedParts} />
-          </View>
-        </Section>
-      ) : null}
-      <HubSection title="Chi tiết đơn" items={DETAILS} onOpen={open} />
+      <HubSection title="Chi tiết đơn" items={installedParts.length > 0 ? [DETAILS[0], DETAILS[1], PARTS_RECORD, ...DETAILS.slice(2)] : DETAILS} onOpen={open} />
       <HubSection title={role === 'customer' ? 'Sau dịch vụ' : 'Bảo hành và hỗ trợ'} items={role === 'customer' ? AFTER_CUSTOMER.map(l => l.screen === 'CustomerWarranty' && warrantySub ? { ...l, sub: warrantySub } : l) : AFTER_TECHNICIAN} onOpen={open} />
     </TaskScreenShell>
   );

@@ -90,7 +90,7 @@ function draftFromView(decl: PartDeclarationView): LocalPartDraft {
   };
 }
 
-function StepHeader({
+export function StepHeader({
   step,
   title,
   hint,
@@ -123,13 +123,14 @@ function StepHeader({
 }
 
 /** Structured key-value summary so every part field is self-explanatory. */
-function PartMetaBox({ decl, includeNote }: { decl: PartDeclarationView; includeNote?: boolean }) {
+export function PartMetaBox({ decl, includeNote, extra }: { decl: PartDeclarationView; includeNote?: boolean; extra?: { label: string; value: string }[] }) {
   const bought = decl.source === 'technician_bought';
   const rows: { label: string; value: string; bold?: boolean }[] = [
     ...(decl.brandModel ? [{ label: 'Hãng / model', value: decl.brandModel }] : []),
     { label: 'Số lượng', value: String(decl.quantity) },
     { label: 'Nguồn linh kiện', value: partSourceLabel(decl.source) },
     ...(bought ? [{ label: 'Giá tham khảo', value: formatVnd(decl.referencePriceVnd), bold: true }] : []),
+    ...(extra ?? []),
     ...(includeNote && decl.note?.trim() ? [{ label: 'Ghi chú', value: decl.note.trim() }] : []),
   ];
   return (
@@ -1236,3 +1237,10 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.75 },
   disabled: { opacity: 0.5 },
 });
+
+/** The look of the technician's part records, reused by the read-only record the customer and the technician open after the handover. */
+export const partRecordStyles = {
+  card: styles.card, listCard: styles.listCard, cardHead: styles.cardHead, iconTile: styles.iconTile, partTitle: styles.partTitle,
+  listName: styles.listName, badge: styles.badge, badgeText: styles.badgeText, detailWrap: styles.detailWrap,
+  listActionRow: styles.listActionRow, listActionText: styles.listActionText, pressed: styles.pressed,
+};

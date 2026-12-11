@@ -48,7 +48,7 @@ export function EvidencePhotoThumb({ uri, label = 'Ảnh giấy tờ', size = 56
   );
 }
 
-function EvidencePhotoModal({ uri, onClose }: { uri: string | null; onClose: () => void }) {
+export function EvidencePhotoModal({ uri, onClose }: { uri: string | null; onClose: () => void }) {
   return (
     <Modal visible={!!uri} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <View style={styles.backdrop}>
