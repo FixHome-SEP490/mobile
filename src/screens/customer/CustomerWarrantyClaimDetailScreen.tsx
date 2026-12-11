@@ -431,6 +431,47 @@ export default function CustomerWarrantyClaimDetailScreen() {
                       onPressPhoto={(url, label) => setZoomPhoto({ url, label })}
                     />
                   ) : null}
+                  {claim.partChecks?.length ? (
+                    <View testID="claim-part-checks" style={{ gap: 8 }}>
+                      <Text style={[styles.sectionEyebrow, { color: colors.textSecondary }]}>Kiểm tra linh kiện</Text>
+                      {claim.partChecks.map((check) => {
+                        const part = claim.originalPartRecords?.find((p) => p.id === check.declarationId);
+                        const sealText = check.sealStatus === 'intact'
+                          ? 'Tem còn nguyên'
+                          : check.sealStatus === 'broken'
+                            ? 'Tem bị rách, bóc'
+                            : 'Không còn tem';
+                        const serialText = check.serialMatches === true
+                          ? 'Serial khớp'
+                          : check.serialMatches === false
+                            ? 'Serial không khớp'
+                            : 'Không có serial';
+                        const hasPhotoUrl = /^https?:\/\//i.test(check.photoRef);
+                        return (
+                          <View
+                            key={check.declarationId}
+                            style={[styles.detailBlock, { backgroundColor: colors.background, borderColor: colors.divider }]}
+                          >
+                            <Text style={[styles.bodyText, { color: colors.text, fontWeight: '600' }]}>
+                              {part?.name ?? 'Linh kiện đã lắp'}
+                            </Text>
+                            <Text style={[styles.metaText, { color: colors.textSecondary }]}>
+                              {sealText} · {serialText}
+                            </Text>
+                            {hasPhotoUrl ? (
+                              <PhotoStrip
+                                urls={[check.photoRef]}
+                                labelPrefix={`Ảnh tem ${part?.name ?? 'linh kiện'}`}
+                                onPressPhoto={(url, label) => setZoomPhoto({ url, label })}
+                              />
+                            ) : (
+                              <Text style={[styles.metaText, { color: colors.textSecondary }]}>Đã đính kèm ảnh tem kiểm tra</Text>
+                            )}
+                          </View>
+                        );
+                      })}
+                    </View>
+                  ) : null}
                 </View>
               </View>
             ) : null}

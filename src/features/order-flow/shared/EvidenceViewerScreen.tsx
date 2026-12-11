@@ -23,6 +23,10 @@ const TYPE_LABEL: Record<string, string> = {
   AFTER: 'Sau sửa chữa',
   ADDITIONAL: 'Ảnh bổ sung',
   CHECKIN_FACE: 'Ảnh khuôn mặt',
+  PART_OLD: 'Linh kiện cũ',
+  PART_NEW: 'Linh kiện mới',
+  PART_INSTALLED: 'Linh kiện đã lắp',
+  PART_RECEIPT: 'Hóa đơn linh kiện',
 };
 
 export default function EvidenceViewerScreen() {

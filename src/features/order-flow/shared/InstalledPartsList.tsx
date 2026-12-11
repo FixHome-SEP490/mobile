@@ -1,0 +1,49 @@
+import React from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import { ChevronRight, Package } from 'lucide-react-native';
+import type { PartDeclarationView } from '../../../api/orders.api';
+import { iconStroke, lightTheme as colors } from '../../../constants/theme';
+
+export function serialText(part: PartDeclarationView): string {
+  return part.noSerial ? 'Không có serial' : (part.serial || 'Chưa có serial');
+}
+
+/** One compact row per installed part; the photos and the rest of the record open on tap. Display only. */
+export function InstalledPartsList({ parts }: { parts: PartDeclarationView[] }) {
+  const navigation = useNavigation<any>();
+  return (
+    <>
+      {parts.map((part, idx) => (
+        <Pressable
+          key={part.id}
+          testID={`installed-part-${part.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={`${part.name}, serial ${serialText(part)}`}
+          accessibilityHint="Xem hồ sơ chi tiết của linh kiện này"
+          onPress={() => navigation.navigate('InstalledPartDetail', { declarationId: part.id })}
+          style={({ pressed }) => [styles.row, idx > 0 && styles.divider, pressed && styles.pressed]}
+        >
+          <View style={styles.tile} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Package size={18} strokeWidth={iconStroke} color={colors.primaryStrong} />
+          </View>
+          <View style={styles.main}>
+            <Text style={styles.name} numberOfLines={2}>{part.name}</Text>
+            <Text style={styles.meta} numberOfLines={2}>{[part.brandModel, `Serial: ${serialText(part)}`].filter(Boolean).join(' · ')}</Text>
+          </View>
+          <ChevronRight size={18} strokeWidth={iconStroke} color={colors.textSecondary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+        </Pressable>
+      ))}
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
+  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  pressed: { opacity: 0.7 },
+  tile: { width: 34, height: 34, borderRadius: 8, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  main: { flex: 1, minWidth: 0, gap: 1 },
+  name: { color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '600' },
+  meta: { color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
+});

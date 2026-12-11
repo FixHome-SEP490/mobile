@@ -19,6 +19,14 @@ import {
   type CostItemRow,
 } from '../shared/CostItemEditor';
 import { ConfirmSummary } from '../shared/ConfirmSummary';
+import PartDeclarationEditor, {
+  partRowsToInputs,
+  partSourceLabel,
+  partViewToRow,
+  validatePartDeclarationRows,
+  type PartDeclarationFieldErrors,
+  type PartDeclarationRow,
+} from '../shared/PartDeclarationEditor';
 import { EVIDENCE_MAX, EvidencePhotoPicker } from './EvidencePhotoPicker';
 import { AddRow, LaborCard, Section } from './QuotationItemCards';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
@@ -58,6 +66,7 @@ export default function ExtraProposalScreen() {
     .sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
   const [initialRow] = useState(newLabor);
   const [rows, setRows] = useState<CostItemRow[]>([initialRow]);
+  const [partRows, setPartRows] = useState<PartDeclarationRow[]>([]);
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [evidenceRefs, setEvidenceRefs] = useState<string[]>([]);
@@ -67,6 +76,7 @@ export default function ExtraProposalScreen() {
   const [submitted, setSubmitted] = useState<(NonNullable<typeof confirmation> & { from: typeof state }) | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, CostItemFieldErrors>>({});
+  const [partErrors, setPartErrors] = useState<Record<string, PartDeclarationFieldErrors>>({});
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [draftScope, setDraftScope] = useState({ key, revision: revisingCostId, current, hydrated: false });
   const evidence = current && snapshot?.resources.evidence.status === 'ready' ? snapshot.resources.evidence.data.filter(e => e.serviceOrderId === key?.serviceOrderId && e.uploaderId === key?.userId && (e.type === 'BEFORE' || e.type === 'AFTER') && /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/authenticated\/s--[^/]+\//.test(e.mediaUrl)) : [];
@@ -81,10 +91,12 @@ export default function ExtraProposalScreen() {
       laborWarrantyDays: item.warrantyDays == null ? '' : String(item.warrantyDays),
     } as CostItemRow); }) : [newLabor()];
     setDraftScope({ key, revision: revisingCostId, current, hydrated: !!target });
-    setRows(next); setExpandedKey(next[0].key); setReason(target?.reason ?? '');
+    setRows(next);
+    setPartRows((target?.partDeclarations ?? []).map(partViewToRow));
+    setExpandedKey(next[0].key); setReason(target?.reason ?? '');
     setNote((target as (CostRequest & { note?: string }) | null)?.note ?? '');
     setEvidenceRefs(target?.evidenceUrls ?? []);
-    setConfirmation(null); setSubmitted(null); setFormError(null); setRowErrors({}); setReasonError(null);
+    setConfirmation(null); setSubmitted(null); setFormError(null); setRowErrors({}); setPartErrors({}); setReasonError(null);
   }
   const recovery = useMemo(() => key && snapshot ? getRestoredExtraRecovery(journal, key, snapshot) : { hasRecovery: false as const, isUnresolved: false as const }, [journal, key, snapshot]);
   const showRecovery = recovery.hasRecovery && recovery.isUnresolved && (recovery.operation === 'extra-create' || recovery.operation === 'extra-revise');
@@ -99,7 +111,12 @@ export default function ExtraProposalScreen() {
   const buildPayload = (): CreateAdditionalCostPayload => {
     const trimmedReason = reason.trim();
     if (!trimmedReason || trimmedReason.length > EXTRA_REASON_MAX) throw new Error('Vui lòng nhập lý do phát sinh, tối đa 2000 ký tự.');
-    const valid = validateQuotationPayload({ items: rows.map(costItemRowToPayloadItem), note });
+    const parts = partRowsToInputs(partRows);
+    const valid = validateQuotationPayload({
+      items: rows.map(costItemRowToPayloadItem),
+      note,
+      ...(parts.length > 0 ? { partDeclarations: parts } : {}),
+    });
     if (evidenceRefs.some(ref => !evidence.some(e => evidenceAsset(e.mediaUrl) === evidenceAsset(ref)))) throw new Error('Ảnh đã chọn không còn khả dụng. Hãy tải lại ảnh.');
     const evidenceUrls = evidence.filter(e => evidenceRefs.some(ref => evidenceAsset(e.mediaUrl) === evidenceAsset(ref))).map(e => e.mediaUrl);
     if (evidenceUrls.length > 10) throw new Error('Chọn tối đa 10 ảnh bằng chứng.');
@@ -142,13 +159,21 @@ export default function ExtraProposalScreen() {
   const onStartSubmit = () => {
     if (!canEdit || !key || !latest.current.canEdit || !sameOrderSession(latest.current.key, key)) return;
     const errors = validateCostItemRows(rows);
+    const pErrors = validatePartDeclarationRows(partRows);
     const missingReason = !reason.trim();
-    setRowErrors(errors); setReasonError(missingReason ? 'Nhập lý do phát sinh để khách hàng hiểu vì sao cần thêm chi phí.' : null);
+    setRowErrors(errors);
+    setPartErrors(pErrors);
+    setReasonError(missingReason ? 'Nhập lý do phát sinh để khách hàng hiểu vì sao cần thêm chi phí.' : null);
     const firstBad = rows.find(r => errors[r.key]);
-    if (firstBad || missingReason) {
+    const pCount = Object.keys(pErrors).length;
+    if (firstBad || missingReason || pCount > 0) {
       if (firstBad) setExpandedKey(firstBad.key);
       const n = Object.keys(errors).length;
-      setFormError([missingReason ? 'Chưa nhập lý do phát sinh.' : '', n ? `${n} hạng mục cần bổ sung thông tin (báo đỏ bên dưới).` : ''].filter(Boolean).join(' '));
+      setFormError([
+        missingReason ? 'Chưa nhập lý do phát sinh.' : '',
+        n ? `${n} hạng mục cần bổ sung thông tin (báo đỏ bên dưới).` : '',
+        pCount ? `${pCount} linh kiện cần bổ sung thông tin.` : '',
+      ].filter(Boolean).join(' '));
       return;
     }
     try {
@@ -352,6 +377,10 @@ export default function ExtraProposalScreen() {
           lines={[
             { label: 'Lý do', value: shown.payload.reason },
             ...(shown.payload.note ? [{ label: 'Ghi chú', value: shown.payload.note }] : []),
+            ...(shown.payload.partDeclarations ?? []).map((p, idx) => ({
+              label: `Linh kiện ${idx + 1}: ${p.name}`,
+              value: `SL ${p.quantity} · ${formatVnd(p.referencePriceVnd)} (${partSourceLabel(p.source)})`,
+            })),
             { label: 'Ảnh bằng chứng', value: `${shown.payload.evidenceUrls?.length ?? 0} ảnh` },
           ]}
           total={{ label: 'Tổng ước tính', value: formatVnd(shown.payload.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0)) }}
@@ -381,12 +410,32 @@ export default function ExtraProposalScreen() {
 
           {canEdit ? (
             <>
-              <Section title="Tiền công" hint="Linh kiện/vật tư bạn tự thỏa thuận với khách, ngoài FixHome.">
+              <Section title="Tiền công" hint="Công kiểm tra, sửa chữa, lắp đặt.">
                 {rows.map((row, index) => (
                   <LaborCard key={row.key} row={row} index={index} errors={rowErrors[row.key]} disabled={!canEdit}
                     onChange={next => onRowChange(next)} onRemove={() => onRemoveRow(row.key)} />
                 ))}
                 <AddRow testID="proposal-add-labor" label="Thêm tiền công" disabled={rows.length >= QUOTE_MAX_ITEMS} onPress={onAddRow} />
+              </Section>
+
+              <Section
+                title="Linh kiện và vật tư"
+                hint="Linh kiện và vật tư khách trả trực tiếp cho kỹ thuật viên, không qua FixHome. Khai báo để làm hồ sơ bảo hành."
+              >
+                <PartDeclarationEditor
+                  rows={partRows}
+                  errors={partErrors}
+                  disabled={!canEdit}
+                  testIDPrefix="proposal-part"
+                  onChange={next => { if (canEdit) setPartRows(next); }}
+                  onClearRowError={rowKey =>
+                    setPartErrors(prev => {
+                      if (!prev[rowKey]) return prev;
+                      const { [rowKey]: _drop, ...rest } = prev;
+                      return rest;
+                    })
+                  }
+                />
               </Section>
             </>
           ) : (

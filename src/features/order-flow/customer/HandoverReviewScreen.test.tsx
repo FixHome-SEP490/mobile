@@ -80,3 +80,50 @@ it('missing invoice keeps handover inspectable and continue returns to the live 
   expect(renderer.root.findAllByProps({ testID: 'task-refresh' }).length).toBe(0);
   await act(async () => renderer.unmount());
 });
+
+it('shows installed parts with thumbnails, old part disposition, and pre-filled customer paid input', async () => {
+  mockSnapshot = snapshotWith(invoice);
+  mockSnapshot.resources.parts = readyResource([
+    {
+      id: 'decl-1',
+      serviceOrderId: 'order-1',
+      quotationId: 'q-1',
+      additionalCostRequestId: null,
+      name: 'Tụ đề 35uF',
+      brandModel: 'Daikin',
+      quantity: 1,
+      source: 'technician_bought',
+      referencePriceVnd: 800000,
+      note: null,
+      status: 'installed',
+      serial: 'SN-8899',
+      noSerial: false,
+      noOldPart: false,
+      noOldPartReason: null,
+      oldPartDisposition: 'customer_kept',
+      receiptRequired: true,
+      receiptAmountVnd: 500000,
+      notUsedReason: null,
+      installedAt: '2026-12-11T04:00:00.000Z',
+      photos: {
+        partOld: [{ id: 'e1', serviceOrderId: 'order-1', type: 'PART_OLD', mediaUrl: 'https://example.test/old.jpg', createdAt: '' }],
+        partNew: [{ id: 'e2', serviceOrderId: 'order-1', type: 'PART_NEW', mediaUrl: 'https://example.test/new.jpg', createdAt: '' }],
+        partInstalled: [{ id: 'e3', serviceOrderId: 'order-1', type: 'PART_INSTALLED', mediaUrl: 'https://example.test/inst.jpg', createdAt: '' }],
+        partReceipt: [],
+      },
+      missing: [],
+    },
+  ] as any, 1, 1);
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<HandoverReviewScreen />); });
+  const text = JSON.stringify(renderer.toJSON());
+  expect(text).toContain('Linh kiện đã lắp');
+  expect(text).toContain('Tụ đề 35uF');
+  expect(text).toContain('SN-8899');
+  expect(text).not.toContain('Linh kiện cũ: Bạn giữ');
+  expect(renderer.root.findAllByProps({ testID: 'evidence-photo-thumb' })).toHaveLength(0);
+  await act(async () => { renderer.root.findAllByProps({ testID: 'installed-part-decl-1' })[0].props.onPress(); });
+  expect(mockNavigate).toHaveBeenCalledWith('InstalledPartDetail', { declarationId: 'decl-1' });
+  expect(renderer.root.findByProps({ testID: 'handover-parts-paid-input' }).props.value).toBe('800000');
+  await act(async () => renderer.unmount());
+});

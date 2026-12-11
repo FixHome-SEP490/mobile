@@ -5,6 +5,8 @@ export type CustomerOrderFlowParamList = {
   OrderInformation: undefined;
   OrderProgressHistory: undefined;
   EvidenceGallery: undefined;
+  /** Read-only record of one installed part, opened from the lists of installed parts. */
+  InstalledPartDetail: { declarationId: string };
   EvidenceViewer: { evidenceId: string };
   InvoiceDetail: undefined;
   ProposalDetail: { proposalId?: string } | undefined;
@@ -43,6 +45,10 @@ export type TechnicianOrderFlowParamList = Omit<CustomerOrderFlowParamList, 'Ord
   RepairWorkspace: undefined;
   /** Manual T13 AFTER capture. Distinct route, never an automatic OrderTask taskId. */
   AfterEvidence: { fromProposal?: boolean; proposalId?: string } | undefined;
+  /** Part installation records (before/new/installed/receipt photos, serial, disposition). */
+  PartRecords: undefined;
+  /** One part's record, opened from the PartRecords list. */
+  PartRecordDetail: { declarationId: string };
   /** Manual T14 completion request. Distinct route, never an automatic OrderTask taskId. */
   CompletionRequest: undefined;
   /** Manual T15a cash declaration. Distinct route, never an automatic OrderTask taskId. */

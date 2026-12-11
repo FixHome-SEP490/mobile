@@ -16,6 +16,7 @@ import BeforeEvidenceScreen from '../technician/BeforeEvidenceScreen';
 import OrderInformationScreen from '../shared/OrderInformationScreen';
 import OrderProgressHistoryScreen from '../shared/OrderProgressHistoryScreen';
 import EvidenceGalleryScreen from '../shared/EvidenceGalleryScreen';
+import InstalledPartDetailScreen from '../shared/InstalledPartDetailScreen';
 import EvidenceViewerScreen from '../shared/EvidenceViewerScreen';
 import InvoiceDetailScreen from '../shared/InvoiceDetailScreen';
 import ProposalDetailScreen from '../shared/ProposalDetailScreen';
@@ -28,6 +29,7 @@ import RepairWorkspaceScreen from '../technician/RepairWorkspaceScreen';
 import WalletPaymentScreen from '../customer/WalletPaymentScreen';
 import HandoverReviewScreen from '../customer/HandoverReviewScreen';
 import AfterEvidenceScreen from '../technician/AfterEvidenceScreen';
+import PartRecordsScreen, { PartRecordDetailScreen } from '../technician/PartRecordsScreen';
 import CompletionRequestScreen from '../technician/CompletionRequestScreen';
 import CashDeclarationScreen from '../technician/CashDeclarationScreen';
 import OrderExceptionScreen from '../shared/OrderExceptionScreen';
@@ -50,6 +52,7 @@ function Screens({ Stack, role, reduceMotion }: { Stack: { Navigator: React.Comp
     <Stack.Screen name="OrderInformation" component={OrderInformationScreen} />
     <Stack.Screen name="OrderProgressHistory" component={OrderProgressHistoryScreen} />
     <Stack.Screen name="EvidenceGallery" component={EvidenceGalleryScreen} />
+    <Stack.Screen name="InstalledPartDetail" component={InstalledPartDetailScreen} />
     <Stack.Screen name="EvidenceViewer" component={EvidenceViewerScreen} />
     <Stack.Screen name="InvoiceDetail" component={InvoiceDetailScreen} />
     <Stack.Screen name="ProposalDetail" component={ProposalDetailScreen} />
@@ -66,6 +69,8 @@ function Screens({ Stack, role, reduceMotion }: { Stack: { Navigator: React.Comp
     {role === 'technician' && <Stack.Screen name="ExtraWaiting" component={ExtraWaitingScreen} />}
     {role === 'technician' && <Stack.Screen name="RepairWorkspace" component={RepairWorkspaceScreen} />}
     {role === 'technician' && <Stack.Screen name="AfterEvidence" component={AfterEvidenceScreen} />}
+    {role === 'technician' && <Stack.Screen name="PartRecords" component={PartRecordsScreen} />}
+    {role === 'technician' && <Stack.Screen name="PartRecordDetail" component={PartRecordDetailScreen} />}
     {role === 'technician' && <Stack.Screen name="CompletionRequest" component={CompletionRequestScreen} />}
     {role === 'technician' && <Stack.Screen name="CashDeclaration" component={CashDeclarationScreen} />}
     {role === 'customer' && <Stack.Screen name="WalletPayment" component={WalletPaymentScreen} />}

@@ -52,11 +52,21 @@ export default function CompletionRequestScreen() {
   const pendingExtras = snapshot?.resources.extras.status === 'ready'
     ? snapshot.resources.extras.data.filter(e => String(e.status).toUpperCase() === 'PENDING_APPROVAL' && e.serviceOrderId === key?.serviceOrderId)
     : null;
+  const openParts = snapshot?.resources.parts.status === 'ready'
+    ? snapshot.resources.parts.data.filter(p => p.status === 'approved')
+    : [];
+  const afterMinimum = snapshot?.proofPolicy?.afterMinimum;
+  const afterTooFew = evidence !== null && typeof afterMinimum === 'number' && Number.isInteger(afterMinimum) && afterMinimum > 0 && evidence.length < afterMinimum;
   const knownBlockers: string[] = [];
   if (sentQuotes && sentQuotes.length) knownBlockers.push(`${sentQuotes.length} báo giá đang chờ khách duyệt.`);
   if (pendingExtras && pendingExtras.length) knownBlockers.push(`${pendingExtras.length} chi phí phát sinh đang chờ khách duyệt.`);
-  if (capabilities && !capabilities.canRequestCompletion && !capabilities.canAttemptRequestCompletion) {
+  for (const part of openParts) {
+    knownBlockers.push(`Linh kiện ${part.name} chưa hoàn tất hồ sơ.`);
+  }
+  if (afterTooFew) {
     knownBlockers.push('Ảnh sau sửa chữa chưa đạt điều kiện gửi bàn giao.');
+  } else if (capabilities && !capabilities.canRequestCompletion && !capabilities.canAttemptRequestCompletion && openParts.length === 0 && !sentQuotes?.length && !pendingExtras?.length) {
+    knownBlockers.push('Chưa đủ điều kiện gửi bàn giao.');
   }
   const noteTooLong = note.trim().length > 2000;
   const sheetValid = current && confirming && state.confirmation !== null

@@ -1,13 +1,5 @@
-import { looksUntranslated, translateApiMessage } from './api-error-messages'
-// src/utils/input-validation.ts
-//
-// Bản sao phía client của luật ký tự trong
-// `backend/src/shared/validation/text.validators.ts`, giữ giống hệt bản web ở
-// `web/src/utils/input-validation.ts`.
-//
-// Backend vẫn là nơi quyết định cuối cùng; phần này chỉ để người dùng nhận được
-// lời nhắc bằng tiếng Việt ngay khi gõ. Sửa luật ở backend thì sửa cả hai bản
-// client.
+import { looksUntranslated, translateApiMessage } from './api-error-messages';
+import { formatVnd } from './format';
 
 /** Ký tự điều khiển C0/C1. */
 const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/;
@@ -131,8 +123,18 @@ export function userFacingRequestError(err: unknown): string {
 
 export function extractApiErrorMessage(err: unknown, fallback: string): string {
   const status = (err as { response?: { status?: unknown } } | null)?.response?.status;
-  const code = (err as { response?: { data?: { error?: { code?: unknown } } } } | null)?.response?.data?.error?.code;
+  const errorObj = (err as { response?: { data?: { error?: { code?: unknown; details?: unknown } } } } | null)?.response?.data?.error;
+  const code = errorObj?.code;
   if (typeof status === 'number' && status >= 500 && !(typeof code === 'string' && KNOWN_UNAVAILABLE.has(code))) return fallback || GENERIC_ERROR;
+  if (code === 'LABOR_BELOW_SERVICE_MINIMUM') {
+    const min = (errorObj?.details as { minimumVnd?: unknown } | undefined)?.minimumVnd;
+    if (typeof min === 'number' && Number.isFinite(min)) {
+      return `Tiền công tối thiểu cho dịch vụ này là ${formatVnd(min)}`;
+    }
+    return 'Tiền công thấp hơn mức tối thiểu của dịch vụ này.';
+  }
+  if (code === 'PART_RECORD_INCOMPLETE') return 'Còn linh kiện chưa hoàn tất hồ sơ';
+  if (code === 'PART_DECLARATION_LOCKED') return 'Hồ sơ linh kiện đã khóa';
   return readable(extractRawApiErrorMessage(err, fallback), fallback);
 }
 

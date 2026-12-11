@@ -327,3 +327,113 @@ it('shows completion timestamp and opens fullscreen photo viewer when tapping ev
   delete mockState.claim.data.evidenceRefs;
   await act(async () => renderer.unmount());
 });
+
+it('requires partChecks for installed parts, auto-suggests not_covered/third_party_repair on broken seal, and sends partChecks in propose dto', async () => {
+  const PART_ID = '55555555-5555-4555-8555-555555555555';
+  mockState.claim.data.status = 'accepted';
+  mockState.claim.data.visit = { id: 'visit-1', status: 'checked_in', proof: null };
+  mockState.claim.data.originalPartRecords = [
+    {
+      id: PART_ID,
+      serviceOrderId: 'order-id',
+      quotationId: 'q1',
+      additionalCostRequestId: null,
+      name: 'Tụ đề 35uF',
+      brandModel: 'Daikin',
+      quantity: 1,
+      source: 'technician_bought',
+      referencePriceVnd: 600000,
+      note: null,
+      status: 'installed',
+      serial: 'SN-123',
+      noSerial: false,
+      noOldPart: false,
+      noOldPartReason: null,
+      oldPartDisposition: 'customer_kept',
+      receiptRequired: true,
+      receiptAmountVnd: 500000,
+      notUsedReason: null,
+      installedAt: '2026-12-10T00:00:00.000Z',
+      photos: {
+        partOld: [],
+        partNew: [],
+        partInstalled: [{ id: 'ev-inst', serviceOrderId: 'order-id', type: 'PART_INSTALLED', mediaUrl: 'https://example.com/inst.jpg', createdAt: '' }],
+        partReceipt: [],
+      },
+      missing: [],
+    },
+  ];
+  mockState.task = 'TW04';
+  mockState.phase = 'idle';
+  mockState.confirmation = null;
+  mockController.availableCommands.mockReturnValue(['propose']);
+  mockController.prepare.mockClear();
+
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => {
+    renderer = create(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}>
+        <TechnicianWarrantyTaskScreen />
+      </SafeAreaProvider>,
+    );
+  });
+
+  // Missing part check disables primary propose button
+  expect(renderer.root.findByProps({ testID: 'technician-warranty-primary-action' }).props.disabled).toBe(true);
+
+  // Pick broken seal -> auto-selects not_covered & third_party_repair
+  await act(async () => {
+    renderer.root.findByProps({ testID: `warranty-part-${PART_ID}-seal-broken` }).props.onPress();
+  });
+  const texts = renderer.root.findAllByType(Text).map((t) => [t.props.children].flat().join(''));
+  expect(texts.some((t) => t.includes('Tem hoặc serial không khớp'))).toBe(true);
+  expect(renderer.root.findByProps({ testID: 'warranty-not-covered-reason-trigger' }).findAllByType(Text).map((t) => t.props.children)).toContain('Đã có người khác sửa');
+
+  // Fill findings, observed serial, general evidence photo (not_covered requires 1 photo when !proofRequired), and seal photo
+  await act(async () => {
+    renderer.root.findByProps({ testID: `warranty-part-${PART_ID}-observed-serial` }).props.onChangeText('SN-999');
+    renderer.root.findByProps({ accessibilityLabel: 'Kết quả kiểm tra' }).props.onChangeText('Tem bảo hành đã bị rách do người khác mở máy.');
+  });
+  await act(async () => {
+    await renderer.root.findByProps({ testID: `warranty-part-${PART_ID}-capture-seal` }).props.onPress();
+  });
+  // Still disabled until general not_covered evidence photo is added when !proofRequired:
+  // add a photo via WarrantyPhotos mockless interaction -> switch to proofRequired=true or press covered_workmanship?
+  // Switch result to covered_workmanship (no general evidenceRefs needed when !proofRequired) OR keep not_covered if proofRequired=true:
+  mockState.claim.data.visit.proof = { proofRequired: true, enRouteAt: 'x', departAvailableAt: null, arrivalVerifiedAt: 'x', arrivalResult: 'on_site', distanceMeters: 5, faceStatus: 'approved', faceClearedAt: 'x', beforeCount: 1, afterCount: 0, completeDistanceMeters: null };
+  await act(async () => {
+    renderer.update(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}>
+        <TechnicianWarrantyTaskScreen />
+      </SafeAreaProvider>,
+    );
+  });
+
+  const proposeBtn = renderer.root.findByProps({ testID: 'technician-warranty-primary-action' });
+  expect(proposeBtn.props.disabled).toBe(false);
+  await act(async () => {
+    await proposeBtn.props.onPress();
+  });
+  expect(mockController.prepare).toHaveBeenCalledWith(
+    'propose',
+    expect.objectContaining({
+      result: 'not_covered',
+      notCoveredReasonCode: 'third_party_repair',
+      partChecks: [
+        {
+          declarationId: PART_ID,
+          sealStatus: 'broken',
+          observedSerial: 'SN-999',
+          photoRef: 'ev-new',
+        },
+      ],
+    }),
+  );
+
+  delete mockState.claim.data.originalPartRecords;
+  mockState.claim.data.status = 'resolved';
+  mockState.claim.data.visit = null;
+  mockState.task = 'TW06';
+  mockController.availableCommands.mockReturnValue([]);
+  await act(async () => renderer.unmount());
+});

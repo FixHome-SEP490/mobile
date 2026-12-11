@@ -1,9 +1,11 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { FileText, ShieldCheck, Wrench } from 'lucide-react-native';
+import { FileText, Info, Package, ShieldCheck, Wrench } from 'lucide-react-native';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useLoadUnloadedResources } from './useLoadUnloadedResources';
 import { ReadOnlyNotice } from './TaskScreenShell';
+import { partSourceLabel } from './PartDeclarationEditor';
+import type { PartDeclarationView } from '../../../api/orders.api';
 import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import { iconStroke, lightTheme as colors, spacing, type ToneName } from '../../../constants/theme';
@@ -78,6 +80,40 @@ function Groups({ lines, labor }: { lines: Line[]; labor: string }) {
   ))}</>;
 }
 
+function PartsGroup({ parts }: { parts?: PartDeclarationView[] }) {
+  if (!parts?.length) return null;
+  return (
+    <View style={styles.group}>
+      <View style={styles.groupHead}>
+        <View style={styles.groupTitleRow}>
+          <Package size={15} strokeWidth={iconStroke} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+          <Text accessibilityRole="header" style={styles.groupTitle}>Linh kiện và vật tư</Text>
+        </View>
+        <Text style={styles.groupCount}>{parts.length} hạng mục</Text>
+      </View>
+      {parts.map((part, i) => {
+        const supplied = String(part.source) === 'customer_supplied';
+        return (
+          <View key={part.id ?? `part-${i}`} style={[styles.line, i === 0 && styles.lineFirst]}>
+            <View style={styles.lineMain}>
+              <Text style={styles.lineName}>{part.name}</Text>
+              <Text style={styles.meta}>
+                {`${part.brandModel ? `${part.brandModel} · ` : ''}SL ${part.quantity} · ${partSourceLabel(part.source)}`}
+              </Text>
+              {part.note ? <Text style={styles.meta}>{part.note}</Text> : null}
+            </View>
+            {supplied ? <PillText style={styles.suppliedTag}>Khách có sẵn</PillText> : <Text style={styles.lineTotal}>{formatVnd(part.referencePriceVnd)}</Text>}
+          </View>
+        );
+      })}
+      <View style={styles.partsFootnoteBox}>
+        <Info size={14} strokeWidth={iconStroke} color={colors.tone.info.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+        <Text style={styles.partsFootnote}>Trả trực tiếp cho kỹ thuật viên, không tính vào tổng thanh toán.</Text>
+      </View>
+    </View>
+  );
+}
+
 function Total({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
   if (strong) {
     return (
@@ -133,6 +169,7 @@ export default function OrderCostHistory({ onlyId }: { onlyId?: string } = {}) {
                 <Chip status={quote.status} map={QUOTE_STATUS} />
               </View>
               <Groups lines={quote.items} labor={money(quote.laborTotal)} />
+              <PartsGroup parts={quote.partDeclarations} />
               {num(quote.laborTotal) !== undefined ? (
                 <View style={styles.summarySection}>
                   <Total strong label="Tổng báo giá" value={formatVnd(num(quote.laborTotal)!)} />
@@ -168,6 +205,7 @@ export default function OrderCostHistory({ onlyId }: { onlyId?: string } = {}) {
                 </View>
                 {cost.reason ? <Text style={styles.reason}>{cost.reason}</Text> : null}
                 <Groups lines={cost.items} labor={formatVnd(labor)} />
+                <PartsGroup parts={cost.partDeclarations} />
                 {labor !== undefined ? (
                   <View style={styles.summarySection}>
                     <Total strong label="Tổng phát sinh" value={formatVnd(labor)} />
@@ -215,4 +253,15 @@ const styles = StyleSheet.create({
   noteBox: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 10, gap: 4 },
   noteTitle: { color: colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4 },
   noteText: { color: colors.text, fontSize: 14, lineHeight: 20 },
+  suppliedTag: { color: colors.textSecondary, fontSize: 12, lineHeight: 18, fontWeight: '600' },
+  partsFootnoteBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: colors.tone.info.bg,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  partsFootnote: { flex: 1, color: colors.tone.info.text, fontSize: 12, lineHeight: 17 },
 });

@@ -12,8 +12,7 @@ export const orderReadDependencies: OrderReadDependencies = {
       case 'evidence': return ordersApi.getEvidence(id);
       case 'quotations': return ordersApi.getQuotations(id);
       case 'extras': return ordersApi.getAdditionalCosts(id);
-      // FixHome no longer handles parts; the resource stays (always empty) so session consumers keep one shape.
-      case 'parts': return Promise.resolve([]);
+      case 'parts': return ordersApi.getPartDeclarations(id);
       case 'invoice': return ordersApi.getInvoice(id);
       case 'cash': return ordersApi.getCashSettlement(id);
       case 'history': return ordersApi.getStatusHistory(id);

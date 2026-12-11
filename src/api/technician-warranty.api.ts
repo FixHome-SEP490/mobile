@@ -264,7 +264,10 @@ export function normalizeTechnicianWarrantyClaim(value: unknown): TechnicianWarr
     outcomeCode: ['fixed', 'unfixed', 'rejected'].includes(String(r.outcomeCode)) ? r.outcomeCode as TechnicianWarrantyClaim['outcomeCode'] : null,
     refundAmount: typeof r.refundAmount === 'number' && Number.isFinite(r.refundAmount) && r.refundAmount >= 0 ? r.refundAmount : null,
     declineReview: ['pending', 'valid', 'invalid'].includes(String(r.declineReview)) ? r.declineReview as TechnicianWarrantyClaim['declineReview'] : null,
-    noShowFlaggedAt: typeof r.noShowFlaggedAt === 'string' && validTimestamp(r.noShowFlaggedAt) ? r.noShowFlaggedAt : null };
+    noShowFlaggedAt: typeof r.noShowFlaggedAt === 'string' && validTimestamp(r.noShowFlaggedAt) ? r.noShowFlaggedAt : null,
+    ...(isRecord(r.partSuggestion) && r.partSuggestion.result === 'not_covered' && r.partSuggestion.reasonCode === 'third_party_repair'
+      ? { partSuggestion: { result: 'not_covered' as const, reasonCode: 'third_party_repair' as const } }
+      : r.partSuggestion === null ? { partSuggestion: null } : {}) };
 }
 const iso = (value: unknown) => (typeof value === 'string' && validTimestamp(value) ? value : null);
 function query(input: WarrantyMineQuery) {

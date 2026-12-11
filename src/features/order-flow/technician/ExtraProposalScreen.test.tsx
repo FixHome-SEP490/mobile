@@ -462,4 +462,61 @@ describe('ExtraProposalScreen UX', () => {
     expect(tree.root.findAllByProps({ testID: 'proposal-reason-input' })).toHaveLength(0);
   });
 
+  it('prefills partDeclarations when revising and submits updated partDeclarations without altering labor total', async () => {
+    mockRouteParams = { proposalId: 'cost-with-parts' };
+    ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot([
+      {
+        id: 'cost-with-parts',
+        serviceOrderId: 'order-1',
+        technicianId: 'tech-1',
+        status: 'PENDING_APPROVAL',
+        expiresAt: '2099-01-01',
+        reason: 'Thay tụ mới',
+        items: [{ id: 'l1', type: 'labor', description: 'Công thay', quantity: 1, unitPrice: 120000, lineTotal: 120000 }],
+        partDeclarations: [
+          {
+            id: 'pd-1',
+            serviceOrderId: 'order-1',
+            quotationId: null,
+            additionalCostRequestId: 'cost-with-parts',
+            name: 'Tụ đề 35uF',
+            brandModel: 'Daikin',
+            quantity: 1,
+            source: 'technician_bought',
+            referencePriceVnd: 550000,
+            note: null,
+            status: 'declared',
+            serial: null,
+            noSerial: false,
+            noOldPart: false,
+            noOldPartReason: null,
+            oldPartDisposition: null,
+            receiptRequired: true,
+            receiptAmountVnd: null,
+            notUsedReason: null,
+            installedAt: null,
+            photos: { partOld: [], partNew: [], partInstalled: [], partReceipt: [] },
+            missing: [],
+          },
+        ],
+      },
+    ]));
+    let tree: any;
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
+    expect(tree.root.findByProps({ testID: 'proposal-part-0-name' }).props.value).toBe('Tụ đề 35uF');
+    expect(tree.root.findByProps({ testID: 'proposal-part-0-receipt-hint' })).toBeTruthy();
+    act(() => { tree.root.findByProps({ testID: 'proposal-submit' }).props.onPress(); });
+    act(() => { tree.root.findByProps({ testID: 'proposal-confirm-submit' }).props.onPress(); });
+    expect(mockReviseProposal).toHaveBeenCalledWith(
+      mockKey,
+      'cost-with-parts',
+      expect.objectContaining({
+        reason: 'Thay tụ mới',
+        partDeclarations: [
+          { name: 'Tụ đề 35uF', brandModel: 'Daikin', quantity: 1, source: 'technician_bought', referencePriceVnd: 550000 },
+        ],
+      }),
+    );
+  });
+
 });

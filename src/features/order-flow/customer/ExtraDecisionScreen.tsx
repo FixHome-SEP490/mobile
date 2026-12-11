@@ -13,7 +13,10 @@ import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import { quoteMoneyText } from '../shared/DecisionSummary';
 import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
-import { lightTheme as colors, spacing } from '../../../constants/theme';
+import { partSourceLabel } from '../shared/PartDeclarationEditor';
+import { Info } from 'lucide-react-native';
+import { iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
+import PillText from '../../../components/PillText';
 
 interface FrozenConfirmSheet {
   costId: string;
@@ -339,6 +342,36 @@ export default function ExtraDecisionScreen() {
             })}
           </View>
 
+          {selectedCost.partDeclarations?.length ? (
+            <View style={styles.card} testID="extra-part-declarations">
+              <Text style={styles.sectionTitle}>Linh kiện và vật tư</Text>
+              {selectedCost.partDeclarations.map((part, idx) => {
+                const supplied = String(part.source) === 'customer_supplied';
+                return (
+                  <View key={part.id || `part-${idx}`} style={styles.itemRow}>
+                    <View style={styles.itemMain}>
+                      <Text style={styles.itemDescription}>{part.name}</Text>
+                      <Text style={styles.itemSubtext}>
+                        {`${part.brandModel ? `${part.brandModel} · ` : ''}SL ${part.quantity} · ${partSourceLabel(part.source)}`}
+                      </Text>
+                    </View>
+                    {supplied ? (
+                      <PillText style={styles.suppliedTag}>Khách có sẵn</PillText>
+                    ) : (
+                      <Text style={styles.itemLineTotal}>{formatVnd(part.referencePriceVnd)}</Text>
+                    )}
+                  </View>
+                );
+              })}
+              <View style={styles.partsFootnoteBox}>
+                <Info size={14} strokeWidth={iconStroke} color={colors.tone.info.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                <Text style={styles.partsFootnote}>
+                  Trả trực tiếp cho kỹ thuật viên, không qua FixHome. Không tính vào tổng thanh toán.
+                </Text>
+              </View>
+            </View>
+          ) : null}
+
           <View style={styles.card} testID="extra-total-amount">
             <DetailRow
               label="Tổng tiền phát sinh"
@@ -439,30 +472,53 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   itemRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 12,
     paddingVertical: spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
   itemMain: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
   },
   itemDescription: {
     fontSize: 15,
     fontWeight: '600',
     color: colors.text,
-    flex: 1,
   },
   itemSubtext: {
     fontSize: 13,
     color: colors.textSecondary,
-    marginTop: 2,
   },
   itemLineTotal: {
     fontSize: 15,
     fontWeight: '700',
     color: colors.text,
-    marginTop: 2,
+    fontVariant: ['tabular-nums'],
+  },
+  suppliedTag: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  partsFootnoteBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    marginVertical: spacing.sm,
+    backgroundColor: colors.tone.info.bg,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  partsFootnote: {
+    flex: 1,
+    fontSize: 12,
+    color: colors.tone.info.text,
+    lineHeight: 17,
   },
 });

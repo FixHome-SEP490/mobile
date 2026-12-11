@@ -9,7 +9,8 @@ import { isHistoricalOrder, ordersApi } from '../../../api/orders.api';
 import { warrantyClaimDisplayMeta } from '../../../screens/customer/customer-warranty';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { goHome } from '../../../components/BackButton';
-import { DetailRow, ReadOnlyNotice, TaskScreenShell } from './TaskScreenShell';
+import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from './TaskScreenShell';
+import { InstalledPartsList } from './InstalledPartsList';
 import { quoteMoneyText } from './DecisionSummary';
 import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
@@ -44,7 +45,7 @@ export default function CompletedOrderScreen({ role }: { role: 'customer' | 'tec
   const { key, snapshot, refresh, loadResource } = useOrderSession();
   const navigation = useNavigation<any>();
   const [copyMessage, setCopyMessage] = useState<string | null>(null);
-  useLoadUnloadedResources(snapshot, ['invoice'], loadResource);
+  useLoadUnloadedResources(snapshot, ['invoice', 'parts'], loadResource);
   const [warrantySub, setWarrantySub] = useState<string | undefined>();
 
   const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
@@ -56,6 +57,7 @@ export default function CompletedOrderScreen({ role }: { role: 'customer' | 'tec
   const refreshing = snapshot?.order.status === 'loading';
   const canRefresh = snapshot?.access === 'current' && !!key && !refreshing;
   const invoice = snapshot?.resources.invoice.status === 'ready' ? snapshot.resources.invoice.data : null;
+  const installedParts = snapshot?.resources.parts.status === 'ready' ? snapshot.resources.parts.data.filter(p => p.status === 'installed') : [];
   const orderCode = order && typeof order.code === 'string' && order.code.trim().length > 0 ? order.code : null;
   const canCopyCode = role === 'customer' && !!orderCode;
   const serviceOrderId = order?.id;
@@ -163,6 +165,13 @@ export default function CompletedOrderScreen({ role }: { role: 'customer' | 'tec
       </View>
       {role === 'customer' ? null : <ReadOnlyNotice>Tiền công đã được ghi nhận vào ví của bạn.</ReadOnlyNotice>}
       {role === 'technician' && <VisitTechnicianPanel section="devices" />}
+      {installedParts.length > 0 ? (
+        <Section title="Hồ sơ linh kiện">
+          <View testID="completed-installed-parts" style={{ paddingVertical: spacing.sm }}>
+            <InstalledPartsList parts={installedParts} />
+          </View>
+        </Section>
+      ) : null}
       <HubSection title="Chi tiết đơn" items={DETAILS} onOpen={open} />
       <HubSection title={role === 'customer' ? 'Sau dịch vụ' : 'Bảo hành và hỗ trợ'} items={role === 'customer' ? AFTER_CUSTOMER.map(l => l.screen === 'CustomerWarranty' && warrantySub ? { ...l, sub: warrantySub } : l) : AFTER_TECHNICIAN} onOpen={open} />
     </TaskScreenShell>

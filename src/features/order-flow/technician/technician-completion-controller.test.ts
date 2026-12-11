@@ -19,7 +19,7 @@ it('missing policy allows an explicit Backend attempt with real handover, no cus
 it.each(['policy', 'parts', 'quote', 'extra', 'foreign-after', 'missing-parts'])('known blocker %s sends no completion', async blocker => {
   const f = setup();
   if (blocker === 'policy') f.coordinator.setProofPolicy(f.key, { beforeMinimum: 1, afterMinimum: 2 });
-  if (blocker === 'parts') f.server.parts = [{ id: 'p', serviceOrderId: 'order', technicianId: 'tech', status: 'requested', items: [] }];
+  if (blocker === 'parts') f.server.parts = [{ id: 'p', serviceOrderId: 'order', status: 'approved' }];
   if (blocker === 'quote') f.server.quotations = [{ id: 'q', serviceOrderId: 'order', technicianId: 'tech', status: 'SENT', items: [] }];
   if (blocker === 'extra') f.server.extras = [{ id: 'x', serviceOrderId: 'order', status: 'pending_approval' }];
   if (blocker === 'foreign-after') f.server.evidence = [proof('foreign', 'other')];
