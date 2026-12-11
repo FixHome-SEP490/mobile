@@ -54,8 +54,7 @@ export default function QuotationWaitingScreen() {
     : null;
   const sentQuote = latest && String(latest.status).toUpperCase() === 'SENT' ? latest : null;
   const laborNum = sentQuote ? num(sentQuote.laborTotal) : undefined;
-  const partsNum = sentQuote ? num(sentQuote.partsTotal) : undefined;
-  const quoteTotal = laborNum !== undefined && partsNum !== undefined ? laborNum + partsNum : undefined;
+  const quoteTotal = laborNum;
 
   const recovery = useMemo(
     () => (key && snapshot ? getRestoredQuotationRecovery(journal, key, snapshot) : { hasRecovery: false as const, isUnresolved: false as const }),
@@ -149,7 +148,6 @@ export default function QuotationWaitingScreen() {
 
             <View style={styles.totals}>
               <View style={styles.row}><Text style={styles.label}>Tiền công</Text><Text style={styles.value}>{quoteMoneyText(sentQuote.laborTotal)}</Text></View>
-              <View style={styles.row}><Text style={styles.label}>Linh kiện</Text><Text style={styles.value}>{quoteMoneyText(sentQuote.partsTotal)}</Text></View>
               {quoteTotal !== undefined && (
                 <View style={styles.totalBox}>
                   <Text style={styles.totalLabel}>

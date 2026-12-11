@@ -83,7 +83,7 @@ export function ModeSwitch({ mode, busy, onPick }: { mode: StopMode; busy: boole
         })}
       </View>
       {mode === 'stop'
-        ? <ToneNote tone="danger" icon={OctagonX}>Dừng hẳn công việc này, không hoàn tác được. Bạn sẽ không còn được giao đơn này; tiền và linh kiện do quản lý đối soát.</ToneNote>
+        ? <ToneNote tone="danger" icon={OctagonX}>Dừng hẳn công việc này, không hoàn tác được. Bạn sẽ không còn được giao đơn này; tiền do quản lý đối soát.</ToneNote>
         : <ToneNote tone="info" icon={LifeBuoy}>Chỉ gửi báo cáo cho quản lý dịch vụ. Công việc vẫn tiếp tục, đơn không bị dừng hay hủy.</ToneNote>}
     </View>
   );
@@ -180,7 +180,7 @@ export function DetailsCard({ reason, onReason, busy, photos }: {
         <Text style={styles.counter}>{`${reason.trim().length}/${STOP_REASON_MAX}`}</Text>
       </View>
       <TextInput testID="cc-reason-text" value={reason} onChangeText={onReason} editable={!busy} multiline maxLength={STOP_REASON_MAX}
-        accessibilityLabel="Mô tả tình huống" accessibilityHint={`Ít nhất ${STOP_REASON_MIN} ký tự`} placeholder="Ví dụ: bo mạch cháy, hãng đã ngừng bán linh kiện"
+        accessibilityLabel="Mô tả tình huống" accessibilityHint={`Ít nhất ${STOP_REASON_MIN} ký tự`} placeholder="Ví dụ: bo mạch cháy, hãng đã ngừng hỗ trợ"
         placeholderTextColor={colors.textSecondary} style={styles.input} />
       {!!photos && (
         <View style={styles.gapSmall}>

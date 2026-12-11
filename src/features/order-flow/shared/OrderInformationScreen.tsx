@@ -182,7 +182,7 @@ export default function OrderInformationScreen() {
           {String(order.pricingMode ?? '').toUpperCase() === 'FIXED_PRICE' ? <>
             <PriceRow label="Giá đã chốt" value={formatVnd(order.fixedUnitPrice)} />
             <PriceRow label="Số lượng" value={String(order.quantity ?? 'Chưa có dữ liệu')} last={!order.laborWarrantyDays && !paymentLabel} />
-            {snapshot?.key.role === 'customer' ? <Text style={styles.fixedHint}>Tiền công chưa gồm linh kiện FixHome hoặc tiền công phát sinh ngoài phạm vi. Phần phát sinh, nếu có, bạn duyệt trước khi thực hiện.</Text> : null}
+            {snapshot?.key.role === 'customer' ? <Text style={styles.fixedHint}>Tiền công chưa gồm tiền công phát sinh ngoài phạm vi; linh kiện/vật tư (nếu có) bạn thỏa thuận trực tiếp với thợ. Phần phát sinh, nếu có, bạn duyệt trước khi thực hiện.</Text> : null}
           </> : null}
           {order.laborWarrantyDays ? <PriceRow Icon={ShieldCheck} tone="success" label="Bảo hành tiền công" value={`${order.laborWarrantyDays} ngày`} last={!paymentLabel} /> : null}
           {paymentLabel ? <PriceRow label="Thanh toán" value={paymentLabel} last /> : null}

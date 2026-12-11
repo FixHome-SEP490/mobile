@@ -43,11 +43,6 @@ jest.mock('react-native-safe-area-context', () => {
   return { SafeAreaView: Native.View, useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) };
 });
 jest.mock('../../../hooks/useKeyboardInset', () => ({ useKeyboardInset: () => 0 }));
-const mockCustodyRows: jest.Mock = jest.fn(async () => []);
-jest.mock('../../../api/part-requests.api', () => ({
-  ...jest.requireActual('../../../api/part-requests.api'),
-  partReturnsApi: { getByOrderId: (...args: unknown[]) => mockCustodyRows(...args) },
-}));
 
 const idleState = { phase: 'idle', operation: null, confirmation: null, confirmedUpload: null, message: null };
 
@@ -92,30 +87,20 @@ it('known blockers disable sending with zero writes', async () => {
   await act(async () => renderer.unmount());
 });
 
-it('names the parts that block the handover and links to parts management', async () => {
-  mockSnapshot = snapshotWith([], []);
-  mockSnapshot.resources.parts = readyResource([
-    { id: 'pr-1', serviceOrderId: 'order-1', technicianId: 'tech-1', status: 'received', items: [{ id: 'i1', partNameSnapshot: 'Tụ', quantity: 1, usageStatus: 'pending' }] },
-    { id: 'pr-2', serviceOrderId: 'order-1', technicianId: 'tech-1', status: 'ready', items: [{ id: 'i2', partNameSnapshot: 'Van', quantity: 1, usageStatus: 'pending' }] },
-  ] as any, 1, 1);
+it('approved part blocks handover with part name; afterMinimum shows after-photo blocker only when below minimum', async () => {
+  mockSnapshot.resources.parts = readyResource([{
+    id: 'pd-1', serviceOrderId: 'order-1', quotationId: 'q1', additionalCostRequestId: null, name: 'Tụ đề 35uF',
+    brandModel: null, quantity: 1, source: 'technician_bought', referencePriceVnd: 500000, note: null, status: 'approved',
+    serial: null, noSerial: false, noOldPart: false, noOldPartReason: null, oldPartDisposition: null,
+    receiptRequired: true, receiptAmountVnd: null, notUsedReason: null, installedAt: null,
+    photos: { partOld: [], partNew: [], partInstalled: [], partReceipt: [] }, missing: ['PART_NEW_PHOTO'],
+  }] as any, 1, 1);
   let renderer!: ReturnType<typeof create>;
   await act(async () => { renderer = create(<CompletionRequestScreen />); });
-  expect(renderer.root.findByProps({ testID: 'completion-open-sheet' }).props.disabled).toBe(true);
   const text = JSON.stringify(renderer.toJSON());
-  expect(text).toContain('1 linh kiện đã nhận chưa ghi dùng hoặc trả');
-  expect(text).toContain('1 yêu cầu linh kiện chưa nhận');
-  await act(async () => { renderer.root.findByProps({ testID: 'completion-open-parts' }).props.onPress(); });
-  expect(mockNavigate).toHaveBeenCalledWith('PartsLifecycle');
-  await act(async () => renderer.unmount());
-});
-
-it('units still owed back to FixHome are a note, not a handover blocker', async () => {
-  mockCustodyRows.mockResolvedValueOnce([{ partRequestId: 'pr-1', partRequestItemId: 'i1', partNameSnapshot: 'Tụ', issuedQty: 3, usedQty: 1, declaredQty: 0, managerAcceptedQty: 0, outstandingQty: 2, version: 1 }]);
-  let renderer!: ReturnType<typeof create>;
-  await act(async () => { renderer = create(<CompletionRequestScreen />); });
-  await act(async () => {});
-  expect(JSON.stringify(renderer.toJSON())).toContain('Còn 2 linh kiện cần khai trả kho. Có thể khai trả sau khi hoàn tất sửa.');
-  expect(renderer.root.findByProps({ testID: 'completion-open-sheet' }).props.disabled).toBe(false);
+  expect(text).toContain('Linh kiện Tụ đề 35uF chưa hoàn tất hồ sơ.');
+  expect(text).not.toContain('Ảnh sau sửa chữa chưa đạt điều kiện gửi bàn giao.');
+  expect(renderer.root.findByProps({ testID: 'completion-open-sheet' }).props.disabled).toBe(true);
   await act(async () => renderer.unmount());
 });
 
@@ -140,5 +125,22 @@ it('oversized note is denied locally and cancel sends nothing', async () => {
   await act(async () => { renderer.root.findByProps({ testID: 'completion-note' }).props.onChangeText('x'.repeat(2001)); });
   expect(renderer.root.findByProps({ testID: 'completion-open-sheet' }).props.disabled).toBe(true);
   expect(mockRequestCompletion).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});
+
+it('approved part blocks handover with part name; afterMinimum shows after-photo blocker only when below minimum', async () => {
+  mockSnapshot.resources.parts = readyResource([{
+    id: 'pd-1', serviceOrderId: 'order-1', quotationId: 'q1', additionalCostRequestId: null, name: 'Tụ đề 35uF',
+    brandModel: null, quantity: 1, source: 'technician_bought', referencePriceVnd: 500000, note: null, status: 'approved',
+    serial: null, noSerial: false, noOldPart: false, noOldPartReason: null, oldPartDisposition: null,
+    receiptRequired: true, receiptAmountVnd: null, notUsedReason: null, installedAt: null,
+    photos: { partOld: [], partNew: [], partInstalled: [], partReceipt: [] }, missing: ['PART_NEW_PHOTO'],
+  }] as any, 1, 1);
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<CompletionRequestScreen />); });
+  const text = JSON.stringify(renderer.toJSON());
+  expect(text).toContain('Linh kiện Tụ đề 35uF chưa hoàn tất hồ sơ.');
+  expect(text).not.toContain('Ảnh sau sửa chữa chưa đạt điều kiện gửi bàn giao.');
+  expect(renderer.root.findByProps({ testID: 'completion-open-sheet' }).props.disabled).toBe(true);
   await act(async () => renderer.unmount());
 });

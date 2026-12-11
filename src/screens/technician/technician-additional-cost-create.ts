@@ -86,33 +86,10 @@ export interface CostProposalDeps {
   refreshCosts: () => Promise<void>;
   onAccessDenied: () => void;
   notify: (title: string, message: string) => void;
-  /**
-   * Optional FixHome-catalog part lines picked in the screen's own part picker
-   * UI. Omitted/empty in every existing caller and test — the labor-only
-   * payload shape stays byte-identical when no parts are selected.
-   */
-  getExtraPartItems?: () => CreateAdditionalCostPayload['items'];
-  /** Only consulted when getExtraPartItems() returns at least one FixHome line. */
-  getFulfillment?: () => { method: 'pickup' | 'delivery'; shippingFee: number } | null;
 }
 
 function statusOf(error: unknown): number | undefined {
   return (error as { response?: { status?: number } } | null)?.response?.status;
-}
-
-/**
- * Full proposal total: the labor line plus any FixHome part lines and delivery
- * shipping fee — everything the payload actually sends and the customer must
- * approve, not just the labor line (a proposal with parts previously showed
- * only the labor amount in the confirmation banner).
- */
-function proposedTotal(lineTotal: number, deps: CostProposalDeps): number {
-  const extraParts = deps.getExtraPartItems?.() ?? [];
-  const partsTotal = extraParts.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
-  const hasFixHomeParts = extraParts.some((item) => item.partSource === 'fixhome');
-  const fulfillment = hasFixHomeParts ? deps.getFulfillment?.() ?? null : null;
-  const shippingFee = fulfillment?.method === 'delivery' ? fulfillment.shippingFee : 0;
-  return lineTotal + partsTotal + shippingFee;
 }
 
 /** Proposal gate: same tech/focus/real order, UNDER_REPAIR, open.
@@ -226,7 +203,7 @@ export function createCostProposalController(
       fieldErrors: {},
       confirming: true,
       revisingId: null,
-      proposedTotalText: `${proposedTotal(line.total, deps).toLocaleString('vi-VN')}đ`,
+      proposedTotalText: `${line.total.toLocaleString('vi-VN')}đ`,
       error: null,
     });
   }
@@ -253,7 +230,7 @@ export function createCostProposalController(
       fieldErrors: {},
       confirming: true,
       revisingId: costId,
-      proposedTotalText: `${proposedTotal(line.total, deps).toLocaleString('vi-VN')}đ`,
+      proposedTotalText: `${line.total.toLocaleString('vi-VN')}đ`,
       error: null,
     });
   }
@@ -306,17 +283,10 @@ export function createCostProposalController(
       costProposalTarget(deps.getOrder(), deps.getCostStatuses) === target &&
       (revisingId ? reviseProposalTarget(deps.getCostRequest?.(revisingId) ?? null) : true);
     try {
-      const extraParts = deps.getExtraPartItems?.() ?? [];
-      const hasFixHomeParts = extraParts.some((item) => item.partSource === 'fixhome');
-      const fulfillment = hasFixHomeParts ? deps.getFulfillment?.() ?? null : null;
       const payload: CreateAdditionalCostPayload = {
         reason,
-        items: [
-          { type: 'labor', description: line.description, quantity: line.quantity, unitPrice: line.unitPrice },
-          ...extraParts,
-        ],
+        items: [{ type: 'labor', description: line.description, quantity: line.quantity, unitPrice: line.unitPrice }],
         ...(note !== null ? { note } : {}),
-        ...(fulfillment ? { fulfillmentMethod: fulfillment.method, shippingFee: fulfillment.method === 'delivery' ? fulfillment.shippingFee : 0 } : {}),
       };
       const response = revisingId && deps.reviseProposal
         ? await deps.reviseProposal(revisingId, payload)

@@ -1,20 +1,13 @@
-import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Check, FileText, Package, ShieldCheck, Wrench } from 'lucide-react-native';
+import React, { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ChevronDown, ChevronUp, FileText, Info, Package, ShieldCheck, Wrench } from 'lucide-react-native';
 import { iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
 import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import type { OrderQuotation, OrderQuotationItem } from '../domain/order-session.types';
-import type { EligibleWarrantyOption } from '../customer/customer-quotation-controller';
 import { QUOTE_STATUS } from './OrderCostHistory';
+import { partSourceLabel } from './PartDeclarationEditor';
 import PillText from '../../../components/PillText';
-
-export interface DecisionPreview {
-  baseLabor: number;
-  baseParts: number;
-  warrantyTotal: number;
-  previewGrandTotal: number;
-}
 
 /** Display-only money: Backend owns math; unknown values never render as 0. */
 export function quoteMoneyText(value: unknown): string {
@@ -25,36 +18,68 @@ export function quoteMoneyText(value: unknown): string {
 
 export interface DecisionSummaryProps {
   quotation: OrderQuotation;
-  eligible: EligibleWarrantyOption[];
-  selectedIds: string[];
-  /** Null means unavailable (invalid components), which is distinct from a 0 preview. */
-  preview: DecisionPreview | null;
-  previewError?: string | null;
-  interactive: boolean;
-  onToggleItem?: (itemId: string) => void;
-  approveNote?: string | null;
 }
 
 const isLabor = (item: OrderQuotationItem) => String(item.type).toLowerCase() === 'labor';
 
+/** Tap-to-expand line: compact row on top, clean horizontal key-value details below when opened. */
+function Expandable({ id, open, onToggle, divider, title, right, summary, children }: {
+  id: string; open: boolean; onToggle: (id: string) => void; divider: boolean;
+  title: string; right?: React.ReactNode; summary: React.ReactNode; children: React.ReactNode;
+}) {
+  const Chevron = open ? ChevronUp : ChevronDown;
+  return (
+    <View style={[styles.item, divider && styles.itemDivider]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityHint={open ? 'Thu gọn chi tiết' : 'Xem chi tiết'}
+        onPress={() => onToggle(id)}
+        style={({ pressed }) => [styles.pressRow, pressed && styles.pressRowActive]}
+      >
+        <View style={styles.pressMain}>
+          <View style={styles.itemHead}>
+            <Text style={styles.itemDescription} numberOfLines={open ? undefined : 2}>{title}</Text>
+            <View style={styles.itemRight}>
+              {right}
+              <View
+                style={[styles.chevronTile, open && styles.chevronTileOpen]}
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+              >
+                <Chevron size={15} strokeWidth={iconStroke} color={open ? colors.primaryStrong : colors.textSecondary} />
+              </View>
+            </View>
+          </View>
+          {summary}
+        </View>
+      </Pressable>
+      {open ? <View style={styles.detailBox}>{children}</View> : null}
+    </View>
+  );
+}
+
+const detail = (label: string, value: string, options: { bold?: boolean; success?: boolean; first?: boolean } = {}) => (
+  <View key={label} style={[styles.detailRow, !options.first && styles.detailRowDivider]}>
+    <Text style={styles.detailLabel}>{label}</Text>
+    <Text
+      style={[
+        styles.detailValue,
+        options.bold && styles.detailValueBold,
+        options.success && { color: colors.tone.success.text },
+      ]}
+    >
+      {value}
+    </Text>
+  </View>
+);
+
 /**
- * Shared server-quotation summary. Renders actual Backend items and totals,
- * paid-warranty opt-ins default OFF, and an explicitly estimated preview.
- * The same module renders the persisted approval scope read-only.
+ * Shared server-quotation summary (labor + declared parts). Renders actual Backend items and totals.
  */
-export function DecisionSummary({
-  quotation,
-  eligible,
-  selectedIds,
-  preview,
-  previewError,
-  interactive,
-  onToggleItem,
-  approveNote,
-}: DecisionSummaryProps) {
-  const eligibleIds = new Set(eligible.map(option => option.itemId));
-  const eligibleById = new Map(eligible.map(option => [option.itemId, option]));
-  const selectedSet = new Set(selectedIds);
+export function DecisionSummary({ quotation }: DecisionSummaryProps) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const toggle = (id: string) => setOpenId(cur => (cur === id ? null : id));
   const status = QUOTE_STATUS[String(quotation.status).toUpperCase()];
   const tone = status ? colors.tone[status.tone] : colors.tone.neutral;
   const rows = quotation.items.map((item, index) => ({
@@ -63,50 +88,34 @@ export function DecisionSummary({
   }));
 
   const renderRow = ({ item, key }: { item: OrderQuotationItem; key: string }, last: boolean) => {
-    const isEligible = eligibleIds.has(key);
-    const checked = selectedSet.has(key);
     const total = item.lineTotal ?? item.unitPrice * item.quantity;
     return (
-      <View key={key} style={[styles.item, !last && styles.itemDivider]}>
-        <View style={styles.itemHead}>
-          <Text style={styles.itemDescription}>{item.description}</Text>
-          <Text style={styles.itemTotal}>{quoteMoneyText(total)}</Text>
-        </View>
-        <Text style={styles.meta}>{item.quantity} × {quoteMoneyText(item.unitPrice)}</Text>
-        {item.warrantyDays ? (
-          <View style={styles.warrantyRow}>
-            <ShieldCheck size={15} strokeWidth={iconStroke} color={colors.tone.success.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-            <Text style={styles.warrantyText}>{`Bảo hành ${item.warrantyDays} ngày`}</Text>
-          </View>
-        ) : null}
-        {isEligible && interactive ? (
-          <TouchableOpacity
-            testID={`warranty-toggle-${key}`}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked }}
-            accessibilityHint="Chọn hoặc bỏ bảo hành có phí cho dòng này"
-            onPress={() => onToggleItem?.(key)}
-            style={[styles.checkbox, checked && styles.checkboxChecked]}
-          >
-            <View style={[styles.checkSquare, checked && styles.checkSquareChecked]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              {checked ? <Check size={14} strokeWidth={2.5} color={colors.surface} /> : null}
-            </View>
-            <Text style={checked ? styles.checkboxTextChecked : styles.checkboxText}>
-              {checked ? 'Đã chọn bảo hành' : 'Chọn bảo hành'}
-            </Text>
-            {(() => {
-              const option = eligibleById.get(key);
-              return option ? <Text style={[styles.checkboxFee, checked && styles.checkboxTextChecked]}>{`${quoteMoneyText(option.fee)} · ${option.termDays} ngày`}</Text> : null;
-            })()}
-          </TouchableOpacity>
-        ) : null}
-        {isEligible && !interactive && checked ? (
-          <View style={styles.warrantyRow}>
-            <ShieldCheck size={15} strokeWidth={iconStroke} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-            <Text style={styles.chosen}>Đã chọn bảo hành dòng này.</Text>
-          </View>
-        ) : null}
-      </View>
+      <Expandable
+        key={key}
+        id={key}
+        open={openId === key}
+        onToggle={toggle}
+        divider={!last}
+        title={item.description}
+        right={<Text style={styles.itemTotal}>{quoteMoneyText(total)}</Text>}
+        summary={(
+          <>
+            <Text style={styles.meta}>{item.quantity} × {quoteMoneyText(item.unitPrice)}</Text>
+            {item.warrantyDays ? (
+              <View style={styles.warrantyRow}>
+                <ShieldCheck size={14} strokeWidth={iconStroke} color={colors.tone.success.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                <Text style={styles.warrantyText}>{`Bảo hành ${item.warrantyDays} ngày`}</Text>
+              </View>
+            ) : null}
+          </>
+        )}
+      >
+        {detail('Nội dung công việc', item.description, { first: true })}
+        {detail('Số lượng', String(item.quantity))}
+        {detail('Đơn giá', quoteMoneyText(item.unitPrice))}
+        {detail('Thành tiền', quoteMoneyText(total), { bold: true })}
+        {item.warrantyDays ? detail('Bảo hành tay nghề', `${item.warrantyDays} ngày`, { success: true }) : null}
+      </Expandable>
     );
   };
 
@@ -138,7 +147,53 @@ export function DecisionSummary({
       </View>
 
       {section('Tiền công', Wrench, rows.filter(r => isLabor(r.item)))}
-      {section('Linh kiện', Package, rows.filter(r => !isLabor(r.item)))}
+
+      {quotation.partDeclarations?.length ? (
+        <View testID="decision-part-declarations" style={styles.section}>
+          <View style={styles.sectionHead}>
+            <View style={styles.sectionTitleRow}>
+              <Package size={15} strokeWidth={iconStroke} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+              <Text accessibilityRole="header" style={styles.sectionTitle}>Linh kiện và vật tư</Text>
+            </View>
+            <Text style={styles.sectionCount}>{quotation.partDeclarations.length} hạng mục</Text>
+          </View>
+          {quotation.partDeclarations.map((part, idx) => {
+            const id = part.id || `${quotation.id}-part-${idx}`;
+            const supplied = String(part.source) === 'customer_supplied';
+            return (
+              <Expandable
+                key={id}
+                id={id}
+                open={openId === id}
+                onToggle={toggle}
+                divider={idx < quotation.partDeclarations!.length - 1}
+                title={part.name}
+                right={supplied
+                  ? <PillText style={styles.suppliedTag}>Khách có sẵn</PillText>
+                  : <Text style={styles.itemTotal}>{quoteMoneyText(part.referencePriceVnd)}</Text>}
+                summary={(
+                  <Text style={styles.meta}>
+                    {`${part.brandModel ? `${part.brandModel} · ` : ''}SL ${part.quantity} · ${partSourceLabel(part.source)}`}
+                  </Text>
+                )}
+              >
+                {detail('Tên linh kiện', part.name, { first: true })}
+                {part.brandModel ? detail('Hãng / model', part.brandModel) : null}
+                {detail('Số lượng', String(part.quantity))}
+                {detail('Nguồn', partSourceLabel(part.source))}
+                {supplied ? null : detail('Giá tham khảo', quoteMoneyText(part.referencePriceVnd), { bold: true })}
+                {part.note ? detail('Ghi chú', part.note) : null}
+              </Expandable>
+            );
+          })}
+          <View style={styles.partsFootnoteBox}>
+            <Info size={14} strokeWidth={iconStroke} color={colors.tone.info.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+            <Text style={styles.partsFootnote}>
+              Trả trực tiếp cho kỹ thuật viên, không qua FixHome. Không tính vào tổng thanh toán.
+            </Text>
+          </View>
+        </View>
+      ) : null}
 
       {quotation.note?.trim() ? (
         <View style={styles.noteBox}>
@@ -152,43 +207,10 @@ export function DecisionSummary({
 
       <View style={styles.totals}>
         <View style={styles.totalRow}>
-          <Text style={styles.totalLabel}>Tiền công</Text>
+          <Text style={styles.totalLabel}>Tổng tiền công</Text>
           <Text style={styles.totalValue}>{quoteMoneyText(quotation.laborTotal)}</Text>
         </View>
-        <View style={styles.totalRow}>
-          <Text style={styles.totalLabel}>Linh kiện</Text>
-          <Text style={styles.totalValue}>{quoteMoneyText(quotation.partsTotal)}</Text>
-        </View>
-        {eligible.length > 0 && (
-          <Text style={styles.meta}>Phí bảo hành tính một lần cho mỗi dòng, không nhân theo số lượng.</Text>
-        )}
       </View>
-
-      {previewError ? (
-        <Text testID="decision-preview-error" accessibilityRole="alert" style={styles.errorText}>
-          {previewError}
-        </Text>
-      ) : preview ? (
-        <View testID="decision-preview" style={styles.preview}>
-          {(eligible.length > 0 || preview.warrantyTotal > 0) && (
-            <View style={styles.totalRow}>
-              <Text style={styles.previewSubLabel}>Tạm tính bảo hành</Text>
-              <Text style={styles.previewSubValue}>{quoteMoneyText(preview.warrantyTotal)}</Text>
-            </View>
-          )}
-          <View style={styles.previewTotalRow}>
-            <Text style={styles.previewLabel}>Ước tính</Text>
-            <Text style={styles.previewTotal}>{quoteMoneyText(preview.previewGrandTotal)}</Text>
-          </View>
-          <Text style={styles.meta}>Số ước tính để tham khảo; tổng theo máy chủ trên chi tiết đã duyệt mới có hiệu lực.</Text>
-        </View>
-      ) : (
-        <Text testID="decision-preview-unavailable" style={styles.meta}>
-          Chưa tính được xem trước vì thiếu hoặc sai dữ liệu giá. Tổng theo máy chủ vẫn hiển thị ở trên.
-        </Text>
-      )}
-
-      {approveNote ? <Text style={styles.meta}>{approveNote}</Text> : null}
     </View>
   );
 }
@@ -208,44 +230,55 @@ const styles = StyleSheet.create({
   sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   sectionTitle: { color: colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4 },
   sectionCount: { color: colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: '500' },
-  item: { paddingVertical: 8, gap: 2 },
+  item: { paddingVertical: 8, gap: 4 },
   itemDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  itemHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 },
+  itemHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
   itemDescription: { flex: 1, minWidth: 0, color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '600' },
+  itemRight: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
   itemTotal: { color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '700', ...money },
+  suppliedTag: { color: colors.textSecondary, fontSize: 12, lineHeight: 18, fontWeight: '600' },
+  chevronTile: { width: 24, height: 24, borderRadius: 6, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center' },
+  chevronTileOpen: { backgroundColor: colors.primarySoft },
+  pressRow: { minHeight: 44, borderRadius: 8, paddingVertical: 2 },
+  pressRowActive: { opacity: 0.75 },
+  pressMain: { flex: 1, minWidth: 0, gap: 2 },
+  detailBox: {
+    marginTop: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 10,
+    backgroundColor: colors.background,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  detailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 12,
+    paddingVertical: 7,
+  },
+  detailRowDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  detailLabel: { color: colors.textSecondary, fontSize: 13, lineHeight: 18, fontWeight: '500' },
+  detailValue: { flex: 1, textAlign: 'right', color: colors.text, fontSize: 13, lineHeight: 18, ...money },
+  detailValueBold: { fontWeight: '700' },
   warrantyRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
   warrantyText: { flex: 1, color: colors.tone.success.text, fontSize: 13, lineHeight: 19 },
-  chosen: { color: colors.primaryStrong, fontSize: 13, lineHeight: 19, fontWeight: '600' },
-  checkbox: {
-    minHeight: 48,
-    marginTop: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  checkboxChecked: { borderColor: colors.primaryStrong, backgroundColor: colors.primarySoft },
-  checkSquare: { width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, borderColor: colors.muted, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
-  checkSquareChecked: { borderColor: colors.primaryStrong, backgroundColor: colors.primaryStrong },
-  checkboxText: { flex: 1, color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600' },
-  checkboxTextChecked: { color: colors.primaryStrong, fontWeight: '700' },
-  checkboxFee: { color: colors.textSecondary, fontSize: 13, lineHeight: 18, fontWeight: '600', ...money },
   noteBox: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 10, gap: 4 },
+  partsFootnoteBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    marginTop: 4,
+    backgroundColor: colors.tone.info.bg,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  partsFootnote: { flex: 1, color: colors.tone.info.text, fontSize: 12, lineHeight: 17 },
   noteText: { color: colors.text, fontSize: 14, lineHeight: 20 },
   totals: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 10, gap: 6 },
   totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 },
-  totalLabel: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
-  totalValue: { color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600', ...money },
-  preview: { backgroundColor: colors.primarySoft, borderRadius: 12, padding: spacing.md, gap: 6 },
-  previewSubLabel: { color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
-  previewSubValue: { color: colors.text, fontSize: 13, lineHeight: 19, fontWeight: '600', ...money },
-  previewTotalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
-  previewLabel: { color: colors.primaryStrong, fontSize: 15, lineHeight: 22, fontWeight: '600' },
-  previewTotal: { color: colors.primaryStrong, fontSize: 20, lineHeight: 28, fontWeight: '700', ...money },
-  errorText: { color: colors.error, fontSize: 14, lineHeight: 21 },
+  totalLabel: { color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600' },
+  totalValue: { color: colors.primaryStrong, fontSize: 16, lineHeight: 22, fontWeight: '700', ...money },
 });

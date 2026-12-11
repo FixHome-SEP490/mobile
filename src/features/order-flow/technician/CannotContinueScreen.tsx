@@ -166,8 +166,8 @@ export default function CannotContinueScreen() {
           reasonClass: reasonClassOf(code), reasonCode: code as StopReasonCode, reason, photoEvidenceIds: ids,
         });
         setDone(scope.kind === 'group'
-          ? `Đã dừng ${out.stoppedCount} máy, giữ nguyên ${out.preservedCount} máy. Tiền và linh kiện cũ cần đối soát riêng.`
-          : 'Đã dừng công việc và nhả phân công. Tiền và linh kiện cũ được đối soát riêng.');
+          ? `Đã dừng ${out.stoppedCount} máy, giữ nguyên ${out.preservedCount} máy. Tiền cũ cần đối soát riêng.`
+          : 'Đã dừng công việc và nhả phân công. Tiền cũ được đối soát riêng.');
       }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       void refresh('manual');
@@ -183,7 +183,7 @@ export default function CannotContinueScreen() {
     if (mode === 'support') { void send(); return; }
     confirmAction({
       title: scope.kind === 'group' ? 'Dừng cả lượt sửa?' : 'Dừng công việc này?',
-      message: 'Việc dừng không thể hoàn tác. Bạn sẽ không còn được giao công việc này; tiền và linh kiện đã có do quản lý đối soát.',
+      message: 'Việc dừng không thể hoàn tác. Bạn sẽ không còn được giao công việc này; tiền đã có do quản lý đối soát.',
       confirmLabel: submitLabel(mode, scope, false, false),
       destructive: true,
       onConfirm: () => void send(),
@@ -209,7 +209,7 @@ export default function CannotContinueScreen() {
   });
   const doneNext = mode === 'support'
     ? ['Quản lý dịch vụ sẽ xem báo cáo của bạn.', 'Bạn tiếp tục làm đơn như bình thường.']
-    : ['Bạn không còn được giao đơn này.', 'FixHome đối soát tiền và linh kiện cũ. Linh kiện đã nhận vẫn cần khai trả ở mục Linh kiện.', 'Khách được hướng dẫn đặt lịch mới.'];
+    : ['Bạn không còn được giao đơn này.', 'FixHome đối soát tiền cũ.', 'Khách được hướng dẫn đặt lịch mới.'];
 
   return (
     <TaskScreenShell title="Báo cáo vấn đề sửa chữa" onBack={() => backFromFlow(navigation)} primary={primary}

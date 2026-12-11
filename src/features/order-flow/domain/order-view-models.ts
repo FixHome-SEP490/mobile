@@ -89,11 +89,12 @@ export function normalizeOrderResource<K extends OrderResourceKind>(kind: K, pay
     for (const row of rows) {
       const type = typeof row.type === 'string' ? row.type.toUpperCase() : '';
       if (role === 'customer' && type === 'CHECKIN_FACE') continue;
-      if (!['BEFORE', 'AFTER', 'ADDITIONAL', 'CHECKIN_FACE'].includes(type) || typeof row.mediaUrl !== 'string') throw new Error('Invalid evidence');
+      if (!['BEFORE', 'AFTER', 'ADDITIONAL', 'CHECKIN_FACE', 'PART_OLD', 'PART_NEW', 'PART_INSTALLED', 'PART_RECEIPT'].includes(type) || typeof row.mediaUrl !== 'string') throw new Error('Invalid evidence');
       data.push({ id: row.id as string, serviceOrderId: orderId, type: type as EvidenceResponse['type'],
         mediaUrl: row.mediaUrl, uploaderId: typeof row.uploaderId === 'string' ? row.uploaderId : undefined,
         createdAt: typeof row.createdAt === 'string' ? row.createdAt : '',
-        note: typeof row.note === 'string' ? row.note : undefined, capturedAt: typeof row.capturedAt === 'string' ? row.capturedAt : undefined });
+        note: typeof row.note === 'string' ? row.note : undefined, capturedAt: typeof row.capturedAt === 'string' ? row.capturedAt : undefined,
+        partDeclarationId: typeof row.partDeclarationId === 'string' ? row.partDeclarationId : null });
     }
     return data as OrderResourceData[K];
   }
@@ -106,38 +107,20 @@ export function normalizeOrderResource<K extends OrderResourceKind>(kind: K, pay
       const money = (value: unknown) => (typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value);
       return {
         ...row, status,
-        totalLaborDelta: money(row.totalLaborDelta), totalPartsDelta: money(row.totalPartsDelta),
-        ...(row.shippingFee !== undefined ? { shippingFee: money(row.shippingFee) } : {}),
+        totalLaborDelta: money(row.totalLaborDelta),
         ...(Array.isArray(row.items) ? { items: row.items.map(item => {
           const i = record(item);
-          return { ...i, unitPrice: money(i.unitPrice), lineTotal: money(i.lineTotal), ...(i.warrantyFee != null ? { warrantyFee: money(i.warrantyFee) } : {}) };
+          return { ...i, unitPrice: money(i.unitPrice), lineTotal: money(i.lineTotal) };
         }) } : {}),
       };
     }) as OrderResourceData[K];
   }
   if (kind === 'parts') {
-    // QR/staff internals are not display data. Current holder is technician-only.
+    // Part records (approved, installed, not_used): server-computed views, passed through after a shape check.
+    const statuses = ['declared', 'approved', 'installed', 'not_used'];
     return rows.map(row => {
-      if (!Array.isArray(row.items)) throw new Error('Invalid parts items');
-      const items = row.items.map(item => {
-        const i = record(item);
-        if (typeof i.id !== 'string' || typeof i.partNameSnapshot !== 'string' || typeof i.quantity !== 'number'
-          || !Number.isInteger(i.quantity) || i.quantity < 1 || !['pending', 'used', 'returned'].includes(String(i.usageStatus))) throw new Error('Invalid parts item');
-        return { id: i.id, partNameSnapshot: i.partNameSnapshot, quantity: i.quantity, usageStatus: i.usageStatus,
-          ...(typeof i.partCatalogId === 'string' ? { partCatalogId: i.partCatalogId } : {}), ...(typeof i.partSource === 'string' ? { partSource: i.partSource } : {}),
-          // Warranty lines: where the faulty units are, for the hand-in card.
-          ...(typeof i.faultyStatus === 'string' ? { faultyStatus: i.faultyStatus } : {}), ...(Number.isSafeInteger(i.faultyReceivedQty) ? { faultyReceivedQty: i.faultyReceivedQty } : {}) };
-      });
-      return { id: row.id, serviceOrderId: row.serviceOrderId, status: row.status, requestType: row.requestType,
-        fulfillmentMethod: row.fulfillmentMethod, ...(role === 'technician' ? { technicianId: row.technicianId } : {}),
-        // What ties a request to the quotation or additional cost it serves, and when it was received: the handover check reads them.
-        ...(typeof row.quotationId === 'string' ? { quotationId: row.quotationId } : {}),
-        ...(typeof row.additionalCostId === 'string' ? { additionalCostId: row.additionalCostId } : {}),
-        ...(typeof row.receivedAt === 'string' ? { receivedAt: row.receivedAt } : {}),
-        // W3 delivery progress: the request keeps 'requested' while the stage moves (label + receipt path).
-        ...(typeof row.w3DeliveryStage === 'string' ? { w3DeliveryStage: row.w3DeliveryStage } : {}),
-        // Warranty only: the deadline and hand-in of the faulty part.
-        ...(['faultyReturnDueAt', 'faultyReturnedAt', 'faultyReturnChargedAt'] as const).reduce((acc, field) => (typeof row[field] === 'string' ? { ...acc, [field]: row[field] } : acc), {}), items };
+      if (typeof row.name !== 'string' || !statuses.includes(String(row.status))) throw new Error('Invalid part declaration');
+      return row;
     }) as unknown as OrderResourceData[K];
   }
 function isSafeIntegerMoney(value: unknown): boolean {
@@ -163,10 +146,10 @@ function isSafeIntegerMoney(value: unknown): boolean {
         throw new Error('Invalid quotation version');
       }
       if (!isSafeIntegerMoney(row.laborTotal)) throw new Error('Invalid quotation laborTotal');
-      if (!isSafeIntegerMoney(row.partsTotal)) throw new Error('Invalid quotation partsTotal');
       if (!Array.isArray(row.items) || row.items.length < 1 || row.items.length > 100) {
         throw new Error('Invalid quotation items');
       }
+      // Old payloads may still carry non-labor rows; they are dropped, never modelled.
       const items = row.items.map(item => {
         const i = record(item);
         if (typeof i.description !== 'string' || !i.description.trim()) throw new Error('Invalid quotation item description');
@@ -175,43 +158,20 @@ function isSafeIntegerMoney(value: unknown): boolean {
         }
         if (!isSafeIntegerMoney(i.unitPrice)) throw new Error('Invalid quotation item unitPrice');
         if (typeof i.type !== 'string') throw new Error('Invalid quotation item type');
-        const rawType = i.type.toLowerCase();
-        if (rawType !== 'labor' && rawType !== 'parts_equipment') throw new Error('Invalid quotation item type');
-        const type = rawType as 'labor' | 'parts_equipment';
+        if (i.type.toLowerCase() !== 'labor') return null;
         if (i.lineTotal !== undefined && !isSafeIntegerMoney(i.lineTotal)) throw new Error('Invalid quotation item lineTotal');
-        if (i.warrantyFee !== undefined && i.warrantyFee !== null && !isSafeIntegerMoney(i.warrantyFee)) {
-          throw new Error('Invalid quotation item warrantyFee');
-        }
-        // Authoritative Backend zero is valid for non-paid/included/no-warranty lines
-        // (EXTERNAL normalized fee0/term0/days0; FixHome catalog days may be 0).
-        // Only genuine technician paid_warranty requires 1..3650. Missing/nullable
-        // legacy non-paid fields stay per source; malformed/negative/fractional still rejected.
-        const isPaidWarranty =
-          type === 'parts_equipment' &&
-          String(i.partSource ?? '').toLowerCase() === 'technician' &&
-          String(i.partWarrantyOption ?? '').toLowerCase() === 'paid_warranty';
-        const minWarrantyTermDays = isPaidWarranty ? 1 : 0;
-        if (i.warrantyTermDays !== undefined && i.warrantyTermDays !== null && (typeof i.warrantyTermDays !== 'number' || !Number.isSafeInteger(i.warrantyTermDays) || i.warrantyTermDays < minWarrantyTermDays || i.warrantyTermDays > 3650)) {
-          throw new Error('Invalid quotation item warrantyTermDays');
-        }
         return {
           id: typeof i.id === 'string' ? i.id : undefined,
           quotationId: typeof i.quotationId === 'string' ? i.quotationId : undefined,
-          type,
+          type: 'labor' as const,
           description: i.description.trim(),
           quantity: i.quantity,
           unitPrice: typeof i.unitPrice === 'number' ? i.unitPrice : Number(i.unitPrice),
           lineTotal: i.lineTotal !== undefined ? (typeof i.lineTotal === 'number' ? i.lineTotal : Number(i.lineTotal)) : undefined,
           warrantyDays: typeof i.warrantyDays === 'number' ? i.warrantyDays : undefined,
-          partSource: typeof i.partSource === 'string' ? i.partSource : undefined,
-          partCatalogId: typeof i.partCatalogId === 'string' ? i.partCatalogId : undefined,
-          partNameSnapshot: typeof i.partNameSnapshot === 'string' ? i.partNameSnapshot : undefined,
-          partWarrantyOption: typeof i.partWarrantyOption === 'string' ? i.partWarrantyOption : undefined,
-          warrantyFee: i.warrantyFee !== undefined && i.warrantyFee !== null ? (typeof i.warrantyFee === 'number' ? i.warrantyFee : Number(i.warrantyFee)) : undefined,
-          warrantyTermDays: typeof i.warrantyTermDays === 'number' ? i.warrantyTermDays : undefined,
           warrantyDaysSnapshot: typeof i.warrantyDaysSnapshot === 'number' ? i.warrantyDaysSnapshot : undefined,
         };
-      });
+      }).filter(item => item !== null);
       return {
         id: row.id as string,
         serviceOrderId: orderId,
@@ -220,13 +180,14 @@ function isSafeIntegerMoney(value: unknown): boolean {
         version: row.version,
         supersedesId: typeof row.supersedesId === 'string' ? row.supersedesId : null,
         laborTotal: row.laborTotal,
-        partsTotal: row.partsTotal,
         note: typeof row.note === 'string' ? row.note : null,
         sentAt: typeof row.sentAt === 'string' ? row.sentAt : null,
         decidedAt: typeof row.decidedAt === 'string' ? row.decidedAt : null,
         createdAt: typeof row.createdAt === 'string' ? row.createdAt : undefined,
         updatedAt: typeof row.updatedAt === 'string' ? row.updatedAt : undefined,
         items,
+        // Declared next to the labor lines; reference prices only, never part of laborTotal.
+        partDeclarations: Array.isArray(row.partDeclarations) ? row.partDeclarations : [],
       };
     }) as unknown as OrderResourceData[K];
   }

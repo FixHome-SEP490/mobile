@@ -12,7 +12,6 @@ export const FORM_REASONS: { code: FormReasonCode; label: string }[] = [
   { code: 'skill_gap', label: 'Thiếu kỹ năng hoặc thao tác chưa đúng' },
   { code: 'device_too_old', label: 'Thiết bị đã quá cũ' },
   { code: 'severe_damage', label: 'Thiết bị hư hỏng nặng' },
-  { code: 'no_compatible_part', label: 'Không có linh kiện phù hợp' },
   { code: 'manufacturer_warranty_or_workshop', label: 'Cần trung tâm hoặc bảo hành hãng' },
   { code: 'dispute_or_other', label: 'Tranh chấp hoặc tình huống khác' },
   { code: 'customer_absent', label: 'Khách không có mặt' },

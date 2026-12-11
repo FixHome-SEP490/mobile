@@ -29,8 +29,6 @@ export function notificationKind(type?: string | null): NotificationKind | null 
       return { tone: 'repair', icon: 'clipboard' };
     case 'BOOKING_MATCHING_EXHAUSTED':
       return { tone: 'warning', icon: 'people' };
-    case 'PART_RETURN_DECLARED':
-      return { tone: 'info', icon: 'package' };
     default:
       break;
   }

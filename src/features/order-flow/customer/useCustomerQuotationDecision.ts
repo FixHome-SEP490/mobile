@@ -10,8 +10,7 @@ import {
 } from './customer-quotation-controller';
 
 const defaultTransport: CustomerQuotationDecisionTransport = {
-  approveQuotation: (quoteId, paidWarrantyItemIds) =>
-    ordersApi.approveQuotation(quoteId, paidWarrantyItemIds ?? []),
+  approveQuotation: quoteId => ordersApi.approveQuotation(quoteId),
   rejectQuotation: quoteId => ordersApi.rejectQuotation(quoteId),
   getQuotation: id => ordersApi.getQuotation(id),
 };

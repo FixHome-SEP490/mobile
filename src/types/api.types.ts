@@ -31,7 +31,7 @@ export interface UpdateLocationDto {
 }
 export interface EvidenceUploadMetadata { note?: string; capturedAt?: string }
 export interface CompletionRequestDto { completionNote?: string }
-export interface FinancialDecisionDto { action: 'APPROVE' | 'REJECT'; paidWarrantyItemIds?: string[] }
+export interface FinancialDecisionDto { action: 'APPROVE' | 'REJECT' }
 export interface OrderStatusHistoryResponse {
   id: string;
   serviceOrderId: string;

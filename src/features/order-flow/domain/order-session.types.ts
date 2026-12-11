@@ -1,6 +1,4 @@
-import type { CostRequest, EvidenceResponse, TechnicianOrderItem } from '../../../api/orders.api';
-import type { PartRequest, PartRequestItem } from '../../../api/part-requests.api';
-import type { FaultyPartStatus } from '../../../api/technician-warranty.api';
+import type { CostRequest, EvidenceResponse, PartDeclarationView, TechnicianOrderItem } from '../../../api/orders.api';
 
 export type OrderRole = 'customer' | 'technician';
 export interface OrderSessionKey {
@@ -17,18 +15,12 @@ export type Resource<T> =
 export interface OrderQuotationItem {
   id?: string;
   quotationId?: string;
-  type: 'labor' | 'parts_equipment' | 'LABOR' | 'PARTS';
+  type: 'labor' | 'LABOR';
   description: string;
   quantity: number;
   unitPrice: number;
   lineTotal?: number;
   warrantyDays?: number;
-  partSource?: string;
-  partCatalogId?: string | null;
-  partNameSnapshot?: string | null;
-  partWarrantyOption?: string;
-  warrantyFee?: number | string | null;
-  warrantyTermDays?: number | null;
   warrantyDaysSnapshot?: number | null;
 }
 export interface OrderQuotation {
@@ -39,13 +31,13 @@ export interface OrderQuotation {
   version?: number;
   supersedesId?: string | null;
   laborTotal?: number | string;
-  partsTotal?: number | string;
   note?: string | null;
   sentAt?: string | null;
   decidedAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
   items: OrderQuotationItem[];
+  partDeclarations?: PartDeclarationView[];
 }
 /** Money remains the server numeric/string; no client calculation or missing-to-zero coercion. */
 export interface OrderInvoice {
@@ -82,26 +74,7 @@ export interface OrderCashSettlement {
   declaredAt?: string;
   technicianNotes?: string | null;
 }
-export interface OrderPartReadModel {
-  id: string;
-  serviceOrderId: string;
-  status: PartRequest['status'];
-  /** Omitted from the customer projection. Missing holder never proves technician readiness. */
-  technicianId?: string;
-  requestType?: PartRequest['requestType'];
-  fulfillmentMethod?: PartRequest['fulfillmentMethod'];
-  /** Present on the technician's own read; they tie a request to the quotation or additional cost it serves. */
-  quotationId?: string | null;
-  additionalCostId?: string | null;
-  receivedAt?: string | null;
-  /** W3 delivery path: latest warehouse delivery event. */
-  w3DeliveryStage?: string | null;
-  /** Warranty requests only: the deadline for bringing the faulty part back, when it was handed in, when the overdue price was charged. */
-  faultyReturnDueAt?: string | null;
-  faultyReturnedAt?: string | null;
-  faultyReturnChargedAt?: string | null;
-  items: (Pick<PartRequestItem, 'id' | 'partNameSnapshot' | 'quantity' | 'usageStatus'> & Partial<Pick<PartRequestItem, 'partCatalogId' | 'partSource'>> & { faultyStatus?: FaultyPartStatus | null; faultyReceivedQty?: number })[];
-}
+export type OrderPartReadModel = PartDeclarationView;
 export interface OrderResourceData {
   evidence: EvidenceResponse[];
   quotations: OrderQuotation[];

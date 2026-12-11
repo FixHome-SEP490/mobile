@@ -33,10 +33,10 @@ describe('createTechnicianExtraCostController', () => {
     reason: 'Phát sinh ống đồng mục hỏng cần thay mới',
     items: [
       {
-        description: 'Ống đồng phi 10',
+        description: 'Công thay ống đồng',
         quantity: 1,
         unitPrice: 250000,
-        type: 'parts_equipment' as const,
+        type: 'labor' as const,
       },
     ],
   };

@@ -2,8 +2,8 @@ import { invoiceVsQuotation } from './order-detail-view-models';
 import type { OrderInvoice, OrderQuotation } from '../domain/order-session.types';
 
 const quote = { id: 'q1', serviceOrderId: 'o', status: 'APPROVED', items: [
-  { id: 'qa', type: 'PARTS', description: 'Co đồng', quantity: 3, unitPrice: 100 },
-  { id: 'qb', type: 'PARTS', description: 'Ron', quantity: 1, unitPrice: 50 },
+  { id: 'qa', type: 'labor', description: 'Co đồng', quantity: 3, unitPrice: 100 },
+  { id: 'qb', type: 'labor', description: 'Ron', quantity: 1, unitPrice: 50 },
 ] } as OrderQuotation;
 const invoice = (items: OrderInvoice['items']) => ({ id: 'i', serviceOrderId: 'o', paymentStatus: 'PENDING', grandTotal: 200, items }) as OrderInvoice;
 

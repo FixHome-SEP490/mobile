@@ -4,7 +4,6 @@ import { act, create } from 'react-test-renderer';
 import type { OrderSessionSnapshot } from '../domain/order-session.types';
 import { createOrderSessionSnapshot, readyResource } from '../domain/order-session.types';
 import CompletedOrderScreen from './CompletedOrderScreen';
-import { technicianWarrantyApi } from '../../../api/technician-warranty.api';
 
 let mockSnapshot: OrderSessionSnapshot;
 const mockNavigate: jest.Mock = jest.fn();
@@ -12,7 +11,6 @@ const mockGoBack: jest.Mock = jest.fn();
 const mockRefresh: jest.Mock = jest.fn(async () => {});
 const mockClipboardSetString: jest.Mock = jest.fn(async () => {});
 jest.mock('../../../api/technician-warranty.api', () => ({ technicianWarrantyApi: { listMine: jest.fn() } }));
-const mockListMine = technicianWarrantyApi.listMine as jest.Mock;
 
 jest.mock('expo-clipboard', () => ({ setStringAsync: (value: string) => mockClipboardSetString(value) }));
 
@@ -67,6 +65,26 @@ it.each(['customer', 'technician'] as const)('completed order shows server facts
     expect(mockNavigate).toHaveBeenCalledWith(screen);
   }
   expect(mockRefresh).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});
+
+it('lists the installed parts briefly in the order card and adds the Hồ sơ linh kiện row, only when parts were installed', async () => {
+  const part = { id: 'decl-1', serviceOrderId: 'order-1', name: 'Tụ đề 35uF', status: 'installed', source: 'technician_bought', photos: { partOld: [], partNew: [], partInstalled: [], partReceipt: [] }, missing: [] };
+  mockSnapshot = snapshotFor('customer', 'COMPLETED');
+  mockSnapshot.resources.parts = readyResource([part, { ...part, id: 'decl-2', status: 'not_used' }] as any, 1, 1);
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<CompletedOrderScreen role="customer" />); });
+  await act(async () => { renderer.root.findByProps({ testID: 'task-link-InstalledParts' }).props.onPress(); });
+  expect(mockNavigate).toHaveBeenCalledWith('InstalledParts');
+  const text = JSON.stringify(renderer.toJSON()).replace(/","/g, '');
+  expect(text).toContain('Linh kiện đã lắp');
+  expect(text).toContain('Tụ đề 35uF · Serial:');
+  await act(async () => renderer.unmount());
+
+  mockSnapshot = snapshotFor('customer', 'COMPLETED');
+  await act(async () => { renderer = create(<CompletedOrderScreen role="customer" />); });
+  expect(renderer.root.findAllByProps({ testID: 'task-link-InstalledParts' })).toHaveLength(0);
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('Linh kiện đã lắp');
   await act(async () => renderer.unmount());
 });
 
@@ -131,21 +149,8 @@ describe('technician warranty link from the order', () => {
     await act(async () => { renderer.root.findByProps({ testID: 'task-link-TechnicianWarrantyInbox' }).props.onPress(); });
     await act(async () => renderer.unmount());
   };
-  const claim = (id: string, serviceOrderId: string, status: string) => ({ id, serviceOrderId, status });
-
-  it("opens this order's open claim instead of the list", async () => {
-    mockListMine.mockResolvedValue({ data: [claim('c-other', 'order-9', 'submitted'), claim('c-old', 'order-1', 'resolved'), claim('c-open', 'order-1', 'in_progress')] });
+  it('opens the order warranty overview, not a claim', async () => {
     await press();
-    expect(mockNavigate).toHaveBeenCalledWith('TechnicianWarrantyTask', { claimId: 'c-open' });
-  });
-
-  it('falls back to the warranty list when the order has no claim or the read fails', async () => {
-    mockListMine.mockResolvedValue({ data: [claim('c-other', 'order-9', 'submitted')] });
-    await press();
-    expect(mockNavigate).toHaveBeenCalledWith('TechnicianWarrantyInbox');
-    mockNavigate.mockClear();
-    mockListMine.mockRejectedValue(new Error('offline'));
-    await press();
-    expect(mockNavigate).toHaveBeenCalledWith('TechnicianWarrantyInbox');
+    expect(mockNavigate).toHaveBeenCalledWith('TechnicianOrderWarranty', { serviceOrderId: 'order-1' });
   });
 });

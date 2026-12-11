@@ -98,7 +98,7 @@ export type RootStackParamList = {
   /** Customer-only bank account, withdrawal confirmation, and paged history. */
   CustomerWithdraw: undefined;
   /** `screen` opens a Technician OrderFlow child directly (e.g. the parts screen from a warranty). */
-  TechnicianOrderDetail: { serviceOrderId: string; screen?: 'PartsLifecycle'; params?: { from?: 'warranty' } };
+  TechnicianOrderDetail: { serviceOrderId: string; params?: { from?: 'warranty' } };
   /** Internal M2 reader preview, registered only in __DEV__; role comes from authenticated state. */
   OrderFlowDevPreview: { serviceOrderId: string; screen?: 'CustomerWarranty' };
   /** Internal M7 entry points, registered only in __DEV__; IDs still pass through production ownership checks. */
@@ -107,13 +107,13 @@ export type RootStackParamList = {
   TechnicianWarrantyDevPreview: { claimId?: string };
   TechnicianWarrantyInbox: undefined;
   TechnicianWarrantyTask: { claimId: string };
+  TechnicianOrderWarranty: { serviceOrderId: string };
   /** `fromOnboarding`: opened from step 2 of the registration wizard, so the header shows the step. */
   TechnicianKyc: { fromOnboarding?: boolean } | undefined;
   TechnicianOnboarding: undefined;
   TechnicianOfficeVisit: undefined;
   TechnicianWallet: undefined;
   TechnicianReviews: undefined;
-  TechnicianPartReturns: undefined;
   TechnicianSchedule: undefined;
   TechnicianServiceAreas: undefined;
   TechnicianSkills: undefined;

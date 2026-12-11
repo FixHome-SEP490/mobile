@@ -9,7 +9,15 @@ import { useLoadUnloadedResources } from './useLoadUnloadedResources';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import { backFromFlow } from '../navigation/resume-order';
 
-const typeLabel: Record<string, string> = { BEFORE: 'Trước sửa chữa', AFTER: 'Sau sửa chữa', CHECKIN_FACE: 'Ảnh khuôn mặt' };
+const typeLabel: Record<string, string> = {
+  BEFORE: 'Trước sửa chữa',
+  AFTER: 'Sau sửa chữa',
+  CHECKIN_FACE: 'Ảnh khuôn mặt',
+  PART_OLD: 'Linh kiện cũ',
+  PART_NEW: 'Linh kiện mới',
+  PART_INSTALLED: 'Linh kiện đã lắp',
+  PART_RECEIPT: 'Hóa đơn linh kiện',
+};
 
 export default function EvidenceGalleryScreen() {
   const { key, snapshot, refresh, loadResource } = useOrderSession();

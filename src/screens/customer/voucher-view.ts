@@ -27,7 +27,7 @@ export function conditionLabel(policy: VoucherPolicy): string {
   return [
     policy.minimumVnd > 0 ? `Đơn từ ${formatVnd(policy.minimumVnd)}` : '',
     policy.discount === 'PERCENT' && policy.capVnd ? `Giảm tối đa ${formatVnd(policy.capVnd)}` : '',
-    'Tiền công và linh kiện',
+    'Áp dụng cho tiền công',
   ].filter(Boolean).join(' · ');
 }
 

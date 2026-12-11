@@ -38,7 +38,6 @@ import {
   type CustomerNotificationItem,
   type NotificationPageMeta,
 } from '../../api/notifications.api';
-import { partRequestsApi } from '../../api/part-requests.api';
 import { supportCasesApi } from '../../api/support-cases.api';
 import PillText from '../../components/PillText';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
@@ -184,7 +183,7 @@ export default function CustomerNotificationsScreen() {
   const onNotificationPress = async (item: CustomerNotificationItem) => {
     if (resolvingReferenceId === item.id) return;
 
-    const mayNeedAsyncResolution = ['SUPPORT_CASE', 'PART_REQUEST'].includes(item.referenceType?.trim().toUpperCase() ?? '');
+    const mayNeedAsyncResolution = ['SUPPORT_CASE'].includes(item.referenceType?.trim().toUpperCase() ?? '');
     if (mayNeedAsyncResolution) setResolvingReferenceId(item.id);
 
     try {
@@ -212,7 +211,6 @@ export default function CustomerNotificationsScreen() {
           setMarkAllError('Không thể đánh dấu thông báo đã đọc. Vui lòng thử lại.');
         },
         getSupportCase: supportCasesApi.getMine,
-        getPartRequest: partRequestsApi.getById,
       });
       if (!target) return;
 

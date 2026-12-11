@@ -219,7 +219,7 @@ it('shares the initial state shape', () => {
 });
 
 describe('production quotation items guard (quotationItemsList)', () => {
-  const line = { description: 'Thay tụ', quantity: 1, unitPrice: 180000, lineTotal: 180000, type: 'PARTS' as const };
+  const line = { description: 'Thay tụ', quantity: 1, unitPrice: 180000, lineTotal: 180000, type: 'LABOR' as const };
 
   it.each([undefined, null, 'not-an-array'])(
     'returns an empty renderer list for absent items (%s) while keeping SENT read-only',

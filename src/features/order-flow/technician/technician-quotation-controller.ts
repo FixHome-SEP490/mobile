@@ -1,4 +1,10 @@
-import { isHistoricalOrder, type CreateQuotationPayload, type CreateQuotationItem } from '../../../api/orders.api';
+import {
+  isHistoricalOrder,
+  type CreateQuotationPayload,
+  type CreateQuotationItem,
+  type PartDeclarationInput,
+} from '../../../api/orders.api';
+import { extractApiErrorMessage } from '../../../utils/input-validation';
 import { sameOrderSession, type OrderSessionKey, type OrderResourceKind } from '../domain/order-session.types';
 import { createOrderCommandAdapter, type CommandReadbackVerdict } from '../runtime/order-controller-adapters';
 import type { OrderCommandJournal, OrderCommandMarker, OrderCommandOperation } from '../runtime/order-command-journal';
@@ -12,8 +18,6 @@ export const QUOTE_UNIT_PRICE_MAX = 999999999;
 export const QUOTE_NOTE_MAX = 5000;
 export const QUOTE_MIN_ITEMS = 1;
 export const QUOTE_MAX_ITEMS = 100;
-export const QUOTE_WARRANTY_TERM_MIN = 1;
-export const QUOTE_WARRANTY_TERM_MAX = 3650;
 export const LABOR_WARRANTY_DAYS_MIN = 0;
 export const LABOR_WARRANTY_DAYS_MAX = 3650;
 export const LABOR_WARRANTY_DAYS_DEFAULT = 365;
@@ -34,6 +38,82 @@ function parseSafeInteger(val: unknown): number | null {
     return Number.isSafeInteger(num) ? num : null;
   }
   return null;
+}
+
+export const PART_DECL_MAX_ITEMS = 20;
+export const PART_DECL_NAME_MAX = 200;
+export const PART_DECL_BRAND_MAX = 200;
+export const PART_DECL_QTY_MIN = 1;
+export const PART_DECL_QTY_MAX = 100;
+export const PART_DECL_PRICE_MAX = 999999999;
+export const PART_DECL_NOTE_MAX = 1000;
+
+function validatePartDeclarations(rawParts: unknown): PartDeclarationInput[] | undefined {
+  if (rawParts === undefined || rawParts === null) return undefined;
+  if (!Array.isArray(rawParts)) {
+    throw new Error('Danh sách linh kiện phải là một mảng.');
+  }
+  if (rawParts.length > PART_DECL_MAX_ITEMS) {
+    throw new Error(`Số lượng linh kiện tối đa ${PART_DECL_MAX_ITEMS}.`);
+  }
+  if (rawParts.length === 0) return undefined;
+
+  return rawParts.map((partRaw, index) => {
+    if (!partRaw || typeof partRaw !== 'object' || Array.isArray(partRaw)) {
+      throw new Error(`Linh kiện thứ ${index + 1} không hợp lệ.`);
+    }
+    const p = partRaw as Record<string, unknown>;
+    if (typeof p.name !== 'string' || !p.name.trim()) {
+      throw new Error(`Linh kiện thứ ${index + 1} chưa có tên.`);
+    }
+    const name = p.name.trim();
+    if (name.length > PART_DECL_NAME_MAX) {
+      throw new Error(`Tên linh kiện thứ ${index + 1} tối đa ${PART_DECL_NAME_MAX} ký tự.`);
+    }
+
+    let brandModel: string | undefined;
+    if (p.brandModel !== undefined && p.brandModel !== null) {
+      if (typeof p.brandModel !== 'string') throw new Error(`Hãng/model linh kiện thứ ${index + 1} không hợp lệ.`);
+      const trimmedBrand = p.brandModel.trim();
+      if (trimmedBrand.length > PART_DECL_BRAND_MAX) {
+        throw new Error(`Hãng/model linh kiện thứ ${index + 1} tối đa ${PART_DECL_BRAND_MAX} ký tự.`);
+      }
+      if (trimmedBrand) brandModel = trimmedBrand;
+    }
+
+    const quantity = parseSafeInteger(p.quantity);
+    if (quantity === null || quantity < PART_DECL_QTY_MIN || quantity > PART_DECL_QTY_MAX) {
+      throw new Error(`Số lượng linh kiện thứ ${index + 1} phải từ ${PART_DECL_QTY_MIN} đến ${PART_DECL_QTY_MAX}.`);
+    }
+
+    if (p.source !== 'technician_bought' && p.source !== 'customer_supplied') {
+      throw new Error(`Nguồn linh kiện thứ ${index + 1} không hợp lệ.`);
+    }
+
+    const referencePriceVnd = parseSafeInteger(p.referencePriceVnd);
+    if (referencePriceVnd === null || referencePriceVnd < 0 || referencePriceVnd > PART_DECL_PRICE_MAX) {
+      throw new Error(`Giá tham khảo linh kiện thứ ${index + 1} phải từ 0 đến ${PART_DECL_PRICE_MAX}đ.`);
+    }
+
+    let note: string | undefined;
+    if (p.note !== undefined && p.note !== null) {
+      if (typeof p.note !== 'string') throw new Error(`Ghi chú linh kiện thứ ${index + 1} không hợp lệ.`);
+      const trimmedNote = p.note.trim();
+      if (trimmedNote.length > PART_DECL_NOTE_MAX) {
+        throw new Error(`Ghi chú linh kiện thứ ${index + 1} tối đa ${PART_DECL_NOTE_MAX} ký tự.`);
+      }
+      if (trimmedNote) note = trimmedNote;
+    }
+
+    return {
+      name,
+      ...(brandModel ? { brandModel } : {}),
+      quantity,
+      source: p.source,
+      referencePriceVnd,
+      ...(note ? { note } : {}),
+    };
+  });
 }
 
 export function validateQuotationPayload(payload: unknown): CreateQuotationPayload {
@@ -100,80 +180,11 @@ export function validateQuotationPayload(payload: unknown): CreateQuotationPaylo
       };
     }
 
-    if (itemType === 'parts_equipment') {
-      const partSource = String(item.partSource ?? '').toLowerCase();
-      if (partSource === 'fixhome') {
-        if (!isValidUuid(item.partCatalogId)) {
-          throw new Error(`Linh kiện FixHome ở hạng mục ${index + 1} phải có ID danh mục hợp lệ.`);
-        }
-        return {
-          type: 'parts_equipment',
-          partSource: 'fixhome',
-          partCatalogId: String(item.partCatalogId).trim(),
-          description,
-          quantity,
-          unitPrice,
-          ...(typeof item.partNameSnapshot === 'string' && item.partNameSnapshot.trim() ? { partNameSnapshot: item.partNameSnapshot.trim() } : {}),
-          ...(typeof item.partSku === 'string' && item.partSku.trim() ? { partSku: item.partSku.trim() } : {}),
-          ...(typeof item.warrantyPolicy === 'string' && item.warrantyPolicy.trim() ? { warrantyPolicy: item.warrantyPolicy.trim() } : {}),
-        };
-      }
-
-      if (partSource === 'external') {
-        return {
-          type: 'parts_equipment',
-          partSource: 'external',
-          partWarrantyOption: 'no_warranty',
-          description,
-          quantity,
-          unitPrice,
-        };
-      }
-
-      if (partSource === 'technician') {
-        const warrantyOption = String(item.partWarrantyOption ?? 'no_warranty').toLowerCase();
-        if (warrantyOption === 'paid_warranty') {
-          const term = parseSafeInteger(item.warrantyTermDays);
-          if (term === null || term < QUOTE_WARRANTY_TERM_MIN || term > QUOTE_WARRANTY_TERM_MAX) {
-            throw new Error(`Thời hạn bảo hành linh kiện thợ phải từ ${QUOTE_WARRANTY_TERM_MIN} đến ${QUOTE_WARRANTY_TERM_MAX} ngày.`);
-          }
-          let warrantyFee: number | undefined;
-          if (item.warrantyFee !== undefined && item.warrantyFee !== null) {
-            const fee = parseSafeInteger(item.warrantyFee);
-            if (fee === null || fee < QUOTE_UNIT_PRICE_MIN || fee > QUOTE_UNIT_PRICE_MAX) {
-              throw new Error(`Phí bảo hành linh kiện thợ phải từ ${QUOTE_UNIT_PRICE_MIN} đến ${QUOTE_UNIT_PRICE_MAX}đ.`);
-            }
-            warrantyFee = fee;
-          }
-          return {
-            type: 'parts_equipment',
-            partSource: 'technician',
-            partWarrantyOption: 'paid_warranty',
-            description,
-            quantity,
-            unitPrice,
-            warrantyTermDays: term,
-            ...(warrantyFee !== undefined ? { warrantyFee } : {}),
-          };
-        }
-
-        return {
-          type: 'parts_equipment',
-          partSource: 'technician',
-          partWarrantyOption: 'no_warranty',
-          description,
-          quantity,
-          unitPrice,
-        };
-      }
-
-      throw new Error(`Nguồn linh kiện '${partSource}' ở hạng mục ${index + 1} không hợp lệ.`);
-    }
-
-    throw new Error(`Loại hạng mục '${itemType}' ở hạng mục ${index + 1} không hợp lệ. Phải là 'labor' hoặc 'parts_equipment'.`);
+    throw new Error(`Loại hạng mục '${itemType}' ở hạng mục ${index + 1} không hợp lệ. Báo giá chỉ gồm công thợ (labor).`);
   });
 
-  return { items, ...(note ? { note } : {}) };
+  const partDeclarations = validatePartDeclarations(raw.partDeclarations);
+  return { items, ...(note ? { note } : {}), ...(partDeclarations ? { partDeclarations } : {}) };
 }
 
 export interface TechnicianQuotationTarget {
@@ -187,6 +198,7 @@ export interface TechnicianQuotationState {
   phase: 'idle' | 'submitting' | 'verifying' | 'unknown' | 'denied' | 'resolved';
   operation?: OrderCommandOperation;
   message: string | null;
+  deniedCode?: string | null;
   confirmDraft: {
     owner: string;
     payload: CreateQuotationPayload;
@@ -211,12 +223,18 @@ export interface TechnicianQuotationDependencies {
 }
 
 /** The server answered and said no (not auth, timeout or 5xx): the command had no effect, so its own message is the answer. */
-function serverRejection(error: unknown): string | null {
-  const response = (error as { response?: { status?: number; data?: { message?: unknown } } } | null)?.response;
+function serverRejection(error: unknown): { message: string; code: string | null } | null {
+  const response = (error as { response?: { status?: number; data?: { message?: unknown; error?: { code?: unknown } } } } | null)?.response;
   if (!response || ![400, 403, 404, 409, 422].includes(Number(response.status))) return null;
+  const code = typeof response.data?.error?.code === 'string' ? response.data.error.code : null;
+  const mapped = extractApiErrorMessage(error, '');
+  if (mapped) return { message: mapped, code };
   const message = response.data?.message;
   const text = Array.isArray(message) ? message.filter(m => typeof m === 'string').join(' ') : message;
-  return typeof text === 'string' && text.trim() ? text.trim() : 'Máy chủ không chấp nhận báo giá này. Hãy kiểm tra lại nội dung.';
+  return {
+    message: typeof text === 'string' && text.trim() ? text.trim() : 'Máy chủ không chấp nhận báo giá này. Hãy kiểm tra lại nội dung.',
+    code,
+  };
 }
 /** A send this old that left no id and no quote of yours on the order never reached the server. */
 const STALE_SEND_MS = 120_000;
@@ -483,7 +501,7 @@ export function createTechnicianQuotationController(deps: TechnicianQuotationDep
 
       publish({ ...state, phase: 'submitting', operation: 'quote-create', message: null });
       let sent = false;
-      let rejection: string | null = null;
+      let rejection: { message: string; code: string | null } | null = null;
       let createdId: string | undefined;
 
       try {
@@ -535,10 +553,19 @@ export function createTechnicianQuotationController(deps: TechnicianQuotationDep
         );
 
         if (!sameKey(key)) return;
-        if (rejection) {
+        const deniedRejection = rejection as { message: string; code: string | null } | null;
+        if (deniedRejection) {
           // Whatever the read-back said afterwards (it may have failed on a stale token), a server "no" is final.
           await deps.journal.mark(key.userId, intentId, 'failed-known');
-          if (sameKey(key)) publish({ phase: 'denied', operation: 'quote-create', message: rejection, confirmDraft: null });
+          if (sameKey(key)) {
+            publish({
+              phase: 'denied',
+              operation: 'quote-create',
+              message: deniedRejection.message,
+              deniedCode: deniedRejection.code,
+              confirmDraft: null,
+            });
+          }
           return;
         }
         const marker = deps.journal.list(key.userId).find(m => m.intentId === intentId);

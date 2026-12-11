@@ -40,7 +40,6 @@ export interface AdditionalCostView {
   status: AdditionalCostStatus;
   reason: string;
   laborText: string | null;
-  partsText: string | null;
   expiresText: string | null;
   /**
    * Raw server expiry for the decision gate (blocklist when past).
@@ -176,7 +175,6 @@ export function sanitizeCostRequest(
     status: costStatusOf(row.status),
     reason,
     laborText: costMoneyText(row.totalLaborDelta),
-    partsText: costMoneyText(row.totalPartsDelta),
     expiresText: dateText(row.expiresAt),
     expiresAt,
     items: itemsList(row.items),

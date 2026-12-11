@@ -34,7 +34,6 @@ import TechnicianOnboardingScreen from '../screens/technician/TechnicianOnboardi
 import TechnicianOfficeVisitScreen from '../screens/technician/TechnicianOfficeVisitScreen';
 import TechnicianWalletScreen from '../screens/technician/TechnicianWalletScreen';
 import TechnicianReviewsScreen from '../screens/technician/TechnicianReviewsScreen';
-import TechnicianPartReturnsScreen from '../screens/technician/TechnicianPartReturnsScreen';
 import TechnicianScheduleScreen from '../screens/technician/TechnicianScheduleScreen';
 import TechnicianServiceAreasScreen from '../screens/technician/TechnicianServiceAreasScreen';
 import TechnicianSkillsScreen from '../screens/technician/TechnicianSkillsScreen';
@@ -59,6 +58,7 @@ import { CustomerOrderDetailEntry, TechnicianOrderDetailEntry } from '../feature
 import M7AftercareDevPreviewScreen from '../features/order-flow/aftercare/M7AftercareDevPreviewScreen';
 import BookingAftercareScreen from '../features/order-flow/customer/BookingAftercareScreen';
 import { TechnicianWarrantyInboxScreen, TechnicianWarrantyTaskScreen } from '../features/order-flow/technician/TechnicianWarrantyScreens';
+import TechnicianOrderWarrantyScreen from '../features/order-flow/technician/TechnicianOrderWarrantyScreen';
 
 // A tapped push that launched the app opens its screen once the navigator is up.
 const onNavigationReady = () => { flushAuthHandoff(); flushPendingOpen(); };
@@ -173,9 +173,9 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
             <Stack.Screen name="TechnicianOfficeVisit" component={TechnicianOfficeVisitScreen} />
             <Stack.Screen name="TechnicianWarrantyInbox" component={TechnicianWarrantyInboxScreen} />
             <Stack.Screen name="TechnicianWarrantyTask" component={TechnicianWarrantyTaskScreen} />
+            <Stack.Screen name="TechnicianOrderWarranty" component={TechnicianOrderWarrantyScreen} />
             <Stack.Screen name="TechnicianWallet" component={TechnicianWalletScreen} />
             <Stack.Screen name="TechnicianReviews" component={TechnicianReviewsScreen} />
-            <Stack.Screen name="TechnicianPartReturns" component={TechnicianPartReturnsScreen} />
             <Stack.Screen name="TechnicianSchedule" component={TechnicianScheduleScreen} />
             <Stack.Screen name="TechnicianServiceAreas" component={TechnicianServiceAreasScreen} />
             <Stack.Screen name="TechnicianSkills" component={TechnicianSkillsScreen} />

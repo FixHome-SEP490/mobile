@@ -3,10 +3,7 @@ import { act, create as renderCreate } from 'react-test-renderer';
 import type { OrderSessionKey, OrderSessionSnapshot } from '../domain/order-session.types';
 import { createOrderSessionSnapshot, readyResource } from '../domain/order-session.types';
 import ExtraProposalScreen from './ExtraProposalScreen';
-import { PartPickerRow } from '../shared/PartPickerRow';
-import { HeldPartCard, LaborCard } from './QuotationItemCards';
-import { fetchStrictPartById } from './parts-catalog-adapter';
-jest.mock('./parts-catalog-adapter', () => ({ fetchStrictCatalog: jest.fn(async () => ({ data: [] })), fetchStrictPartById: jest.fn() }));
+import { LaborCard } from './QuotationItemCards';
 
 const mountedTrees: ReturnType<typeof renderCreate>[] = [];
 const create: typeof renderCreate = (...args) => {
@@ -100,93 +97,6 @@ function createBaseSnapshot(extrasList: any[] = [], orderOverrides: any = {}) {
 }
 
 describe('ExtraProposalScreen (T10)', () => {
-  const PART_A = '99999999-8888-4777-8666-000000000001';
-  const PART_B = '99999999-8888-4777-8666-000000000002';
-  const part = (id: string, name: string, sellingPrice: number) => ({ id, name, sellingPrice });
-  const picker = (tree: any) => tree.root.findByType(PartPickerRow);
-  /** Picks a stock part in the sheet, moves it into the proposal and drops the empty first labor row. */
-  const addStockPart = async (tree: any, fixture: ReturnType<typeof part>, quantity = '1') => {
-    jest.mocked(fetchStrictPartById).mockResolvedValueOnce(fixture as any);
-    await act(async () => { picker(tree).props.onToggle({ id: fixture.id }); });
-    const picked = picker(tree).props.picked[0];
-    act(() => { picker(tree).props.onQuantity(picked.key, quantity); });
-    act(() => { picker(tree).props.onAdd(); });
-    act(() => { tree.root.findByType(LaborCard).props.onRemove(); });
-  };
-
-  it('a stock part unticked while loading never reaches the proposal, even when it fails late', async () => {
-    ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
-    let first!: (value: any) => void;
-    let fail!: (error: Error) => void;
-    jest.mocked(fetchStrictPartById)
-      .mockImplementationOnce(() => new Promise(r => { first = r; }))
-      .mockImplementationOnce(() => new Promise((_r, reject) => { fail = reject; }));
-    let tree: any;
-    await act(async () => { tree = create(<ExtraProposalScreen />); });
-    act(() => { picker(tree).props.onToggle({ id: PART_A }); });
-    act(() => { picker(tree).props.onToggle({ id: PART_A }); });
-    act(() => { picker(tree).props.onToggle({ id: PART_B }); });
-    act(() => { picker(tree).props.onToggle({ id: PART_B }); });
-    await act(async () => { first(part(PART_A, 'Cũ', 100000)); });
-    await act(async () => { fail(new Error('Late failure')); });
-    expect(picker(tree).props.picked).toHaveLength(0);
-    expect(JSON.stringify(tree.toJSON())).not.toContain('Không tải được linh kiện đã chọn');
-  });
-
-  it('a part failure after a session switch cannot attach an error to the new draft', async () => {
-    ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
-    let fail!: (error: Error) => void;
-    jest.mocked(fetchStrictPartById).mockImplementationOnce(() => new Promise((_r, reject) => { fail = reject; }));
-    let tree: any;
-    await act(async () => { tree = create(<ExtraProposalScreen />); });
-    act(() => { picker(tree).props.onToggle({ id: PART_A }); });
-    mockKey = { ...mockKey, sessionGeneration: 2 };
-    mockSnapshot = { ...mockSnapshot, key: mockKey };
-    await act(async () => { tree.update(<ExtraProposalScreen />); });
-    await act(async () => { fail(new Error('Old session')); });
-    expect(tree.root.findByType(LaborCard).props.row.description).toBe('');
-    expect(JSON.stringify(tree.toJSON())).not.toContain('Không tải được linh kiện đã chọn');
-  });
-
-  it('FixHome extra parts lock to pickup with 0 shipping and send only owned private evidence', async () => {
-    ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
-    mockSnapshot.resources.evidence = readyResource([
-      { id: 'own', serviceOrderId: 'order-1', uploaderId: 'tech-1', type: 'BEFORE', mediaUrl: 'https://res.cloudinary.com/fixture/image/authenticated/s--signature--/v1/own.jpg', createdAt: '' },
-      { id: 'face', serviceOrderId: 'order-1', uploaderId: 'tech-1', type: 'CHECKIN_FACE', mediaUrl: 'https://res.cloudinary.com/fixture/image/authenticated/s--signature--/v1/face.jpg', createdAt: '' },
-      { id: 'foreign', serviceOrderId: 'order-1', uploaderId: 'other', type: 'AFTER', mediaUrl: 'https://res.cloudinary.com/fixture/image/authenticated/s--signature--/v1/other.jpg', createdAt: '' },
-      { id: 'public', serviceOrderId: 'order-1', uploaderId: 'tech-1', type: 'AFTER', mediaUrl: 'https://public.example/photo.jpg', createdAt: '' },
-    ], 1, 1);
-    let tree: any;
-    await act(async () => { tree = create(<ExtraProposalScreen />); });
-    act(() => { tree.root.findByProps({ testID: 'proposal-reason-input' }).props.onChangeText('Thay linh kiện'); });
-    await addStockPart(tree, part(PART_A, 'Van', 100000), '2');
-    expect(tree.root.findAllByProps({ testID: 'proposal-method-delivery' })).toHaveLength(0);
-    expect(tree.root.findAllByProps({ testID: 'proposal-shipping-fee' })).toHaveLength(0);
-    expect(tree.root.findAllByProps({ testID: 'proposal-evidence-face' })).toHaveLength(0);
-    expect(tree.root.findAllByProps({ testID: 'proposal-evidence-foreign' })).toHaveLength(0);
-    expect(tree.root.findAllByProps({ testID: 'proposal-evidence-public' })).toHaveLength(0);
-    act(() => { tree.root.findByProps({ testID: 'proposal-evidence-own' }).props.onPress(); });
-    act(() => { tree.root.findByProps({ testID: 'proposal-submit' }).props.onPress(); });
-    expect(tree.root.findByProps({ testID: 'proposal-confirm-submit' }).props.disabled).toBe(false);
-    act(() => { tree.root.findByProps({ testID: 'proposal-confirm-submit' }).props.onPress(); });
-    expect(mockCreateProposal).toHaveBeenCalledWith(mockKey, expect.objectContaining({ fulfillmentMethod: 'pickup', shippingFee: 0, evidenceUrls: [mockSnapshot.resources.evidence.status === 'ready' ? mockSnapshot.resources.evidence.data[0].mediaUrl : ''] }));
-  });
-
-  it('a late part response cannot change a captured confirmation payload', async () => {
-    ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
-    let tree: any;
-    await act(async () => { tree = create(<ExtraProposalScreen />); });
-    act(() => { tree.root.findByProps({ testID: 'proposal-reason-input' }).props.onChangeText('Thay van'); });
-    await addStockPart(tree, part(PART_A, 'Van gốc', 100000));
-    let resolve!: (value: any) => void;
-    jest.mocked(fetchStrictPartById).mockImplementationOnce(() => new Promise(r => { resolve = r; }));
-    act(() => { picker(tree).props.onToggle({ id: PART_B }); });
-    act(() => { tree.root.findByProps({ testID: 'proposal-submit' }).props.onPress(); });
-    await act(async () => { resolve(part(PART_B, 'Van mới', 999000)); });
-    act(() => { tree.root.findByProps({ testID: 'proposal-confirm-submit' }).props.onPress(); });
-    expect(mockCreateProposal).toHaveBeenCalledWith(mockKey, expect.objectContaining({ items: [expect.objectContaining({ unitPrice: 100000, partCatalogId: PART_A })] }));
-  });
-
   it('a confirmed payload cannot be sent into a new session scope', async () => {
     ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
     let tree: any;
@@ -241,7 +151,7 @@ describe('ExtraProposalScreen (T10)', () => {
     expect(tree.root.findByProps({ accessibilityLabel: 'Nội dung công việc' }).props.value).toBe('Tiền công gốc');
   });
 
-  it('keeps non-FixHome parts of an older proposal read-only and out of the form', async () => {
+  it('keeps parts of an older proposal out of the form and out of sight', async () => {
     mockRouteParams = { proposalId: 'cost-legacy' };
     ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot([{ id: 'cost-legacy', serviceOrderId: 'order-1', technicianId: 'tech-1', status: 'PENDING_APPROVAL', expiresAt: '2099-01-01', reason: 'Lý do gốc', items: [
       { id: 'l1', type: 'labor', description: 'Tiền công gốc', quantity: 1, unitPrice: 100000, lineTotal: 100000 },
@@ -251,7 +161,7 @@ describe('ExtraProposalScreen (T10)', () => {
     await act(async () => { tree = create(<ExtraProposalScreen />); });
     expect(tree.root.findByProps({ accessibilityLabel: 'Nội dung công việc' }).props.value).toBe('Tiền công gốc');
     expect(tree.root.findAllByType(LaborCard)).toHaveLength(1);
-    expect(JSON.stringify(tree.toJSON())).toContain('Tụ thợ mang × 2');
+    expect(JSON.stringify(tree.toJSON())).not.toContain('Tụ thợ mang');
   });
 
   it('a missing revision target never becomes an editable blank revision', async () => {
@@ -552,57 +462,61 @@ describe('ExtraProposalScreen UX', () => {
     expect(tree.root.findAllByProps({ testID: 'proposal-reason-input' })).toHaveLength(0);
   });
 
-  it('lists received FixHome parts that are not used yet, and hides used or returned ones', async () => {
-    ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
-    mockSnapshot.resources.parts = readyResource([
-      { id: 'pr-1', serviceOrderId: 'order-1', technicianId: 'tech-1', requestType: 'pre_repair', status: 'received', items: [
-        { id: 'i-1', partNameSnapshot: 'Co đồng 90° Φ10', quantity: 2, partSource: 'fixhome', usageStatus: 'pending' },
-        { id: 'i-2', partNameSnapshot: 'Co đồng 90° Φ12', quantity: 2, partSource: 'fixhome', usageStatus: 'used' },
-        { id: 'i-3', partNameSnapshot: 'Ống đồng', quantity: 1, partSource: 'fixhome', usageStatus: 'returned' },
-      ] },
-      { id: 'pr-2', serviceOrderId: 'order-1', technicianId: 'tech-1', requestType: 'quotation', status: 'requested', items: [
-        { id: 'i-4', partNameSnapshot: 'Chưa nhận', quantity: 1, partSource: 'fixhome', usageStatus: 'pending' },
-      ] },
-    ] as any, 1, 1);
-    mockSnapshot.resources.quotations = readyResource([], 1, 1);
+  it('prefills partDeclarations when revising and submits updated partDeclarations without altering labor total', async () => {
+    mockRouteParams = { proposalId: 'cost-with-parts' };
+    ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot([
+      {
+        id: 'cost-with-parts',
+        serviceOrderId: 'order-1',
+        technicianId: 'tech-1',
+        status: 'PENDING_APPROVAL',
+        expiresAt: '2099-01-01',
+        reason: 'Thay tụ mới',
+        items: [{ id: 'l1', type: 'labor', description: 'Công thay', quantity: 1, unitPrice: 120000, lineTotal: 120000 }],
+        partDeclarations: [
+          {
+            id: 'pd-1',
+            serviceOrderId: 'order-1',
+            quotationId: null,
+            additionalCostRequestId: 'cost-with-parts',
+            name: 'Tụ đề 35uF',
+            brandModel: 'Daikin',
+            quantity: 1,
+            source: 'technician_bought',
+            referencePriceVnd: 550000,
+            note: null,
+            status: 'declared',
+            serial: null,
+            noSerial: false,
+            noOldPart: false,
+            noOldPartReason: null,
+            oldPartDisposition: null,
+            receiptRequired: true,
+            receiptAmountVnd: null,
+            notUsedReason: null,
+            installedAt: null,
+            photos: { partOld: [], partNew: [], partInstalled: [], partReceipt: [] },
+            missing: [],
+          },
+        ],
+      },
+    ]));
     let tree: any;
     await act(async () => { tree = create(<ExtraProposalScreen />); });
-    const rows = tree.root.findAllByProps({ testID: 'held-part-row' }).filter((n: any) => typeof n.type === 'string' || n.props.accessibilityLabel);
-    const labels = JSON.stringify(tree.toJSON());
-    expect(labels).toContain('Co đồng 90° Φ10');
-    expect(labels).not.toContain('Co đồng 90° Φ12');
-    expect(labels).not.toContain('Ống đồng');
-    expect(labels).not.toContain('Chưa nhận');
-    expect(rows.length).toBeGreaterThan(0);
+    expect(tree.root.findByProps({ testID: 'proposal-part-0-name' }).props.value).toBe('Tụ đề 35uF');
+    expect(tree.root.findByProps({ testID: 'proposal-part-0-receipt-hint' })).toBeTruthy();
+    act(() => { tree.root.findByProps({ testID: 'proposal-submit' }).props.onPress(); });
+    act(() => { tree.root.findByProps({ testID: 'proposal-confirm-submit' }).props.onPress(); });
+    expect(mockReviseProposal).toHaveBeenCalledWith(
+      mockKey,
+      'cost-with-parts',
+      expect.objectContaining({
+        reason: 'Thay tụ mới',
+        partDeclarations: [
+          { name: 'Tụ đề 35uF', brandModel: 'Daikin', quantity: 1, source: 'technician_bought', referencePriceVnd: 550000 },
+        ],
+      }),
+    );
   });
 
-  it('shows what is left after the approved quotation but does not let it be ticked into the proposal', async () => {
-    const PART_A = '99999999-8888-4777-8666-000000000001';
-    ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
-    mockSnapshot.resources.parts = readyResource([
-      { id: 'pr-1', serviceOrderId: 'order-1', technicianId: 'tech-1', requestType: 'pre_repair', status: 'received', items: [
-        { id: 'i-1', partCatalogId: PART_A, partNameSnapshot: 'Co đồng 90° Φ10', quantity: 2, partSource: 'fixhome', usageStatus: 'pending' },
-      ] },
-    ] as any, 1, 1);
-    mockSnapshot.resources.quotations = readyResource([
-      { id: 'q-1', serviceOrderId: 'order-1', status: 'APPROVED', items: [{ type: 'PARTS', description: 'x', quantity: 1, unitPrice: 1, partSource: 'fixhome', partCatalogId: PART_A }] },
-    ] as any, 1, 1);
-    let tree: any;
-    await act(async () => { tree = create(<ExtraProposalScreen />); });
-    expect(tree.root.findByType(HeldPartCard).props.available).toBe(1);
-    expect(tree.root.findByType(HeldPartCard).props.readOnly).toBe(true);
-    expect(tree.root.findAllByProps({ accessibilityRole: 'checkbox' })).toHaveLength(0);
-  });
-
-  it('adds labor rows in the list and opens the stock picker for parts', async () => {
-    ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
-    let tree: any;
-    await act(async () => { tree = create(<ExtraProposalScreen />); });
-    expect(tree.root.findAllByType(LaborCard)).toHaveLength(1);
-    act(() => { tree.root.findByProps({ testID: 'proposal-add-labor' }).props.onPress(); });
-    expect(tree.root.findAllByType(LaborCard)).toHaveLength(2);
-    expect(tree.root.findAllByType(PartPickerRow)).toHaveLength(1);
-    act(() => { tree.root.findByProps({ testID: 'proposal-add-parts' }).props.onPress(); });
-    expect(tree.root.findAllByType(LaborCard)).toHaveLength(2);
-  });
 });

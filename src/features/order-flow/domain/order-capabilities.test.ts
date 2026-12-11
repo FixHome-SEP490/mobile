@@ -23,16 +23,22 @@ it('decision targeting compares exact entity and version and fails when either c
   expect(matchesDecisionTarget({ id: 'new', version: 2 }, { id: 'new', version: 1 })).toBe(false);
   expect(matchesDecisionTarget({ id: 'new', version: 2 }, { id: 'new', version: 2 })).toBe(true);
 });
-it('outgoing holder requests do not block current technician completion; own unresolved parts do', () => {
+it('approved parts block completion; installed or not_used parts allow completion', () => {
   const s = createOrderSessionSnapshot({ userId: 'tech', role: 'technician', sessionGeneration: 1, serviceOrderId: 'o' });
   s.access = 'current'; s.order = readyResource({ id: 'o', status: 'UNDER_REPAIR', technician: { id: 'tech' }, pricingMode: 'fixed_price', fixedUnitPrice: 100 } as ServiceOrderItem, 1, 1);
   s.proofPolicy = { beforeMinimum: 1, afterMinimum: 1 };
   s.resources.evidence = readyResource([{ id: 'after', serviceOrderId: 'o', uploaderId: 'tech', type: 'AFTER', mediaUrl: '', createdAt: '' }], 1, 1);
   s.resources.extras = readyResource([], 1, 1);
-  const part = { id: 'p', serviceOrderId: 'o', technicianId: 'old-tech', requestType: 'pre_repair' as const, fulfillmentMethod: 'pickup' as const, status: 'received' as const, shippingFee: 0, createdAt: '', updatedAt: '', items: [] };
-  s.resources.parts = readyResource([part], 1, 1);
+  const basePart = {
+    id: 'p1', serviceOrderId: 'o', quotationId: 'q1', additionalCostRequestId: null, name: 'Tụ điện', brandModel: null,
+    quantity: 1, source: 'technician_bought' as const, referencePriceVnd: 100000, note: null, status: 'installed' as const,
+    serial: 'SN1', noSerial: false, noOldPart: false, noOldPartReason: null, oldPartDisposition: 'customer_kept' as const,
+    receiptRequired: false, receiptAmountVnd: null, notUsedReason: null, installedAt: null,
+    photos: { partOld: [], partNew: [], partInstalled: [], partReceipt: [] }, missing: [],
+  };
+  s.resources.parts = readyResource([basePart, { ...basePart, id: 'p2', status: 'not_used' as const }], 1, 1);
   expect(getOrderCapabilities(s).canRequestCompletion).toBe(true);
-  s.resources.parts = readyResource([{ ...part, technicianId: 'tech', status: 'delivering' }], 1, 1);
+  s.resources.parts = readyResource([{ ...basePart, status: 'approved' as const }], 1, 1);
   expect(getOrderCapabilities(s).canRequestCompletion).toBe(false);
 });
 it('unknown minimum permits explicit server-validating completion attempt without claiming readiness', () => {

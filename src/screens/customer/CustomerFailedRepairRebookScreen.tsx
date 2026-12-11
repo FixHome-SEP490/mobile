@@ -7,7 +7,7 @@ import BackButton from '../../components/BackButton';
 import BookingSessionPicker from '../../components/BookingSessionPicker';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { bookingsApi } from '../../api/bookings.api';
-import { createIdempotencyKey } from '../../api/part-requests.api';
+import { createIdempotencyKey } from '../../utils/idempotency';
 import { useAppTheme } from '../../constants/theme';
 import type { RootStackParamList } from '../../types';
 import { scheduleSummary, type BookingSchedule } from '../../utils/booking-session';

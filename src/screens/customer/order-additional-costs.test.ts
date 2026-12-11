@@ -18,11 +18,10 @@ const record = (overrides: Record<string, unknown> = {}) => ({
   status: 'PENDING_APPROVAL',
   reason: 'Thay thêm cảm biến',
   totalLaborDelta: 100000,
-  totalPartsDelta: 250000,
   createdAt: '2030-10-21T10:00:00Z',
   expiresAt: '2030-10-23T10:00:00Z',
   items: [
-    { id: 'li-1', type: 'PARTS' as const, description: 'Cảm biến', quantity: 1, unitPrice: 250000, lineTotal: 250000 },
+    { id: 'li-1', type: 'LABOR' as const, description: 'Cảm biến', quantity: 1, unitPrice: 250000, lineTotal: 250000 },
   ],
   evidenceUrls: ['https://private.example/secret'],
   technicianId: 'tech-1',
@@ -68,7 +67,6 @@ it('fetches once per authorized focus and renders the allowlist only', async () 
     status: 'PENDING_APPROVAL',
     reason: 'Thay thêm cảm biến',
     laborText: expect.stringContaining('100'),
-    partsText: expect.stringContaining('250'),
     expiresText: expect.any(String),
   });
   expect(state().requests[0].items).toMatchObject([
@@ -216,11 +214,11 @@ describe('sanitizeCostRequest (production helper)', () => {
     expect(view).not.toBeNull();
     expect(view?.status).toBe('APPROVED');
     expect(Object.keys(view ?? {}).sort()).toEqual(
-      ['expiresAt', 'expiresText', 'id', 'items', 'laborText', 'partsText', 'reason', 'status'].sort(),
+      ['expiresAt', 'expiresText', 'id', 'items', 'laborText', 'reason', 'status'].sort(),
     );
     // P3B13 safety gate fields: raw item type + raw expiry, still no privates.
     expect(view?.expiresAt).toBe('2030-10-23T10:00:00Z');
-    expect(view?.items).toMatchObject([{ itemType: 'PARTS' }]);
+    expect(view?.items).toMatchObject([{ itemType: 'LABOR' }]);
     const rendered = JSON.stringify(view);
     expect(rendered).not.toMatch(/evidenceUrls|technicianId|decidedByCustomerId/);
   });

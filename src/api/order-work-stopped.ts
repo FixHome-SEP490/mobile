@@ -47,4 +47,4 @@ export const isOldFinanceReview = (order: { workStopped?: boolean; operationalDi
 export const STOPPED_WORK_TITLE = 'Đã dừng công việc';
 export const STOPPED_WORK_MESSAGE = 'Kỹ thuật viên đã dừng công việc này.';
 export const STOPPED_FINANCE_TITLE = 'Báo giá cũ chỉ lưu để xem lịch sử, không phải yêu cầu thanh toán cho công việc đã dừng.';
-export const STOPPED_FINANCE_NOTE = 'FixHome đang đối soát nghĩa vụ cũ. Đặt lịch mới độc lập với việc đối soát và nhận linh kiện cũ.';
+export const STOPPED_FINANCE_NOTE = 'FixHome đang đối soát nghĩa vụ cũ. Đặt lịch mới độc lập với việc đối soát.';

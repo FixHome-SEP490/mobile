@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-08 04:10 (UTC+7) · Người cập nhật (git): Hgnv11 · Nhánh: dev
+> Cập nhật lần cuối: 2026-12-11 08:53 (UTC+7) · Người cập nhật (git): Hgnv11 · Nhánh: feat/part-records
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -91,6 +91,13 @@ Ba điều không đổi giữa các repo:
 Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức của nhóm). Mâu thuẫn giữa code và tài liệu thì ghi vào mục 8 và hỏi PO, không tự quyết.
 
 ## 3. Trạng thái hiện tại
+
+### Hồ sơ linh kiện (Part Records), FixHome chỉ thu tiền công (11/12/2026, nhánh `feat/part-records`)
+
+- Quyết định của PO (10–11/12/2026): linh kiện/vật tư vẫn do khách và kỹ thuật viên thỏa thuận và trả trực tiếp ngoài app; giá tham khảo không vào hoá đơn và không tính hoa hồng. Tuy nhiên kỹ thuật viên khai báo danh sách linh kiện kèm báo giá/phát sinh để khách duyệt, chụp ảnh hồ sơ (cũ, mới kèm serial, đã lắp kèm tem, hoá đơn mua khi `receiptRequired`) trước khi bàn giao, và kiểm tra tem/serial khi bảo hành.
+- Sàn tiền công theo `services.min_price` (`LABOR_BELOW_SERVICE_MINIMUM`), bàn giao bị chặn nếu còn linh kiện `approved` (`PART_RECORD_INCOMPLETE`), sau khi yêu cầu bàn giao thì hồ sơ bị khoá (`PART_DECLARATION_LOCKED`).
+- Bảo hành vẫn chỉ có `covered_workmanship` và `not_covered` (thêm lý do `part_defect` — linh kiện lỗi do nhà sản xuất); `covered_part` chỉ để đọc yêu cầu cũ. Hoá đơn và đề xuất cũ có dòng linh kiện vẫn đọc và hiển thị được.
+- Các mục về kho/custody/QR ở phần dưới là lịch sử cũ, không còn dùng trong luồng hiện tại. CHƯA KIỂM CHỨNG trên thiết bị thật và với backend `dev` thực tế.
 
 ### Giới hạn chống spam phía backend (SEP-184, 05/12/2026)
 
@@ -441,6 +448,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 
 - SEP-139 owner đã duyệt redesign toàn bộ hai role trên Backend dev mới: auto-start theo server, không bắt buộc khách nghiệm thu trước thanh toán, hỗ trợ Ví FixHome/VNPay/tiền mặt; invoice PAID khác order COMPLETED.
 - Ảnh check-in khuôn mặt không được hiển thị cho Customer. Ảnh khuôn mặt check-in không hiển thị cho Customer. Ảnh đính kèm bảo hành (PO 06/11/2026, đổi quyết định trước đó theo yêu cầu của người phụ trách): khách và thợ chụp hoặc chọn tối đa 5 ảnh, tải bằng `POST /media/upload` (đường media công khai, cùng giới hạn và cách làm như web), URL trả về được đăng ký với controller (`registerUploadedPhotos`) rồi gửi trong `evidenceRefs`; ảnh hỗ trợ ngoài bảo hành vẫn chưa mở. Ảnh bảo hành nằm ở lưu trữ công khai, vẫn cần phương án riêng tư của Backend về lâu dài.
+- PO 10/12/2026 (Hồ sơ linh kiện): linh kiện trả trực tiếp ngoài app, không vào hoá đơn/hoa hồng nhưng khai báo giá tham khảo trong báo giá/phát sinh, chụp ảnh + serial + tem trước khi bàn giao (thiếu hồ sơ thì chặn bàn giao) và kiểm tra tem/serial khi bảo hành; chỉ bảo hành tay nghề, thêm lý do `part_defect` và giữ `covered_part` chỉ để đọc.
 
 ## 8. Việc đang dở và rủi ro đã biết
 
@@ -476,6 +484,9 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-11 08:53 (UTC+7) | Hgnv11 | feat/part-records | Triển khai Hồ sơ linh kiện (Part Records) trên mobile: khai báo trong báo giá/phát sinh, khách duyệt/bàn giao, màn chụp hồ sơ PartRecordsScreen, chặn bàn giao khi còn approved, và kiểm tra tem/serial khi bảo hành (CHƯA KIỂM CHỨNG trên thiết bị thật).
+- 2026-12-10 10:56 (UTC+7) | Hgnv11 | feat/remove-parts-warehouse | Gỡ toàn bộ luồng linh kiện và kho khỏi mobile, app chỉ còn tiền công; bảo hành chỉ tay nghề (CHƯA KIỂM CHỨNG typecheck/lint/jest).
+- 2026-12-08 15:57 (UTC+7) | Hgnv11 | dev | Thợ: "Công việc bảo hành" trong đơn hoàn thành mở màn tổng quan bảo hành của đơn (TechnicianOrderWarranty: hạng mục còn hạn, yêu cầu đang xử lý, lịch sử), chạm một yêu cầu mới vào chi tiết; CHƯA KIỂM CHỨNG trên thiết bị.
 - 2026-12-08 04:10 (UTC+7) | Hgnv11 | dev | Thẻ nộp linh kiện hỏng bảo hành dùng chung ở chi tiết bảo hành, màn Quản lý linh kiện và màn Trả linh kiện, có ghi chú và ảnh; dòng đã khai Trả lại không còn bị đòi nộp; CHƯA KIỂM CHỨNG trên thiết bị
 - 2026-12-07 21:57 (UTC+7) | Hgnv11 | dev | Bảo hành theo đơn: tạo yêu cầu không còn chọn hạng mục (ClaimDto bỏ warrantyCoverageId, một yêu cầu mở mỗi đơn); màn chi tiết của khách sắp xếp lại (tên dịch vụ, một dải kết quả, kết luận kèm hạng mục lỗi, bảo hành của đơn này); thợ tick các dòng bảo hành lỗi ở TW04 (coveredCoverageIds); nút bỏ qua chụp mặt (dev) chỉ hiện khi server xác nhận tắt; CHƯA KIỂM CHỨNG trên thiết bị
 - 2026-12-07 21:12 (UTC+7) | ToanAltF4 | fix/vnpay-reentry-invoice-ready | Kiểm lại máy ảo: vào lại màn Kết quả thanh toán khi link VNPay còn hiệu lực, lần tự kiểm đầu chạy trước khi hoá đơn tải xong nên chưa đưa lại link; vòng đời màn thanh toán kiểm lại một lần nữa khi hoá đơn vừa tải xong và còn lệnh chưa rõ
@@ -513,9 +524,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-11-28 09:59 (UTC+7) | Hgnv11 | dev | Dọn thông báo vô nghĩa ở luồng đơn của khách và thợ (khối chữ cố định, câu dặn làm mới, câu kỹ thuật, dòng mã nội bộ); khung thông báo khách quyết định phát sinh thay cho hộp thoại.
 - 2026-11-28 09:12 (UTC+7) | Hgnv11 | dev | Thợ đang ở luồng đơn nhận hộp thoại ngay trên màn hình khi khách đồng ý hoặc từ chối đề xuất chi phí phát sinh (socket notification:new, loại ADDITIONAL_COST_APPROVED/REJECTED), không chỉ trong chuông.
 - 2026-11-28 08:19 (UTC+7) | Hgnv11 | dev | Màn báo hoàn tất bảo hành của thợ (TW05) thêm phần chụp hoặc chọn ảnh sau sửa (WarrantyPhotos, tối đa 5, không bắt buộc), gửi qua evidenceRefs của complete; backend vốn đã nhận ảnh tuỳ chọn; CHƯA kiểm trên máy thật
-- 2026-11-27 23:12 (UTC+7) | Hgnv11 | dev | Khi thợ rút trước khi tới, màn đơn của khách hiện "Đang tìm thợ thay thế" thay vì "đã nhận đơn"; màn chi tiết yêu cầu đặt lịch và màn chọn thợ tự đọc lại theo socket.
-- 2026-11-27 17:35 (UTC+7) | Hgnv11 | dev | Bảo hành mobile dùng một bộ nhãn chung, chi tiết kỹ thuật viên thêm ảnh/ghi chú hoàn tất và phản hồi khách, bỏ chọn lý do từ chối ở màn nhận yêu cầu.
-- 2026-11-27 01:41 (UTC+7) | Hgnv11 | dev | Chi tiết lượt sửa nhiều máy ẩn nút Đặt lịch mới và Đặt lại cho máy đã đặt lại (cờ rebooked của checkout, cần backend mới) và hiện nút Đã đặt lịch mới · Xem tới lượt/đơn mới (rebookedTo); màn đặt lại gặp 403 báo máy đã được đặt lịch mới thay vì lỗi tải dữ liệu; chưa xử lý đơn lẻ đã huỷ (useRebookAction vẫn hiện nút sau khi đặt lại). Luồng linh kiện của thợ khớp web hơn: Đặt lại & thêm linh kiện ở màn Chuẩn bị linh kiện (hủy phiếu chờ chuẩn bị rồi nạp lại các món), nút Dừng yêu cầu kho, tự chuẩn bị khi kho hết hàng, ghi chú giao tận nơi cho phiếu không phải phát sinh, banner nói rõ chờ quản lý bàn giao rồi mới nhập mã/QR; chưa làm gom nhóm Cần thao tác/Đang chờ/Đã xử lý và chưa quyết hủy tự do; CHƯA KIỂM CHỨNG trên thiết bị
 
 
 ### Lịch sử giữ lại khi tích hợp

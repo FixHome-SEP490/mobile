@@ -8,17 +8,17 @@ import {
 } from 'lucide-react-native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
-import { useLoadUnloadedResources } from './useLoadUnloadedResources';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import VisitTechnicianPanel from '../technician/VisitTechnicianPanel';
 import { useReleasableOrders } from '../technician/useReleasableOrders';
 import PillText from '../../../components/PillText';
 
-type HubScreen = 'PartsLifecycle' | 'OrderInformation' | 'PersonalOrderNotes' | 'OrderProgressHistory'
-  | 'AfterEvidence' | 'CompletionRequest' | 'CashDeclaration' | 'ExtraProposal' | 'DelayReport' | 'CannotContinue';
+type HubScreen = 'OrderInformation' | 'PersonalOrderNotes' | 'OrderProgressHistory'
+  | 'AfterEvidence' | 'PartRecords' | 'CompletionRequest' | 'CashDeclaration' | 'ExtraProposal' | 'DelayReport' | 'CannotContinue';
 
-const MANAGE: { screen: HubScreen; label: string; Icon: LucideIcon }[] = [
-  { screen: 'PartsLifecycle', label: 'Linh kiện', Icon: Package },
+type HubItem = { screen: HubScreen; label: string; Icon: LucideIcon; hint?: string; sub?: string };
+
+const MANAGE: HubItem[] = [
   { screen: 'OrderInformation', label: 'Thông tin đơn', Icon: Info },
   { screen: 'PersonalOrderNotes', label: 'Ghi chú riêng trên thiết bị', Icon: NotebookPen },
   { screen: 'OrderProgressHistory', label: 'Xem tiến độ', Icon: History },
@@ -31,7 +31,7 @@ const NEXT_ORDERS: { screen: HubScreen; label: string; Icon: LucideIcon } = { sc
 const REPORT: { screen: HubScreen; label: string; Icon: LucideIcon } = { screen: 'CannotContinue', label: 'Báo cáo vấn đề sửa chữa', Icon: AlertTriangle };
 
 /** Only valid while the order is UNDER_REPAIR (backend rejects them earlier). */
-const REPAIR: { screen: HubScreen; label: string; Icon: LucideIcon }[] = [
+const REPAIR: HubItem[] = [
   { screen: 'ExtraProposal', label: 'Đề xuất chi phí phát sinh', Icon: ReceiptText },
   { screen: 'AfterEvidence', label: 'Chụp ảnh sau sửa chữa', Icon: Camera },
   { screen: 'CompletionRequest', label: 'Bàn giao và yêu cầu thanh toán', Icon: FileText },
@@ -84,26 +84,28 @@ export function HubSection({ title, items, onOpen }: { title: string; items: Hub
  * the one-way task flow never hides parts, scope or notes. Navigation only; backend gates every action.
  */
 export default function TechnicianOrderHub() {
-  const { key, snapshot, loadResource } = useOrderSession();
+  const { key, snapshot } = useOrderSession();
   const navigation = useNavigation<any>();
-  useLoadUnloadedResources(snapshot, ['parts'], loadResource);
 
   const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
   const order = orderValue && !isHistoricalOrder(orderValue) ? orderValue : null;
   const revoked = !snapshot || snapshot.access !== 'current' || !key || !order || order.technician?.id !== key.userId || order.id !== key.serviceOrderId;
-  const parts = snapshot?.resources.parts;
-  const waiting = parts?.status === 'ready' && Array.isArray(parts.data)
-    ? parts.data.filter(pr => pr.serviceOrderId === key?.serviceOrderId && pr.technicianId === key?.userId
-      && pr.fulfillmentMethod === 'pickup' && pr.status === 'ready').length
-    : 0;
   const repairing = order?.status === 'UNDER_REPAIR' && !order.completionRequestedAt;
   // The report needs photos of this job, which Backend only takes while it is under repair.
   const nextOrders = useReleasableOrders(key?.userId, !revoked && repairing).items.filter((item) => item.status.currentOrderId === order?.id).length;
   const open = (screen: HubScreen) => { if (!revoked) navigation.navigate(screen as never); };
-  const render = (items: typeof MANAGE) => items.map((item, i) => (
+  const partsResource = snapshot?.resources.parts;
+  const parts = partsResource?.status === 'ready' ? partsResource.data : [];
+  const partsOpen = parts.filter((p) => p.status === 'approved').length;
+  // The part records sit between the extra-cost step and the after photos; only orders with approved parts have them.
+  const repairItems: HubItem[] = parts.length === 0 ? REPAIR : [
+    REPAIR[0],
+    { screen: 'PartRecords', label: 'Hồ sơ linh kiện', Icon: Package, ...(partsOpen > 0 ? { hint: 'Cần hoàn tất' } : {}) },
+    ...REPAIR.slice(1),
+  ];
+  const render = (items: HubItem[]) => items.map((item, i) => (
     <Row key={item.screen} {...item} disabled={revoked} last={i === items.length - 1} onPress={() => open(item.screen)}
-      hint={item.screen === 'PartsLifecycle' && waiting > 0 ? `${waiting} chờ nhận`
-        : item.screen === 'DelayReport' ? `${nextOrders} đơn` : undefined} />
+      hint={item.screen === 'DelayReport' ? `${nextOrders} đơn` : item.hint} />
   ));
 
   return (
@@ -111,7 +113,7 @@ export default function TechnicianOrderHub() {
       <VisitTechnicianPanel section="devices" />
       {repairing && <>
         <View style={styles.titleRow}><Wrench size={16} strokeWidth={1.75} color={colors.textSecondary} /><Text accessibilityRole="header" style={styles.title}>Bước sửa chữa</Text></View>
-        <View style={styles.card}>{render(REPAIR)}</View>
+        <View style={styles.card}>{render(repairItems)}</View>
       </>}
       {!revoked && order && !order.visitGroupId && canReportTechnicianIssue(order) && <View style={styles.card}>{render([REPORT])}</View>}
       <Text accessibilityRole="header" style={styles.title}>Quản lý đơn</Text>

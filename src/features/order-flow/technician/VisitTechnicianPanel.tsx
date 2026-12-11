@@ -22,7 +22,7 @@ import { captureCameraPhoto } from './camera-capture';
 import type { CameraOrderAsset } from './arrival-proof-controller';
 import {
   REPAIR_FAILED_CHANGED, REPAIR_FAILED_LOCKED, REPAIR_FAILED_NOTE_MAX, REPAIR_FAILED_PHOTO_MAX, REPAIR_FAILED_UNKNOWN,
-  repairFailedBody, repairFailedProblem, type PartOutcome,
+  repairFailedBody, repairFailedProblem,
 } from './repair-failed-form';
 import {
   canDeclareVisitCash,
@@ -34,7 +34,7 @@ import {
 
 /**
  * One visit holds up to three devices, each with its own order. This panel only moves between the
- * orders and acts on the whole visit (cash, leaving, "Không sửa được"); quotes, parts and photos stay per order.
+ * orders and acts on the whole visit (cash, leaving, "Không sửa được"); quotes and photos stay per order.
  * `section` limits what is shown: the hub shows devices and actions, the payment-waiting step shows the visit cash.
  */
 export default function VisitTechnicianPanel({ section }: { section: 'devices' | 'cash' }) {
@@ -319,22 +319,18 @@ function VisitPanelBody({ section }: { section: 'devices' | 'cash' }) {
       <RepairFailedSheet
         visible={failedOpen}
         orderId={order.id}
-        parts={snapshot?.resources.parts.status === 'ready'
-          ? snapshot.resources.parts.data.filter((p) => p.serviceOrderId === order.id && p.technicianId === key.userId && p.status === 'received')
-          : []}
         onClose={() => setFailedOpen(false)}
-        onDone={() => { setFailedOpen(false); setMessage('Đã ghi nhận kết quả không sửa được. Máy này không tính tiền, quản lý sẽ kiểm tra linh kiện.'); afterAction(); }}
+        onDone={() => { setFailedOpen(false); setMessage('Đã ghi nhận kết quả không sửa được. Máy này không tính tiền, quản lý sẽ kiểm tra.'); afterAction(); }}
       />
     </View>
   );
 }
 
-function RepairFailedSheet({ visible, orderId, parts, onClose, onDone }: {
-  visible: boolean; orderId: string; parts: { id: string; items: { partNameSnapshot: string }[] }[]; onClose: () => void; onDone: () => void;
+function RepairFailedSheet({ visible, orderId, onClose, onDone }: {
+  visible: boolean; orderId: string; onClose: () => void; onDone: () => void;
 }) {
   const [reason, setReason] = useState<RepairFailureReason>('beyond_repair');
   const [note, setNote] = useState('');
-  const [outcomes, setOutcomes] = useState<Record<string, PartOutcome | undefined>>({});
   const [assets, setAssets] = useState<CameraOrderAsset[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -343,7 +339,7 @@ function RepairFailedSheet({ visible, orderId, parts, onClose, onDone }: {
   const pending = useRef<string | null>(null);
   // Mirrors `pending` for the button label (a ref is not read while rendering).
   const [awaiting, setAwaiting] = useState(false);
-  const problem = repairFailedProblem({ parts, outcomes, photoCount: assets.length });
+  const problem = repairFailedProblem({ photoCount: assets.length });
   const capture = async () => {
     if (busy || assets.length >= REPAIR_FAILED_PHOTO_MAX) return;
     const result = await captureCameraPhoto();
@@ -361,7 +357,7 @@ function RepairFailedSheet({ visible, orderId, parts, onClose, onDone }: {
         uploaded.current[asset.uri] ??= (await ordersApi.uploadEvidenceAdditional(orderId, { uri: asset.uri, name: asset.name, type: asset.type })).id;
         ids.push(uploaded.current[asset.uri]);
       }
-      const body = repairFailedBody({ reason, note, parts, outcomes, photoEvidenceIds: ids });
+      const body = repairFailedBody({ reason, note, photoEvidenceIds: ids });
       const sent = JSON.stringify(body);
       if (pending.current && pending.current !== sent) { setError(REPAIR_FAILED_LOCKED); return; }
       // No answer last time: the report may be saved. A cancelled order means it was; otherwise send the very same report again.
@@ -377,7 +373,7 @@ function RepairFailedSheet({ visible, orderId, parts, onClose, onDone }: {
       const status = (e as { response?: { status?: number } } | null)?.response?.status;
       const unknown = status === undefined || status === 408 || status >= 500;
       if (unknown) {
-        pending.current = JSON.stringify(repairFailedBody({ reason, note, parts, outcomes, photoEvidenceIds: assets.map((a) => uploaded.current[a.uri]).filter(Boolean) }));
+        pending.current = JSON.stringify(repairFailedBody({ reason, note, photoEvidenceIds: assets.map((a) => uploaded.current[a.uri]).filter(Boolean) }));
         setAwaiting(true);
         setError(REPAIR_FAILED_UNKNOWN);
       } else setError(status === 409 ? REPAIR_FAILED_CHANGED : extractApiErrorMessage(e, 'Chưa báo được. Vui lòng kiểm tra lại trạng thái đơn trước khi thử lại.'));
@@ -398,21 +394,6 @@ function RepairFailedSheet({ visible, orderId, parts, onClose, onDone }: {
             ))}
             <TextInput accessibilityLabel="Ghi thêm" value={note} onChangeText={setNote} maxLength={REPAIR_FAILED_NOTE_MAX} multiline placeholder="Ghi thêm (không bắt buộc)"
               placeholderTextColor={colors.muted} style={styles.input} />
-            {parts.map((p) => (
-              <View key={p.id} style={styles.device}>
-                <Text style={styles.deviceTitle}>{p.items.map((i) => i.partNameSnapshot).join(', ') || 'Linh kiện đã nhận'}</Text>
-                <View style={styles.row}>
-                  {(['installed', 'returned'] as const).map((o) => {
-                    const on = outcomes[p.id] === o;
-                    return (
-                      <Pressable key={o} accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={() => setOutcomes((c) => ({ ...c, [p.id]: o }))} style={[styles.pill, on && styles.deviceActive]}>
-                        <Text style={styles.deviceTitle}>{o === 'installed' ? 'Đã lắp' : 'Chưa lắp, cần khai trả'}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-            ))}
             <Text style={styles.hint}>{`Ảnh chứng cứ (không bắt buộc, tối đa ${REPAIR_FAILED_PHOTO_MAX})`}</Text>
             <View style={styles.row}>
               {assets.map((asset, i) => (

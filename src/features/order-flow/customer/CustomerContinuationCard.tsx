@@ -9,10 +9,9 @@ import ToneNote from '../../../components/ToneNote';
 
 export const LIVE_STATUSES = ['EN_ROUTE', 'UNDER_REPAIR'];
 export const CONTINUATION_READ_FAILED = 'Chưa kiểm tra được quyền đặt lịch sau gián đoạn. Dữ liệu đơn cũ vẫn được giữ nguyên.';
-const TEXT_OLD_OBLIGATIONS = 'Đơn cũ chưa được hủy. Báo giá, thanh toán và nghĩa vụ linh kiện của đơn cũ được giữ nguyên để đối soát riêng.';
-const TEXT_PARTS = 'Khai trả linh kiện chưa phải xác nhận đã nhận kho. Quản lý dịch vụ phải kiểm đếm và nhận thực tế; linh kiện cũ chưa có sổ theo dõi vẫn cần kiểm tra.';
+const TEXT_OLD_OBLIGATIONS = 'Đơn cũ chưa được hủy. Báo giá và thanh toán của đơn cũ được giữ nguyên để đối soát riêng.';
 const TEXT_NEW_BOOKING = 'Bạn có thể đặt lịch mới độc lập, không cần chờ xử lý đơn cũ. Hãy chọn lịch và xác nhận giá mới; tiền và ưu đãi cũ không chuyển sang đơn mới.';
-const TEXT_PREFILL = 'Đặt lại dịch vụ sẽ mở biểu mẫu với thông tin mô tả của đơn cũ. Bạn vẫn chọn lịch, địa chỉ và xác nhận giá mới; đơn cũ chưa bị hủy và giữ nguyên báo giá, thanh toán, ưu đãi cùng nghĩa vụ linh kiện.';
+const TEXT_PREFILL = 'Đặt lại dịch vụ sẽ mở biểu mẫu với thông tin mô tả của đơn cũ. Bạn vẫn chọn lịch, địa chỉ và xác nhận giá mới; đơn cũ chưa bị hủy và giữ nguyên báo giá, thanh toán, ưu đãi.';
 
 /** The customer's way forward after the technician stopped or interrupted on site (web CustomerContinuationPanel). */
 export default function CustomerContinuationCard({ order }: {
@@ -67,7 +66,6 @@ export default function CustomerContinuationCard({ order }: {
           <Text accessibilityRole="header" style={styles.title}>{result?.workStopped ? STOPPED_WORK_TITLE : 'Đã ghi nhận gián đoạn'}</Text>
           {result?.workStopped && <Text style={styles.body}>{STOPPED_WORK_MESSAGE}</Text>}
           <Text style={styles.body}>{TEXT_OLD_OBLIGATIONS}</Text>
-          <Text style={styles.body}>{TEXT_PARTS}</Text>
           <Text style={styles.body}>{TEXT_NEW_BOOKING}</Text>
           <Text style={[styles.body, !prefill && styles.muted]}>{prefill ? TEXT_PREFILL : 'Đặt lại với thông tin điền sẵn chưa sẵn sàng.'}</Text>
           <View style={styles.buttons}>
@@ -95,7 +93,7 @@ export default function CustomerContinuationCard({ order }: {
  * The server keeps them as they were (it refuses any decision), so this says nothing is asked of the customer.
  */
 export function StoppedCaseGuide({ quoteSent, extrasPending }: { quoteSent: boolean; extrasPending: boolean }) {
-  const steps = ['Công việc đã dừng', 'FixHome đối soát tiền và linh kiện cũ', 'Bạn đặt lịch mới khi sẵn sàng'];
+  const steps = ['Công việc đã dừng', 'FixHome đối soát tiền cũ', 'Bạn đặt lịch mới khi sẵn sàng'];
   return (
     <View testID="stopped-case-guide" style={styles.card}>
       <View style={styles.stack}>

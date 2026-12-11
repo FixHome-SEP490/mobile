@@ -22,7 +22,6 @@ export function M6InvoiceSummary({ invoice, compact = false }: { invoice: M6Invo
   const status = String(invoice.paymentStatus).toUpperCase();
   const items = invoice.items;
   const labor = items?.filter(item => isLabor(item.type)) ?? [];
-  const parts = items?.filter(item => !isLabor(item.type)) ?? [];
   const lines = (list: NonNullable<typeof items>) => list.map((item, i) => (
     <LineRow key={item.id} name={item.description} detail={`Số lượng ${item.quantity}`} value={quoteMoneyText(item.lineTotal)} last={i === list.length - 1} />
   ));
@@ -36,11 +35,10 @@ export function M6InvoiceSummary({ invoice, compact = false }: { invoice: M6Invo
         <DetailRow label="Mã hóa đơn" value={`#${String(invoice.id).slice(0, 8).toUpperCase()}`} />
         <DetailRow label="Trạng thái" value={status === 'PAID' ? 'Đã thanh toán' : status === 'REFUNDED' ? 'Đã hoàn tiền' : 'Chưa thanh toán'} />
         {compact && items && items.length > 0 ? (
-          <DetailRow label="Gồm" value={[labor.length ? `${labor.length} dòng tiền công` : '', parts.length ? `${parts.length} linh kiện` : ''].filter(Boolean).join(', ')} />
+          <DetailRow label="Gồm" value={[labor.length ? `${labor.length} dòng tiền công` : ''].filter(Boolean).join(', ')} />
         ) : null}
       </Section>
       {compact ? null : labor.length > 0 ? <Section title="Tiền công">{lines(labor)}</Section> : null}
-      {compact ? null : parts.length > 0 ? <Section title="Linh kiện">{lines(parts)}</Section> : null}
       {!compact && items !== undefined && items.length === 0 ? (
         <Text style={{ color: colors.textSecondary, paddingVertical: spacing.sm }}>Hóa đơn không có dòng hàng chi tiết.</Text>
       ) : null}

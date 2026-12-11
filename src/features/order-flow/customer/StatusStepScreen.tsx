@@ -66,7 +66,6 @@ export default function StatusStepScreen({ title, stage, message, repairSummary 
           {(order.grandTotal > 0 || !!order.laborWarrantyDays) && (
             <Section title="Chi phí đã duyệt">
               {order.grandTotal > 0 && <DetailRow label="Tiền công" value={formatVnd(order.laborTotal)} />}
-              {order.partsTotal > 0 && <DetailRow label="Linh kiện" value={formatVnd(order.partsTotal)} />}
               {order.grandTotal > 0 && <DetailRow label="Tạm tính" value={formatVnd(order.grandTotal)} />}
               {!!order.laborWarrantyDays && <DetailRow label="Bảo hành tiền công" value={`${order.laborWarrantyDays} ngày`} />}
             </Section>

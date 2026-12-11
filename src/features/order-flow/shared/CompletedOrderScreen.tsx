@@ -6,7 +6,6 @@ import { paymentStatusLabel } from './payment-status-label';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder, ordersApi } from '../../../api/orders.api';
-import { technicianWarrantyApi } from '../../../api/technician-warranty.api';
 import { warrantyClaimDisplayMeta } from '../../../screens/customer/customer-warranty';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { goHome } from '../../../components/BackButton';
@@ -16,6 +15,7 @@ import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { useLoadUnloadedResources } from './useLoadUnloadedResources';
+import { serialText } from './InstalledPartsList';
 import { HubSection, type HubLink } from './TechnicianOrderHub';
 import { Camera, Headset, History, Info, Package, ReceiptText, ShieldCheck, Star, Wrench } from 'lucide-react-native';
 import VisitTechnicianPanel from '../technician/VisitTechnicianPanel';
@@ -27,13 +27,14 @@ const DETAILS: HubLink[] = [
   { screen: 'EvidenceGallery', label: 'Ảnh và bằng chứng', Icon: Camera },
   { screen: 'OrderProgressHistory', label: 'Tiến độ', Icon: History },
 ];
+/** Only for an order that has installed parts: opens the list of them. */
+const PARTS_RECORD: HubLink = { screen: 'InstalledParts', label: 'Hồ sơ linh kiện', Icon: Package };
 const AFTER_CUSTOMER: HubLink[] = [
   { screen: 'CustomerReview', label: 'Đánh giá dịch vụ', Icon: Star },
   { screen: 'CustomerWarranty', label: 'Bảo hành', Icon: ShieldCheck },
   { screen: 'SupportCases', label: 'Yêu cầu hỗ trợ', Icon: Headset },
 ];
 const AFTER_TECHNICIAN: HubLink[] = [
-  { screen: 'PartsLifecycle', label: 'Linh kiện và khai trả', Icon: Package },
   { screen: 'TechnicianWarrantyInbox', label: 'Công việc bảo hành', Icon: Wrench },
   { screen: 'SupportCases', label: 'Yêu cầu hỗ trợ', Icon: Headset },
 ];
@@ -46,7 +47,7 @@ export default function CompletedOrderScreen({ role }: { role: 'customer' | 'tec
   const { key, snapshot, refresh, loadResource } = useOrderSession();
   const navigation = useNavigation<any>();
   const [copyMessage, setCopyMessage] = useState<string | null>(null);
-  useLoadUnloadedResources(snapshot, ['invoice'], loadResource);
+  useLoadUnloadedResources(snapshot, ['invoice', 'parts'], loadResource);
   const [warrantySub, setWarrantySub] = useState<string | undefined>();
 
   const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
@@ -58,18 +59,12 @@ export default function CompletedOrderScreen({ role }: { role: 'customer' | 'tec
   const refreshing = snapshot?.order.status === 'loading';
   const canRefresh = snapshot?.access === 'current' && !!key && !refreshing;
   const invoice = snapshot?.resources.invoice.status === 'ready' ? snapshot.resources.invoice.data : null;
+  const installedParts = snapshot?.resources.parts.status === 'ready' ? snapshot.resources.parts.data.filter(p => p.status === 'installed') : [];
   const orderCode = order && typeof order.code === 'string' && order.code.trim().length > 0 ? order.code : null;
   const canCopyCode = role === 'customer' && !!orderCode;
   const serviceOrderId = order?.id;
-  // From an order, warranty work opens this order's own claim (the open one, else the latest); the list is only the fallback.
-  const openWarranty = async () => {
-    try {
-      const mine = (await technicianWarrantyApi.listMine({ pageSize: 100 })).data.filter(c => c.serviceOrderId === serviceOrderId);
-      const claim = mine.find(c => !['resolved', 'rejected'].includes(String(c.status).toLowerCase())) ?? mine[0];
-      if (claim) return navigation.navigate('TechnicianWarrantyTask', { claimId: claim.id });
-    } catch { /* fall back to the list below */ }
-    navigation.navigate('TechnicianWarrantyInbox');
-  };
+  // From an order, warranty work opens this order's warranty overview; a claim opens from there.
+  const openWarranty = () => navigation.navigate('TechnicianOrderWarranty', { serviceOrderId });
   const open = (screen: string) => screen === 'TechnicianWarrantyInbox' ? void openWarranty() : navigation.navigate(screen as never);
   // The customer sees at a glance that a warranty request needs an answer, without opening it.
   useEffect(() => {
@@ -169,10 +164,16 @@ export default function CompletedOrderScreen({ role }: { role: 'customer' | 'tec
           <DetailRow label="Thực trả" value={formatVnd(invoice.amountDue)} />
         </> : null}
         <DetailRow label="Thanh toán" value={invoice ? paymentStatusLabel(invoice.paymentStatus) : 'Chưa có dữ liệu'} />
+        {installedParts.length > 0 ? (
+          <DetailRow
+            label="Linh kiện đã lắp"
+            value={installedParts.map(part => `${part.name} · Serial: ${serialText(part)}`).join('\n')}
+          />
+        ) : null}
       </View>
       {role === 'customer' ? null : <ReadOnlyNotice>Tiền công đã được ghi nhận vào ví của bạn.</ReadOnlyNotice>}
       {role === 'technician' && <VisitTechnicianPanel section="devices" />}
-      <HubSection title="Chi tiết đơn" items={DETAILS} onOpen={open} />
+      <HubSection title="Chi tiết đơn" items={installedParts.length > 0 ? [DETAILS[0], DETAILS[1], PARTS_RECORD, ...DETAILS.slice(2)] : DETAILS} onOpen={open} />
       <HubSection title={role === 'customer' ? 'Sau dịch vụ' : 'Bảo hành và hỗ trợ'} items={role === 'customer' ? AFTER_CUSTOMER.map(l => l.screen === 'CustomerWarranty' && warrantySub ? { ...l, sub: warrantySub } : l) : AFTER_TECHNICIAN} onOpen={open} />
     </TaskScreenShell>
   );

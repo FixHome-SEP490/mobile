@@ -28,92 +28,6 @@ export function parseSafeIntegerMoney(val: unknown): number | null {
   return null;
 }
 
-export interface EligibleWarrantyOption {
-  itemId: string;
-  description: string;
-  fee: number;
-  termDays: number;
-}
-
-/**
- * Genuinely eligible paid-warranty lines only:
- * - valid UUID id
- * - type === 'parts_equipment' or 'PARTS'
- * - partSource === 'technician'
- * - partWarrantyOption === 'paid_warranty'
- * - warrantyFee is a finite safe integer >= 0 (genuine 0 is valid; missing/invalid fails closed)
- * - warrantyTermDays is a positive integer (1..3650)
- * Anything else — including FixHome INCLUDED warranty, external, labor — is excluded.
- */
-export function getEligibleWarrantyOptions(quotation: OrderQuotation | null | undefined): EligibleWarrantyOption[] {
-  if (!quotation || !Array.isArray(quotation.items)) return [];
-  const options: EligibleWarrantyOption[] = [];
-  for (const item of quotation.items) {
-    if (!item || typeof item !== 'object') continue;
-    if (!item.id || !isValidUuid(item.id)) continue;
-    const itemType = String(item.type ?? '').toLowerCase();
-    if (itemType !== 'parts_equipment' && String(item.type ?? '').toUpperCase() !== 'PARTS') continue;
-    if (String(item.partSource ?? '').toLowerCase() !== 'technician') continue;
-    if (String(item.partWarrantyOption ?? '').toLowerCase() !== 'paid_warranty') continue;
-    const fee = parseSafeIntegerMoney(item.warrantyFee);
-    if (fee === null) continue; // Fails closed on missing or malformed fee, never defaults to 0!
-    if (typeof item.warrantyTermDays !== 'number' || !Number.isSafeInteger(item.warrantyTermDays) || item.warrantyTermDays < 1 || item.warrantyTermDays > 3650) {
-      continue;
-    }
-    options.push({
-      itemId: item.id,
-      description: item.description,
-      fee,
-      termDays: item.warrantyTermDays,
-    });
-  }
-  return options;
-}
-
-/**
- * Review preview calculation before approval:
- * laborTotal + partsTotal + SUM(selected warrantyFee) once per line.
- * Fails closed (returns null) for missing or invalid components, never authoritative zero.
- */
-export function calculateReviewPreview(
-  quotation: OrderQuotation | null | undefined,
-  selectedIds: string[],
-): {
-  baseLabor: number;
-  baseParts: number;
-  warrantyTotal: number;
-  previewGrandTotal: number;
-} | null {
-  const baseLabor = parseSafeIntegerMoney(quotation?.laborTotal);
-  const baseParts = parseSafeIntegerMoney(quotation?.partsTotal);
-  if (baseLabor === null || baseParts === null) {
-    return null;
-  }
-  const eligible = getEligibleWarrantyOptions(quotation);
-  const eligibleMap = new Map<string, number>();
-  for (const opt of eligible) {
-    eligibleMap.set(opt.itemId, opt.fee);
-  }
-  const selectedSet = new Set(selectedIds);
-  let warrantyTotal = 0;
-  for (const id of selectedSet) {
-    const fee = eligibleMap.get(id);
-    if (fee === undefined) {
-      return null;
-    }
-    warrantyTotal += fee; // SUM once per line
-  }
-  const previewGrandTotal = baseLabor + baseParts + warrantyTotal;
-  if (!Number.isSafeInteger(previewGrandTotal)) return null;
-
-  return {
-    baseLabor,
-    baseParts,
-    warrantyTotal,
-    previewGrandTotal,
-  };
-}
-
 export type DecisionAction = 'APPROVE' | 'REJECT';
 
 export interface CustomerQuotationTarget {
@@ -127,21 +41,19 @@ export interface CustomerQuotationDecisionDraft {
   owner: string;
   target: CustomerQuotationTarget;
   action: DecisionAction;
-  selectedWarrantyItemIds: string[];
 }
 
 export interface CustomerQuotationDecisionState {
   phase: 'idle' | 'submitting' | 'verifying' | 'unknown' | 'denied' | 'resolved';
   operation?: OrderCommandOperation;
   message: string | null;
-  selectedWarrantyItemIds: string[];
   confirmDraft: CustomerQuotationDecisionDraft | null;
   decidedAction?: DecisionAction;
   resolvedQuotation?: OrderQuotation | null;
 }
 
 export interface CustomerQuotationDecisionTransport {
-  approveQuotation: (quoteId: string, paidWarrantyItemIds?: string[]) => Promise<unknown>;
+  approveQuotation: (quoteId: string) => Promise<unknown>;
   rejectQuotation: (quoteId: string) => Promise<unknown>;
   getQuotation?: (id: string) => Promise<unknown>;
 }
@@ -162,7 +74,6 @@ export function createCustomerQuotationDecisionController(deps: CustomerQuotatio
   let state: CustomerQuotationDecisionState = {
     phase: 'idle',
     message: null,
-    selectedWarrantyItemIds: [],
     confirmDraft: null,
   };
   let busy = false;
@@ -329,27 +240,6 @@ export function createCustomerQuotationDecisionController(deps: CustomerQuotatio
       };
     },
 
-    toggleWarrantyItem(itemId: string): void {
-      if (busy) return;
-      const key = deps.getKey();
-      if (!key) return;
-      const quote = currentQuote(key);
-      const eligible = getEligibleWarrantyOptions(quote);
-      if (!eligible.some(e => e.itemId === itemId)) return;
-
-      const currentSet = new Set(state.selectedWarrantyItemIds);
-      if (currentSet.has(itemId)) {
-        currentSet.delete(itemId);
-      } else {
-        currentSet.add(itemId);
-      }
-      publish({
-        ...state,
-        selectedWarrantyItemIds: Array.from(currentSet),
-        confirmDraft: null, // Any selection change requires re-confirmation
-      });
-    },
-
     confirm(action: DecisionAction): boolean {
       const key = deps.getKey();
       if (!key || busy || !sameKey(key)) return false;
@@ -364,13 +254,6 @@ export function createCustomerQuotationDecisionController(deps: CustomerQuotatio
         });
         return false;
       }
-
-      // Filter selected IDs to only genuinely eligible items of this target quote
-      const eligible = getEligibleWarrantyOptions(quote);
-      const eligibleIds = new Set(eligible.map(e => e.itemId));
-      const selectedWarrantyItemIds = action === 'APPROVE'
-        ? state.selectedWarrantyItemIds.filter(id => eligibleIds.has(id))
-        : [];
 
       const owner = `${key.userId}/${key.sessionGeneration}/${key.serviceOrderId}`;
       const target: CustomerQuotationTarget = {
@@ -388,7 +271,6 @@ export function createCustomerQuotationDecisionController(deps: CustomerQuotatio
           owner,
           target,
           action,
-          selectedWarrantyItemIds,
         },
       });
       return true;
@@ -489,7 +371,7 @@ export function createCustomerQuotationDecisionController(deps: CustomerQuotatio
           key,
           { intentId, entityId: draft.target.quoteId, operation: 'quote-decision' },
           async () => {
-            // Revalidate captured session/order/holder/quote/version and selected exact eligible IDs immediately before transport POST
+            // Revalidate captured session/order/holder/quote/version immediately before transport POST
             if (!sameKey(key)) return;
             const liveOrder = currentOrder(key);
             if (!liveOrder || liveOrder.status !== 'EN_ROUTE') return;
@@ -506,17 +388,9 @@ export function createCustomerQuotationDecisionController(deps: CustomerQuotatio
               return;
             }
 
-            if (draft.action === 'APPROVE') {
-              const liveEligible = getEligibleWarrantyOptions(liveQuote);
-              const liveEligibleIds = new Set(liveEligible.map(e => e.itemId));
-              if (!draft.selectedWarrantyItemIds.every(id => liveEligibleIds.has(id))) {
-                return;
-              }
-            }
-
             sent = true;
             if (draft.action === 'APPROVE') {
-              return deps.transport.approveQuotation(draft.target.quoteId, draft.selectedWarrantyItemIds);
+              return deps.transport.approveQuotation(draft.target.quoteId);
             }
             return deps.transport.rejectQuotation(draft.target.quoteId);
           },

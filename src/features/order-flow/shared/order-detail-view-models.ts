@@ -35,7 +35,7 @@ export type ProposalReadItem = {
   status: string;
   version?: number;
   reason?: string;
-  items: { id: string; description: string; quantity: number; unitPrice?: number; lineTotal?: number; warrantyFee?: number | string; warrantyTermDays?: number; partWarrantyOption?: string }[];
+  items: { id: string; description: string; quantity: number; unitPrice?: number; lineTotal?: number }[];
 };
 export type ProposalReadResult = { kind: 'loading' | 'unavailable' | 'not-found' } | { kind: 'found'; items: ProposalReadItem[] };
 
@@ -52,8 +52,7 @@ export function resolveProposalReadModel(snapshot: OrderSessionSnapshot, proposa
     .filter(quote => proposalId ? quote.id === proposalId : quote.status.toUpperCase() === 'SENT')
     .map(quote => ({ id: quote.id, kind: 'quotation', status: quote.status, version: quote.version,
       items: quote.items.map((item, index) => ({ id: item.id ?? `${quote.id}-${index}`, description: item.description,
-        quantity: item.quantity, unitPrice: item.unitPrice, lineTotal: item.lineTotal,
-        warrantyFee: item.warrantyFee ?? undefined, warrantyTermDays: item.warrantyTermDays ?? undefined, partWarrantyOption: item.partWarrantyOption })) }));
+        quantity: item.quantity, unitPrice: item.unitPrice, lineTotal: item.lineTotal })) }));
   const extraRows: ProposalReadItem[] = extras.data.filter(extra => extra.serviceOrderId === orderId)
     .filter(extra => proposalId ? extra.id === proposalId : extra.status.toUpperCase() === 'PENDING_APPROVAL')
     .map(extra => ({ id: extra.id, kind: 'extra', status: extra.status, reason: extra.reason,

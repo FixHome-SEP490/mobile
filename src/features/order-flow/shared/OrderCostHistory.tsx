@@ -1,9 +1,11 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { FileText, Package, ShieldCheck, Wrench } from 'lucide-react-native';
+import { FileText, Info, Package, ShieldCheck, Wrench } from 'lucide-react-native';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useLoadUnloadedResources } from './useLoadUnloadedResources';
 import { ReadOnlyNotice } from './TaskScreenShell';
+import { partSourceLabel } from './PartDeclarationEditor';
+import type { PartDeclarationView } from '../../../api/orders.api';
 import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import { iconStroke, lightTheme as colors, spacing, type ToneName } from '../../../constants/theme';
@@ -58,11 +60,10 @@ function LineRow({ line, first }: { line: Line; first: boolean }) {
 }
 
 /** Labour and parts are told apart by a heading and a subtotal, not by a prefix on every line. */
-function Groups({ lines, labor, parts }: { lines: Line[]; labor: string; parts: string }) {
+function Groups({ lines, labor }: { lines: Line[]; labor: string }) {
   const isLabor = (line: Line) => String(line.type ?? '').toLowerCase() === 'labor';
   const groups = [
     { title: 'Tiền công', Icon: Wrench, rows: lines.filter(isLabor), subtotal: labor },
-    { title: 'Linh kiện', Icon: Package, rows: lines.filter(line => !isLabor(line)), subtotal: parts },
   ].filter(group => group.rows.length);
   return <>{groups.map(group => (
     <View key={group.title} style={styles.group}>
@@ -77,6 +78,40 @@ function Groups({ lines, labor, parts }: { lines: Line[]; labor: string; parts: 
       <Total label={`Tạm tính ${group.title.toLowerCase()}`} value={group.subtotal} />
     </View>
   ))}</>;
+}
+
+function PartsGroup({ parts }: { parts?: PartDeclarationView[] }) {
+  if (!parts?.length) return null;
+  return (
+    <View style={styles.group}>
+      <View style={styles.groupHead}>
+        <View style={styles.groupTitleRow}>
+          <Package size={15} strokeWidth={iconStroke} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+          <Text accessibilityRole="header" style={styles.groupTitle}>Linh kiện và vật tư</Text>
+        </View>
+        <Text style={styles.groupCount}>{parts.length} hạng mục</Text>
+      </View>
+      {parts.map((part, i) => {
+        const supplied = String(part.source) === 'customer_supplied';
+        return (
+          <View key={part.id ?? `part-${i}`} style={[styles.line, i === 0 && styles.lineFirst]}>
+            <View style={styles.lineMain}>
+              <Text style={styles.lineName}>{part.name}</Text>
+              <Text style={styles.meta}>
+                {`${part.brandModel ? `${part.brandModel} · ` : ''}SL ${part.quantity} · ${partSourceLabel(part.source)}`}
+              </Text>
+              {part.note ? <Text style={styles.meta}>{part.note}</Text> : null}
+            </View>
+            {supplied ? <PillText style={styles.suppliedTag}>Khách có sẵn</PillText> : <Text style={styles.lineTotal}>{formatVnd(part.referencePriceVnd)}</Text>}
+          </View>
+        );
+      })}
+      <View style={styles.partsFootnoteBox}>
+        <Info size={14} strokeWidth={iconStroke} color={colors.tone.info.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+        <Text style={styles.partsFootnote}>Trả trực tiếp cho kỹ thuật viên, không tính vào tổng thanh toán.</Text>
+      </View>
+    </View>
+  );
 }
 
 function Total({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
@@ -133,10 +168,11 @@ export default function OrderCostHistory({ onlyId }: { onlyId?: string } = {}) {
                 </View>
                 <Chip status={quote.status} map={QUOTE_STATUS} />
               </View>
-              <Groups lines={quote.items} labor={money(quote.laborTotal)} parts={money(quote.partsTotal)} />
-              {num(quote.laborTotal) !== undefined && num(quote.partsTotal) !== undefined ? (
+              <Groups lines={quote.items} labor={money(quote.laborTotal)} />
+              <PartsGroup parts={quote.partDeclarations} />
+              {num(quote.laborTotal) !== undefined ? (
                 <View style={styles.summarySection}>
-                  <Total strong label="Tổng báo giá" value={formatVnd(num(quote.laborTotal)! + num(quote.partsTotal)!)} />
+                  <Total strong label="Tổng báo giá" value={formatVnd(num(quote.laborTotal)!)} />
                 </View>
               ) : null}
               {quote.note?.trim() ? (
@@ -158,8 +194,6 @@ export default function OrderCostHistory({ onlyId }: { onlyId?: string } = {}) {
           {onlyId ? null : <Text accessibilityRole="header" style={styles.title}>Chi phí phát sinh</Text>}
           {shownExtras.map(({ cost, index }) => {
             const labor = num(cost.totalLaborDelta);
-            const parts = num(cost.totalPartsDelta);
-            const shipping = num(cost.shippingFee) ?? 0;
             return (
               <View key={cost.id} testID={`cost-extra-${cost.id}`} style={styles.card}>
                 <View style={styles.head}>
@@ -170,11 +204,11 @@ export default function OrderCostHistory({ onlyId }: { onlyId?: string } = {}) {
                   <Chip status={cost.status} map={EXTRA_STATUS} />
                 </View>
                 {cost.reason ? <Text style={styles.reason}>{cost.reason}</Text> : null}
-                <Groups lines={cost.items} labor={formatVnd(labor)} parts={formatVnd(parts)} />
-                {(shipping > 0 || (labor !== undefined && parts !== undefined)) ? (
+                <Groups lines={cost.items} labor={formatVnd(labor)} />
+                <PartsGroup parts={cost.partDeclarations} />
+                {labor !== undefined ? (
                   <View style={styles.summarySection}>
-                    {shipping > 0 ? <Total label="Phí giao linh kiện" value={formatVnd(shipping)} /> : null}
-                    {labor !== undefined && parts !== undefined ? <Total strong label="Tổng phát sinh" value={formatVnd(labor + parts + shipping)} /> : null}
+                    <Total strong label="Tổng phát sinh" value={formatVnd(labor)} />
                   </View>
                 ) : null}
               </View>
@@ -219,4 +253,15 @@ const styles = StyleSheet.create({
   noteBox: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 10, gap: 4 },
   noteTitle: { color: colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4 },
   noteText: { color: colors.text, fontSize: 14, lineHeight: 20 },
+  suppliedTag: { color: colors.textSecondary, fontSize: 12, lineHeight: 18, fontWeight: '600' },
+  partsFootnoteBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: colors.tone.info.bg,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  partsFootnote: { flex: 1, color: colors.tone.info.text, fontSize: 12, lineHeight: 17 },
 });

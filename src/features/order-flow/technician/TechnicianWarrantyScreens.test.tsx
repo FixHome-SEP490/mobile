@@ -4,11 +4,9 @@ import { Text, TextInput, TouchableOpacity } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { TechnicianWarrantyTaskScreen } from './TechnicianWarrantyScreens';
 import { technicianWarrantyApi } from '../../../api/technician-warranty.api';
-import { partRequestsApi } from '../../../api/part-requests.api';
 
 jest.mock('../../../api/technician-warranty.api', () => ({
   technicianWarrantyApi: {
-    returnFaultyPart: jest.fn().mockResolvedValue(undefined),
     listEvidence: jest.fn().mockResolvedValue([]),
     getFaceChallenge: jest.fn().mockResolvedValue({ challenge: null }),
     uploadFace: jest.fn().mockResolvedValue({ evidence: null, reviewStatus: null }),
@@ -21,7 +19,6 @@ jest.mock('../../../api/orders.api', () => ({ ordersApi: { getOrderWarranties: j
   { id: 'cov-labor', itemType: 'labor', itemDescription: 'Thay tụ', warrantyDaysSnapshot: 30, startsAt: '2099-01-01T00:00:00.000Z', expiresAt: '2099-01-31T00:00:00.000Z', status: 'active' },
   { id: 'cov-part', itemType: 'parts_equipment', itemDescription: 'Block máy lạnh', warrantyDaysSnapshot: 180, startsAt: '2099-01-01T00:00:00.000Z', expiresAt: '2099-06-30T00:00:00.000Z', status: 'active' },
 ]) } }));
-jest.mock('../../../api/part-requests.api', () => ({ partRequestsApi: { updateItemUsage: jest.fn().mockResolvedValue({}) } }));
 jest.mock('./arrival-proof-production', () => ({ captureFreshOrderPosition: jest.fn().mockResolvedValue({ source: 'os', permission: 'granted', lat: 10.77, lng: 106.7, accuracyMeters: 12, timestamp: Date.now() }) }));
 jest.mock('./camera-capture', () => ({ captureCameraPhoto: jest.fn().mockResolvedValue({ ok: true, asset: { source: 'camera', uri: 'file:///cam.jpg', name: 'cam.jpg', type: 'image/jpeg', sizeBytes: 1234 } }) }));
 jest.mock('./warranty-location-tracker', () => ({ createProductionWarrantyLocationTracker: jest.fn(() => ({ start: jest.fn(), stop: jest.fn() })) }));
@@ -92,68 +89,7 @@ it('clears technician drafts when the assigned claim ID changes', async () => {
   await act(async () => renderer.unmount());
 });
 
-it('shows the deadline for the faulty part and reports it back once, then refreshes the claim', async () => {
-  const PART_ID = '44444444-4444-4444-8444-444444444444';
-  mockState.claim.data.partRequest = { id: PART_ID, status: 'received', faultyReturnDueAt: '2099-01-01T00:00:00.000Z', faultyReturnedAt: null, faultyReturnChargedAt: null, faultyInspectionResult: null };
-  let renderer!: ReturnType<typeof create>;
-  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><TechnicianWarrantyTaskScreen /></SafeAreaProvider>); });
-  const texts = () => renderer.root.findAllByType(Text).map(text => String(text.props.children));
-  expect(texts().some(text => text.includes('Nộp linh kiện hỏng về kho'))).toBe(true);
-  expect(texts().some(text => text.includes('Hạn nộp'))).toBe(true);
-
-  const button = renderer.root.findAll(node => node.props.accessibilityLabel === 'Đã nộp linh kiện hỏng')[0];
-  await act(async () => { button.props.onPress(); });
-  const confirm = renderer.root.findAll(node => node.props.accessibilityLabel === 'Xác nhận đã nộp linh kiện hỏng')[0];
-  await act(async () => { await confirm.props.onPress(); });
-
-  expect(technicianWarrantyApi.returnFaultyPart).toHaveBeenCalledWith(PART_ID, { note: undefined, evidenceRefs: undefined });
-  expect(mockController.refreshClaim).toHaveBeenCalled();
-  mockState.claim.data.partRequest = undefined;
-  await act(async () => renderer.unmount());
-});
-
-it('shows each faulty part line the warehouse counted in, and warns that the unreceived part was charged', async () => {
-  const PART_ID = '44444444-4444-4444-8444-444444444444';
-  mockState.claim.data.partRequest = {
-    id: PART_ID, status: 'received', faultyReturnDueAt: '2026-11-01T00:00:00.000Z', faultyReturnedAt: '2026-11-05T08:00:00.000Z', faultyReturnChargedAt: '2026-11-02T00:00:00.000Z', faultyInspectionResult: null,
-    items: [{ id: '55555555-5555-4555-8555-555555555555', name: 'Bo mạch', quantity: 2, usageStatus: 'used', faultyStatus: 'partial', faultyReceivedQty: 1 }],
-  };
-  let renderer!: ReturnType<typeof create>;
-  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><TechnicianWarrantyTaskScreen /></SafeAreaProvider>); });
-  const texts = () => renderer.root.findAllByType(Text).map(text => [text.props.children].flat().join(''));
-  expect(texts().some(text => text.includes('Chờ kho xác nhận đã nhận'))).toBe(true);
-  expect(texts().some(text => text.includes('Đã nhận một phần') && text.includes('Đã nhận 1/2'))).toBe(true);
-  expect(texts().some(text => text.includes('phần chưa được kho nhận đã bị trừ'))).toBe(true);
-  mockState.claim.data.partRequest = undefined;
-  await act(async () => renderer.unmount());
-});
-
-it('lists the received replacement parts and records each as used', async () => {
-  const PART_ID = '44444444-4444-4444-8444-444444444444', ITEM_ID = '55555555-5555-4555-8555-555555555555';
-  mockState.claim.data.partRequest = { id: PART_ID, status: 'received', faultyReturnDueAt: null, faultyReturnedAt: null, faultyReturnChargedAt: null, faultyInspectionResult: null, items: [{ id: ITEM_ID, name: 'Co đồng 90°', quantity: 2, usageStatus: 'pending' }] };
-  let renderer!: ReturnType<typeof create>;
-  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><TechnicianWarrantyTaskScreen /></SafeAreaProvider>); });
-  const button = renderer.root.findAll(node => node.props.accessibilityLabel === 'Đã lắp Co đồng 90°' && typeof node.props.onPress === 'function')[0];
-  await act(async () => { await button.props.onPress(); });
-  expect(partRequestsApi.updateItemUsage).toHaveBeenCalledWith(PART_ID, ITEM_ID, 'used');
-  mockState.claim.data.partRequest = undefined;
-  await act(async () => renderer.unmount());
-});
-
-it('names the faulty part lines for a part fault and keeps the proposal disabled until one is picked', async () => {
-  mockState.task = 'TW04'; mockController.availableCommands.mockReturnValue(['propose']);
-  mockState.claim.data.order.partLines = [{ id: '11111111-1111-4111-8111-111111111111', name: 'Tụ khởi động', quantity: 2, partSource: 'fixhome' }];
-  let renderer!: ReturnType<typeof create>;
-  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><TechnicianWarrantyTaskScreen /></SafeAreaProvider>); });
-  const pickPart = renderer.root.findAll(node => node.props.accessibilityRole === 'radio' && node.findAllByType(Text).some(text => String(text.props.children).includes('lỗi do linh kiện')))[0];
-  act(() => pickPart.props.onPress());
-  expect(renderer.root.findAllByType(Text).some(text => String(text.props.children).includes('Linh kiện nào bị hỏng?'))).toBe(true);
-  expect(renderer.root.findAllByType(Text).some(text => String(text.props.children).includes('Tụ khởi động'))).toBe(true);
-  mockState.claim.data.order.partLines = undefined;
-  await act(async () => renderer.unmount());
-});
-
-it('lets the technician tick the faulty warranty lines, starts a workmanship fault from the labor lines and keeps the proposal disabled until a part is picked', async () => {
+it('lets the technician tick the faulty warranty lines, and starts a workmanship fault from the labor lines', async () => {
   mockState.task = 'TW04'; mockController.availableCommands.mockReturnValue(['propose']);
   const LABOR = '22222222-2222-4222-8222-222222222222', PART = '33333333-3333-4333-8333-333333333333', OLD = '44444444-4444-4444-8444-444444444444';
   mockState.claim.data.order.warrantyLines = [
@@ -170,13 +106,9 @@ it('lets the technician tick the faulty warranty lines, starts a workmanship fau
   act(() => radio('lỗi do công sửa chữa').props.onPress());
   const text = () => renderer.root.findAllByType(Text).map(t => [t.props.children].flat().join(''));
   expect(text().some(t => t.includes('Hạng mục bảo hành nào bị lỗi?'))).toBe(true);
-  expect(text().some(t => t.includes('Bạc đạn quạt trần'))).toBe(true);
+  expect(text().some(t => t.includes('Bạc đạn quạt trần'))).toBe(false); // workmanship only: part lines are not offered
   expect(text().some(t => t.includes('Hết hạn lúc gửi'))).toBe(false); // out of warranty when the claim was filed
-  expect(checked()).toEqual([true, false]);
-
-  act(() => radio('lỗi do linh kiện').props.onPress());
-  expect(checked()).toEqual([false, false]);
-  expect(renderer.root.findByProps({ testID: 'technician-warranty-primary-action' }).props.accessibilityState?.disabled ?? true).toBe(true);
+  expect(checked()).toEqual([true]);
   mockState.claim.data.order.warrantyLines = undefined;
   await act(async () => renderer.unmount());
 });
@@ -393,5 +325,115 @@ it('shows completion timestamp and opens fullscreen photo viewer when tapping ev
 
   delete mockState.claim.data.resolvedAt;
   delete mockState.claim.data.evidenceRefs;
+  await act(async () => renderer.unmount());
+});
+
+it('requires partChecks for installed parts, auto-suggests not_covered/third_party_repair on broken seal, and sends partChecks in propose dto', async () => {
+  const PART_ID = '55555555-5555-4555-8555-555555555555';
+  mockState.claim.data.status = 'accepted';
+  mockState.claim.data.visit = { id: 'visit-1', status: 'checked_in', proof: null };
+  mockState.claim.data.originalPartRecords = [
+    {
+      id: PART_ID,
+      serviceOrderId: 'order-id',
+      quotationId: 'q1',
+      additionalCostRequestId: null,
+      name: 'Tụ đề 35uF',
+      brandModel: 'Daikin',
+      quantity: 1,
+      source: 'technician_bought',
+      referencePriceVnd: 600000,
+      note: null,
+      status: 'installed',
+      serial: 'SN-123',
+      noSerial: false,
+      noOldPart: false,
+      noOldPartReason: null,
+      oldPartDisposition: 'customer_kept',
+      receiptRequired: true,
+      receiptAmountVnd: 500000,
+      notUsedReason: null,
+      installedAt: '2026-12-10T00:00:00.000Z',
+      photos: {
+        partOld: [],
+        partNew: [],
+        partInstalled: [{ id: 'ev-inst', serviceOrderId: 'order-id', type: 'PART_INSTALLED', mediaUrl: 'https://example.com/inst.jpg', createdAt: '' }],
+        partReceipt: [],
+      },
+      missing: [],
+    },
+  ];
+  mockState.task = 'TW04';
+  mockState.phase = 'idle';
+  mockState.confirmation = null;
+  mockController.availableCommands.mockReturnValue(['propose']);
+  mockController.prepare.mockClear();
+
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => {
+    renderer = create(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}>
+        <TechnicianWarrantyTaskScreen />
+      </SafeAreaProvider>,
+    );
+  });
+
+  // Missing part check disables primary propose button
+  expect(renderer.root.findByProps({ testID: 'technician-warranty-primary-action' }).props.disabled).toBe(true);
+
+  // Pick broken seal -> auto-selects not_covered & third_party_repair
+  await act(async () => {
+    renderer.root.findByProps({ testID: `warranty-part-${PART_ID}-seal-broken` }).props.onPress();
+  });
+  const texts = renderer.root.findAllByType(Text).map((t) => [t.props.children].flat().join(''));
+  expect(texts.some((t) => t.includes('Tem hoặc serial không khớp'))).toBe(true);
+  expect(renderer.root.findByProps({ testID: 'warranty-not-covered-reason-trigger' }).findAllByType(Text).map((t) => t.props.children)).toContain('Đã có người khác sửa');
+
+  // Fill findings, observed serial, general evidence photo (not_covered requires 1 photo when !proofRequired), and seal photo
+  await act(async () => {
+    renderer.root.findByProps({ testID: `warranty-part-${PART_ID}-observed-serial` }).props.onChangeText('SN-999');
+    renderer.root.findByProps({ accessibilityLabel: 'Kết quả kiểm tra' }).props.onChangeText('Tem bảo hành đã bị rách do người khác mở máy.');
+  });
+  await act(async () => {
+    await renderer.root.findByProps({ testID: `warranty-part-${PART_ID}-capture-seal` }).props.onPress();
+  });
+  // Still disabled until general not_covered evidence photo is added when !proofRequired:
+  // add a photo via WarrantyPhotos mockless interaction -> switch to proofRequired=true or press covered_workmanship?
+  // Switch result to covered_workmanship (no general evidenceRefs needed when !proofRequired) OR keep not_covered if proofRequired=true:
+  mockState.claim.data.visit.proof = { proofRequired: true, enRouteAt: 'x', departAvailableAt: null, arrivalVerifiedAt: 'x', arrivalResult: 'on_site', distanceMeters: 5, faceStatus: 'approved', faceClearedAt: 'x', beforeCount: 1, afterCount: 0, completeDistanceMeters: null };
+  await act(async () => {
+    renderer.update(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}>
+        <TechnicianWarrantyTaskScreen />
+      </SafeAreaProvider>,
+    );
+  });
+
+  const proposeBtn = renderer.root.findByProps({ testID: 'technician-warranty-primary-action' });
+  expect(proposeBtn.props.disabled).toBe(false);
+  await act(async () => {
+    await proposeBtn.props.onPress();
+  });
+  expect(mockController.prepare).toHaveBeenCalledWith(
+    'propose',
+    expect.objectContaining({
+      result: 'not_covered',
+      notCoveredReasonCode: 'third_party_repair',
+      partChecks: [
+        {
+          declarationId: PART_ID,
+          sealStatus: 'broken',
+          observedSerial: 'SN-999',
+          photoRef: 'ev-new',
+        },
+      ],
+    }),
+  );
+
+  delete mockState.claim.data.originalPartRecords;
+  mockState.claim.data.status = 'resolved';
+  mockState.claim.data.visit = null;
+  mockState.task = 'TW06';
+  mockController.availableCommands.mockReturnValue([]);
   await act(async () => renderer.unmount());
 });

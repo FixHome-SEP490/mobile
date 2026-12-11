@@ -214,12 +214,7 @@ export interface TechnicianWarrantyClaim extends WarrantyClaimView {
   /** Backend 04/11: how a closed claim ended, and what went back to the customer. Absent on an older Backend. */
   outcomeCode?: 'fixed' | 'unfixed' | 'rejected' | null; refundAmount?: number | null;
   declineReview?: 'pending' | 'valid' | 'invalid' | null; noShowFlaggedAt?: string | null;
-  /** The free warranty part, and the deadline to bring the faulty one back to the warehouse. */
-  partRequest?: { id: string; status: string; faultyReturnDueAt: string | null; faultyReturnedAt: string | null; faultyReturnChargedAt: string | null; faultyInspectionResult: 'manufacturer' | 'installation' | 'undetermined' | null; items?: { id: string; name: string; quantity: number; usageStatus: 'pending' | 'used' | 'returned'; faultyStatus: FaultyPartStatus | null; faultyReceivedQty: number }[] } | null;
 }
-/** Where one faulty part line is: counted in by the warehouse, sent to the manufacturer, judged by it. */
-export type FaultyPartStatus = 'awaiting' | 'partial' | 'received' | 'sent_to_manufacturer' | 'manufacturer_accepted' | 'manufacturer_rejected';
-export const FAULTY_PART_STATUSES: readonly FaultyPartStatus[] = ['awaiting', 'partial', 'received', 'sent_to_manufacturer', 'manufacturer_accepted', 'manufacturer_rejected'];
 export interface WarrantyMinePage { data: TechnicianWarrantyClaim[]; meta: { page: number; pageSize: number; total: number } }
 export interface WarrantyMineQuery { status?: string; page?: number; pageSize?: number }
 const ARRIVAL_RESULTS = new Set(['on_site', 'too_far', 'poor_accuracy']);
@@ -270,19 +265,11 @@ export function normalizeTechnicianWarrantyClaim(value: unknown): TechnicianWarr
     refundAmount: typeof r.refundAmount === 'number' && Number.isFinite(r.refundAmount) && r.refundAmount >= 0 ? r.refundAmount : null,
     declineReview: ['pending', 'valid', 'invalid'].includes(String(r.declineReview)) ? r.declineReview as TechnicianWarrantyClaim['declineReview'] : null,
     noShowFlaggedAt: typeof r.noShowFlaggedAt === 'string' && validTimestamp(r.noShowFlaggedAt) ? r.noShowFlaggedAt : null,
-    partRequest: normalizePartRequest(r.partRequest) };
+    ...(isRecord(r.partSuggestion) && r.partSuggestion.result === 'not_covered' && r.partSuggestion.reasonCode === 'third_party_repair'
+      ? { partSuggestion: { result: 'not_covered' as const, reasonCode: 'third_party_repair' as const } }
+      : r.partSuggestion === null ? { partSuggestion: null } : {}) };
 }
 const iso = (value: unknown) => (typeof value === 'string' && validTimestamp(value) ? value : null);
-function normalizePartRequest(value: unknown): TechnicianWarrantyClaim['partRequest'] {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const r = value as Record<string, unknown>;
-  if (!uuid4(r.id) || typeof r.status !== 'string') return null;
-  return { id: r.id, status: r.status, faultyReturnDueAt: iso(r.faultyReturnDueAt), faultyReturnedAt: iso(r.faultyReturnedAt), faultyReturnChargedAt: iso(r.faultyReturnChargedAt),
-    items: (Array.isArray(r.items) ? r.items : []).filter((i: any) => i && uuid4(i.id) && typeof i.name === 'string').map((i: any) => ({ id: i.id as string, name: i.name as string, quantity: Number(i.quantity) || 1, usageStatus: (['used', 'returned'].includes(String(i.usageStatus)) ? i.usageStatus : 'pending') as 'pending' | 'used' | 'returned',
-      faultyStatus: (FAULTY_PART_STATUSES as readonly string[]).includes(String(i.faultyStatus)) ? i.faultyStatus as FaultyPartStatus : null,
-      faultyReceivedQty: Number.isSafeInteger(i.faultyReceivedQty) && i.faultyReceivedQty >= 0 ? i.faultyReceivedQty as number : 0 })),
-    faultyInspectionResult: ['manufacturer', 'installation', 'undetermined'].includes(String(r.faultyInspectionResult)) ? r.faultyInspectionResult as 'manufacturer' | 'installation' | 'undetermined' : null };
-}
 function query(input: WarrantyMineQuery) {
   const r = record(input, ['status', 'page', 'pageSize']), page = r.page ?? 1, pageSize = r.pageSize ?? 100;
   if (typeof page !== 'number' || !Number.isSafeInteger(page) || page < 1 || page > 1000000 || typeof pageSize !== 'number' || !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 100
@@ -296,11 +283,6 @@ function body(value: unknown) {
 }
 export const technicianWarrantyApi = {
   ...assignedOverviewApi,
-  /** The faulty part was brought back to the warehouse. Idempotent on the server, so no command journal is needed. */
-  async returnFaultyPart(partRequestId: string, proof: { note?: string; evidenceRefs?: string[] } = {}): Promise<void> {
-    if (!uuid4(partRequestId)) throw Error('Yêu cầu linh kiện chưa hợp lệ.');
-    await apiClient.post(`/part-requests/${partRequestId}/faulty-return`, { ...(proof.note ? { note: proof.note } : {}), ...(proof.evidenceRefs?.length ? { evidenceRefs: proof.evidenceRefs } : {}) });
-  },
   /** Moves the inspection time before check-in. Setting the same time twice changes nothing, so no command journal is needed. */
   async rescheduleVisit(claimId: string, scheduledAt: string): Promise<void> {
     if (!uuid4(claimId) || !validTimestamp(scheduledAt)) throw Error('Lịch kiểm tra chưa hợp lệ.');
