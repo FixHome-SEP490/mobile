@@ -8,6 +8,7 @@ import {
   type ServiceAreaItem,
 } from '../../api/technician-onboarding.api';
 import type { Province, District } from '../../api/geo.api';
+import { vnParts } from '../../utils/vn-time';
 
 export const ONBOARDING_STEPS = [
   { id: 1, title: 'Thông tin cá nhân' },
@@ -185,10 +186,11 @@ export function validateDob(text: string, today: Date = new Date()): string {
   if (!text.trim()) return 'Vui lòng nhập ngày sinh';
   const dob = parseDob(text);
   if (!dob) return 'Ngày sinh không hợp lệ (dd/MM/yyyy)';
-  let age = today.getFullYear() - dob.year;
+  const vnToday = vnParts(today);
+  let age = vnToday.year - dob.year;
   const passedBirthday =
-    today.getMonth() + 1 > dob.month ||
-    (today.getMonth() + 1 === dob.month && today.getDate() >= dob.day);
+    vnToday.month > dob.month ||
+    (vnToday.month === dob.month && vnToday.day >= dob.day);
   if (!passedBirthday) age -= 1;
   if (age < 18) return 'Bạn phải đủ 18 tuổi trở lên';
   return '';

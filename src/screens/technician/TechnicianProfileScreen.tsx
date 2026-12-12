@@ -273,7 +273,7 @@ export default function TechnicianProfileScreen() {
   const phoneLine = accountPhone;
   // 0 reviews or a null average is "no rating yet", never an invented score.
   const rating = technicianProfile
-    ? ratingValue(technicianProfile.averageRating, technicianProfile.ratingCount)
+    ? ratingValue(technicianProfile.averageRating, technicianProfile.ratingCount, technicianProfile.initialRating)
     : null;
   const activeSkillCount = Object.values(myOfferings).filter((o) => o.isActive).length;
   const rejectedSkillCount = Object.values(myOfferings).filter((o) => o.isActive && o.verificationStatus === 'rejected').length;
@@ -364,6 +364,7 @@ export default function TechnicianProfileScreen() {
                     <PillText style={[styles.chipText, { color: colors.textSecondary }]}>{NO_RATING_TEXT}</PillText>
                   </View>
                 )}
+                {technicianProfile.initialRating === 5 && <Text style={styles.caption}>Thợ mới · Điểm khởi tạo · 0 đánh giá</Text>}
                 {technicianProfile.reliabilityScore !== null && (
                   <View style={[styles.chip, { backgroundColor: colors.tone.success.bg }]}>
                     <PillText style={[styles.chipText, { color: colors.tone.success.text }]}>
@@ -443,7 +444,7 @@ export default function TechnicianProfileScreen() {
                 ? 'Đang tải…'
                 : technicianProfile
                   ? rating !== null
-                    ? `${formatRating(rating)} sao · ${technicianProfile.ratingCount} đánh giá`
+                    ? `${formatRating(rating)} sao · ${technicianProfile.ratingCount} đánh giá${technicianProfile.initialRating === 5 ? ' · Thợ mới · Điểm khởi tạo' : ''}`
                     : NO_RATING_TEXT
                   : 'Mở để xem đánh giá'
             }
