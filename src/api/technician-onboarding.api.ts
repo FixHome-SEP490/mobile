@@ -47,6 +47,12 @@ export interface OnboardingOfficeVisit {
 }
 
 export interface OnboardingStatusResponse {
+  maxExperienceYears?: number | null;
+  experienceLevel?: string | null;
+  declarationVersion?: string;
+  declarationText?: string;
+  personalDeclarationAt?: string;
+  declarationAt?: string;
   onboardingStatus: OnboardingStatus;
   verificationStatus?: string;
   currentStep: number;
@@ -78,6 +84,8 @@ export interface OnboardingStatusResponse {
 }
 
 export interface SavePersonalInfoPayload {
+  declarationAccepted: boolean;
+  declarationVersion: string;
   fullName: string;
   /** Ngày sinh dạng ISO `yyyy-MM-dd`. */
   dateOfBirth: string;
@@ -134,6 +142,6 @@ export const technicianOnboardingApi = {
       apiClient.post('/technicians/onboarding/address', payload),
     ),
 
-  submit: () =>
-    call<OnboardingStatusResponse>(apiClient.post('/technicians/onboarding/submit', {})),
+  submit: (payload: { declarationAccepted: boolean; declarationVersion: string }) =>
+    call<OnboardingStatusResponse>(apiClient.post('/technicians/onboarding/submit', payload)),
 };

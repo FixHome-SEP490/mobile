@@ -124,7 +124,7 @@ export default function TechnicianReviewsScreen() {
   const distribution = useMemo(() => starDistribution(reviews), [reviews]);
   const styles2 = getStyles(colors);
   // 0 reviews (or a null average from the server) is "no rating", never 0 or 5 stars.
-  const average = profile ? ratingValue(profile.averageRating, profile.ratingCount) : null;
+  const average = profile ? ratingValue(profile.averageRating, profile.ratingCount, profile.initialRating) : null;
 
   const header = (
     <View style={styles2.summary}>
@@ -137,6 +137,7 @@ export default function TechnicianReviewsScreen() {
           </Text>
         </View>
       </View>
+      {profile?.initialRating === 5 && <Text style={styles2.caption}>Thợ mới · Điểm khởi tạo</Text>}
       {distribution.map((row) => (
         <View key={row.star} style={styles2.distRow} accessible accessibilityLabel={`${row.star} sao: ${row.count} đánh giá`}>
           <Text style={styles2.distLabel}>{row.star}</Text>
