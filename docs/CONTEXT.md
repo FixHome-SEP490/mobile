@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-12 00:05 (UTC+7) · Người cập nhật (git): truonghoang_11 · Nhánh: hoang_ĐKT
+> Cập nhật lần cuối: 2026-12-13 11:05 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_ĐKT
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -91,6 +91,8 @@ Ba điều không đổi giữa các repo:
 Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức của nhóm). Mâu thuẫn giữa code và tài liệu thì ghi vào mục 8 và hỏi PO, không tự quyết.
 
 ## 3. Trạng thái hiện tại
+
+- Workspace kỹ thuật viên chỉ được dựng sau khi API onboarding xác nhận approved; khôi phục phiên/OTP vào onboarding trước, lỗi giữ màn thử lại, Back không về workspace. Quyền tạm trong bộ nhớ gắn với tài khoản và thế hệ phiên; không đổi tiến trình hồ sơ. Thiết bị thật và E2E liên thông CHƯA KIỂM CHỨNG.
 
 - Đăng ký kỹ thuật viên: giới hạn kinh nghiệm theo tuổi Việt Nam và ngày sinh hồ sơ KYC; nhãn kinh nghiệm tổng thể độc lập tay nghề từng dịch vụ; cam kết chủ động tại bước cá nhân và gửi hồ sơ (phiên bản 2026-12-11). Điểm khởi tạo 5,0 chỉ hiển thị cho thợ được duyệt, đang hoạt động và chưa có đánh giá thật; không thay đổi xếp hạng.
 
@@ -490,6 +492,8 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 
 ## 9. Nhật ký cập nhật context
 
+- 2026-12-13 11:05 (UTC+7) | hoangtruong01 | hoang_ĐKT | Siết truy cập workspace kỹ thuật viên theo duyệt hồ sơ cuối, giữ nguyên đăng ký và xét duyệt.
+
 - 2026-12-12 00:05 (UTC+7) | truonghoang_11 | hoang_ĐKT | Hoàn thiện giới hạn kinh nghiệm, cam kết thông tin và điểm khởi tạo; thêm kiểm thử hồi quy, chưa chạy migration hay triển khai.
 - 2026-12-11 08:53 (UTC+7) | Hgnv11 | feat/part-records | Triển khai Hồ sơ linh kiện (Part Records) trên mobile: khai báo trong báo giá/phát sinh, khách duyệt/bàn giao, màn chụp hồ sơ PartRecordsScreen, chặn bàn giao khi còn approved, và kiểm tra tem/serial khi bảo hành (CHƯA KIỂM CHỨNG trên thiết bị thật).
 - 2026-12-10 10:56 (UTC+7) | Hgnv11 | feat/remove-parts-warehouse | Gỡ toàn bộ luồng linh kiện và kho khỏi mobile, app chỉ còn tiền công; bảo hành chỉ tay nghề (CHƯA KIỂM CHỨNG typecheck/lint/jest).
@@ -529,7 +533,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-11-28 10:52 (UTC+7) | Hgnv11 | dev | Quản lý linh kiện của thợ: bấm Nhận linh kiện (QR) mở camera quét ngay và tự cuộn lên khung nhận; thêm một nút lưu chung số lượng đã dùng cho các ô đang mở, giữ nguyên nút và ô cũ của từng linh kiện.
 - 2026-11-28 10:40 (UTC+7) | Hgnv11 | dev | Thợ: nút ở màn chờ duyệt phát sinh đổi thành "Quay lại"; màn Đang sửa chữa hiện thẻ đề xuất đang chờ khách duyệt; màn đề xuất liệt kê các đề xuất trước (bấm để sửa nếu còn chờ duyệt); bấm xác nhận gửi không còn nháy về form trống; bấm một đề xuất trước thì mở chồng lên (back về danh sách), đề xuất đã xử lý xem được ở dạng chỉ đọc.
 - 2026-11-28 09:59 (UTC+7) | Hgnv11 | dev | Dọn thông báo vô nghĩa ở luồng đơn của khách và thợ (khối chữ cố định, câu dặn làm mới, câu kỹ thuật, dòng mã nội bộ); khung thông báo khách quyết định phát sinh thay cho hộp thoại.
-- 2026-11-28 09:12 (UTC+7) | Hgnv11 | dev | Thợ đang ở luồng đơn nhận hộp thoại ngay trên màn hình khi khách đồng ý hoặc từ chối đề xuất chi phí phát sinh (socket notification:new, loại ADDITIONAL_COST_APPROVED/REJECTED), không chỉ trong chuông.
 
 
 ### Lịch sử giữ lại khi tích hợp

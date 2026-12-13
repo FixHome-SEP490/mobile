@@ -25,6 +25,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../types';
 import { iconSize, iconStroke, useAppTheme, type ThemeColors } from '../../constants/theme';
 import { useAuthStore } from '../../store';
+import { authApi } from '../../api/auth.api';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { geoApi, type Province } from '../../api/geo.api';
 import { servicesApi, type CategoryItem, type ServiceItem } from '../../api/services.api';
@@ -99,6 +100,12 @@ export default function TechnicianOnboardingScreen() {
   const [declarationTarget, setDeclarationTarget] = useState<'personal' | 'final' | null>(null);
   const [declarationError, setDeclarationError] = useState('');
   const [status, setStatus] = useState<OnboardingStatusResponse | null>(null);
+  const sessionAtMount = useRef(useAuthStore.getState());
+  useEffect(() => {
+    if (status?.onboardingStatus !== 'approved') return;
+    const session = sessionAtMount.current;
+    if (session.user) useAuthStore.getState().setTechnicianWorkspaceApproved(true, session.user.id, session.sessionGeneration);
+  }, [status]);
   const [step, setStep] = useState(1);
   // The system back (Android button, iOS swipe) steps back like "Quay lại" instead of leaving the wizard.
   const stepRef = useRef(step);
@@ -436,13 +443,15 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
     setDeclarationTarget(target);
   };
 
-  const goTechnicianHome = () => navigation.reset({ index: 0, routes: [{ name: 'TechnicianMain' }] });
+  const goTechnicianHome = () => {
+    if (status?.onboardingStatus === 'approved') navigation.reset({ index: 0, routes: [{ name: 'TechnicianMain' }] });
+  };
 
   const handleBack = () => {
     const action = resolveBackAction({ loading, hasStatus: !!status, view, step, entryMode });
     if (action === 'prev-step') { setStep(step - 1); return; }
     if (action === 'close-scan') { setEntryMode('form'); return; }
-    goTechnicianHome();
+    if (action === 'home') goTechnicianHome();
   };
 
   const toggleService = (id: string) =>
@@ -1120,9 +1129,6 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
           >
             <Text style={styles.secondaryBtnText}>Kiểm tra lại trạng thái</Text>
           </TouchableOpacity>
-          <TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={goTechnicianHome}>
-            <Text style={styles.secondaryBtnText}>Về trang chủ</Text>
-          </TouchableOpacity>
         </View>,
       );
     }
@@ -1130,8 +1136,8 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
       const stage = status.reviewStage;
       const openVisit = () => navigation.navigate('TechnicianOfficeVisit');
       const homeBtn = (
-        <TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={goTechnicianHome}>
-          <Text style={styles.secondaryBtnText}>Về trang chủ</Text>
+        <TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={() => void refreshStatus()}>
+          <Text style={styles.secondaryBtnText}>Kiểm tra lại trạng thái</Text>
         </TouchableOpacity>
       );
       const primary = (label: string, onPress: () => void) => (
@@ -1287,7 +1293,13 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
       <View style={styles.header}>
         <BackButton onPress={handleBack} />
         <Text style={styles.headerTitle} accessibilityRole="header">Đăng ký kỹ thuật viên</Text>
-        <View style={styles.headerBtn} />
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Đăng xuất" style={styles.headerBtn}
+          onPress={() => Alert.alert('Đăng xuất', 'Thông tin hồ sơ đã lưu vẫn được giữ lại.', [
+            { text: 'Ở lại', style: 'cancel' },
+            { text: 'Đăng xuất', onPress: () => { void authApi.logout().then(() => useAuthStore.getState().logout()); } },
+          ])}>
+          <Ionicons name="log-out-outline" size={22} color={colors.text} />
+        </TouchableOpacity>
       </View>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
