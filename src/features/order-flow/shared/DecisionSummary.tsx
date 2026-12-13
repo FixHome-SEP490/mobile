@@ -22,39 +22,47 @@ export interface DecisionSummaryProps {
 
 const isLabor = (item: OrderQuotationItem) => String(item.type).toLowerCase() === 'labor';
 
-/** Tap-to-expand line: compact row on top, clean horizontal key-value details below when opened. */
-function Expandable({ id, open, onToggle, divider, title, right, summary, children }: {
+/** Tap-to-expand line: compact row on top, clean horizontal key-value details below when opened. A row with nothing more to show is plain: no arrow, no detail box. */
+function Expandable({ id, open, onToggle, divider, title, right, summary, expandable = true, children }: {
   id: string; open: boolean; onToggle: (id: string) => void; divider: boolean;
-  title: string; right?: React.ReactNode; summary: React.ReactNode; children: React.ReactNode;
+  title: string; right?: React.ReactNode; summary?: React.ReactNode; expandable?: boolean; children: React.ReactNode;
 }) {
   const Chevron = open ? ChevronUp : ChevronDown;
+  const head = (
+    <View style={styles.pressMain}>
+      <View style={styles.itemHead}>
+        <Text style={styles.itemDescription} numberOfLines={expandable && !open ? 2 : undefined}>{title}</Text>
+        <View style={styles.itemRight}>
+          {right}
+          {expandable ? (
+            <View
+              style={[styles.chevronTile, open && styles.chevronTileOpen]}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              <Chevron size={15} strokeWidth={iconStroke} color={open ? colors.primaryStrong : colors.textSecondary} />
+            </View>
+          ) : <View style={styles.chevronSpacer} />}
+        </View>
+      </View>
+      {summary}
+    </View>
+  );
   return (
     <View style={[styles.item, divider && styles.itemDivider]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        accessibilityHint={open ? 'Thu gọn chi tiết' : 'Xem chi tiết'}
-        onPress={() => onToggle(id)}
-        style={({ pressed }) => [styles.pressRow, pressed && styles.pressRowActive]}
-      >
-        <View style={styles.pressMain}>
-          <View style={styles.itemHead}>
-            <Text style={styles.itemDescription} numberOfLines={open ? undefined : 2}>{title}</Text>
-            <View style={styles.itemRight}>
-              {right}
-              <View
-                style={[styles.chevronTile, open && styles.chevronTileOpen]}
-                accessibilityElementsHidden
-                importantForAccessibility="no-hide-descendants"
-              >
-                <Chevron size={15} strokeWidth={iconStroke} color={open ? colors.primaryStrong : colors.textSecondary} />
-              </View>
-            </View>
-          </View>
-          {summary}
-        </View>
-      </Pressable>
-      {open ? <View style={styles.detailBox}>{children}</View> : null}
+      {expandable ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          accessibilityHint={open ? 'Thu gọn chi tiết' : 'Xem chi tiết'}
+          onPress={() => onToggle(id)}
+          hitSlop={{ top: 8, bottom: 8 }}
+          style={({ pressed }) => [styles.pressRow, pressed && styles.pressRowActive]}
+        >
+          {head}
+        </Pressable>
+      ) : <View style={styles.pressRow}>{head}</View>}
+      {expandable && open ? <View style={styles.detailBox}>{children}</View> : null}
     </View>
   );
 }
@@ -97,10 +105,12 @@ export function DecisionSummary({ quotation }: DecisionSummaryProps) {
         onToggle={toggle}
         divider={!last}
         title={item.description}
+        // Labor is quoted as one amount: only a line with a quantity above 1 has more to show.
+        expandable={item.quantity > 1}
         right={<Text style={styles.itemTotal}>{quoteMoneyText(total)}</Text>}
         summary={(
           <>
-            <Text style={styles.meta}>{item.quantity} × {quoteMoneyText(item.unitPrice)}</Text>
+            {item.quantity > 1 ? <Text style={styles.meta}>{item.quantity} × {quoteMoneyText(item.unitPrice)}</Text> : null}
             {item.warrantyDays ? (
               <View style={styles.warrantyRow}>
                 <ShieldCheck size={14} strokeWidth={iconStroke} color={colors.tone.success.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
@@ -110,8 +120,7 @@ export function DecisionSummary({ quotation }: DecisionSummaryProps) {
           </>
         )}
       >
-        {detail('Nội dung công việc', item.description, { first: true })}
-        {detail('Số lượng', String(item.quantity))}
+        {detail('Số lượng', String(item.quantity), { first: true })}
         {detail('Đơn giá', quoteMoneyText(item.unitPrice))}
         {detail('Thành tiền', quoteMoneyText(total), { bold: true })}
         {item.warrantyDays ? detail('Bảo hành tay nghề', `${item.warrantyDays} ngày`, { success: true }) : null}
@@ -171,11 +180,6 @@ export function DecisionSummary({ quotation }: DecisionSummaryProps) {
                 right={supplied
                   ? <PillText style={styles.suppliedTag}>Khách có sẵn</PillText>
                   : <Text style={styles.itemTotal}>{quoteMoneyText(part.referencePriceVnd)}</Text>}
-                summary={(
-                  <Text style={styles.meta}>
-                    {`${part.brandModel ? `${part.brandModel} · ` : ''}SL ${part.quantity} · ${partSourceLabel(part.source)}`}
-                  </Text>
-                )}
               >
                 {detail('Tên linh kiện', part.name, { first: true })}
                 {part.brandModel ? detail('Hãng / model', part.brandModel) : null}
@@ -230,7 +234,8 @@ const styles = StyleSheet.create({
   sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   sectionTitle: { color: colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4 },
   sectionCount: { color: colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: '500' },
-  item: { paddingVertical: 8, gap: 4 },
+  // Indented to line up with the section title text (icon 15 + gap 6), so rows read as belonging to their heading.
+  item: { paddingVertical: 6, gap: 4, marginLeft: 21 },
   itemDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   itemHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
   itemDescription: { flex: 1, minWidth: 0, color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '600' },
@@ -238,8 +243,11 @@ const styles = StyleSheet.create({
   itemTotal: { color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '700', ...money },
   suppliedTag: { color: colors.textSecondary, fontSize: 12, lineHeight: 18, fontWeight: '600' },
   chevronTile: { width: 24, height: 24, borderRadius: 6, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center' },
+  // A plain row keeps the arrow's width so its amount lines up with the amounts of the rows that open.
+  chevronSpacer: { width: 24, height: 24 },
   chevronTileOpen: { backgroundColor: colors.primarySoft },
-  pressRow: { minHeight: 44, borderRadius: 8, paddingVertical: 2 },
+  // Tight on screen; the extra touch area comes from hitSlop so the target stays 44 high.
+  pressRow: { borderRadius: 8 },
   pressRowActive: { opacity: 0.75 },
   pressMain: { flex: 1, minWidth: 0, gap: 2 },
   detailBox: {

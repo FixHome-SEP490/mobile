@@ -498,6 +498,10 @@ it('keeps review local, then creates exactly the immutable reviewed request on c
     quantity: 1,
     urgency: 'NORMAL',
   });
+  // Right after a confirmed single-device request the old receipt must not flash: a hand-off view shows until the technician list opens.
+  expect(textContent(renderer.root)).toContain('Đang chuyển tới danh sách kỹ thuật viên');
+  expect(textContent(renderer.root)).not.toContain('Đã gửi yêu cầu');
+  await act(async () => { jest.advanceTimersByTime(3000); }); // the receipt is only the fallback after the hand-off delay
   expect(textContent(renderer.root)).toContain('Đã gửi yêu cầu');
   expect(mockNavigation.reset).toHaveBeenCalledWith(expect.objectContaining({ index: 1, routes: [expect.objectContaining({ name: 'CustomerMain' }), expect.objectContaining({ name: 'CustomerMatching', params: expect.objectContaining({ bookingId: expect.any(String) }) })] }));
   const receipt = renderer.root.findByProps({ testID: 'booking-submitted-receipt' });
@@ -584,6 +588,7 @@ it('keeps the immutable Review visible and locked while the POST is pending, inc
       pending.resolve({ id: 'booking-a', customerId: 'customer-a' });
       await flushPromises();
     });
+    await act(async () => { jest.advanceTimersByTime(3000); }); // the receipt is only the fallback after the hand-off delay
     expect(textContent(renderer.root)).toContain('Đã gửi yêu cầu');
   } finally {
     await act(async () => renderer.unmount());
@@ -598,6 +603,7 @@ it.each([SERVICE_ID, OTHER_SERVICE_ID])('starts a fresh %s booking flow with an 
       (findDescriptionInput(renderer)!.props.onChangeText as (value: string) => void)('Old request A');
     });
     await openAndConfirmReview(renderer);
+    await act(async () => { jest.advanceTimersByTime(3000); }); // the receipt is only the fallback after the hand-off delay
     expect(textContent(renderer.root)).toContain('Đã gửi yêu cầu');
     // React Navigation may reuse the mounted screen with new route params.
     mockRoute.key = 'booking-flow-b';
@@ -634,10 +640,12 @@ it('retains each confirmed flow after A and B complete without reopening a confi
     await act(async () => { renderer.update(React.createElement(CustomerBookingCreateScreen)); await flushPromises(); });
     await act(async () => (findDescriptionInput(renderer)!.props.onChangeText as (value: string) => void)('Confirmed B'));
     await openAndConfirmReview(renderer);
+    await act(async () => { jest.advanceTimersByTime(3000); });
     expect(textContent(renderer.root)).toContain('Confirmed B');
     mockRoute.key = 'booking-flow-a';
     mockRoute.params.prefill.serviceId = SERVICE_ID;
     await act(async () => { renderer.update(React.createElement(CustomerBookingCreateScreen)); await flushPromises(); });
+    await act(async () => { jest.advanceTimersByTime(3000); });
     expect(textContent(renderer.root)).toContain('Confirmed A');
     expect(textContent(renderer.root)).not.toContain('Confirmed B');
     expect(findActions(renderer, 'Xác nhận đặt lịch')).toHaveLength(0);
@@ -1065,6 +1073,7 @@ it('updates a newly mounted Booking screen from an old in-flight POST without re
     pending.resolve({ id: 'booking-created-after-route-remount' });
     await flushPromises();
   });
+  await act(async () => { jest.advanceTimersByTime(3000); }); // the receipt is only the fallback after the hand-off delay
   expect(textContent(replacement.root)).toContain('Đã gửi yêu cầu');
   expect(mockCreateBooking).toHaveBeenCalledTimes(1);
   await act(async () => replacement.unmount());
@@ -1433,6 +1442,7 @@ it('retains a successful in-flight create under its original owner across an acc
     (findActions(renderer, 'Kiểm tra lịch sử')[0].props.onPress as () => void)();
     await flushPromises();
   });
+  await act(async () => { jest.advanceTimersByTime(3000); }); // the receipt is only the fallback after the hand-off delay
   expect(textContent(renderer.root)).toContain('Đã gửi yêu cầu');
   expect(textContent(renderer.root)).toContain('customer A confirmed request');
   expect(mockCreateBooking).toHaveBeenCalledTimes(1);

@@ -4,6 +4,9 @@ import type { OrderSessionKey, OrderSessionSnapshot } from '../domain/order-sess
 import { createOrderSessionSnapshot, readyResource } from '../domain/order-session.types';
 import ExtraProposalScreen from './ExtraProposalScreen';
 import { LaborCard } from './QuotationItemCards';
+import { ExtraLaborPicker } from './ExtraLaborPicker';
+import { ordersApi } from '../../../api/orders.api';
+import { servicesApi } from '../../../api/services.api';
 
 const mountedTrees: ReturnType<typeof renderCreate>[] = [];
 const create: typeof renderCreate = (...args) => {
@@ -30,6 +33,7 @@ const mockReset: jest.Mock = jest.fn();
 const mockRefresh: jest.Mock = jest.fn(async () => {});
 const mockLoadResource: jest.Mock = jest.fn(async () => {});
 const mockNavigate: jest.Mock = jest.fn();
+const mockCapture: jest.Mock = jest.fn();
 const mockGoBack: jest.Mock = jest.fn();
 const mockSetParams: jest.Mock = jest.fn();
 
@@ -70,6 +74,8 @@ jest.mock('react-native-safe-area-context', () => {
   const Native = jest.requireActual('react-native');
   return { SafeAreaView: Native.View, useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) };
 });
+
+jest.mock('./camera-capture', () => ({ captureCameraPhoto: (...args: unknown[]) => mockCapture(...args) }));
 
 jest.mock('../../../hooks/useKeyboardInset', () => ({ useKeyboardInset: () => 0 }));
 
@@ -393,17 +399,13 @@ describe('ExtraProposalScreen (T10)', () => {
     expect(mockCreateProposal).not.toHaveBeenCalled();
   });
 
-  it('after-capture entry carries typed proposal mode and reloads owned evidence on return', async () => {
+  it('returning from the after-photo screen reloads owned evidence and keeps the draft', async () => {
     mockRouteParams = {};
     ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
     mockSnapshot.resources.evidence = readyResource([], 1, 1);
     let tree: any;
     await act(async () => { tree = create(<ExtraProposalScreen />); });
     act(() => { tree.root.findByProps({ testID: 'proposal-reason-input' }).props.onChangeText('Thay van sau sửa chữa'); });
-    act(() => { tree.root.findByProps({ testID: 'proposal-capture-after' }).props.onPress(); });
-    expect(mockNavigate).toHaveBeenCalledWith('AfterEvidence', { fromProposal: true });
-    expect(mockCreateProposal).not.toHaveBeenCalled();
-    // Explicit return from capture: draft reason survives, evidence reloads once.
     mockLoadResource.mockClear();
     mockSetParams.mockClear();
     mockRouteParams = { capturedAfter: true };
@@ -414,16 +416,67 @@ describe('ExtraProposalScreen (T10)', () => {
     expect(mockCreateProposal).not.toHaveBeenCalled();
   });
 
-  it('returned evidence admits only authorized before/after server assets', async () => {
+  describe('taking a photo inside the proposal', () => {
+    const shot = { ok: true, asset: { source: 'camera', uri: 'file:///p.jpg', name: 'p.jpg', type: 'image/jpeg', sizeBytes: 10 } };
+    const uploaded = { id: 'ph-new', serviceOrderId: 'order-1', uploaderId: 'tech-1', type: 'ADDITIONAL', mediaUrl: 'https://res.cloudinary.com/fixture/image/authenticated/s--new--/v1/ph-new.jpg', createdAt: '' };
+    afterEach(() => { jest.restoreAllMocks(); });
+
+    async function mountEmpty() {
+      mockRouteParams = {};
+      ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
+      mockSnapshot.resources.evidence = readyResource([], 1, 1);
+      let tree: any;
+      await act(async () => { tree = create(<ExtraProposalScreen />); });
+      return tree;
+    }
+
+    it('uploads it as an ADDITIONAL photo, reloads the list and selects it', async () => {
+      mockCapture.mockResolvedValue(shot);
+      const upload = jest.spyOn(ordersApi, 'uploadEvidenceAdditional').mockResolvedValue({ id: 'ph-new' });
+      mockLoadResource.mockImplementation(async (name: string) => {
+        if (name === 'evidence') mockSnapshot = { ...mockSnapshot, resources: { ...mockSnapshot.resources, evidence: readyResource([uploaded] as any, 2, 2) } };
+      });
+      const tree = await mountEmpty();
+      await act(async () => { tree.root.findByProps({ testID: 'proposal-capture-photo' }).props.onPress(); });
+      await act(async () => { tree.update(<ExtraProposalScreen />); });
+      expect(upload).toHaveBeenCalledWith('order-1', { uri: 'file:///p.jpg', name: 'p.jpg', type: 'image/jpeg' });
+      expect(tree.root.findByProps({ testID: 'proposal-evidence-ph-new' })).toBeTruthy();
+      expect(tree.root.findAllByProps({ testID: 'proposal-evidence-ph-new' }).some((n: any) => n.props.accessibilityState?.checked === true)).toBe(true);
+      expect(mockNavigate).not.toHaveBeenCalled();
+      mockLoadResource.mockReset();
+    });
+
+    it('does nothing when the technician cancels the camera', async () => {
+      mockCapture.mockResolvedValue({ ok: false, reason: 'cancelled', message: 'Bạn đã hủy chụp ảnh.' });
+      const upload = jest.spyOn(ordersApi, 'uploadEvidenceAdditional');
+      const tree = await mountEmpty();
+      await act(async () => { tree.root.findByProps({ testID: 'proposal-capture-photo' }).props.onPress(); });
+      expect(upload).not.toHaveBeenCalled();
+      expect(JSON.stringify(tree.toJSON())).not.toContain('Bạn đã hủy chụp ảnh');
+    });
+
+    it('says so when the upload fails and keeps nothing selected', async () => {
+      mockCapture.mockResolvedValue(shot);
+      jest.spyOn(ordersApi, 'uploadEvidenceAdditional').mockRejectedValue(new Error('net'));
+      const tree = await mountEmpty();
+      await act(async () => { tree.root.findByProps({ testID: 'proposal-capture-photo' }).props.onPress(); });
+      expect(JSON.stringify(tree.toJSON())).toContain('Không tải được ảnh lên');
+      expect(tree.root.findAllByProps({ accessibilityRole: 'checkbox' })).toHaveLength(0);
+    });
+  });
+
+  it('returned evidence admits only authorized before, after and additional server assets', async () => {
     mockRouteParams = { capturedAfter: true };
     ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
     mockSnapshot.resources.evidence = readyResource([
       { id: 'new-after', serviceOrderId: 'order-1', uploaderId: 'tech-1', type: 'AFTER', mediaUrl: 'https://res.cloudinary.com/fixture/image/authenticated/s--new--/v1/new-after.jpg', createdAt: '' },
+      { id: 'extra-photo', serviceOrderId: 'order-1', uploaderId: 'tech-1', type: 'ADDITIONAL', mediaUrl: 'https://res.cloudinary.com/fixture/image/authenticated/s--add--/v1/extra-photo.jpg', createdAt: '' },
       { id: 'face', serviceOrderId: 'order-1', uploaderId: 'tech-1', type: 'CHECKIN_FACE', mediaUrl: 'https://res.cloudinary.com/fixture/image/authenticated/s--signature--/v1/face.jpg', createdAt: '' },
     ], 1, 1);
     let tree: any;
     await act(async () => { tree = create(<ExtraProposalScreen />); });
     expect(tree.root.findByProps({ testID: 'proposal-evidence-new-after' })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'proposal-evidence-extra-photo' })).toBeTruthy();
     expect(tree.root.findAllByProps({ testID: 'proposal-evidence-face' })).toHaveLength(0);
   });
 });
@@ -517,6 +570,70 @@ describe('ExtraProposalScreen UX', () => {
         ],
       }),
     );
+  });
+
+
+  it('prices a catalog line from the list: no photo needed, serviceId sent', async () => {
+    ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
+    const option = { serviceId: '3f2c6c1e-1d5a-4e0b-9a3c-1b2d3e4f5a6b', serviceName: 'Vệ sinh máy lạnh', variantCode: null, scopeVi: 'Gồm xịt dàn lạnh', laborPriceVnd: 250000, warrantyDays: 30 };
+    const spy = jest.spyOn(ordersApi, 'getExtraLaborOptions').mockResolvedValue([option]);
+    jest.spyOn(servicesApi, 'getCategories').mockResolvedValue([]);
+    jest.spyOn(servicesApi, 'getServices').mockResolvedValue({ data: [], total: 0 });
+    let tree: any;
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
+    const initialOut = JSON.stringify(tree.toJSON()).replace(/","/g, '');
+    expect(initialOut).toContain('Từ danh mục');
+    expect(initialOut).toContain('Ngoài danh mục');
+    act(() => { tree.root.findByProps({ testID: 'proposal-reason-input' }).props.onChangeText('Khách nhờ vệ sinh thêm'); });
+    await act(async () => { tree.root.findByProps({ testID: 'proposal-add-catalog' }).props.onPress(); });
+    expect(spy).toHaveBeenCalledWith('order-1');
+    act(() => { tree.root.findByProps({ testID: 'extra-picker-search' }).props.onChangeText('vệ sinh'); });
+    expect(tree.root.findByProps({ testID: 'extra-picker-clear' })).toBeTruthy();
+    act(() => { tree.root.findByProps({ testID: 'extra-picker-clear' }).props.onPress(); });
+    act(() => { tree.root.findByType(ExtraLaborPicker).props.onSelect(option); });
+    // the blank starter row is replaced, the line shows the catalog name and a read-only price
+    expect(tree.root.findAllByType(LaborCard)).toHaveLength(1);
+    const catalogOut = JSON.stringify(tree.toJSON()).replace(/","/g, '');
+    expect(catalogOut).toContain('Giá niêm yết FixHome');
+    expect(catalogOut).toContain('Theo danh mục');
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Đơn giá' })).toHaveLength(0);
+    act(() => { tree.root.findByProps({ testID: 'proposal-submit' }).props.onPress(); });
+    act(() => { tree.root.findByProps({ testID: 'proposal-confirm-submit' }).props.onPress(); });
+    expect(mockCreateProposal).toHaveBeenCalledWith(mockKey, expect.objectContaining({
+      items: [expect.objectContaining({ serviceId: option.serviceId, unitPrice: 250000, quantity: 1 })],
+    }));
+    expect((mockCreateProposal.mock.calls[0][1] as any).evidenceUrls).toBeUndefined();
+  });
+
+  it('groups extra catalog options by category pills like Home and filters on tap', async () => {
+    ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
+    jest.spyOn(ordersApi, 'getExtraLaborOptions').mockResolvedValue([
+      { serviceId: 'svc-ac', serviceName: 'Vệ sinh điều hòa', variantCode: null, scopeVi: 'Treo tường', laborPriceVnd: 199000, warrantyDays: 30 },
+      { serviceId: 'svc-fridge', serviceName: 'Nạp gas tủ lạnh', variantCode: null, scopeVi: 'Tủ 2 cánh', laborPriceVnd: 350000, warrantyDays: 30 },
+    ]);
+    jest.spyOn(servicesApi, 'getCategories').mockResolvedValue([
+      { id: 'cat-ac', name: 'Điều hòa', code: 'AC', isActive: true, sortOrder: 1 },
+      { id: 'cat-fridge', name: 'Tủ lạnh', code: 'FRIDGE', isActive: true, sortOrder: 2 },
+    ]);
+    jest.spyOn(servicesApi, 'getServices').mockResolvedValue({
+      data: [
+        { id: 'svc-ac', name: 'Vệ sinh điều hòa', code: 'VE_SINH_DIEU_HOA', categoryId: 'cat-ac', categoryName: 'Điều hòa', pricingMode: 'fixed_price', isActive: true },
+        { id: 'svc-fridge', name: 'Nạp gas tủ lạnh', code: 'NAP_GAS_TU_LANH', categoryId: 'cat-fridge', categoryName: 'Tủ lạnh', pricingMode: 'fixed_price', isActive: true },
+      ],
+      total: 2,
+    });
+    let tree: any;
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
+    await act(async () => { tree.root.findByProps({ testID: 'proposal-add-catalog' }).props.onPress(); });
+    expect(tree.root.findByProps({ testID: 'extra-picker-pills' })).toBeTruthy();
+    expect(tree.root.findByProps({ accessibilityLabel: 'Danh mục Điều hòa' })).toBeTruthy();
+    expect(tree.root.findByProps({ accessibilityLabel: 'Danh mục Tủ lạnh' })).toBeTruthy();
+
+    act(() => { tree.root.findByProps({ accessibilityLabel: 'Danh mục Tủ lạnh' }).props.onPress(); });
+    expect(tree.root.findAllByProps({ testID: 'extra-option-svc-ac-base' })).toHaveLength(0);
+    const fridgeNodes = tree.root.findAllByProps({ testID: 'extra-option-svc-fridge-base' });
+    expect(fridgeNodes.length).toBeGreaterThan(0);
+    expect(fridgeNodes[0].props.accessibilityLabel).toContain('Nạp gas tủ lạnh');
   });
 
 });

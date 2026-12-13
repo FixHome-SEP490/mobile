@@ -1,4 +1,5 @@
 import React from 'react';
+import { Image } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import type { OrderSessionKey, OrderSessionSnapshot } from '../domain/order-session.types';
 import { createOrderSessionSnapshot, readyResource } from '../domain/order-session.types';
@@ -448,4 +449,54 @@ describe('ExtraDecisionScreen (C07)', () => {
     expect(out).toContain('Không tính vào tổng thanh toán');
     expect(out).toContain('150.000');
   });
+
+  it('labels each line as FixHome list price or the technician\'s own price', async () => {
+    const mk = (id: string, priceSource: string, extra: object = {}) => ({ id, type: 'labor', description: id, quantity: 1, unitPrice: 100000, priceSource, ...extra });
+    const costs = [{ id: COST_ID_1, serviceOrderId: 'order-1', status: 'PENDING_APPROVAL', expiresAt: '2099-01-01', reason: 'Thêm việc', totalLaborDelta: 200000, items: [mk('Vệ sinh', 'catalog', { scopeSnapshot: 'Gồm xịt dàn' }), mk('Thay ống', 'custom')] }];
+    ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot(costs));
+    let tree: any;
+    act(() => { tree = create(<ExtraDecisionScreen />); });
+    const out = JSON.stringify(tree.toJSON());
+    expect(out).toContain('Giá niêm yết FixHome');
+    expect(out).toContain('Giá thợ tự đề xuất');
+    expect(out).toContain('Gồm xịt dàn');
+  });
+
+  describe('photos the technician attached', () => {
+    const cost = (evidenceUrls?: string[]) => ({ id: COST_ID_1, serviceOrderId: 'order-1', status: 'PENDING_APPROVAL', expiresAt: '2099-01-01', reason: 'Thêm việc', totalLaborDelta: 100000, evidenceUrls,
+      items: [{ id: 'i1', type: 'labor', description: 'Công', quantity: 1, unitPrice: 100000, priceSource: 'custom' }] });
+
+    it('shows them and opens one full size', async () => {
+      ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot([cost(['https://res.example/a.jpg', 'https://res.example/b.jpg'])]));
+      let tree: any;
+      act(() => { tree = create(<ExtraDecisionScreen />); });
+      expect(tree.root.findByProps({ testID: 'extra-evidence' })).toBeTruthy();
+      expect(tree.root.findAllByProps({ testID: 'extra-evidence-large' })).toHaveLength(0);
+      act(() => { tree.root.findByProps({ testID: 'extra-evidence-1' }).props.onPress(); });
+      expect(tree.root.findByProps({ testID: 'extra-evidence-large' }).props.source).toEqual({ uri: 'https://res.example/b.jpg' });
+      act(() => { tree.root.findByProps({ testID: 'extra-evidence-close' }).props.onPress(); });
+      expect(tree.root.findAllByProps({ testID: 'extra-evidence-large' })).toHaveLength(0);
+    });
+
+    it('hides the card when there are no photos', () => {
+      ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot([cost(undefined)]));
+      let tree: any;
+      act(() => { tree = create(<ExtraDecisionScreen />); });
+      expect(tree.root.findAllByProps({ testID: 'extra-evidence' })).toHaveLength(0);
+    });
+
+    it('reloads once when a link has expired, then tells the customer', () => {
+      ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot([cost(['https://res.example/a.jpg'])]));
+      let tree: any;
+      act(() => { tree = create(<ExtraDecisionScreen />); });
+      const failImage = () => act(() => { tree.root.findAllByType(Image)[0].props.onError(); });
+      failImage();
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+      expect(tree.root.findAllByProps({ testID: 'extra-evidence-error' })).toHaveLength(0);
+      failImage();
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+      expect(tree.root.findByProps({ testID: 'extra-evidence-error' })).toBeTruthy();
+    });
+  });
+
 });
