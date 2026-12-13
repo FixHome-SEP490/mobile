@@ -449,7 +449,7 @@ export default function ExtraProposalScreen() {
           intro={confirming ? 'Khách hàng sẽ nhận thông báo để duyệt đề xuất này. Bấm nút xác nhận bên dưới để gửi.' : state.phase === 'resolved' ? 'Khách hàng sẽ nhận thông báo để duyệt đề xuất này.' : 'Đang gửi đề xuất…'}
           items={shown.payload.items.map(item => ({
             title: item.description,
-            detail: `${item.serviceId ? 'Theo danh mục' : 'Ngoài danh mục'} · ${item.quantity} × ${formatVnd(item.unitPrice)}`,
+            detail: `${item.serviceId ? 'Giá có sẵn' : 'Tự báo giá'} · ${item.quantity} × ${formatVnd(item.unitPrice)}`,
             amount: formatVnd(item.quantity * item.unitPrice),
           }))}
           lines={[
@@ -499,9 +499,9 @@ export default function ExtraProposalScreen() {
                   actions={[
                     {
                       testID: 'proposal-add-catalog',
-                      label: 'Từ danh mục',
+                      label: 'Dịch vụ có giá sẵn',
                       subtitle: 'Giá niêm yết',
-                      accessibilityLabel: 'Chọn từ danh mục',
+                      accessibilityLabel: 'Chọn dịch vụ có giá sẵn',
                       hint: 'Giá niêm yết của FixHome, không cần nhập giá',
                       tone: 'primary',
                       icon: 'catalog',
@@ -510,9 +510,9 @@ export default function ExtraProposalScreen() {
                     },
                     {
                       testID: 'proposal-add-labor',
-                      label: 'Ngoài danh mục',
+                      label: 'Lỗi hoặc việc khác',
                       subtitle: 'Tự nhập giá',
-                      accessibilityLabel: 'Việc khác ngoài danh mục',
+                      accessibilityLabel: 'Lỗi hoặc việc khác, tự nhập giá',
                       hint: 'Tự nhập nội dung và đơn giá công việc',
                       tone: 'neutral',
                       icon: 'plus',

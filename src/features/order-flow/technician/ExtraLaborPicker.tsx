@@ -146,8 +146,8 @@ export function ExtraLaborPicker({
       </Text>
       <Text style={styles.stateText}>
         {options.length
-          ? 'Hãy thử từ khóa hoặc danh mục khác, hoặc dùng "Ngoài danh mục" để tự nhập.'
-          : 'Bạn có thể dùng "Ngoài danh mục" để tự nhập công việc và đơn giá.'}
+          ? 'Hãy thử từ khóa hoặc danh mục khác, hoặc dùng "Lỗi hoặc việc khác" để tự nhập.'
+          : 'Bạn có thể dùng "Lỗi hoặc việc khác" để tự nhập công việc và đơn giá.'}
       </Text>
       {query.length > 0 || activeCategoryId ? (
         <Pressable
