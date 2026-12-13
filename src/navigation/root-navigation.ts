@@ -13,7 +13,7 @@ export function flushAuthHandoff(): void {
   const session = useAuthStore.getState();
   if (!session.isAuthenticated || session.user?.id !== pending.userId || session.sessionGeneration !== pending.generation) { pending = null; return; }
   if (!rootNavigationRef.isReady() || !rootNavigationRef.getRootState()?.routeNames.includes(pending.name)) return;
-  const target = pending.name;
+  const target = pending.name === 'TechnicianMain' && !session.technicianWorkspaceApproved ? 'TechnicianOnboarding' : pending.name;
   pending = null;
   rootNavigationRef.resetRoot({ index: 0, routes: [{ name: target }] });
 }
@@ -31,5 +31,5 @@ export function handoffAuthenticatedRoute(name: LandingRoute): void {
 export function goHome(): void {
   const role = useAuthStore.getState().user?.role;
   if (!rootNavigationRef.isReady() || !role) return;
-  rootNavigationRef.resetRoot({ index: 0, routes: [{ name: role === 'technician' ? 'TechnicianMain' : 'CustomerMain' }] });
+  rootNavigationRef.resetRoot({ index: 0, routes: [{ name: role === 'technician' ? (useAuthStore.getState().technicianWorkspaceApproved ? 'TechnicianMain' : 'TechnicianOnboarding') : 'CustomerMain' }] });
 }

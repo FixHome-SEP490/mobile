@@ -110,11 +110,11 @@ export function resolveOnboardingView(status: OnboardingStatusResponse): Onboard
   return 'wizard';
 }
 
-export type BackAction = 'prev-step' | 'close-scan' | 'home';
+export type BackAction = 'prev-step' | 'close-scan' | 'home' | 'stay';
 
 /**
  * Nút quay lại ở header. Chỉ lùi bước khi đang hiện form; mọi trường hợp khác (bước đầu, đã nộp, đã duyệt,
- * bị từ chối, đang tải, lỗi) về trang chủ, không đăng xuất. Đăng xuất nằm ở màn Hồ sơ.
+ * bị từ chối, đang tải, lỗi) giữ ở quy trình đăng ký. Chỉ hồ sơ được duyệt cuối mới về trang chủ.
  */
 export function resolveBackAction(input: {
   loading: boolean;
@@ -127,7 +127,7 @@ export function resolveBackAction(input: {
     if (input.step > 1) return 'prev-step';
     if (input.entryMode === 'scan') return 'close-scan';
   }
-  return 'home';
+  return !input.loading && input.hasStatus && input.view === 'approved' ? 'home' : 'stay';
 }
 
 /** `yyyy-MM-dd` (backend) sang `dd/MM/yyyy` (ô nhập); sai định dạng thì để trống. */
@@ -147,8 +147,8 @@ export async function technicianLandingRoute(): Promise<
       ? 'TechnicianMain'
       : 'TechnicianOnboarding';
   } catch {
-    // Không tải được thì cứ vào app; banner ở Trang chủ sẽ nhắc lại.
-    return 'TechnicianMain';
+    // Keep the existing onboarding error/retry screen; never assume approval.
+    return 'TechnicianOnboarding';
   }
 }
 
