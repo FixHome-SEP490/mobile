@@ -119,6 +119,7 @@ export interface TechnicianCandidate {
   /** null while the technician has no reviews; never shown as a score. */
   averageRating: number | null;
   ratingCount: number;
+  initialRating?: number | null;
   yearsExperience: number;
   reliabilityScore: number;
   distanceKm?: number;

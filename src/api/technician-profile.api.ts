@@ -142,6 +142,9 @@ export interface TechnicianProfile {
   /** null when the server sent nothing usable; screens show "Chưa có đánh giá" for 0 reviews. */
   averageRating: number | null;
   ratingCount: number;
+  initialRating?: number | null;
+  maxExperienceYears?: number | null;
+  experienceLevel?: string | null;
   /** null when the server did not send one; never replaced by a made-up score. */
   reliabilityScore: number | null;
   /** null until the technician has set a service radius. */
@@ -157,6 +160,8 @@ export interface UpdateTechnicianProfileRequest {
   bio?: string;
   isAvailable?: boolean;
   yearsExperience?: number;
+  declarationAccepted?: boolean;
+  declarationVersion?: string;
   serviceRadiusKm?: number;
   autoAcceptInvitations?: boolean;
 }
@@ -191,6 +196,9 @@ export function normalizeProfile(
 ): TechnicianProfile {
   const ratingCount = numberOrNull(profile?.ratingCount);
   return {
+    initialRating: profile?.initialRating === 5 && Number(profile?.ratingCount) === 0 ? 5 : null,
+    maxExperienceYears: profile?.maxExperienceYears == null ? null : Number(profile.maxExperienceYears),
+    experienceLevel: typeof profile?.experienceLevel === "string" ? profile.experienceLevel : null,
     bio: typeof profile?.bio === 'string' ? profile.bio : null,
     yearsExperience: numberOrNull(profile?.yearsExperience) ?? 0,
     isAvailable: profile?.isAvailable === true,

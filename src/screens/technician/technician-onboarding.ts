@@ -8,6 +8,7 @@ import {
   type ServiceAreaItem,
 } from '../../api/technician-onboarding.api';
 import type { Province, District } from '../../api/geo.api';
+import { vnParts } from '../../utils/vn-time';
 
 export const ONBOARDING_STEPS = [
   { id: 1, title: 'Thông tin cá nhân' },
@@ -109,11 +110,11 @@ export function resolveOnboardingView(status: OnboardingStatusResponse): Onboard
   return 'wizard';
 }
 
-export type BackAction = 'prev-step' | 'close-scan' | 'home';
+export type BackAction = 'prev-step' | 'close-scan' | 'home' | 'stay';
 
 /**
  * Nút quay lại ở header. Chỉ lùi bước khi đang hiện form; mọi trường hợp khác (bước đầu, đã nộp, đã duyệt,
- * bị từ chối, đang tải, lỗi) về trang chủ, không đăng xuất. Đăng xuất nằm ở màn Hồ sơ.
+ * bị từ chối, đang tải, lỗi) giữ ở quy trình đăng ký. Chỉ hồ sơ được duyệt cuối mới về trang chủ.
  */
 export function resolveBackAction(input: {
   loading: boolean;
@@ -126,7 +127,7 @@ export function resolveBackAction(input: {
     if (input.step > 1) return 'prev-step';
     if (input.entryMode === 'scan') return 'close-scan';
   }
-  return 'home';
+  return !input.loading && input.hasStatus && input.view === 'approved' ? 'home' : 'stay';
 }
 
 /** `yyyy-MM-dd` (backend) sang `dd/MM/yyyy` (ô nhập); sai định dạng thì để trống. */
@@ -146,8 +147,8 @@ export async function technicianLandingRoute(): Promise<
       ? 'TechnicianMain'
       : 'TechnicianOnboarding';
   } catch {
-    // Không tải được thì cứ vào app; banner ở Trang chủ sẽ nhắc lại.
-    return 'TechnicianMain';
+    // Keep the existing onboarding error/retry screen; never assume approval.
+    return 'TechnicianOnboarding';
   }
 }
 
@@ -185,10 +186,11 @@ export function validateDob(text: string, today: Date = new Date()): string {
   if (!text.trim()) return 'Vui lòng nhập ngày sinh';
   const dob = parseDob(text);
   if (!dob) return 'Ngày sinh không hợp lệ (dd/MM/yyyy)';
-  let age = today.getFullYear() - dob.year;
+  const vnToday = vnParts(today);
+  let age = vnToday.year - dob.year;
   const passedBirthday =
-    today.getMonth() + 1 > dob.month ||
-    (today.getMonth() + 1 === dob.month && today.getDate() >= dob.day);
+    vnToday.month > dob.month ||
+    (vnToday.month === dob.month && vnToday.day >= dob.day);
   if (!passedBirthday) age -= 1;
   if (age < 18) return 'Bạn phải đủ 18 tuổi trở lên';
   return '';

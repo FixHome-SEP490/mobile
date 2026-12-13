@@ -37,8 +37,8 @@ function displayName(candidate: TechnicianCandidate): string {
 
 /** Backend sends `averageRating: null` for an unrated technician; never show it as a score. */
 function displayRating(candidate: TechnicianCandidate): { value: number | null; text: string } {
-  const value = ratingValue(candidate.averageRating, candidate.ratingCount);
-  return { value, text: ratingSummary(candidate.averageRating, candidate.ratingCount) };
+  const value = ratingValue(candidate.averageRating, candidate.ratingCount, candidate.initialRating);
+  return { value, text: ratingSummary(candidate.averageRating, candidate.ratingCount, candidate.initialRating) };
 }
 
 function displayDistance(candidate: TechnicianCandidate): string | null {
@@ -431,6 +431,7 @@ export function MatchingTechnicianDetailSheet({
                       <>
                         <Text style={[styles.metricValue, { color: colors.text }]}>
                           {formatRating(rating.value)} ★
+                          {candidate.initialRating === 5 ? ' · Thợ mới · Điểm khởi tạo' : ''}
                         </Text>
                         <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>
                           {candidate?.ratingCount} lượt đánh giá

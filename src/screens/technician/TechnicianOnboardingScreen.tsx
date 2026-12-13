@@ -25,6 +25,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../types';
 import { iconSize, iconStroke, useAppTheme, type ThemeColors } from '../../constants/theme';
 import { useAuthStore } from '../../store';
+import { authApi } from '../../api/auth.api';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { geoApi, type Province } from '../../api/geo.api';
 import { servicesApi, type CategoryItem, type ServiceItem } from '../../api/services.api';
@@ -76,6 +77,8 @@ import {
 import TechnicianAddressPicker, { type PickedPlace } from './TechnicianAddressPicker';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
 import PillText from '../../components/PillText';
+import TechnicianDeclarationModal from '../../components/TechnicianDeclarationModal';
+import { DECLARATION_VERSION, experienceLevel, experienceError } from '../../utils/technician-declaration';
 
 const GENDERS: { value: Gender; label: string }[] = [
   { value: 'male', label: 'Nam' },
@@ -83,7 +86,6 @@ const GENDERS: { value: Gender; label: string }[] = [
   { value: 'other', label: 'Khác' },
 ];
 
-const MAX_YEARS = 50;
 const HO_CHI_MINH_CODE = 79;
 
 export default function TechnicianOnboardingScreen() {
@@ -94,7 +96,16 @@ export default function TechnicianOnboardingScreen() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [declarationTarget, setDeclarationTarget] = useState<'personal' | 'final' | null>(null);
+  const [declarationError, setDeclarationError] = useState('');
   const [status, setStatus] = useState<OnboardingStatusResponse | null>(null);
+  const sessionAtMount = useRef(useAuthStore.getState());
+  useEffect(() => {
+    if (status?.onboardingStatus !== 'approved') return;
+    const session = sessionAtMount.current;
+    if (session.user) useAuthStore.getState().setTechnicianWorkspaceApproved(true, session.user.id, session.sessionGeneration);
+  }, [status]);
   const [step, setStep] = useState(1);
   // The system back (Android button, iOS swipe) steps back like "Quay lại" instead of leaving the wizard.
   const stepRef = useRef(step);
@@ -140,7 +151,8 @@ export default function TechnicianOnboardingScreen() {
   const [skillLevels, setSkillLevels] = useState<Record<string, string>>({});
   const [defaultLevel, setDefaultLevel] = useState<string>(DEFAULT_SKILL_LEVEL);
   const [showLevelDetail, setShowLevelDetail] = useState(false);
-  const [yearsExperience, setYearsExperience] = useState(2);
+  const [yearsExperience, setYearsExperience] = useState(0);
+  const maxExperience = status?.maxExperienceYears ?? null;
   const [bio, setBio] = useState('');
   // Giấy tờ chọn ở cuối bước 3, gửi sau khi kỹ năng được lưu (kỹ năng chưa tồn tại trước đó).
   const [stagedEvidence, setStagedEvidence] = useState<StagedSkillEvidence[]>([]);
@@ -308,15 +320,20 @@ export default function TechnicianOnboardingScreen() {
   // ── Hành động ────────────────────────────────────────────────────────
 
   const run = async (action: () => Promise<OnboardingStatusResponse>, next: number) => {
+    if (savingRef.current) return;
+    savingRef.current = true;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setSaving(true);
     try {
       setStatus(await action());
       setStep(next);
+      setDeclarationTarget(null);
     } catch (err) {
+      setDeclarationError(extractApiErrorMessage(err, 'Không thể lưu. Vui lòng thử lại.'));
       Alert.alert('Không thể lưu', extractApiErrorMessage(err, 'Đã xảy ra lỗi. Vui lòng thử lại.'));
     } finally {
       setSaving(false);
+      savingRef.current = false;
     }
   };
 
@@ -329,6 +346,8 @@ export default function TechnicianOnboardingScreen() {
     void run(
       () =>
         technicianOnboardingApi.savePersonalInfo({
+          declarationAccepted: true,
+          declarationVersion: DECLARATION_VERSION,
           fullName: fullName.trim(),
           dateOfBirth: birth.iso,
           gender,
@@ -348,12 +367,16 @@ export default function TechnicianOnboardingScreen() {
   };
 
   const saveStep3 = () => {
+    if (savingRef.current) return;
+    const experienceValidation = experienceError(yearsExperience, maxExperience);
+    if (experienceValidation) { Alert.alert('Kiểm tra kinh nghiệm', experienceValidation); return; }
     if (selectedServiceIds.length === 0) {
       Alert.alert('Chưa chọn kỹ năng', 'Vui lòng chọn ít nhất 1 dịch vụ bạn có thể thực hiện.');
       return;
     }
     // Lưu kỹ năng trước, rồi mới gửi giấy tờ (cần kỹ năng đã có). Giấy tờ lỗi thì ở lại bước 3 để gửi lại; kỹ năng đã lưu.
     void (async () => {
+      savingRef.current = true;
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       setSaving(true);
       try {
@@ -381,6 +404,7 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
         Alert.alert('Không thể lưu', extractApiErrorMessage(err, 'Đã xảy ra lỗi. Vui lòng thử lại.'));
       } finally {
         setSaving(false);
+        savingRef.current = false;
       }
     })();
   };
@@ -407,15 +431,27 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
     );
   };
 
-  const submit = () => void run(() => technicianOnboardingApi.submit(), 5);
+  const submit = () => void run(() => technicianOnboardingApi.submit({ declarationAccepted: true, declarationVersion: DECLARATION_VERSION }), 5);
+  const requestDeclaration = (target: 'personal' | 'final') => {
+    if (savingRef.current) return;
+    if (target === 'personal') {
+      if (personalLocked) { setStep(2); return; }
+      setShowStep1Errors(true);
+      if (Object.values(step1Errors).some(Boolean)) return;
+    }
+    setDeclarationError('');
+    setDeclarationTarget(target);
+  };
 
-  const goTechnicianHome = () => navigation.reset({ index: 0, routes: [{ name: 'TechnicianMain' }] });
+  const goTechnicianHome = () => {
+    if (status?.onboardingStatus === 'approved') navigation.reset({ index: 0, routes: [{ name: 'TechnicianMain' }] });
+  };
 
   const handleBack = () => {
     const action = resolveBackAction({ loading, hasStatus: !!status, view, step, entryMode });
     if (action === 'prev-step') { setStep(step - 1); return; }
     if (action === 'close-scan') { setEntryMode('form'); return; }
-    goTechnicianHome();
+    if (action === 'home') goTechnicianHome();
   };
 
   const toggleService = (id: string) =>
@@ -795,7 +831,8 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
               <Text style={styles.stepperValue}>{yearsExperience} năm</Text>
               <TouchableOpacity
                 style={styles.stepperBtn}
-                onPress={() => setYearsExperience((y) => Math.min(MAX_YEARS, y + 1))}
+                disabled={maxExperience === null || yearsExperience >= maxExperience}
+                onPress={() => setYearsExperience((y) => Math.min(maxExperience ?? 0, y + 1))}
                 accessibilityRole="button"
                 accessibilityLabel="Tăng số năm kinh nghiệm"
               >
@@ -803,6 +840,9 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
               </TouchableOpacity>
             </View>
           </View>
+          <Text style={styles.hintText}>{maxExperience === null ? 'Vui lòng kiểm tra ngày sinh trong hồ sơ xác minh danh tính.' : `Tối đa ${maxExperience} năm, tính từ năm 15 tuổi theo ngày sinh trên CCCD.`}</Text>
+          <Text style={styles.label}>Cấp độ kinh nghiệm: {experienceLevel(yearsExperience)}</Text>
+          {!!experienceError(yearsExperience, maxExperience) && <Text style={{ color: colors.error }}>{experienceError(yearsExperience, maxExperience)}</Text>}
           {renderField(
             'Giới thiệu bản thân',
             '',
@@ -1001,7 +1041,7 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
         ? 'Xác minh danh tính'
         : 'Tiếp tục'
     : ['Lưu và tiếp tục', '', 'Lưu và tiếp tục', 'Lưu và tiếp tục', 'Gửi hồ sơ xét duyệt'][step - 1];
-  const onPrimary = [saveStep1, continueFromKyc, saveStep3, saveStep4, submit][step - 1];
+  const onPrimary = [() => requestDeclaration('personal'), continueFromKyc, saveStep3, saveStep4, () => requestDeclaration('final')][step - 1];
   // Bước 2 chưa nộp/bị từ chối: nút nộp nằm trong form, chân trang chỉ còn "Quay lại".
   const hidePrimary = step === 2 && kycNeedsUpdate;
 
@@ -1089,9 +1129,6 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
           >
             <Text style={styles.secondaryBtnText}>Kiểm tra lại trạng thái</Text>
           </TouchableOpacity>
-          <TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={goTechnicianHome}>
-            <Text style={styles.secondaryBtnText}>Về trang chủ</Text>
-          </TouchableOpacity>
         </View>,
       );
     }
@@ -1099,8 +1136,8 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
       const stage = status.reviewStage;
       const openVisit = () => navigation.navigate('TechnicianOfficeVisit');
       const homeBtn = (
-        <TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={goTechnicianHome}>
-          <Text style={styles.secondaryBtnText}>Về trang chủ</Text>
+        <TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={() => void refreshStatus()}>
+          <Text style={styles.secondaryBtnText}>Kiểm tra lại trạng thái</Text>
         </TouchableOpacity>
       );
       const primary = (label: string, onPress: () => void) => (
@@ -1251,10 +1288,18 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
 
   return (
     <SafeAreaView style={styles.container}>
+      <TechnicianDeclarationModal visible={declarationTarget !== null} loading={saving} error={declarationError}
+        onCancel={() => setDeclarationTarget(null)} onConfirm={() => { if (declarationTarget === 'personal') saveStep1(); else submit(); }} />
       <View style={styles.header}>
         <BackButton onPress={handleBack} />
         <Text style={styles.headerTitle} accessibilityRole="header">Đăng ký kỹ thuật viên</Text>
-        <View style={styles.headerBtn} />
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Đăng xuất" style={styles.headerBtn}
+          onPress={() => Alert.alert('Đăng xuất', 'Thông tin hồ sơ đã lưu vẫn được giữ lại.', [
+            { text: 'Ở lại', style: 'cancel' },
+            { text: 'Đăng xuất', onPress: () => { void authApi.logout().then(() => useAuthStore.getState().logout()); } },
+          ])}>
+          <Ionicons name="log-out-outline" size={22} color={colors.text} />
+        </TouchableOpacity>
       </View>
       <KeyboardAvoidingView
         style={{ flex: 1 }}

@@ -16,6 +16,21 @@ const secondCustomer: UserInfo = {
 }
 
 describe('auth store', () => {
+  it('does not reuse approval across accounts or session transitions', () => {
+    const store = useAuthStore.getState();
+    store.logout();
+    store.setAuth('a', { ...customer, role: UserRole.TECHNICIAN });
+    const generation = useAuthStore.getState().sessionGeneration;
+    store.setTechnicianWorkspaceApproved(true, customer.id, generation);
+    expect(useAuthStore.getState().technicianWorkspaceApproved).toBe(true);
+    store.setAuth('b', { ...secondCustomer, role: UserRole.TECHNICIAN });
+    expect(useAuthStore.getState().technicianWorkspaceApproved).toBe(false);
+    store.setTechnicianWorkspaceApproved(true, customer.id, generation);
+    expect(useAuthStore.getState().technicianWorkspaceApproved).toBe(false);
+    store.beginSessionTransition();
+    store.setTechnicianWorkspaceApproved(true, secondCustomer.id, generation + 1);
+    expect(useAuthStore.getState().technicianWorkspaceApproved).toBe(false);
+  });
   beforeEach(() => {
     useAuthStore.setState({
       token: null,
