@@ -101,3 +101,10 @@ it('asks Backend to filter the technician list by status before it builds each o
   await ordersApi.getTechnicianJobs();
   expect(api.get).toHaveBeenLastCalledWith('/service-orders/my', { params: { pageSize: 100 } });
 });
+it('quotation REJECT sends inspectionFeeAcknowledged only when ticked', async () => {
+  api.post.mockResolvedValue({ data: { data: { id: 'q' } } });
+  await ordersApi.rejectQuotation('q');
+  expect(api.post).toHaveBeenLastCalledWith('/quotations/q/decision', { action: 'REJECT' });
+  await ordersApi.rejectQuotation('q', true);
+  expect(api.post).toHaveBeenLastCalledWith('/quotations/q/decision', { action: 'REJECT', inspectionFeeAcknowledged: true });
+});

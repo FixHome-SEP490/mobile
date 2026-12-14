@@ -82,7 +82,7 @@ jest.mock('../technician/CashDeclarationScreen', () => {
   const ReactRuntime = jest.requireActual('react');
   const Native = jest.requireActual('react-native');
   function MockedT15a() { return ReactRuntime.createElement(Native.Text, { testID: 'dispatched-T15a' }, 't15a'); }
-  return MockedT15a;
+  return { __esModule: true, default: MockedT15a, InspectionFeeCashCard: () => null };
 });
 jest.mock('../technician/RepairRecoveryScreen', () => {
   const ReactRuntime = jest.requireActual('react');

@@ -57,6 +57,16 @@ jest.mock('../../api/bookings.api', () => ({
   },
 }));
 
+// The fee consent block reads the server policy and the full theme; this suite books a fixed-price service, so it never applies.
+jest.mock('../../components/InspectionFeeConsent', () => ({
+  useInspectionFeeConsent: () => ({
+    blocked: () => false,
+    consentFor: () => undefined,
+    onPolicyChanged: async () => {},
+  }),
+  InspectionFeeConsent: () => null,
+}));
+
 jest.mock('../../api/media.api', () => ({
   mediaApi: {
     uploadBookingPhoto: (...args: unknown[]) => mockUploadBookingPhoto(...args),

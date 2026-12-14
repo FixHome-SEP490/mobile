@@ -10,6 +10,7 @@ import {
 const ORDER_ID = '11111111-1111-4111-8111-111111111111';
 const invoice: InvoiceView = {
   id: 'invoice-1',
+  kind: 'REPAIR',
   paymentStatus: 'UNPAID',
   laborText: '100.000',
   totalText: '100.000',

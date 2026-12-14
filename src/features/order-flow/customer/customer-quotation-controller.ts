@@ -1,4 +1,5 @@
 import { isHistoricalOrder } from '../../../api/orders.api';
+import { inspectionFeeAckRequired } from '../../../api/inspection-fee.api';
 import { sameOrderSession, type OrderSessionKey, type OrderResourceKind, type OrderQuotation } from '../domain/order-session.types';
 import { normalizeOrderResource } from '../domain/order-view-models';
 import { createOrderCommandAdapter, type CommandReadbackVerdict } from '../runtime/order-controller-adapters';
@@ -50,11 +51,13 @@ export interface CustomerQuotationDecisionState {
   confirmDraft: CustomerQuotationDecisionDraft | null;
   decidedAction?: DecisionAction;
   resolvedQuotation?: OrderQuotation | null;
+  /** Set when the server refused a REJECT with 422 INSPECTION_FEE_ACK_REQUIRED: the amount the booking agreed to. */
+  inspectionFeeAck?: { amountVnd: number } | null;
 }
 
 export interface CustomerQuotationDecisionTransport {
   approveQuotation: (quoteId: string) => Promise<unknown>;
-  rejectQuotation: (quoteId: string) => Promise<unknown>;
+  rejectQuotation: (quoteId: string, inspectionFeeAcknowledged?: boolean) => Promise<unknown>;
   getQuotation?: (id: string) => Promise<unknown>;
 }
 
@@ -281,7 +284,8 @@ export function createCustomerQuotationDecisionController(deps: CustomerQuotatio
       publish({ ...state, confirmDraft: null, message: null });
     },
 
-    async submit(): Promise<void> {
+    /** `inspectionFeeAcknowledged`: the customer ticked the inspection fee box (REJECT only). */
+    async submit(inspectionFeeAcknowledged = false): Promise<void> {
       const key = deps.getKey();
       if (busy || !key || !sameKey(key)) return;
       const draft = state.confirmDraft;
@@ -365,6 +369,7 @@ export function createCustomerQuotationDecisionController(deps: CustomerQuotatio
       publish({ ...state, phase: 'submitting', operation: 'quote-decision', message: null });
       let sent = false;
       let readbackResolvedQuotation: OrderQuotation | null = null;
+      const fee: { ack: { amountVnd: number } | null } = { ack: null };
 
       try {
         await adapter.dispatch(
@@ -392,10 +397,18 @@ export function createCustomerQuotationDecisionController(deps: CustomerQuotatio
             if (draft.action === 'APPROVE') {
               return deps.transport.approveQuotation(draft.target.quoteId);
             }
-            return deps.transport.rejectQuotation(draft.target.quoteId);
+            try {
+              return await deps.transport.rejectQuotation(draft.target.quoteId, inspectionFeeAcknowledged);
+            } catch (error) {
+              // Refused inside the transaction before anything changed: the customer must tick the fee first.
+              const need = inspectionFeeAckRequired(error);
+              if (!need) throw error;
+              fee.ack = { amountVnd: need.amountVnd };
+              return undefined;
+            }
           },
           async () => {
-            if (!sent) return 'failed-known';
+            if (!sent || fee.ack) return 'failed-known';
             if (!sameKey(key)) return 'unresolved';
             const { verdict, quotation } = await checkVerdict(
               key,
@@ -412,6 +425,10 @@ export function createCustomerQuotationDecisionController(deps: CustomerQuotatio
         );
 
         if (!sameKey(key)) return;
+        if (fee.ack) {
+          publish({ ...state, phase: 'idle', operation: 'quote-decision', message: null, confirmDraft: draft, inspectionFeeAck: fee.ack });
+          return;
+        }
         const marker = deps.journal.list(key.userId).find(m => m.intentId === intentId);
         const resolved = marker?.status === 'resolved';
         publish({

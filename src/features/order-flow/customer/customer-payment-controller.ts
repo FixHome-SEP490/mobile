@@ -4,7 +4,7 @@ import { createOrderCommandAdapter, type CommandReadbackVerdict } from '../runti
 import type { OrderCommandJournal, OrderCommandMarker } from '../runtime/order-command-journal';
 import type { OrderReadCoordinator } from '../runtime/order-read-coordinator';
 import type { fundedCheckoutApi } from '../../../api/funded-checkout.api';
-import { cashFact, financialResult, hasCompletionRequest, invoiceFact, isUnresolvedMarker, m6Order, validateCashConfirmation,
+import { cashFact, financialResult, hasCompletionRequest, inspectionFeeOrder, invoiceFact, isInspectionInvoice, isUnresolvedMarker, m6Order, validateCashConfirmation,
   FINANCIAL_UNKNOWN, type CashConfirmationDto, type FinancialResult, type M6Phase, type PaymentMethod } from './payment-facts';
 import { toApplied, VOUCHER_HOLD_EXPIRED, voucherUsable, type AppliedVoucher } from './voucher-checkout';
 
@@ -76,7 +76,9 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
   }
   function eligible(key: OrderSessionKey, method: PaymentMethod) {
     const order = m6Order(snapshot(), key), invoice = invoiceFact(snapshot(), key), cash = cashFact(snapshot(), key);
-    if (!owned(key) || !order || !hasCompletionRequest(order) || !['UNDER_REPAIR', 'COMPLETED'].includes(order.status)
+    // Repair invoices are paid after the handover; the one exception is the inspection fee of a refused quote (CANCELLED, kind INSPECTION).
+    const repairPayable = !!order && hasCompletionRequest(order) && ['UNDER_REPAIR', 'COMPLETED'].includes(order.status) && !isInspectionInvoice(invoice);
+    if (!owned(key) || !order || !(repairPayable || inspectionFeeOrder(order, invoice))
       || !invoice || invoice.status !== 'unpaid' || (method === 'no_charge' ? invoice.amount !== 0 : method !== 'cash' && invoice.amount <= 0) || cash === undefined) return null;
     if (method !== 'cash' && cash !== null) return null;
     if (method === 'cash' && cash && cash.status !== 'pending_confirmation') return null;

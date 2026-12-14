@@ -43,6 +43,8 @@ export interface OrderQuotation {
 export interface OrderInvoice {
   id: string;
   serviceOrderId: string;
+  /** REPAIR (every invoice before the fee) or INSPECTION (one inspection fee line, only on a CANCELLED order). Absent on old payloads = REPAIR. */
+  kind?: 'REPAIR' | 'INSPECTION';
   paymentStatus: string;
   grandTotal: number | string;
   laborTotal?: number | string;

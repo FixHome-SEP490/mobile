@@ -34,6 +34,9 @@ import {
   type VisitPhotoDraft,
 } from './customer-visit-draft';
 import PillText from '../../components/PillText';
+import { InspectionFeeConsent, useInspectionFeeConsent } from '../../components/InspectionFeeConsent';
+import { deviceNeedsInspectionFee, isInspectionFeeConsentError } from '../../api/inspection-fee.api';
+import { isCatalogV2ServiceCode } from '../../api/catalog-pricing.api';
 
 type CreateRoute = RouteProp<RootStackParamList, 'CustomerVisitCreate'>;
 
@@ -164,8 +167,15 @@ export default function CustomerVisitCreateScreen() {
     } catch { setFormError('Không thể mở thư viện ảnh. Hãy thử lại.'); }
   };
 
+  const inspectionFee = useInspectionFeeConsent();
+  // Same rule as the server: a device quoted on site needs the customer's consent to the inspection fee.
+  const needsInspectionFee = devices.some((d) => {
+    const svc = services.find((x) => x.id === d.serviceId);
+    return deviceNeedsInspectionFee({ catalogV2: isCatalogV2ServiceCode(d.serviceCode ?? svc?.code), pricingMode: svc?.pricingMode, preview: d.preview });
+  });
+  const feeBlocked = inspectionFee.blocked(needsInspectionFee);
   const send = async () => {
-    if (busy || !schedule || problem) return;
+    if (busy || !schedule || problem || feeBlocked) return;
     setBusy(true); setError('');
     try {
       // Upload each photo once; a retry reuses the ids already issued.
@@ -180,11 +190,12 @@ export default function CustomerVisitCreateScreen() {
         withUploads.push({ ...device, photos });
       }
       setDevices(withUploads);
-      const visit = await visitGroupsApi.create(buildVisitDto({ devices: withUploads, addressId, schedule, note, idempotencyKey: idempotencyKey.current, aiSessionId: prefill?.aiSessionId }));
+      const visit = await visitGroupsApi.create(buildVisitDto({ devices: withUploads, addressId, schedule, note, idempotencyKey: idempotencyKey.current, aiSessionId: prefill?.aiSessionId, inspectionFeeConsent: inspectionFee.consentFor(needsInspectionFee) }));
       navigation.replace('CustomerVisit', { visitGroupId: visit.id });
     } catch (e) {
       const noAnswer = !(e as { response?: unknown })?.response;
-      if (noAnswer) { setUnknownOutcome(true); setError('Chưa xác nhận được kết quả gửi yêu cầu. Vui lòng kiểm tra Hoạt động của bạn trước khi gửi lại.'); }
+      if (isInspectionFeeConsentError(e)) void inspectionFee.onPolicyChanged();
+      else if (noAnswer) { setUnknownOutcome(true); setError('Chưa xác nhận được kết quả gửi yêu cầu. Vui lòng kiểm tra Hoạt động của bạn trước khi gửi lại.'); }
       else if (isPendingVisitLimitError(e)) { setReviewing(false); setPendingLimit(pendingVisitLimitMessage(e)); }
       else setError(extractApiErrorMessage(e, 'Chưa gửi được lượt sửa. Vui lòng kiểm tra thông tin rồi thử lại.'));
     } finally { setBusy(false); }
@@ -245,14 +256,15 @@ export default function CustomerVisitCreateScreen() {
               <Text style={styles.hint}>Tổng giá công tạm tính</Text>
               <Text style={styles.value}>{visitPriceText(total, formatVnd) || 'Thợ báo giá tại nhà'}</Text>
             </View>
+            <InspectionFeeConsent state={inspectionFee} required={needsInspectionFee} disabled={busy} />
             {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
             <TouchableOpacity
               testID="visit-review-send"
-              style={[styles.primary, (busy || unknownOutcome) && styles.disabled]}
-              disabled={busy || unknownOutcome}
+              style={[styles.primary, (busy || unknownOutcome || feeBlocked) && styles.disabled]}
+              disabled={busy || unknownOutcome || feeBlocked}
               onPress={() => void send()}
               accessibilityRole="button"
-              accessibilityState={{ disabled: busy || unknownOutcome, busy }}
+              accessibilityState={{ disabled: busy || unknownOutcome || feeBlocked, busy }}
             >
               {busy ? <ActivityIndicator color={colors.surface} /> : <Text style={styles.primaryText}>Gửi yêu cầu</Text>}
             </TouchableOpacity>

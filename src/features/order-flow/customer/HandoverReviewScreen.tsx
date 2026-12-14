@@ -9,7 +9,7 @@ import { handoverSeenKey, markHandoverSeen } from './handover-seen';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/TaskScreenShell';
 import { M6InvoiceSummary } from '../shared/M6InvoiceSummary';
 import VisitDevicesSummary from '../shared/VisitDevicesSummary';
-import { VISIT_DEVICE_STATE_LABEL } from '../../../screens/customer/customer-visit';
+import { visitDeviceStateLabel } from '../../../screens/customer/customer-visit';
 import { HubSection, type HubLink } from '../shared/TechnicianOrderHub';
 import { InstalledPartsList } from '../shared/InstalledPartsList';
 import { Camera, CheckCircle2, Info, ReceiptText } from 'lucide-react-native';
@@ -191,7 +191,7 @@ export default function HandoverReviewScreen() {
       {visitGroupId ? (
         <ReadOnlyNotice>Máy này thuộc một lượt nhiều máy, bạn thanh toán một lần cho cả lượt.</ReadOnlyNotice>
       ) : null}
-      {visitGroupId ? <VisitDevicesSummary groupId={visitGroupId} stateLabel={(state) => VISIT_DEVICE_STATE_LABEL[state]} /> : null}
+      {visitGroupId ? <VisitDevicesSummary groupId={visitGroupId} stateLabel={visitDeviceStateLabel} /> : null}
       <HubSection title="Xem thêm" items={LINKS.map(link => ({ ...link, disabled: revoked }))} onOpen={screen => { if (!revoked) navigation.navigate(screen as never); }} />
     </TaskScreenShell>
   );

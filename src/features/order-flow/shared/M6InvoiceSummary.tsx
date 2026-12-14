@@ -45,3 +45,19 @@ export function M6InvoiceSummary({ invoice, compact = false }: { invoice: M6Invo
     </>
   );
 }
+
+/** The inspection fee invoice of a refused quote: one server line, no voucher. Amount is the server's grand total. */
+export function InspectionFeeInvoiceCard({ invoice }: { invoice: Pick<M6InvoiceLike, 'id' | 'grandTotal' | 'paymentStatus'> }) {
+  const paid = String(invoice.paymentStatus).toUpperCase() === 'PAID';
+  return (
+    <Section title="Hóa đơn phí kiểm tra">
+      <View testID="inspection-fee-invoice" style={{ paddingVertical: 12, gap: 4, borderBottomWidth: 0.5, borderBottomColor: colors.border }}>
+        <Text style={{ color: colors.textSecondary, fontSize: 13 }}>Phí kiểm tra</Text>
+        <Text style={{ color: colors.primaryStrong, fontSize: 26, lineHeight: 34, fontWeight: '700' }}>{quoteMoneyText(invoice.grandTotal)}</Text>
+      </View>
+      <DetailRow label="Mã hóa đơn" value={`#${String(invoice.id).slice(0, 8).toUpperCase()}`} />
+      <DetailRow label="Trạng thái" value={paid ? 'Đã thanh toán phí kiểm tra' : 'Chưa thanh toán'} />
+      <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 19, paddingVertical: spacing.sm }}>Không áp dụng ưu đãi</Text>
+    </Section>
+  );
+}

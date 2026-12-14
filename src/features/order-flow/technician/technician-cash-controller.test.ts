@@ -1,4 +1,4 @@
-import { createTechnicianCashController } from './technician-cash-controller';
+import { createInspectionFeeCashController, createTechnicianCashController, INSPECTION_FEE_CASH_LOAD_ERROR, INSPECTION_FEE_CASH_SEND_ERROR, INSPECTION_FEE_INVOICE_ONLY } from './technician-cash-controller';
 import { m6Fixture, deferred } from '../customer/m6-fixtures.test-utils';
 import { createOrderCommandJournal } from '../runtime/order-command-journal';
 jest.mock('../../../api/client', () => ({ __esModule: true, default: {} }));
@@ -53,4 +53,85 @@ it.each(['cancel', 'invoice', 'renew'])('cash target %s changes during storage a
 it('foreign operations never use cash recovery and revoked holder cannot resolve a pending marker', async () => {
   const f = setup(); await f.journal.restore(); await f.journal.begin(f.key, { intentId: 'quote', entityId: 'order', operation: 'quote-create' });
   await f.c.verify(); expect(f.reads).toEqual([]); expect(f.journal.list('tech')[0].status).toBe('submitting');
+});
+
+describe('inspection fee cash (refused quote, order no longer held)', () => {
+  const invoice = (patch: Record<string, unknown> = {}) => ({ id: 'inv', serviceOrderId: 'order', kind: 'INSPECTION', paymentStatus: 'unpaid', grandTotal: '50000', ...patch });
+  const httpError = (status: number) => Object.assign(new Error('http'), { response: { status, data: {} } });
+  function fee(over: Partial<Parameters<typeof createInspectionFeeCashController>[0]> = {}) {
+    const deps = {
+      orderId: 'order',
+      getInvoice: jest.fn(async (_id: string): Promise<unknown> => invoice()),
+      getCash: jest.fn(async (_id: string): Promise<unknown> => null),
+      isVisitDevice: jest.fn(async (_id: string) => false),
+      declareCash: jest.fn(async (_id: string, _dto: { declaredAmount: number }): Promise<unknown> => ({ id: 'cash' })),
+      ...over,
+    };
+    return { deps, c: createInspectionFeeCashController(deps) };
+  }
+  it('an unpaid INSPECTION invoice is due for exactly the server total', async () => {
+    const { c } = fee(); await c.load();
+    expect(c.getState()).toEqual({ phase: 'due', invoiceId: 'inv', amount: 50000, sending: false, message: null });
+  });
+  it('403 (paid or not theirs), REPAIR, paid, a visit device or another order show nothing', async () => {
+    for (const over of [
+      { getInvoice: jest.fn(async () => { throw httpError(403); }) },
+      { getInvoice: jest.fn(async () => invoice({ kind: 'REPAIR' })) },
+      { getInvoice: jest.fn(async () => invoice({ paymentStatus: 'paid' })) },
+      { getInvoice: jest.fn(async () => invoice({ serviceOrderId: 'other' })) },
+      { getInvoice: jest.fn(async () => null) },
+      { isVisitDevice: jest.fn(async () => true) },
+    ]) {
+      const { c } = fee(over as never); await c.load();
+      expect(c.getState()).toEqual({ phase: 'none' });
+    }
+  });
+  it('a failed read offers a retry', async () => {
+    const { c, deps } = fee({ getInvoice: jest.fn(async () => { throw new Error('offline'); }) });
+    await c.load();
+    expect(c.getState()).toEqual({ phase: 'error', message: INSPECTION_FEE_CASH_LOAD_ERROR });
+    (deps.getInvoice as jest.Mock).mockImplementation(async () => invoice());
+    await c.load();
+    expect(c.getState().phase).toBe('due');
+  });
+  it('declares the grand total once; a double tap sends one declaration and the card then waits for the customer', async () => {
+    const gate = deferred<unknown>();
+    const { c, deps } = fee({ declareCash: jest.fn(() => gate.promise) });
+    await c.load();
+    const first = c.declare(); const second = c.declare();
+    expect(c.getState()).toMatchObject({ phase: 'due', sending: true });
+    gate.resolve({ id: 'cash' }); await Promise.all([first, second]);
+    expect(deps.declareCash).toHaveBeenCalledTimes(1);
+    expect(deps.declareCash).toHaveBeenCalledWith('order', { declaredAmount: 50000 });
+    expect(c.getState()).toEqual({ phase: 'declared', amount: 50000 });
+    await c.declare();
+    expect(deps.declareCash).toHaveBeenCalledTimes(1);
+  });
+  it('an existing declaration waits for the customer instead of offering a second one', async () => {
+    const { c } = fee({ getCash: jest.fn(async () => ({ id: 'cash', serviceOrderId: 'order', status: 'pending_confirmation' })) });
+    await c.load();
+    expect(c.getState()).toEqual({ phase: 'declared', amount: 50000 });
+  });
+  it('a failed send keeps the button with a message; a 409 reads the server again', async () => {
+    const { c, deps } = fee({ declareCash: jest.fn(async () => { throw httpError(500); }) });
+    await c.load(); await c.declare();
+    expect(c.getState()).toMatchObject({ phase: 'due', sending: false, message: INSPECTION_FEE_CASH_SEND_ERROR });
+    (deps.declareCash as jest.Mock).mockImplementation(async () => { throw httpError(409); });
+    (deps.getCash as jest.Mock).mockImplementation(async () => ({ id: 'cash', serviceOrderId: 'order', status: 'PENDING_CONFIRMATION' }));
+    await c.declare();
+    expect(c.getState()).toEqual({ phase: 'declared', amount: 50000 });
+  });
+  it('a 409 that leaves the fee due (cash-first, no legacy cash) says the invoice is paid and offers no second declaration', async () => {
+    const { c, deps } = fee({ declareCash: jest.fn(async () => { throw httpError(409); }) });
+    await c.load(); await c.declare();
+    expect(deps.declareCash).toHaveBeenCalledTimes(1);
+    expect(deps.getInvoice).toHaveBeenCalledTimes(2);
+    expect(c.getState()).toEqual({ phase: 'invoice-only', amount: 50000 });
+    expect(INSPECTION_FEE_INVOICE_ONLY).toBe('Khách thanh toán qua hóa đơn FixHome.');
+    await c.declare();
+    expect(deps.declareCash).toHaveBeenCalledTimes(1);
+    // A later read (focus, retry) keeps the invoice-only answer while the fee is still due.
+    await c.load();
+    expect(c.getState()).toEqual({ phase: 'invoice-only', amount: 50000 });
+  });
 });

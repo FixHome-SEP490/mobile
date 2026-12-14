@@ -33,6 +33,8 @@ import {
   isCatalogV2PreviewReady, isCatalogV2ServiceCode, type BookingDeviceAttributes, type CatalogPricingPreview,
 } from '../../api/catalog-pricing.api';
 import CategoryPills from '../../components/CategoryPills';
+import { InspectionFeeConsent, useInspectionFeeConsent } from '../../components/InspectionFeeConsent';
+import { deviceNeedsInspectionFee, isInspectionFeeConsentError } from '../../api/inspection-fee.api';
 import {
   addressReadyForBooking,
   appendBookingDescriptionSuggestion,
@@ -277,6 +279,7 @@ export default function CustomerBookingCreateScreen() {
   const [pickerTarget, setPickerTarget] = useState('main');
   const [touchedKeys, setTouchedKeys] = useState<string[]>([]);
   const [visitBusy, setVisitBusy] = useState(false);
+  const inspectionFee = useInspectionFeeConsent();
   const [visitUnknown, setVisitUnknown] = useState(false);
   // Several devices: last look at the whole visit before it is sent (single booking has its own review snapshot).
   const [visitReview, setVisitReview] = useState(false);
@@ -661,6 +664,14 @@ export default function CustomerBookingCreateScreen() {
     ...extras,
   ];
 
+  // Same rule as the server: a device quoted on site needs the customer's consent to the inspection fee.
+  const singleNeedsInspectionFee = !!selectedService && deviceNeedsInspectionFee({
+    catalogV2: isCatalogV2ServiceCode(selectedService.code), pricingMode: selectedService.pricingMode, preview: showDeviceDetails ? device.preview : null,
+  });
+  const visitNeedsInspectionFee = () => visitDevices().some((d) => {
+    const svc = services.find((x) => x.id === d.serviceId);
+    return deviceNeedsInspectionFee({ catalogV2: isCatalogV2ServiceCode(d.serviceCode ?? svc?.code), pricingMode: svc?.pricingMode, preview: d.preview });
+  });
   const curService = onMain ? selectedService : services.find((x) => x.id === activeExtra?.serviceId) ?? null;
   const curPresentation = getServicePresentation(curService?.code);
   const curIsOther = isOtherService(curService);
@@ -1009,9 +1020,12 @@ export default function CustomerBookingCreateScreen() {
       setPhotoUploadError('');
       // The chat's photos while there is room, and its videos, after the booking's own photos.
       const mediaUploadIds = bookingMediaIds(photoUploadIds, chatAttachments, MAX_BOOKING_PHOTOS);
-      const request = mediaUploadIds.length > 0
-        ? { ...snapshot.request, photoUploadIds: mediaUploadIds }
-        : snapshot.request;
+      const feeConsent = inspectionFee.consentFor(singleNeedsInspectionFee);
+      const request = {
+        ...snapshot.request,
+        ...(mediaUploadIds.length > 0 ? { photoUploadIds: mediaUploadIds } : {}),
+        ...(feeConsent ? { inspectionFeeConsent: feeConsent } : {}),
+      };
 
       try {
         const before = await bookingsApi.getMyBookingsPage(1, 100);
@@ -1043,12 +1057,23 @@ export default function CustomerBookingCreateScreen() {
             if (!sent.bookingId) throw new Error('Chưa xác nhận được mã yêu cầu từ bản nháp.');
             return { id: sent.bookingId, customerId: ownerUserId };
           } catch (e) {
+            // The inspection fee refusal (422/409) keeps its own response: the fee is asked again, the draft stays.
+            if (isInspectionFeeConsentError(e)) throw e;
             // A stale, expired or used draft is refused before anything is written; say so apart from an unknown answer.
             if (isDraftConflict(e)) throw Object.assign(new Error(DRAFT_SUBMIT_CHANGED), { draftConflict: DRAFT_SUBMIT_CHANGED });
             throw e;
           }
         } : undefined;
         const result = await createProductionBookingAttempt(owner => owner === ownerUserId && sameSubmissionSession(), viaDraft).create(ownerUserId, request, baselineIds);
+        if (result.inspectionFeeChanged) {
+          // Refused before anything was saved: keep the review open and ask for the new fee.
+          const original = getOwnerCreateState(ownerUserId);
+          if (original?.kind === 'in-flight' && original.flowId === flowId && original.attempt === attempt) setOwnerCreateState(ownerUserId, null);
+          // The draft (if any) stays; a new operation key for the next send, as after any refusal.
+          if (draft) draftKey.current = newUuidV4();
+          if (sameSubmissionSession()) void inspectionFee.onPolicyChanged();
+          return;
+        }
         if (result.draftConflict && sameSubmissionSession()) { setDraft(null); draftKey.current = newUuidV4(); setDraftNotice(result.draftConflict); }
         if (result.provenUnsent) {
           const original = getOwnerCreateState(ownerUserId);
@@ -1245,11 +1270,12 @@ export default function CustomerBookingCreateScreen() {
   };
 
   const sendVisitNow = async () => {
-    if (visitBusy || !schedule || !selectedAddress) return;
+    if (visitBusy || !schedule || !selectedAddress || inspectionFee.blocked(visitNeedsInspectionFee())) return;
     setVisitBusy(true); setReviewError('');
     try {
       const visit = await sendVisit({
         devices: visitDevices(), addressId: selectedAddress.id, schedule, note: customerNote, idempotencyKey: visitKey.current, aiSessionId: prefill?.aiSessionId,
+        inspectionFeeConsent: inspectionFee.consentFor(visitNeedsInspectionFee()),
         ...(draft ? { draft: { id: draft.id, version: draft.version, operationKey: draftKey.current } } : {}),
         onUploaded: (uploaded) => setExtras(uploaded.filter((d) => d.key !== 'main')),
       });
@@ -1265,6 +1291,13 @@ export default function CustomerBookingCreateScreen() {
         ],
       });
     } catch (e) {
+      // The fee changed or was not agreed: nothing was saved, so the customer reads it again and ticks again.
+      // Checked before the draft conflict (also a 409): the draft stays, only its operation key is renewed.
+      if (isInspectionFeeConsentError(e)) {
+        if (draft) draftKey.current = newUuidV4();
+        void inspectionFee.onPolicyChanged();
+        return;
+      }
       if (draft && isDraftConflict(e)) {
         setDraft(null); draftKey.current = newUuidV4(); setDraftNotice(DRAFT_SUBMIT_CHANGED); setReviewError(DRAFT_SUBMIT_CHANGED);
         return;
@@ -2138,6 +2171,8 @@ export default function CustomerBookingCreateScreen() {
                   </Text>
                 </View>
               )}
+              <InspectionFeeConsent state={inspectionFee} required={isVisit ? visitNeedsInspectionFee() : singleNeedsInspectionFee}
+                disabled={isVisit ? visitBusy : isSubmitting} />
               {!!errorDisplay && (
                 <View accessibilityRole="alert" style={[styles.reviewInfoNote, { backgroundColor: colors.tone.danger?.bg ?? '#FEECEB' }]}>
                   <Text style={{ color: colors.tone.danger?.text ?? colors.error, fontSize: 13, lineHeight: 19 }}>{errorDisplay}</Text>
@@ -2229,7 +2264,7 @@ export default function CustomerBookingCreateScreen() {
                 <Text style={{ color: colors.primary, fontWeight: '600' }}>Chỉnh sửa</Text>
               </TouchableOpacity>
               <BookingPrimaryAction label={visitBusy ? 'Đang gửi yêu cầu...' : 'Xác nhận đặt lịch'} onPress={() => void sendVisitNow()}
-                disabled={visitBusy || visitUnknown} colors={colors} accessibilityLabel="Xác nhận đặt lịch" />
+                disabled={visitBusy || visitUnknown || inspectionFee.blocked(visitNeedsInspectionFee())} colors={colors} accessibilityLabel="Xác nhận đặt lịch" />
             </>
           )}
           {!visibleReviewSnapshot && !visitReview && !visibleCreatedBookingId && (
@@ -2250,9 +2285,9 @@ export default function CustomerBookingCreateScreen() {
                 <Text style={{ color: colors.primary, fontWeight: '600' }}>Chỉnh sửa</Text>
               </TouchableOpacity>
               <BookingPrimaryAction label={isSubmitting ? 'Đang gửi yêu cầu...' : 'Xác nhận đặt lịch'} onPress={() => {
-                if (isSubmitting || hasUncertainReviewPhoto) return;
+                if (isSubmitting || hasUncertainReviewPhoto || inspectionFee.blocked(singleNeedsInspectionFee)) return;
                 void submit(visibleReviewSnapshot);
-              }} disabled={isSubmitting || hasUncertainReviewPhoto} colors={colors} accessibilityLabel="Xác nhận đặt lịch" />
+              }} disabled={isSubmitting || hasUncertainReviewPhoto || inspectionFee.blocked(singleNeedsInspectionFee)} colors={colors} accessibilityLabel="Xác nhận đặt lịch" />
             </>
           )}
           {showReceipt && (
