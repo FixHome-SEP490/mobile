@@ -7,11 +7,15 @@ export interface EvidencePhotoOption { id: string; type: string; mediaUrl: strin
 export const EVIDENCE_MAX = 10;
 
 /** Thumbnail grid so the technician can tell which owned photo is being attached. */
-export function EvidencePhotoPicker({ photos, isSelected, disabled, loaded, onToggle, onCapture, onReload }: {
+const TYPE_LABEL: Record<string, string> = { BEFORE: 'Trước sửa chữa', AFTER: 'Sau sửa chữa', ADDITIONAL: 'Ảnh bổ sung' };
+
+export function EvidencePhotoPicker({ photos, isSelected, disabled, loaded, capturing, onToggle, onCapture, onReload }: {
   photos: EvidencePhotoOption[];
   isSelected: (photo: EvidencePhotoOption) => boolean;
   disabled: boolean;
   loaded: boolean;
+  /** A photo is being taken or uploaded: the capture button waits. */
+  capturing?: boolean;
   onToggle: (photo: EvidencePhotoOption) => void;
   onCapture: () => void;
   onReload: () => void;
@@ -20,12 +24,12 @@ export function EvidencePhotoPicker({ photos, isSelected, disabled, loaded, onTo
   return (
     <View style={styles.wrap}>
       {!loaded && <Text style={styles.hint}>Chưa tải được danh sách ảnh. Hãy tải lại danh sách.</Text>}
-      {loaded && photos.length === 0 && <Text style={styles.hint}>Chưa có ảnh trước/sau sửa chữa để đính kèm. Chụp ảnh sau sửa chữa để thêm.</Text>}
+      {loaded && photos.length === 0 && <Text style={styles.hint}>Chưa có ảnh để đính kèm. Chụp ảnh cho việc phát sinh để thêm.</Text>}
       {photos.length > 0 && <Text style={styles.hint}>Đã chọn {selectedCount}/{EVIDENCE_MAX} ảnh. Chạm vào ảnh để chọn hoặc bỏ chọn.</Text>}
       <View style={styles.grid}>
         {photos.map((photo, index) => {
           const selected = isSelected(photo);
-          const label = `${photo.type === 'BEFORE' ? 'Trước sửa chữa' : 'Sau sửa chữa'} · Ảnh ${index + 1}`;
+          const label = `${TYPE_LABEL[photo.type] ?? 'Ảnh'} · Ảnh ${index + 1}`;
           return (
             <TouchableOpacity
               key={photo.id}
@@ -44,15 +48,15 @@ export function EvidencePhotoPicker({ photos, isSelected, disabled, loaded, onTo
         })}
       </View>
       <TouchableOpacity
-        testID="proposal-capture-after"
+        testID="proposal-capture-photo"
         accessibilityRole="button"
-        accessibilityLabel="Chụp ảnh sau sửa chữa mới"
-        accessibilityHint="Mở màn chụp ảnh sau sửa chữa; bản nháp đề xuất này được giữ nguyên"
-        disabled={disabled}
+        accessibilityLabel="Chụp ảnh cho việc phát sinh"
+        accessibilityHint="Mở camera, ảnh được tải lên và chọn sẵn cho đề xuất này"
+        disabled={disabled || capturing}
         onPress={onCapture}
-        style={[styles.capture, disabled && styles.disabled]}
+        style={[styles.capture, (disabled || capturing) && styles.disabled]}
       >
-        <Text style={styles.captureText}>Chụp ảnh sau sửa chữa mới</Text>
+        <Text style={styles.captureText}>{capturing ? 'Đang tải ảnh…' : 'Chụp ảnh cho việc phát sinh'}</Text>
       </TouchableOpacity>
       <TouchableOpacity
         testID="proposal-reload-evidence"

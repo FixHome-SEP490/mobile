@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { NOT_OPENABLE } from '../shared/notice-copy';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { sameOrderSession, type OrderSessionKey } from '../domain/order-session.types';
 import { isHistoricalOrder, type CostRequest } from '../../../api/orders.api';
@@ -38,6 +38,14 @@ export default function ExtraDecisionScreen() {
   const { controller, state } = useCustomerExtraCostDecision();
 
   useLoadUnloadedResources(snapshot, ['extras'], loadResource);
+  const [viewingPhoto, setViewingPhoto] = useState<string | null>(null);
+  const [photoFailedFor, setPhotoFailedFor] = useState<string[]>([]);
+  const photoRetried = useRef<Set<string>>(new Set());
+  // The photo links live for minutes only: one silent reload gets fresh ones, a second failure is shown to the customer.
+  const onPhotoError = (costId: string) => {
+    if (!photoRetried.current.has(costId)) { photoRetried.current.add(costId); void refresh('manual'); return; }
+    setPhotoFailedFor(ids => (ids.includes(costId) ? ids : [...ids, costId]));
+  };
 
   const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
   const order = orderValue && !isHistoricalOrder(orderValue) ? orderValue : null;
@@ -333,14 +341,30 @@ export default function ExtraDecisionScreen() {
                   <View style={styles.itemMain}>
                     <Text style={styles.itemDescription}>{it.description}</Text>
                     <Text style={styles.itemSubtext}>
-                      Công thợ · {it.quantity ?? 1} x {formatVnd(it.unitPrice ?? 0)}
+                      {it.priceSource === 'catalog' ? 'Giá niêm yết FixHome' : it.priceSource === 'custom' ? 'Giá thợ tự đề xuất' : 'Công thợ'} · {it.quantity ?? 1} x {formatVnd(it.unitPrice ?? 0)}
                     </Text>
+                    {it.priceSource === 'catalog' && it.scopeSnapshot ? <Text style={styles.itemSubtext}>Phạm vi: {it.scopeSnapshot}</Text> : null}
                   </View>
                   <Text style={styles.itemLineTotal}>{formatVnd(lineTotal)}</Text>
                 </View>
               );
             })}
           </View>
+
+          {selectedCost.evidenceUrls?.length ? (
+            <View style={styles.card} testID="extra-evidence">
+              <Text style={styles.sectionTitle}>Ảnh kỹ thuật viên đính kèm</Text>
+              <View style={styles.photoGrid}>
+                {selectedCost.evidenceUrls.map((url, index) => (
+                  <TouchableOpacity key={url} testID={`extra-evidence-${index}`} accessibilityRole="button" accessibilityLabel={`Xem ảnh đính kèm ${index + 1}`}
+                    onPress={() => setViewingPhoto(url)} style={styles.photoTile}>
+                    <Image source={{ uri: url }} accessibilityIgnoresInvertColors style={styles.photo} onError={() => onPhotoError(selectedCost.id)} />
+                  </TouchableOpacity>
+                ))}
+              </View>
+              {photoFailedFor.includes(selectedCost.id) ? <Text testID="extra-evidence-error" style={styles.itemSubtext}>Không tải được ảnh. Hãy thử mở lại màn này sau ít phút.</Text> : null}
+            </View>
+          ) : null}
 
           {selectedCost.partDeclarations?.length ? (
             <View style={styles.card} testID="extra-part-declarations">
@@ -382,6 +406,14 @@ export default function ExtraDecisionScreen() {
       ) : (
         <ReadOnlyNotice>Hiện không có đề xuất chi phí phát sinh nào cần xử lý.</ReadOnlyNotice>
       )}
+      <Modal visible={!!viewingPhoto} transparent animationType="fade" onRequestClose={() => setViewingPhoto(null)}>
+        <View style={styles.viewerBackdrop}>
+          {viewingPhoto ? <Image testID="extra-evidence-large" source={{ uri: viewingPhoto }} resizeMode="contain" accessibilityIgnoresInvertColors style={styles.viewerImage} /> : null}
+          <TouchableOpacity testID="extra-evidence-close" accessibilityRole="button" accessibilityLabel="Đóng ảnh" onPress={() => setViewingPhoto(null)} style={styles.viewerClose}>
+            <Text style={styles.viewerCloseText}>Đóng</Text>
+          </TouchableOpacity>
+        </View>
+      </Modal>
     </TaskScreenShell>
   );
 }
@@ -500,6 +532,13 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontVariant: ['tabular-nums'],
   },
+  photoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingBottom: spacing.md },
+  photoTile: { width: 96, height: 96, borderRadius: 10, overflow: 'hidden', backgroundColor: colors.divider },
+  photo: { width: '100%', height: '100%' },
+  viewerBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.9)', justifyContent: 'center', padding: spacing.md },
+  viewerImage: { width: '100%', height: '80%' },
+  viewerClose: { minHeight: 48, justifyContent: 'center', alignSelf: 'center' },
+  viewerCloseText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
   suppliedTag: {
     fontSize: 12,
     fontWeight: '600',

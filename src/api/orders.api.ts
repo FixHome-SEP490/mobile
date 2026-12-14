@@ -214,6 +214,24 @@ export interface QuotationLineItem {
   unitPrice: number;
   lineTotal: number;
   warrantyDays?: number;
+  /** Additional-cost lines only: 'catalog' = FixHome list price, 'custom' = price typed by the technician. */
+  priceSource?: 'catalog' | 'custom';
+  serviceId?: string | null;
+  variantCode?: string | null;
+  scopeSnapshot?: string | null;
+}
+
+/** A fixed-price labour line a technician may add to an additional cost (GET /service-orders/:id/extra-labor-options). */
+export interface ExtraLaborOption {
+  serviceId: string;
+  serviceName: string;
+  variantCode: string | null;
+  scopeVi: string | null;
+  laborPriceVnd: number;
+  warrantyDays: number;
+  categoryId?: string | null;
+  categoryName?: string | null;
+  serviceCode?: string | null;
 }
 
 export type PartDeclarationSource = 'technician_bought' | 'customer_supplied';
@@ -342,6 +360,9 @@ export interface CreateQuotationLaborItem {
   quantity: number;
   unitPrice: number;
   warrantyDays?: number;
+  /** Additional cost only: a line picked from the catalog. Backend sets its price and ignores unitPrice. */
+  serviceId?: string;
+  variantCode?: string | null;
 }
 
 export type CreateQuotationItem = CreateQuotationLaborItem;
@@ -358,6 +379,8 @@ export interface CreateAdditionalCostItem {
   quantity: number;
   unitPrice: number;
   warrantyDays?: number;
+  serviceId?: string;
+  variantCode?: string | null;
 }
 
 export interface CreateAdditionalCostPayload {
@@ -868,6 +891,10 @@ export const ordersApi = {
    */
   async createAdditionalCostProposal(orderId: string, payload: CreateAdditionalCostPayload): Promise<unknown> {
     return post(`/service-orders/${orderId}/additional-costs`, payload);
+  },
+
+  async getExtraLaborOptions(orderId: string): Promise<ExtraLaborOption[]> {
+    return get(`/service-orders/${orderId}/extra-labor-options`);
   },
 
   async reviseAdditionalCost(proposalId: string, payload: CreateAdditionalCostPayload): Promise<unknown> {

@@ -10,6 +10,10 @@ export interface CostItemRow {
   quantity: string;
   unitPrice: string;
   laborWarrantyDays: string;
+  /** A line picked from the FixHome catalog (additional cost). Price and name are read-only; Backend prices it. */
+  serviceId?: string;
+  variantCode?: string | null;
+  scopeVi?: string | null;
 }
 
 export interface CostItemFieldErrors {
@@ -66,5 +70,23 @@ export function costItemRowToPayloadItem(row: CostItemRow): Record<string, unkno
     quantity: row.quantity,
     unitPrice: row.unitPrice,
     ...(row.laborWarrantyDays.trim() ? { warrantyDays: row.laborWarrantyDays } : {}),
+    ...(row.serviceId ? { serviceId: row.serviceId, ...(row.variantCode ? { variantCode: row.variantCode } : {}) } : {}),
+  };
+}
+
+/** A row nothing was typed into yet: replaced when the technician picks from the catalog instead. */
+export const isBlankCostItemRow = (row: CostItemRow): boolean => !row.serviceId && !row.description.trim() && !row.unitPrice.trim();
+
+/** A catalog line: the row for an ExtraLaborOption, quantity 1 unless changed. */
+export function costItemRowFromOption(option: { serviceId: string; serviceName: string; variantCode: string | null; scopeVi: string | null; laborPriceVnd: number; warrantyDays: number }): CostItemRow {
+  return {
+    ...createCostItemRow(),
+    description: option.scopeVi ? `${option.serviceName} - ${option.scopeVi}` : option.serviceName,
+    quantity: '1',
+    unitPrice: String(option.laborPriceVnd),
+    laborWarrantyDays: String(option.warrantyDays),
+    serviceId: option.serviceId,
+    variantCode: option.variantCode,
+    scopeVi: option.scopeVi,
   };
 }

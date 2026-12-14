@@ -66,18 +66,18 @@ it('renders partDeclarations separately without changing labor total', () => {
 it('opens the details of a labor line and of a part when tapped, one at a time', () => {
   const q = {
     id: 'q3', serviceOrderId: 'o1', status: 'SENT', version: 1, laborTotal: 150000, partsTotal: 0,
-    items: [{ id: 'i1', type: 'labor', description: 'Công thay tụ', quantity: 1, unitPrice: 150000, lineTotal: 150000 }],
+    items: [{ id: 'i1', type: 'labor', description: 'Công thay tụ', quantity: 2, unitPrice: 75000, lineTotal: 150000 }],
     partDeclarations: [{ id: 'pd-1', name: 'Tụ đề 35uF', brandModel: 'Daikin', quantity: 2, source: 'technician_bought', referencePriceVnd: 550000, note: 'Hàng chính hãng' }],
   } as never;
   let r!: ReturnType<typeof create>;
   act(() => { r = create(<DecisionSummary quotation={q} />); });
   const text = () => JSON.stringify(r.toJSON()).replace(/","/g, '');
-  expect(text()).not.toContain('Nội dung công việc');
+  expect(text()).not.toContain('Đơn giá');
   const buttons = () => r.root.findAll(n => n.props.accessibilityRole === 'button' && typeof n.props.onPress === 'function');
   act(() => { buttons()[0].props.onPress(); });
-  expect(text()).toContain('Nội dung công việc');
+  expect(text()).toContain('Đơn giá');
   act(() => { buttons()[1].props.onPress(); });
-  expect(text()).not.toContain('Nội dung công việc');
+  expect(text()).not.toContain('Đơn giá');
   expect(text()).toContain('Giá tham khảo');
   expect(text()).toContain('Hàng chính hãng');
 });

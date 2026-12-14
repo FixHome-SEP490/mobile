@@ -3,7 +3,9 @@ import { NOT_OPENABLE } from '../shared/notice-copy';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { additionalCostStatusLabel, type AdditionalCostStatus } from '../../../screens/customer/order-additional-costs';
 import { useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
-import { isHistoricalOrder, type CreateAdditionalCostPayload, type CreateAdditionalCostItem, type CostRequest } from '../../../api/orders.api';
+import { isHistoricalOrder, ordersApi, type CreateAdditionalCostPayload, type CreateAdditionalCostItem, type CostRequest, type ExtraLaborOption } from '../../../api/orders.api';
+import { servicesApi, type CategoryItem } from '../../../api/services.api';
+import { fetchAllCatalogServices } from '../../../screens/customer/service-catalog';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { sameOrderSession } from '../domain/order-session.types';
 import { QUOTE_MAX_ITEMS, validateQuotationPayload } from './technician-quotation-controller';
@@ -11,9 +13,11 @@ import { useTechnicianExtraCost } from './useTechnicianExtraCost';
 import { getRestoredExtraRecovery } from '../domain/extra-and-parts-recovery';
 import { isCostDecisionBlocked } from '../../../screens/customer/customer-additional-cost-decision';
 import {
+  costItemRowFromOption,
   costItemRowToPayloadItem,
   costItemRowSubtotal,
   createCostItemRow,
+  isBlankCostItemRow,
   validateCostItemRows,
   type CostItemFieldErrors,
   type CostItemRow,
@@ -28,7 +32,9 @@ import PartDeclarationEditor, {
   type PartDeclarationRow,
 } from '../shared/PartDeclarationEditor';
 import { EVIDENCE_MAX, EvidencePhotoPicker } from './EvidencePhotoPicker';
-import { AddRow, LaborCard, Section } from './QuotationItemCards';
+import { AddActionPair, LaborCard, Section } from './QuotationItemCards';
+import { ExtraLaborPicker } from './ExtraLaborPicker';
+import { captureCameraPhoto } from './camera-capture';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import { formatVnd } from '../../../utils/format';
@@ -78,8 +84,11 @@ export default function ExtraProposalScreen() {
   const [rowErrors, setRowErrors] = useState<Record<string, CostItemFieldErrors>>({});
   const [partErrors, setPartErrors] = useState<Record<string, PartDeclarationFieldErrors>>({});
   const [reasonError, setReasonError] = useState<string | null>(null);
+  const [capturing, setCapturing] = useState(false);
+  const [pendingPhotoId, setPendingPhotoId] = useState<string | null>(null);
+  const [picker, setPicker] = useState<{ open: boolean; options: ExtraLaborOption[]; categories: CategoryItem[]; loading: boolean; error: string | null; loaded: boolean }>({ open: false, options: [], categories: [], loading: false, error: null, loaded: false });
   const [draftScope, setDraftScope] = useState({ key, revision: revisingCostId, current, hydrated: false });
-  const evidence = current && snapshot?.resources.evidence.status === 'ready' ? snapshot.resources.evidence.data.filter(e => e.serviceOrderId === key?.serviceOrderId && e.uploaderId === key?.userId && (e.type === 'BEFORE' || e.type === 'AFTER') && /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/authenticated\/s--[^/]+\//.test(e.mediaUrl)) : [];
+  const evidence = current && snapshot?.resources.evidence.status === 'ready' ? snapshot.resources.evidence.data.filter(e => e.serviceOrderId === key?.serviceOrderId && e.uploaderId === key?.userId && (e.type === 'BEFORE' || e.type === 'AFTER' || e.type === 'ADDITIONAL') && /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/authenticated\/s--[^/]+\//.test(e.mediaUrl)) : [];
   // Prefill exactly once per owned revision. Never infer the latest root.
   if (!(draftScope.key === key || !!key && sameOrderSession(draftScope.key, key)) || draftScope.current !== current || draftScope.revision !== revisingCostId || (!draftScope.hydrated && current && canRevise && !!revisingTarget)) {
     const target = current && canRevise ? revisingTarget : null;
@@ -89,6 +98,7 @@ export default function ExtraProposalScreen() {
       ...createCostItemRow(),
       description: item.description, quantity: String(item.quantity), unitPrice: String(item.unitPrice),
       laborWarrantyDays: item.warrantyDays == null ? '' : String(item.warrantyDays),
+      ...(rawItem.priceSource === 'catalog' && rawItem.serviceId ? { serviceId: rawItem.serviceId, variantCode: rawItem.variantCode ?? null, scopeVi: rawItem.scopeSnapshot ?? null } : {}),
     } as CostItemRow); }) : [newLabor()];
     setDraftScope({ key, revision: revisingCostId, current, hydrated: !!target });
     setRows(next);
@@ -136,6 +146,29 @@ export default function ExtraProposalScreen() {
     navigation.setParams({ capturedAfter: undefined });
     void loadResource('evidence');
   }, [capturedAfterReturn, focused, current, navigation, loadResource]);
+  // A photo taken here is uploaded as ADDITIONAL, then selected as soon as the reloaded list has it.
+  const pendingPhoto = pendingPhotoId ? evidence.find(e => e.id === pendingPhotoId) : undefined;
+  if (pendingPhoto) {
+    setPendingPhotoId(null);
+    setEvidenceRefs(refs => refs.length >= EVIDENCE_MAX || refs.some(ref => evidenceAsset(ref) === evidenceAsset(pendingPhoto.mediaUrl)) ? refs : [...refs, pendingPhoto.mediaUrl]);
+  }
+  const onCapturePhoto = async () => {
+    if (!canEdit || capturing || !order) return;
+    if (evidenceRefs.length >= EVIDENCE_MAX) { setFormError(`Chọn tối đa ${EVIDENCE_MAX} ảnh bằng chứng.`); return; }
+    setCapturing(true);
+    setFormError(null);
+    try {
+      const shot = await captureCameraPhoto();
+      if (!shot.ok) { if (shot.reason !== 'cancelled') setFormError(shot.message); return; }
+      const { id } = await ordersApi.uploadEvidenceAdditional(order.id, { uri: shot.asset.uri, name: shot.asset.name, type: shot.asset.type });
+      setPendingPhotoId(id);
+      await loadResource('evidence');
+    } catch {
+      setFormError('Không tải được ảnh lên. Kiểm tra kết nối rồi thử lại.');
+    } finally {
+      setCapturing(false);
+    }
+  };
   const latest = useRef({ key, current, rows, canEdit, confirmation, confirming, frozen });
   useLayoutEffect(() => { latest.current = { key, current, rows, canEdit, confirmation, confirming, frozen }; });
   const picks = useRef<Record<string, number>>({});
@@ -143,6 +176,51 @@ export default function ExtraProposalScreen() {
   const onAddRow = () => {
     if (!canEdit || rows.length >= QUOTE_MAX_ITEMS) return;
     const row = newLabor(); setRows(prev => [...prev, row]); setExpandedKey(row.key);
+  };
+  const loadOptions = async () => {
+    if (!key) return;
+    setPicker(p => ({ ...p, loading: true, error: null }));
+    try {
+      const rawOptions = await ordersApi.getExtraLaborOptions(key.serviceOrderId);
+      let options = rawOptions;
+      let categories: CategoryItem[] = [];
+      if (rawOptions.some(o => !o.categoryName || !o.serviceCode)) {
+        const [catsRes, svcsRes] = await Promise.allSettled([
+          servicesApi.getCategories(),
+          fetchAllCatalogServices(params => servicesApi.getServices(params)),
+        ]);
+        if (catsRes.status === 'fulfilled' && Array.isArray(catsRes.value)) {
+          categories = catsRes.value;
+        }
+        if (svcsRes.status === 'fulfilled' && Array.isArray(svcsRes.value)) {
+          const catNames = new Map(categories.map(c => [c.id, c.name]));
+          const byId = new Map(svcsRes.value.map(s => [s.id, s]));
+          options = rawOptions.map(o => {
+            const svc = byId.get(o.serviceId);
+            if (!svc) return o;
+            const categoryId = o.categoryId ?? svc.categoryId ?? null;
+            const categoryName = o.categoryName ?? svc.categoryName ?? (categoryId ? catNames.get(categoryId) ?? null : null);
+            return { ...o, categoryId, categoryName, serviceCode: o.serviceCode ?? svc.code ?? null };
+          });
+        }
+      }
+      setPicker(p => ({ ...p, options, categories, loading: false, loaded: true }));
+    } catch {
+      setPicker(p => ({ ...p, loading: false, error: 'Không thể tải danh mục công việc. Vui lòng thử lại.' }));
+    }
+  };
+  const onOpenPicker = () => {
+    if (!canEdit || rows.length >= QUOTE_MAX_ITEMS && !rows.some(isBlankCostItemRow)) return;
+    setPicker(p => ({ ...p, open: true }));
+    if (!picker.loaded) void loadOptions();
+  };
+  const onPickOption = (option: ExtraLaborOption) => {
+    setPicker(p => ({ ...p, open: false }));
+    if (!canEdit) return;
+    const row = costItemRowFromOption(option);
+    setRows(prev => [...prev.filter(r => !isBlankCostItemRow(r)), row]);
+    setExpandedKey(row.key);
+    setFormError(null);
   };
   const onRemoveRow = (rowKey: string) => {
     if (!canEdit || rows.length <= 1) return;
@@ -371,7 +449,7 @@ export default function ExtraProposalScreen() {
           intro={confirming ? 'Khách hàng sẽ nhận thông báo để duyệt đề xuất này. Bấm nút xác nhận bên dưới để gửi.' : state.phase === 'resolved' ? 'Khách hàng sẽ nhận thông báo để duyệt đề xuất này.' : 'Đang gửi đề xuất…'}
           items={shown.payload.items.map(item => ({
             title: item.description,
-            detail: `Tiền công · ${item.quantity} × ${formatVnd(item.unitPrice)}`,
+            detail: `${item.serviceId ? 'Theo danh mục' : 'Ngoài danh mục'} · ${item.quantity} × ${formatVnd(item.unitPrice)}`,
             amount: formatVnd(item.quantity * item.unitPrice),
           }))}
           lines={[
@@ -379,7 +457,9 @@ export default function ExtraProposalScreen() {
             ...(shown.payload.note ? [{ label: 'Ghi chú', value: shown.payload.note }] : []),
             ...(shown.payload.partDeclarations ?? []).map((p, idx) => ({
               label: `Linh kiện ${idx + 1}: ${p.name}`,
-              value: `SL ${p.quantity} · ${formatVnd(p.referencePriceVnd)} (${partSourceLabel(p.source)})`,
+              value: p.source === 'customer_supplied'
+                ? `SL ${p.quantity} · ${partSourceLabel(p.source)}`
+                : `SL ${p.quantity} · ${formatVnd(p.referencePriceVnd)} (${partSourceLabel(p.source)})`,
             })),
             { label: 'Ảnh bằng chứng', value: `${shown.payload.evidenceUrls?.length ?? 0} ảnh` },
           ]}
@@ -415,7 +495,32 @@ export default function ExtraProposalScreen() {
                   <LaborCard key={row.key} row={row} index={index} errors={rowErrors[row.key]} disabled={!canEdit}
                     onChange={next => onRowChange(next)} onRemove={() => onRemoveRow(row.key)} />
                 ))}
-                <AddRow testID="proposal-add-labor" label="Thêm tiền công" disabled={rows.length >= QUOTE_MAX_ITEMS} onPress={onAddRow} />
+                <AddActionPair
+                  actions={[
+                    {
+                      testID: 'proposal-add-catalog',
+                      label: 'Từ danh mục',
+                      subtitle: 'Giá niêm yết',
+                      accessibilityLabel: 'Chọn từ danh mục',
+                      hint: 'Giá niêm yết của FixHome, không cần nhập giá',
+                      tone: 'primary',
+                      icon: 'catalog',
+                      disabled: rows.length >= QUOTE_MAX_ITEMS && !rows.some(isBlankCostItemRow),
+                      onPress: onOpenPicker,
+                    },
+                    {
+                      testID: 'proposal-add-labor',
+                      label: 'Ngoài danh mục',
+                      subtitle: 'Tự nhập giá',
+                      accessibilityLabel: 'Việc khác ngoài danh mục',
+                      hint: 'Tự nhập nội dung và đơn giá công việc',
+                      tone: 'neutral',
+                      icon: 'plus',
+                      disabled: rows.length >= QUOTE_MAX_ITEMS,
+                      onPress: onAddRow,
+                    },
+                  ]}
+                />
               </Section>
 
               <Section
@@ -462,13 +567,16 @@ export default function ExtraProposalScreen() {
                 disabled={!canEdit}
                 loaded={snapshot?.resources.evidence.status === 'ready'}
                 onToggle={photo => { if (canEdit) setEvidenceRefs(refs => refs.some(ref => evidenceAsset(ref) === evidenceAsset(photo.mediaUrl)) ? refs.filter(ref => evidenceAsset(ref) !== evidenceAsset(photo.mediaUrl)) : refs.length < EVIDENCE_MAX ? [...refs, photo.mediaUrl] : refs); }}
-                onCapture={() => { if (canEdit) navigation.navigate('AfterEvidence', { fromProposal: true, ...(revisingCostId ? { proposalId: revisingCostId } : {}) }); }}
+                capturing={capturing}
+                onCapture={() => { void onCapturePhoto(); }}
                 onReload={() => { void loadResource('evidence'); }}
               />
             </View>
           </Section>
         </>
       )}
+      <ExtraLaborPicker visible={picker.open && canEdit} options={picker.options} categories={picker.categories} loading={picker.loading} error={picker.error}
+        onSelect={onPickOption} onClose={() => setPicker(p => ({ ...p, open: false }))} onRetry={() => { void loadOptions(); }} />
     </TaskScreenShell>
   );
 }
