@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-13 17:34 (UTC+7) · Người cập nhật (git): Hgnv11 · Nhánh: dev
+> Cập nhật lần cuối: 2026-12-15 00:25 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: feat/inspection-fee
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -504,6 +504,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-15 00:25 (UTC+7) | hoangtruong01 | feat/inspection-fee | Ghi lại phí kiểm tra sau khi gộp dev: đồng ý khi đặt, xác nhận khi từ chối báo giá, hóa đơn phí trên đơn đã hủy, thu tiền mặt của thợ.
 - 2026-12-13 17:34 (UTC+7) | Hgnv11 | dev | Thẻ báo giá của khách gọn lại: tiền công không còn số lượng/đơn giá/mũi tên, linh kiện bỏ dòng tóm tắt nối, dòng thụt vào và số tiền thẳng cột (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-13 17:07 (UTC+7) | Hgnv11 | dev | Đặt 1 thiết bị: màn chờ chuyển sang chọn thợ thay cho thẻ "Đã gửi yêu cầu" nháy ra; thẻ chỉ còn là dự phòng sau 2,5 giây (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-13 11:05 (UTC+7) | hoangtruong01 | hoang_ĐKT | Siết truy cập workspace kỹ thuật viên theo duyệt hồ sơ cuối, giữ nguyên đăng ký và xét duyệt.
@@ -543,7 +544,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-11-29 11:50 (UTC+7) | Hgnv11 | dev | PO 29/11: bảo hành khách có màn riêng CustomerWarrantyClaimDetail (ngoài stack đơn; tiến trình, link hai chiều với đơn, đổi lịch, realtime qua socket order:updated + warranty:location, poll chỉ khi socket rớt); khách chọn buổi hẹn từ lịch rảnh thợ gốc khi tạo yêu cầu (WarrantySlotSheet); thợ chỉ xác nhận, không đổi lịch claim mới; CHƯA chạy trên thiết bị thật, chưa có màn xem thay đổi trong tab Jobs
 - 2026-11-29 10:48 (UTC+7) | ToanAltF4 | fix/push-hardening | Bấm push lúc app tắt không còn bị rơi về Home; gỡ push của cuộc trò chuyện khi mở nó và của cuộc gọi khi hết đổ chuông, để thông báo cũ không nằm lại hay hiện lại
 - 2026-11-29 00:32 (UTC+7) | ToanAltF4 | feat/onesignal-push | Thông báo đẩy OneSignal: login/logout theo tài khoản, kênh Android riêng cho cuộc gọi/tin nhắn/hệ thống, bấm mở đúng màn hình cả khi app đã tắt; bỏ expo-notifications; env EXPO_PUBLIC_ONESIGNAL_APP_ID
-- 2026-11-28 23:07 (UTC+7) | Hgnv11 | dev | Bảo hành thợ và khách thêm chuỗi minh chứng hiện trường khi bật `proofRequired` (`TW02b` di chuyển + tracker 15s, `TW03` check-in GPS, `TW03b` khuôn mặt, `TW03c`/`TW05` ảnh BEFORE/AFTER bằng camera, bản đồ theo dõi và timeline/ảnh cho khách); CHƯA KIỂM CHỨNG trên máy thật và backend thật.
 
 
 ### Lịch sử giữ lại khi tích hợp
