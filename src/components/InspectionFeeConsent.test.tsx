@@ -15,6 +15,7 @@ function Harness({ required = true }: { required?: boolean }) {
   return <InspectionFeeConsent state={state} required={required} />;
 }
 const texts = (r: ReactTestRenderer) => r.root.findAllByType(Text).map((n) => [n.props.children].flat().join('')).join(' | ');
+// The checkbox component carries the testID first; its own onToggle is what the inner Pressable presses.
 const tick = (r: ReactTestRenderer) => r.root.findByProps({ testID: 'inspection-fee-accept' });
 
 beforeEach(() => {
@@ -35,7 +36,7 @@ it('shows the amount per visit and the short policy; confirm is blocked until ti
   expect(texts(r)).not.toMatch(/thợ/);
   expect(latest.blocked(true)).toBe(true);
   expect(latest.consentFor(true)).toBeUndefined();
-  await act(async () => { tick(r).props.onPress(); });
+  await act(async () => { tick(r).props.onToggle(); });
   expect(latest.blocked(true)).toBe(false);
   expect(latest.consentFor(true)).toEqual({ policyVersion: 'IF1-50000' });
   // A device with a firm price needs no consent and sends none.
@@ -47,7 +48,7 @@ it('shows the amount per visit and the short policy; confirm is blocked until ti
 it('a changed policy reloads, unticks and asks again', async () => {
   let r!: ReactTestRenderer;
   await act(async () => { r = create(<Harness />); });
-  await act(async () => { tick(r).props.onPress(); });
+  await act(async () => { tick(r).props.onToggle(); });
   expect(latest.accepted).toBe(true);
   mockPolicy.mockResolvedValue({ enabled: true, amountVnd: 70000, policyVersion: 'IF1-70000' });
   await act(async () => { await latest.onPolicyChanged(); });
@@ -55,7 +56,7 @@ it('a changed policy reloads, unticks and asks again', async () => {
   expect(latest.blocked(true)).toBe(true);
   expect(texts(r)).toContain(INSPECTION_FEE_CHANGED_MESSAGE);
   expect(texts(r)).toMatch(/70\.000/);
-  await act(async () => { tick(r).props.onPress(); });
+  await act(async () => { tick(r).props.onToggle(); });
   expect(latest.consentFor(true)).toEqual({ policyVersion: 'IF1-70000' });
   await act(async () => r.unmount());
 });
@@ -106,7 +107,7 @@ it('once the server asked (422/409), the box shows and the consent is sent even 
   expect(latest.serverAsked).toBe(true);
   expect(texts(r)).toContain(INSPECTION_FEE_CHANGED_MESSAGE);
   expect(latest.blocked(false)).toBe(true);
-  await act(async () => { tick(r).props.onPress(); });
+  await act(async () => { tick(r).props.onToggle(); });
   expect(latest.blocked(false)).toBe(false);
   expect(latest.consentFor(false)).toEqual({ policyVersion: 'IF1-50000' });
   await act(async () => r.unmount());

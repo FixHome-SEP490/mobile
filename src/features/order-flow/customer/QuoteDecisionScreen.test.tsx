@@ -400,7 +400,7 @@ it('reject with agreed fee terms needs the fee tick and sends the acknowledgemen
   await act(async () => { submitBtn().props.onPress(); });
   expect(mockSubmit).not.toHaveBeenCalled();
   expect(renderer.root.findAll((n: any) => n.props?.testID === 'quote-confirm-sheet').length).toBeGreaterThan(0);
-  await act(async () => { renderer.root.findByProps({ testID: 'quote-fee-ack' }).props.onPress(); });
+  await act(async () => { renderer.root.findByProps({ testID: 'quote-fee-ack' }).props.onToggle(); });
   expect(submitBtn().props.disabled).toBe(false);
   await act(async () => { submitBtn().props.onPress(); });
   expect(mockSubmit).toHaveBeenCalledWith(true);
