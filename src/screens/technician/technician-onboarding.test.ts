@@ -211,14 +211,19 @@ describe('technicianLandingRoute', () => {
     await expect(technicianLandingRoute()).resolves.toBe('TechnicianOnboarding');
   });
 
+  it('does not treat verified identity as final approval', async () => {
+    getStatus.mockResolvedValue(status({ onboardingStatus: 'submitted', verificationStatus: 'verified' }));
+    await expect(technicianLandingRoute()).resolves.toBe('TechnicianOnboarding');
+  });
+
   it('sends an approved technician to the main app', async () => {
     getStatus.mockResolvedValue(status({ onboardingStatus: 'approved' }));
     await expect(technicianLandingRoute()).resolves.toBe('TechnicianMain');
   });
 
-  it('falls back to the main app when the status cannot be loaded', async () => {
-    getStatus.mockRejectedValue(new Error('offline'));
-    await expect(technicianLandingRoute()).resolves.toBe('TechnicianMain');
+  it('keeps the error/retry screen when the status API returns 500', async () => {
+    getStatus.mockRejectedValue({ response: { status: 500 } });
+    await expect(technicianLandingRoute()).resolves.toBe('TechnicianOnboarding');
   });
 });
 
@@ -345,16 +350,16 @@ describe('resolveBackAction', () => {
     expect(resolveBackAction({ ...base, step: 2, entryMode: 'choose' })).toBe('prev-step');
   });
 
-  it('goes home once the application is submitted or approved, instead of stepping back unseen', () => {
-    expect(resolveBackAction({ ...base, view: 'submitted', step: 5 })).toBe('home');
+  it('goes home only after final approval', () => {
+    expect(resolveBackAction({ ...base, view: 'submitted', step: 5 })).toBe('stay');
     expect(resolveBackAction({ ...base, view: 'approved', step: 5 })).toBe('home');
   });
 
-  it('goes home, never logs out, from the first step, while loading, on load error or after a rejection', () => {
-    expect(resolveBackAction(base)).toBe('home');
-    expect(resolveBackAction({ ...base, loading: true, step: 4 })).toBe('home');
-    expect(resolveBackAction({ ...base, hasStatus: false, step: 4 })).toBe('home');
-    expect(resolveBackAction({ ...base, view: 'rejected', step: 4 })).toBe('home');
+  it('stays outside workspace from the first step, while loading, on error or rejection', () => {
+    expect(resolveBackAction(base)).toBe('stay');
+    expect(resolveBackAction({ ...base, loading: true, step: 4 })).toBe('stay');
+    expect(resolveBackAction({ ...base, hasStatus: false, step: 4 })).toBe('stay');
+    expect(resolveBackAction({ ...base, view: 'rejected', step: 4 })).toBe('stay');
   });
 });
 

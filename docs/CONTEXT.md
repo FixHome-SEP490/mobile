@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-11 08:53 (UTC+7) · Người cập nhật (git): Hgnv11 · Nhánh: feat/part-records
+> Cập nhật lần cuối: 2026-12-13 17:34 (UTC+7) · Người cập nhật (git): Hgnv11 · Nhánh: dev
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -92,9 +92,16 @@ Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức c
 
 ## 3. Trạng thái hiện tại
 
+- Workspace kỹ thuật viên chỉ được dựng sau khi API onboarding xác nhận approved; khôi phục phiên/OTP vào onboarding trước, lỗi giữ màn thử lại, Back không về workspace. Quyền tạm trong bộ nhớ gắn với tài khoản và thế hệ phiên; không đổi tiến trình hồ sơ. Thiết bị thật và E2E liên thông CHƯA KIỂM CHỨNG.
+
+- Đăng ký kỹ thuật viên: giới hạn kinh nghiệm theo tuổi Việt Nam và ngày sinh hồ sơ KYC; nhãn kinh nghiệm tổng thể độc lập tay nghề từng dịch vụ; cam kết chủ động tại bước cá nhân và gửi hồ sơ (phiên bản 2026-12-11). Điểm khởi tạo 5,0 chỉ hiển thị cho thợ được duyệt, đang hoạt động và chưa có đánh giá thật; không thay đổi xếp hạng.
+
 ### Hồ sơ linh kiện (Part Records), FixHome chỉ thu tiền công (11/12/2026, nhánh `feat/part-records`)
 
 - Quyết định của PO (10–11/12/2026): linh kiện/vật tư vẫn do khách và kỹ thuật viên thỏa thuận và trả trực tiếp ngoài app; giá tham khảo không vào hoá đơn và không tính hoa hồng. Tuy nhiên kỹ thuật viên khai báo danh sách linh kiện kèm báo giá/phát sinh để khách duyệt, chụp ảnh hồ sơ (cũ, mới kèm serial, đã lắp kèm tem, hoá đơn mua khi `receiptRequired`) trước khi bàn giao, và kiểm tra tem/serial khi bảo hành.
+- Thẻ báo giá của khách (`DecisionSummary`): dòng tiền công chỉ có một số tiền nên không hiện "1 ×", "Số lượng", "Đơn giá" và không có mũi tên mở (chỉ dòng có số lượng lớn hơn 1 mới mở được); dòng linh kiện giữ mũi tên, mở ra thấy hãng, số lượng, nguồn, giá tham khảo, ghi chú, và bỏ dòng tóm tắt nối bằng dấu chấm bên dưới tên. Các dòng thụt vào cho thẳng với chữ tiêu đề mục, số tiền của mọi dòng thẳng cột, khoảng trắng dưới mỗi dòng được thu nhỏ. CHƯA KIỂM CHỨNG trên thiết bị.
+- Đặt 1 thiết bị xong (`CustomerBookingCreateScreen`): màn chờ "Đang chuyển tới danh sách kỹ thuật viên…" thay cho thẻ "Đã gửi yêu cầu" nháy ra trước khi mở danh sách thợ; việc chuyển màn chạy trước khi vẽ (`useLayoutEffect`), thẻ "Đã gửi yêu cầu" cùng nút "Về trang chủ"/"Chọn kỹ thuật viên" chỉ là dự phòng sau 2,5 giây nếu chưa chuyển được. CHƯA KIỂM CHỨNG trên thiết bị.
+- Chi phí phát sinh theo danh mục (PO 12/12/2026): thợ chọn công việc giá cố định từ `ExtraLaborPicker` (nguồn `GET /service-orders/:id/extra-labor-options`, giá do Backend quyết định, chỉ sửa số lượng) hoặc thêm "Việc ngoài danh mục" tự nhập giá (không bắt buộc ảnh, không có trần). Thợ chụp ảnh ngay trong đề xuất (`captureCameraPhoto` rồi `uploadEvidenceAdditional`, loại `ADDITIONAL`, ảnh tự được chọn); khách xem ảnh đính kèm ở `ExtraDecisionScreen` (Backend ký link mới mỗi lần đọc; link hết hạn thì tải lại một lần rồi báo lỗi). Khách thấy nhãn "Giá niêm yết FixHome" hoặc "Giá thợ tự đề xuất" ở `ExtraDecisionScreen`. Chỉ áp cho phát sinh, báo giá gốc giữ nguyên; web chưa làm. CHƯA KIỂM CHỨNG trên thiết bị và với Backend thật.
 - Sàn tiền công theo `services.min_price` (`LABOR_BELOW_SERVICE_MINIMUM`), bàn giao bị chặn nếu còn linh kiện `approved` (`PART_RECORD_INCOMPLETE`), sau khi yêu cầu bàn giao thì hồ sơ bị khoá (`PART_DECLARATION_LOCKED`).
 - Bảo hành vẫn chỉ có `covered_workmanship` và `not_covered` (thêm lý do `part_defect` — linh kiện lỗi do nhà sản xuất); `covered_part` chỉ để đọc yêu cầu cũ. Hoá đơn và đề xuất cũ có dòng linh kiện vẫn đọc và hiển thị được.
 - Các mục về kho/custody/QR ở phần dưới là lịch sử cũ, không còn dùng trong luồng hiện tại. CHƯA KIỂM CHỨNG trên thiết bị thật và với backend `dev` thực tế.
@@ -452,6 +459,9 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 
 ## 8. Việc đang dở và rủi ro đã biết
 
+- Kiểm tra 2026-12-12: typecheck, lint và 55 test phạm vi đăng ký/điểm/modal/context đạt; toàn bộ Jest còn 179 suite lỗi (nhiều lỗi khởi tạo Expo/Jest path null), 210 suite đạt. Chưa xác định toàn bộ nguyên nhân; không coi full regression là PASS.
+- Đăng ký kỹ thuật viên: migration 1797000000000 chưa áp dụng; kiểm thử PostgreSQL thật, duyệt KYC thực tế và giao diện trên thiết bị: NOT VERIFIED. Backend/Web/Mobile cần phát hành đồng bộ hợp đồng declarationAccepted/declarationVersion.
+
 - OTP qua SMS (25/11/2026): màn Đăng ký có chọn kênh nhận mã Email hoặc SMS (SMS bắt buộc nhập số điện thoại), `VerifyRegisterOtpScreen` gửi và gửi lại mã theo kênh; thẻ `ContactVerificationCard` trong màn Bảo mật (khách hàng) và hồ sơ kỹ thuật viên xác thực email/SĐT qua `/auth/verify-email|verify-phone`. Phụ thuộc backend (migration `UserPhoneVerified` chưa chạy, Twilio trial chỉ gửi tới số đã verify). CHƯA KIỂM CHỨNG với backend thật. Khi backend trả 403 `PHONE_NOT_VERIFIED`, `api/client.ts` phát sự kiện và `AppNavigator` hiện hộp thoại "Xác thực ngay" dẫn tới màn Bảo mật (khách) hoặc hồ sơ (thợ); banner `PhoneVerifyNotice` hiện ở màn đặt lịch và danh sách lời mời khi `isPhoneVerified === false` (không khoá nút, backend quyết định vì khoá có thể tắt). CHƯA KIỂM CHỨNG trên thiết bị.
 - Số đếm tab Hoạt động: mobile gửi `GET /bookings/my/activity-counts?excludeVisitGroups=true` (cùng nghĩa với danh sách). Backend dev lúc 13/11 chưa đọc tham số này (bị bỏ qua, không lỗi) nên số đếm chỉ khớp danh sách khi Backend nhận tham số. Nhãn pill/badge dùng `PillText` (một dòng) vì Android API 35 cắt chữ cuối của nhãn tự co chiều rộng (đã tái hiện trên emulator FixHome_Dev).
 - Quản lý bảo hành của thợ: form từ chối, đề xuất và hoàn tất vẫn nằm trong thẻ trên trang chi tiết, chưa chuyển thành bottom sheet như modal của web; các nút trên thẻ lời mời và hàng danh sách đều mở trang chi tiết để xác nhận, không gửi lệnh ngay từ danh sách.
@@ -484,6 +494,12 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-13 17:34 (UTC+7) | Hgnv11 | dev | Thẻ báo giá của khách gọn lại: tiền công không còn số lượng/đơn giá/mũi tên, linh kiện bỏ dòng tóm tắt nối, dòng thụt vào và số tiền thẳng cột (CHƯA KIỂM CHỨNG trên thiết bị).
+- 2026-12-13 17:07 (UTC+7) | Hgnv11 | dev | Đặt 1 thiết bị: màn chờ chuyển sang chọn thợ thay cho thẻ "Đã gửi yêu cầu" nháy ra; thẻ chỉ còn là dự phòng sau 2,5 giây (CHƯA KIỂM CHỨNG trên thiết bị).
+- 2026-12-13 11:05 (UTC+7) | hoangtruong01 | hoang_ĐKT | Siết truy cập workspace kỹ thuật viên theo duyệt hồ sơ cuối, giữ nguyên đăng ký và xét duyệt.
+- 2026-12-12 22:50 (UTC+7) | Hgnv11 | dev | Phát sinh: thợ chụp ảnh ADDITIONAL ngay trong đề xuất, khách xem ảnh đính kèm (CHƯA KIỂM CHỨNG trên thiết bị và với Backend thật).
+- 2026-12-12 19:33 (UTC+7) | Hgnv11 | dev | Phát sinh chọn từ danh mục giá cố định hoặc tự nhập giá (không bắt buộc ảnh); nhãn giá cho khách (CHƯA KIỂM CHỨNG trên thiết bị và với Backend thật).
+- 2026-12-12 00:05 (UTC+7) | truonghoang_11 | hoang_ĐKT | Hoàn thiện giới hạn kinh nghiệm, cam kết thông tin và điểm khởi tạo; thêm kiểm thử hồi quy, chưa chạy migration hay triển khai.
 - 2026-12-11 08:53 (UTC+7) | Hgnv11 | feat/part-records | Triển khai Hồ sơ linh kiện (Part Records) trên mobile: khai báo trong báo giá/phát sinh, khách duyệt/bàn giao, màn chụp hồ sơ PartRecordsScreen, chặn bàn giao khi còn approved, và kiểm tra tem/serial khi bảo hành (CHƯA KIỂM CHỨNG trên thiết bị thật).
 - 2026-12-10 10:56 (UTC+7) | Hgnv11 | feat/remove-parts-warehouse | Gỡ toàn bộ luồng linh kiện và kho khỏi mobile, app chỉ còn tiền công; bảo hành chỉ tay nghề (CHƯA KIỂM CHỨNG typecheck/lint/jest).
 - 2026-12-08 15:57 (UTC+7) | Hgnv11 | dev | Thợ: "Công việc bảo hành" trong đơn hoàn thành mở màn tổng quan bảo hành của đơn (TechnicianOrderWarranty: hạng mục còn hạn, yêu cầu đang xử lý, lịch sử), chạm một yêu cầu mới vào chi tiết; CHƯA KIỂM CHỨNG trên thiết bị.
@@ -518,12 +534,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-11-29 10:48 (UTC+7) | ToanAltF4 | fix/push-hardening | Bấm push lúc app tắt không còn bị rơi về Home; gỡ push của cuộc trò chuyện khi mở nó và của cuộc gọi khi hết đổ chuông, để thông báo cũ không nằm lại hay hiện lại
 - 2026-11-29 00:32 (UTC+7) | ToanAltF4 | feat/onesignal-push | Thông báo đẩy OneSignal: login/logout theo tài khoản, kênh Android riêng cho cuộc gọi/tin nhắn/hệ thống, bấm mở đúng màn hình cả khi app đã tắt; bỏ expo-notifications; env EXPO_PUBLIC_ONESIGNAL_APP_ID
 - 2026-11-28 23:07 (UTC+7) | Hgnv11 | dev | Bảo hành thợ và khách thêm chuỗi minh chứng hiện trường khi bật `proofRequired` (`TW02b` di chuyển + tracker 15s, `TW03` check-in GPS, `TW03b` khuôn mặt, `TW03c`/`TW05` ảnh BEFORE/AFTER bằng camera, bản đồ theo dõi và timeline/ảnh cho khách); CHƯA KIỂM CHỨNG trên máy thật và backend thật.
-- 2026-11-28 14:18 (UTC+7) | Hgnv11 | dev | PO 28/11: màn bảo hành của thợ hiện trạng thái từng dòng linh kiện hỏng (kho nhận, gửi hãng, kết quả hãng) thay cho chờ kiểm tra
-- 2026-11-28 10:52 (UTC+7) | Hgnv11 | dev | Quản lý linh kiện của thợ: bấm Nhận linh kiện (QR) mở camera quét ngay và tự cuộn lên khung nhận; thêm một nút lưu chung số lượng đã dùng cho các ô đang mở, giữ nguyên nút và ô cũ của từng linh kiện.
-- 2026-11-28 10:40 (UTC+7) | Hgnv11 | dev | Thợ: nút ở màn chờ duyệt phát sinh đổi thành "Quay lại"; màn Đang sửa chữa hiện thẻ đề xuất đang chờ khách duyệt; màn đề xuất liệt kê các đề xuất trước (bấm để sửa nếu còn chờ duyệt); bấm xác nhận gửi không còn nháy về form trống; bấm một đề xuất trước thì mở chồng lên (back về danh sách), đề xuất đã xử lý xem được ở dạng chỉ đọc.
-- 2026-11-28 09:59 (UTC+7) | Hgnv11 | dev | Dọn thông báo vô nghĩa ở luồng đơn của khách và thợ (khối chữ cố định, câu dặn làm mới, câu kỹ thuật, dòng mã nội bộ); khung thông báo khách quyết định phát sinh thay cho hộp thoại.
-- 2026-11-28 09:12 (UTC+7) | Hgnv11 | dev | Thợ đang ở luồng đơn nhận hộp thoại ngay trên màn hình khi khách đồng ý hoặc từ chối đề xuất chi phí phát sinh (socket notification:new, loại ADDITIONAL_COST_APPROVED/REJECTED), không chỉ trong chuông.
-- 2026-11-28 08:19 (UTC+7) | Hgnv11 | dev | Màn báo hoàn tất bảo hành của thợ (TW05) thêm phần chụp hoặc chọn ảnh sau sửa (WarrantyPhotos, tối đa 5, không bắt buộc), gửi qua evidenceRefs của complete; backend vốn đã nhận ảnh tuỳ chọn; CHƯA kiểm trên máy thật
 
 
 ### Lịch sử giữ lại khi tích hợp

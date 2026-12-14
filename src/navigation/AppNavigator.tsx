@@ -123,7 +123,7 @@ function CustomerWalletReturnGate() {
 }
 
 export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: boolean }) {
-  const { isAuthenticated, user, sessionGeneration } = useAuthStore();
+  const { isAuthenticated, user, sessionGeneration, technicianWorkspaceApproved } = useAuthStore();
 
   // The backend refused an action because the phone is not verified: offer the way to verify it.
   useEffect(() => {
@@ -142,9 +142,15 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
     <NavigationContainer ref={rootNavigationRef} onReady={onNavigationReady} onStateChange={onNavigationReady}>
       <CustomerWalletReturnGate />
       <CallNotificationGate />
-      <Stack.Navigator key={isAuthenticated ? `${user?.role}:${user?.id}` : 'guest'} initialRouteName={appEntryRoute(isAuthenticated, user?.role ?? null, firstRunSeen, sessionGeneration)} screenOptions={{ headerShown: false }}>
+      <Stack.Navigator key={isAuthenticated ? `${user?.role}:${user?.id}:${sessionGeneration}:${technicianWorkspaceApproved}` : 'guest'} initialRouteName={appEntryRoute(isAuthenticated, user?.role ?? null, firstRunSeen, sessionGeneration, technicianWorkspaceApproved)} screenOptions={{ headerShown: false }}>
         {isAuthenticated && user?.role === UserRole.TECHNICIAN ? (
-          <>
+          !technicianWorkspaceApproved ? <>
+            <Stack.Screen name="TechnicianOnboarding" component={TechnicianOnboardingScreen} />
+            <Stack.Screen name="TechnicianKyc" component={TechnicianKycScreen} />
+            <Stack.Screen name="TechnicianOfficeVisit" component={TechnicianOfficeVisitScreen} />
+            <Stack.Screen name="CustomerSecurity" component={CustomerSecurityScreen} />
+            <Stack.Screen name="TechnicianEvidence" component={TechnicianEvidenceScreen} />
+          </> : <>
             <Stack.Screen name="TechnicianMain" component={TechnicianNavigator} />
             <Stack.Screen name="CustomerMain" component={CustomerNavigator} />
             <Stack.Screen name="CustomerServices" component={CustomerServicesScreen} />

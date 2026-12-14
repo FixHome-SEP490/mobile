@@ -1,6 +1,5 @@
-// Điểm đánh giá chỉ hiện khi có lượt đánh giá thật. `backend` gửi `null` cho
-// kỹ thuật viên chưa được đánh giá (màn tìm thợ, tổng quan, thu nhập) và hồ sơ
-// vẫn để mặc định 0; cả hai đều là "chưa có", không phải 0 sao hay 5 sao.
+// Điểm thật giữ nguyên. Chỉ hiện điểm khởi tạo khi backend gửi initialRating=5,
+// luôn kèm 0 đánh giá và nhãn Thợ mới / Điểm khởi tạo tại nơi hiển thị.
 
 export const NO_RATING_TEXT = 'Chưa có đánh giá';
 
@@ -10,8 +9,9 @@ const ratingFormat = new Intl.NumberFormat('vi-VN', {
 });
 
 /** Số sao trung bình đáng tin để hiển thị, hoặc `null` khi chưa có đánh giá. */
-export function ratingValue(averageRating: unknown, ratingCount: unknown): number | null {
+export function ratingValue(averageRating: unknown, ratingCount: unknown, initialRating?: number | null): number | null {
   const count = Number(ratingCount);
+  if (count === 0 && initialRating === 5) return 5;
   if (!Number.isInteger(count) || count <= 0) return null;
   if (averageRating === null || averageRating === undefined || averageRating === '') return null;
   const average = Number(averageRating);
@@ -25,8 +25,9 @@ export function formatRating(value: number): string {
 }
 
 /** `4,5/5 · 12 lượt đánh giá`, hoặc `Chưa có đánh giá`. */
-export function ratingSummary(averageRating: unknown, ratingCount: unknown): string {
-  const value = ratingValue(averageRating, ratingCount);
+export function ratingSummary(averageRating: unknown, ratingCount: unknown, initialRating?: number | null): string {
+  const value = ratingValue(averageRating, ratingCount, initialRating);
   if (value === null) return NO_RATING_TEXT;
+  if (Number(ratingCount) === 0 && initialRating === 5) return '5,0/5 · 0 lượt đánh giá · Thợ mới · Điểm khởi tạo';
   return `${formatRating(value)}/5 · ${Number(ratingCount)} lượt đánh giá`;
 }

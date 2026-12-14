@@ -1,6 +1,6 @@
 import BookingActionBar from '../../components/BookingActionBar';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Alert, Image, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions, TextInputInstance, ScrollViewInstance } from 'react-native';
+import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions, TextInputInstance, ScrollViewInstance } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import {
   BottomSheetModal,
@@ -106,6 +106,7 @@ function getOwnerCreateState(ownerId: string): CustomerCreateState | undefined {
 }
 const runtimeCompletedCreates = new Map<string, Map<string, Extract<CustomerCreateState, { kind: 'created' }>>>();
 const runtimeSubmittingOwners = new Set<string>();
+const HANDOFF_FALLBACK_MS = 2500;
 const runtimeReviewSnapshots = new Map<string, { flowId: string; snapshot: BookingReviewSnapshot; error?: string }>();
 const runtimeUncertainPhotoUris = new Map<string, Set<string>>();
 const runtimeListeners = new Set<() => void>();
@@ -1325,11 +1326,20 @@ export default function CustomerBookingCreateScreen() {
   // Covers every way
   // a created booking appears (submit, verified-after-uncertain, restored), not only the happy path.
   const handedOffRef = useRef<string | null>(null);
-  useEffect(() => {
+  // Before paint: the receipt below is only a fallback and must not flash before the technician list opens.
+  useLayoutEffect(() => {
     if (!visibleCreatedBookingId || handedOffRef.current === visibleCreatedBookingId || !navigation.isFocused()) return;
     handedOffRef.current = visibleCreatedBookingId;
     navigation.reset({ index: 1, routes: [{ name: 'CustomerMain' }, { name: 'CustomerMatching', params: { bookingId: visibleCreatedBookingId } }] });
   }, [visibleCreatedBookingId, navigation]);
+  // If the hand-off has not moved us within a moment (the screen was not focused), fall back to the receipt and its buttons.
+  const [stalledHandoffId, setStalledHandoffId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!visibleCreatedBookingId) return;
+    const timer = setTimeout(() => setStalledHandoffId(visibleCreatedBookingId), HANDOFF_FALLBACK_MS);
+    return () => clearTimeout(timer);
+  }, [visibleCreatedBookingId]);
+  const showReceipt = !!visibleCreatedBookingId && stalledHandoffId === visibleCreatedBookingId;
 
   const backBtn = <BackButton onPress={() => { if (!stepBack()) navigation.goBack(); }} />;
 
@@ -2153,7 +2163,14 @@ export default function CustomerBookingCreateScreen() {
             </View>
           );
         })()}
-        {!!visibleCreatedBookingId && (
+        {!!visibleCreatedBookingId && !showReceipt && (
+          <View testID="booking-handoff" accessibilityRole="progressbar" accessibilityLabel="Đang chuyển tới danh sách kỹ thuật viên"
+            style={[styles.section, { backgroundColor: colors.surface, alignItems: 'center', gap: 12, paddingVertical: 32 }]}>
+            <ActivityIndicator color={colors.primary} />
+            <Text style={[styles.note, { color: colors.textSecondary }]}>Đang chuyển tới danh sách kỹ thuật viên…</Text>
+          </View>
+        )}
+        {showReceipt && (
           <View testID="booking-submitted-receipt" style={[styles.section, { backgroundColor: colors.surface }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
               <Ionicons name="checkmark-circle" size={28} color={colors.success} />
@@ -2196,7 +2213,7 @@ export default function CustomerBookingCreateScreen() {
           </View>
         )}
       </ScrollView>
-      {((!loading && !loadError) || visibleReviewSnapshot || visibleCreatedBookingId) && (
+      {((!loading && !loadError) || visibleReviewSnapshot || showReceipt) && (
         <BookingActionBar>
           {!visibleReviewSnapshot && !visitReview && !visibleCreatedBookingId && !loading && !loadError && (
             <TouchableOpacity testID="booking-draft-save" accessibilityRole="button" accessibilityLabel="Lưu bản nháp"
@@ -2238,7 +2255,7 @@ export default function CustomerBookingCreateScreen() {
               }} disabled={isSubmitting || hasUncertainReviewPhoto} colors={colors} accessibilityLabel="Xác nhận đặt lịch" />
             </>
           )}
-          {visibleCreatedBookingId && (
+          {showReceipt && (
             <>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel="Về trang chủ"
                 style={styles.stageEdit} onPress={() => navigation.navigate('CustomerMain')}>

@@ -171,12 +171,15 @@ export function validateQuotationPayload(payload: unknown): CreateQuotationPaylo
         }
         warrantyDays = wDays;
       }
+      const serviceId = typeof item.serviceId === 'string' && isValidUuid(item.serviceId) ? item.serviceId.trim() : undefined;
+      const variantCode = serviceId && typeof item.variantCode === 'string' && item.variantCode ? item.variantCode : undefined;
       return {
         type: 'labor',
         description,
         quantity,
         unitPrice,
         ...(warrantyDays !== undefined ? { warrantyDays } : {}),
+        ...(serviceId ? { serviceId, ...(variantCode ? { variantCode } : {}) } : {}),
       };
     }
 

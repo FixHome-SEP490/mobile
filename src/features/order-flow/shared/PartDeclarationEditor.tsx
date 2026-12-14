@@ -81,7 +81,7 @@ export function validatePartDeclarationRows(rows: PartDeclarationRow[]): Record<
 
     const pStr = row.referencePriceVnd.trim();
     const p = DIGITS.test(pStr) ? Number(pStr) : NaN;
-    if (!Number.isSafeInteger(p) || p < 0 || p > PART_PRICE_MAX) {
+    if (row.source !== 'customer_supplied' && (!Number.isSafeInteger(p) || p < 0 || p > PART_PRICE_MAX)) {
       e.referencePriceVnd = 'Nhập giá tham khảo (đ) từ 0 trở lên.';
     }
 
@@ -100,7 +100,7 @@ export function partRowsToInputs(rows: PartDeclarationRow[]): PartDeclarationInp
     ...(row.brandModel.trim() ? { brandModel: row.brandModel.trim() } : {}),
     quantity: Number(row.quantity.trim()),
     source: row.source,
-    referencePriceVnd: Number(row.referencePriceVnd.trim()),
+    referencePriceVnd: row.source === 'customer_supplied' ? 0 : Number(row.referencePriceVnd.trim()),
     ...(row.note.trim() ? { note: row.note.trim() } : {}),
   }));
 }
@@ -227,7 +227,7 @@ export default function PartDeclarationEditor({
                 </View>
               </View>
 
-              <View style={styles.col}>
+              {row.source !== 'customer_supplied' && <View style={styles.col}>
                 <View style={styles.field}>
                   <Text style={styles.fieldLabel}>
                     Giá tham khảo (đ) <Text style={styles.required}>*</Text>
@@ -251,7 +251,10 @@ export default function PartDeclarationEditor({
                     <Text accessibilityRole="alert" style={styles.error}>{rowErr.referencePriceVnd}</Text>
                   ) : null}
                 </View>
-              </View>
+              </View>}
+              {row.source === 'customer_supplied' && (
+                <View style={styles.col} />
+              )}
             </View>
 
             <View style={styles.field}>
@@ -344,8 +347,7 @@ const styles = StyleSheet.create({
   input: { minHeight: 46, borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 12, color: colors.text, fontSize: 16, backgroundColor: colors.background },
   inputError: { borderColor: colors.error, backgroundColor: colors.tone.danger.bg },
   twoCols: { flexDirection: 'row', gap: 10 },
-  col: { flex: 1, minWidth: 0 },
-  sourceRow: { flexDirection: 'row', gap: 8 },
+  col: { flex: 1, minWidth: 0 },  sourceRow: { flexDirection: 'row', gap: 8 },
   sourceChip: { flex: 1, minHeight: 44, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
   sourceChipSelected: { borderColor: colors.primaryStrong, backgroundColor: colors.primarySoft },
   sourceText: { color: colors.textSecondary, fontSize: 14, lineHeight: 20, fontWeight: '500', textAlign: 'center' },
