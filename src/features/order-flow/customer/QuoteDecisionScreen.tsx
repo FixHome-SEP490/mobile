@@ -17,6 +17,17 @@ import { ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { DecisionSummary } from '../shared/DecisionSummary';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import { iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
+import { bookingsApi } from '../../../api/bookings.api';
+import { readInspectionFeeTerms } from '../../../api/inspection-fee.api';
+import { InspectionFeeCheckbox } from '../../../components/InspectionFeeConsent';
+import { formatVnd } from '../../../utils/format';
+
+/** Refusal copy when the booking agreed to the inspection fee (amount from the server only). */
+export function rejectInspectionFeeText(amountVnd: number, visit: boolean): string {
+  return visit
+    ? `Thiết bị này sẽ không được sửa. Phí kiểm tra tối đa ${formatVnd(amountVnd)} cho cả lượt, chỉ tính khi không thiết bị nào được sửa và không có thiết bị bị gián đoạn.`
+    : `Đơn sẽ được hủy, thiết bị không được sửa. Phí kiểm tra ${formatVnd(amountVnd)} sẽ được thanh toán qua hóa đơn FixHome.`;
+}
 
 function latestSentQuote(quotations: OrderQuotation[] | undefined, serviceOrderId: string, technicianId: string): OrderQuotation | null {
   if (!quotations) return null;
@@ -45,6 +56,8 @@ export default function QuoteDecisionScreen() {
   const navigation = useNavigation<any>();
   const { controller, state, active } = useCustomerQuotationDecision();
   const [sheet, setSheet] = useState<FrozenSheet | null>(null);
+  const [feeTicked, setFeeTicked] = useState(false);
+  const [bookingFee, setBookingFee] = useState<{ bookingId: string; amountVnd: number } | null>(null);
 
   useLoadUnloadedResources(snapshot, ['quotations'], loadResource);
 
@@ -61,6 +74,23 @@ export default function QuoteDecisionScreen() {
         order!.technician?.id ?? '',
       )
     : null;
+
+  // The fee terms the booking froze; the server's 422 INSPECTION_FEE_ACK_REQUIRED also supplies them if this read fails.
+  const bookingId = current && inspection ? order!.bookingId : null;
+  useEffect(() => {
+    if (!bookingId) return;
+    let live = true;
+    bookingsApi.getBooking(bookingId)
+      .then(booking => {
+        const terms = readInspectionFeeTerms(booking.inspectionFeeTerms);
+        if (live) setBookingFee(terms ? { bookingId, amountVnd: terms.amountVnd } : null);
+      })
+      .catch(() => { /* the refusal still asks for the tick through the server's 422 */ });
+    return () => { live = false; };
+  }, [bookingId]);
+  const feeAmount = (bookingFee && bookingFee.bookingId === bookingId ? bookingFee.amountVnd : null)
+    ?? state.inspectionFeeAck?.amountVnd ?? null;
+  const isVisit = !!order?.visitGroupId;
 
   const ownerKey = key ? `${key.userId}/${key.sessionGeneration}/${key.serviceOrderId}` : null;
   const targetKey = quote ? `${quote.id}/${quote.version}/${quote.technicianId}` : null;
@@ -104,6 +134,7 @@ export default function QuoteDecisionScreen() {
 
   const openSheet = (action: DecisionAction) => {
     if (!canDecide) return;
+    setFeeTicked(false);
     if (!controller.confirm(action)) return;
     const draft = controller.getState().confirmDraft;
     if (!draft) return;
@@ -122,13 +153,22 @@ export default function QuoteDecisionScreen() {
     const frozenDraft = sheet;
     setSheet(null);
     if (!frozenDraft) return;
-    void controller.submit();
+    const needsTick = frozenDraft.action === 'REJECT' && feeAmount !== null;
+    if (needsTick && !feeTicked) return;
+    void controller.submit(needsTick && feeTicked);
   };
 
   const cancelSheet = () => {
     controller.cancelConfirm();
     setSheet(null);
   };
+
+  // The server asked for the fee tick: open the same refusal confirmation again, now with the box.
+  const ackSignal = state.inspectionFeeAck;
+  useEffect(() => {
+    if (ackSignal && !sheet) openSheet('REJECT');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ackSignal]);
 
   const onPrimary = () => {
     if (busy) return;
@@ -168,10 +208,16 @@ export default function QuoteDecisionScreen() {
           Duyệt báo giá chưa phải thanh toán.
         </Text>
       ) : (
-        <View style={styles.rejectWarn}>
-          <Text accessibilityRole="alert" style={styles.rejectWarnText}>
-            {REJECT_WHOLE_ORDER_WARNING}
-          </Text>
+        <View style={{ gap: 6 }}>
+          <View style={styles.rejectWarn}>
+            <Text accessibilityRole="alert" style={styles.rejectWarnText}>
+              {feeAmount !== null ? rejectInspectionFeeText(feeAmount, isVisit) : REJECT_WHOLE_ORDER_WARNING}
+            </Text>
+          </View>
+          {feeAmount !== null && (
+            <InspectionFeeCheckbox testID="quote-fee-ack" checked={feeTicked} disabled={busy}
+              label="Tôi đồng ý thanh toán phí kiểm tra" onToggle={() => setFeeTicked(v => !v)} />
+          )}
         </View>
       )}
     </View>
@@ -238,7 +284,7 @@ export default function QuoteDecisionScreen() {
           ? {
               label: sheet.action === 'APPROVE' ? 'Xác nhận duyệt' : 'Xác nhận từ chối',
               testID: 'quote-confirm-submit',
-              disabled: busy,
+              disabled: busy || (sheet.action === 'REJECT' && feeAmount !== null && !feeTicked),
               loading: busy,
               destructive: sheet.action === 'REJECT',
               accessibilityHint: sheet.action === 'APPROVE' ? 'Duyệt báo giá chưa phải thanh toán' : 'Từ chối sẽ hủy toàn bộ đơn',

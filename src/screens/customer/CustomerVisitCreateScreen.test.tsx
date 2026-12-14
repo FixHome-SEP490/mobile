@@ -41,6 +41,21 @@ jest.mock('../../api/visit-groups.api', () => ({
 jest.mock('../../api/services.api', () => ({ servicesApi: { getServices: (...a: unknown[]) => mockServices(...a) } }));
 jest.mock('../../api/users.api', () => ({ usersApi: { getAddresses: (...a: unknown[]) => mockAddresses(...a) } }));
 jest.mock('../../api/media.api', () => ({ mediaApi: { uploadBookingPhoto: jest.fn() } }));
+// The fee consent block reads the server policy; here its answer is set per test.
+const mockFee = { blocked: false, consent: undefined as { policyVersion: string } | undefined, changed: 0 };
+jest.mock('../../components/InspectionFeeConsent', () => ({
+  useInspectionFeeConsent: () => ({
+    blocked: (required: boolean) => required && mockFee.blocked,
+    consentFor: (required: boolean) => (required ? mockFee.consent : undefined),
+    onPolicyChanged: async () => { mockFee.changed += 1; },
+  }),
+  InspectionFeeConsent: () => null,
+}));
+jest.mock('../../api/inspection-fee.api', () => ({
+  deviceNeedsInspectionFee: (d: { pricingMode?: string }) => d.pricingMode !== 'fixed_price',
+  isInspectionFeeConsentError: (e: { response?: { data?: { error?: { code?: string } } } }) =>
+    ['INSPECTION_FEE_CONSENT_REQUIRED', 'INSPECTION_FEE_POLICY_CHANGED'].includes(e?.response?.data?.error?.code ?? ''),
+}));
 
 const svc = (id: string, name: string) => ({ id, name, isActive: true, categoryId: 'c', pricingMode: 'inspection_required' });
 const texts = (t: ReactTestRenderer) => t.root.findAllByType(Text).map((n) => [n.props.children].flat().join(''));
@@ -60,6 +75,7 @@ async function addDevice(tree: ReactTestRenderer, serviceId: string, description
 beforeEach(() => {
   jest.resetAllMocks();
   mockParams = undefined;
+  mockFee.blocked = false; mockFee.consent = undefined; mockFee.changed = 0;
   mockVisit.contact.mockResolvedValue({ enabled: true, deviceLimit: 3, hotline: '1900' });
   mockServices.mockResolvedValue({ data: [svc('s1', 'Điều hòa'), svc('s2', 'Tủ lạnh')], total: 2 });
   mockAddresses.mockResolvedValue([{ id: 'a1', userId: 'u', label: 'Nhà', line1: '1', ward: '', district: 'Q1', province: 'HCM', lat: 10, lng: 106, isDefault: true }]);
@@ -133,4 +149,36 @@ it('switches the form between devices with the chips and drops a device with its
   await act(async () => { byId(tree, 'visit-device-remove').props.onPress(); });
   expect(byId(tree, 'visit-chip-2')).toBeUndefined();
   expect(description()).toBe('đóng tuyết');
+});
+
+describe('inspection fee consent', () => {
+  async function toReview() {
+    const tree = await mount();
+    await addDevice(tree, 's1', 'không lạnh');
+    await addDevice(tree, 's2', 'đóng tuyết');
+    await act(async () => { byId(tree, 'pick-session').props.onPress(); });
+    await act(async () => { byId(tree, 'visit-submit').props.onPress(); });
+    return tree;
+  }
+  it('keeps send locked until the fee is agreed, then sends only the policy version', async () => {
+    mockFee.blocked = true;
+    mockVisit.create.mockResolvedValue({ id: 'v9' });
+    const tree = await toReview();
+    expect(byId(tree, 'visit-review-send').props.disabled).toBe(true);
+    await act(async () => { byId(tree, 'visit-review-send').props.onPress(); });
+    expect(mockVisit.create).not.toHaveBeenCalled();
+    mockFee.blocked = false; mockFee.consent = { policyVersion: 'IF1-50000' };
+    await act(async () => { tree.update(<CustomerVisitCreateScreen />); });
+    await act(async () => { byId(tree, 'visit-review-send').props.onPress(); });
+    expect(mockVisit.create.mock.calls[0][0].inspectionFeeConsent).toEqual({ policyVersion: 'IF1-50000' });
+  });
+  it('a changed policy (409) asks again instead of reporting an unknown result', async () => {
+    mockFee.consent = { policyVersion: 'IF1-50000' };
+    mockVisit.create.mockRejectedValue({ response: { status: 409, data: { error: { code: 'INSPECTION_FEE_POLICY_CHANGED', details: {} } } } });
+    const tree = await toReview();
+    await act(async () => { byId(tree, 'visit-review-send').props.onPress(); });
+    expect(mockFee.changed).toBe(1);
+    expect(texts(tree).some((t) => t.startsWith('Chưa xác nhận được kết quả'))).toBe(false);
+    expect(byId(tree, 'visit-review-send').props.disabled).toBe(false);
+  });
 });

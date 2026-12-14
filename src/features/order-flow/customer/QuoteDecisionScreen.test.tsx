@@ -2,7 +2,7 @@ import React from 'react';
 import { act, create } from 'react-test-renderer';
 import type { OrderSessionKey, OrderSessionSnapshot } from '../domain/order-session.types';
 import { createOrderSessionSnapshot, readyResource } from '../domain/order-session.types';
-import QuoteDecisionScreen from './QuoteDecisionScreen';
+import QuoteDecisionScreen, { rejectInspectionFeeText } from './QuoteDecisionScreen';
 
 const QUOTE_ID = 'quote-1';
 
@@ -55,6 +55,10 @@ jest.mock('react-native-safe-area-context', () => {
   return { SafeAreaView: Native.View, useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) };
 });
 jest.mock('../../../hooks/useKeyboardInset', () => ({ useKeyboardInset: () => 0 }));
+// The booking's frozen inspection fee terms; none unless a test sets them.
+let mockBookingTerms: unknown = null;
+const mockGetBooking: jest.Mock = jest.fn(async (id: string) => ({ id, customerId: 'cust-1', inspectionFeeTerms: mockBookingTerms }));
+jest.mock('../../../api/bookings.api', () => ({ bookingsApi: { getBooking: (...args: unknown[]) => mockGetBooking(...args) } }));
 
 function decisionSnapshot(overrides: { pricingMode?: string; quoteVersion?: number; quoteStatus?: string } = {}) {
   const key: OrderSessionKey = { userId: 'cust-1', role: 'customer', sessionGeneration: 1, serviceOrderId: 'order-1' };
@@ -130,6 +134,8 @@ beforeEach(() => {
     };
     return true;
   });
+  mockBookingTerms = null;
+  mockGetBooking.mockClear();
   for (const mock of [mockConfirm, mockCancelConfirm, mockSubmit, mockVerify, mockNavigate, mockGoBack, mockRefresh, mockLoadResource]) {
     mock.mockClear();
   }
@@ -373,4 +379,57 @@ it('back cancels the confirmation with zero POST', async () => {
   });
   expect(sheetCount(renderer)).toBe(0);
   await act(async () => renderer.unmount());
+});
+
+const FEE_TERMS = { enabled: true, amountVnd: 50000, policyVersion: 'IF1-50000', acceptedAt: '2026-12-01T00:00:00Z' };
+const flat = (renderer: any) => JSON.stringify(renderer.toJSON());
+
+it('reject with agreed fee terms needs the fee tick and sends the acknowledgement', async () => {
+  mockBookingTerms = FEE_TERMS;
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<QuoteDecisionScreen />); });
+  expect(mockGetBooking).toHaveBeenCalledWith('booking-1');
+  await act(async () => { renderer.root.findByProps({ testID: 'quote-reject' }).props.onPress(); });
+  await act(async () => { renderer.update(<QuoteDecisionScreen />); });
+  expect(flat(renderer)).toMatch(/Phí kiểm tra 50\.000/);
+  expect(flat(renderer)).toMatch(/hóa đơn FixHome/);
+  expect(flat(renderer)).not.toMatch(/trả trực tiếp/);
+  const submitBtn = () => renderer.root.findByProps({ testID: 'quote-confirm-submit' });
+  expect(submitBtn().props.disabled).toBe(true);
+  await act(async () => { submitBtn().props.onPress(); });
+  expect(mockSubmit).not.toHaveBeenCalled();
+  await act(async () => { renderer.root.findByProps({ testID: 'quote-fee-ack' }).props.onPress(); });
+  expect(submitBtn().props.disabled).toBe(false);
+  await act(async () => { submitBtn().props.onPress(); });
+  expect(mockSubmit).toHaveBeenCalledWith(true);
+  await act(async () => renderer.unmount());
+});
+
+it('reject without fee terms keeps the old warning and sends no acknowledgement', async () => {
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<QuoteDecisionScreen />); });
+  await act(async () => { renderer.root.findByProps({ testID: 'quote-reject' }).props.onPress(); });
+  await act(async () => { renderer.update(<QuoteDecisionScreen />); });
+  expect(renderer.root.findAll((n: any) => n.props?.testID === 'quote-fee-ack')).toHaveLength(0);
+  await act(async () => { renderer.root.findByProps({ testID: 'quote-confirm-submit' }).props.onPress(); });
+  expect(mockSubmit).toHaveBeenCalledWith(false);
+  await act(async () => renderer.unmount());
+});
+
+it('a 422 INSPECTION_FEE_ACK_REQUIRED reopens the refusal with the fee box and the amount from the server', async () => {
+  mockGetBooking.mockImplementationOnce(async () => { throw new Error('offline'); });
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<QuoteDecisionScreen />); });
+  mockState = { ...idleState(), inspectionFeeAck: { amountVnd: 70000 } };
+  await act(async () => { renderer.update(<QuoteDecisionScreen />); });
+  expect(mockConfirm).toHaveBeenCalledWith('REJECT');
+  await act(async () => { renderer.update(<QuoteDecisionScreen />); });
+  expect(flat(renderer)).toMatch(/70\.000/);
+  expect(renderer.root.findByProps({ testID: 'quote-confirm-submit' }).props.disabled).toBe(true);
+  await act(async () => renderer.unmount());
+});
+
+it('visit refusal copy names the one fee for the whole visit', () => {
+  expect(rejectInspectionFeeText(50000, true)).toMatch(/tối đa .* cho cả lượt/);
+  expect(rejectInspectionFeeText(50000, false)).toMatch(/Đơn sẽ được hủy/);
 });

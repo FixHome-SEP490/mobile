@@ -4,6 +4,7 @@ import { visitGroupsApi, type Visit } from '../../api/visit-groups.api';
 import type { BookingSchedule } from '../../utils/booking-session';
 import { buildVisitDto, type VisitDeviceDraft, type VisitPhotoDraft } from './customer-visit-draft';
 import { bookingDraftsApi } from '../../api/booking-drafts.api';
+import type { InspectionFeeConsent } from '../../api/inspection-fee.api';
 
 export async function sendVisit(args: {
   devices: VisitDeviceDraft[];
@@ -12,6 +13,7 @@ export async function sendVisit(args: {
   note: string;
   idempotencyKey: string;
   aiSessionId?: string;
+  inspectionFeeConsent?: InspectionFeeConsent;
   /** Called with the uploaded drafts so a retry reuses the ids already issued. */
   onUploaded?: (devices: VisitDeviceDraft[]) => void;
   /** Send through the saved draft (web "submit" of the draft): the draft is consumed with the visit. */

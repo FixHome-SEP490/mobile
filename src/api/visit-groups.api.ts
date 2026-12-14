@@ -2,6 +2,7 @@
 // Up to three devices in one visit (PO 21/10/2026): one technician with every
 // skill takes them all and the customer pays once for the devices repaired.
 import apiClient from './client';
+import type { InspectionFeeConsent } from './inspection-fee.api';
 import { CANDIDATES_TIMEOUT_MS } from '../constants/config';
 import type { BookingDeviceAttributes } from './catalog-pricing.api';
 import { normalizeBooking, readCandidateEmptyReason, USER_UUID_REGEX } from './bookings.api';
@@ -31,6 +32,8 @@ export interface CreateVisitDto {
   idempotencyKey: string;
   /** The assistant conversation that suggested the visit; its summary goes with the first device. */
   aiSessionId?: string;
+  /** Required by the server while the inspection fee is on and a device is quoted on site. */
+  inspectionFeeConsent?: InspectionFeeConsent;
   items: VisitDeviceInput[];
 }
 
@@ -116,6 +119,8 @@ export interface VisitCheckout {
     invoiceId: string | null;
     amount: number;
     paid: boolean;
+    /** What `amount` is: a repair invoice, the visit's one inspection fee, or nothing. Absent on old payloads. */
+    charge?: VisitDeviceCharge;
     /** A stopped device that was already booked again: no second rebook is offered. */
     rebooked?: boolean;
     /** The new visit (several devices booked together) or the single new booking. */
@@ -126,6 +131,17 @@ export interface VisitCheckout {
   ready: boolean;
   paid: boolean;
   pendingCash: { id: string; amount: number; declaredAt: string } | null;
+  /** The visit's one inspection fee; null/absent when no device agreed to it. `total` already includes a due fee. */
+  inspectionFee?: VisitInspectionFee | null;
+}
+
+export type VisitDeviceCharge = 'repair' | 'inspection' | 'none';
+export type VisitInspectionFeeStatus = 'pending' | 'included_in_labor' | 'not_applicable' | 'due' | 'paid';
+export interface VisitInspectionFee {
+  status: VisitInspectionFeeStatus;
+  amountVnd: number;
+  serviceOrderId: string | null;
+  invoiceId: string | null;
 }
 
 const URGENCY = { LOW: 'low', NORMAL: 'medium', HIGH: 'high', EMERGENCY: 'critical' } as const;

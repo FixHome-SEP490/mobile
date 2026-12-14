@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { visitGrandTotal } from '../../../screens/customer/customer-visit';
+import { visitGrandTotal, visitInspectionFeeLine } from '../../../screens/customer/customer-visit';
 import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { AlertTriangle, ArrowRight, CheckCircle2, ChevronDown, ChevronUp, Clock, HandCoins, Layers, LogOut, Wallet, Wrench } from 'lucide-react-native';
@@ -57,17 +57,19 @@ function VisitPanelBody({ section }: { section: 'devices' | 'cash' }) {
   const order = orderValue;
   const [foundGroup, setFoundGroup] = useState<string | null>(null);
   const summaryId = !live && order ? order.id : null;
-  const groupId = live?.visitGroupId ?? (summaryId ? rememberedVisitGroup(summaryId) ?? foundGroup : null);
-  // Not remembered (the app was reopened): find the visit among the technician's own.
+  // The server names the visit that still collects a refused quote's inspection fee: no lookup needed then.
+  const feeGroup = !live && order && isHistoricalOrder(order) ? order.inspectionVisitGroupId ?? null : null;
+  const groupId = live?.visitGroupId ?? (summaryId ? feeGroup ?? rememberedVisitGroup(summaryId) ?? foundGroup : null);
+  // Not named nor remembered (the app was reopened): find the visit among the technician's own.
   useEffect(() => {
-    if (!summaryId || rememberedVisitGroup(summaryId)) return;
+    if (!summaryId || feeGroup || rememberedVisitGroup(summaryId)) return;
     let alive = true;
     visitGroupsApi.getAssignedPage(1, 100).then((page) => {
       const hit = page.data.find((g) => g.items.some((i) => i.orderId === summaryId));
       if (alive && hit) setFoundGroup(hit.id);
     }).catch(() => undefined);
     return () => { alive = false; };
-  }, [summaryId]);
+  }, [summaryId, feeGroup]);
   const [checkout, setCheckout] = useState<VisitCheckout | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -192,6 +194,9 @@ function VisitPanelBody({ section }: { section: 'devices' | 'cash' }) {
   };
 
   if (section === 'cash') {
+    // An order no longer held (the quote was refused) collects only the visit's due inspection fee.
+    if (!live && checkout?.inspectionFee?.status !== 'due') return null;
+    const feeLine = visitInspectionFeeLine(checkout?.inspectionFee);
     const state = checkout ? cash : null;
     const status = !checkout ? { Icon: Clock, label: error || 'Đang tải…', sub: undefined as string | undefined }
       : state === 'paid' ? { Icon: CheckCircle2, label: 'Khách đã thanh toán cả lượt', sub: undefined }
@@ -210,6 +215,11 @@ function VisitPanelBody({ section }: { section: 'devices' | 'cash' }) {
           {checkout && (
             <PanelRow testID="visit-cash-total" Icon={Wallet} readOnly label="Tổng cả lượt"
               sub={state === 'waiting' ? 'Chờ kết quả các máy' : formatVnd(visitGrandTotal(checkout))} />
+          )}
+          {!!feeLine && (
+            <View style={styles.divider}>
+              <Text testID="visit-cash-inspection-fee" style={styles.note}>{feeLine}</Text>
+            </View>
           )}
           <View style={checkout ? styles.divider : undefined}>
             <PanelRow testID="visit-cash-status" Icon={status.Icon} readOnly label={status.label} sub={status.sub} />

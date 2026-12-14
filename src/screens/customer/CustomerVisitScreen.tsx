@@ -36,6 +36,8 @@ import {
   visitStep,
   visitGrandTotal,
   visitDeviceStatusText,
+  visitDeviceStateLabel,
+  visitInspectionFeeLine,
   visitPayMethods,
   type VisitPayMethod,
 } from './customer-visit';
@@ -175,6 +177,7 @@ export default function CustomerVisitScreen() {
       visit: visit!, deviceState: device?.state, hasOrder: !!device?.serviceOrderId,
       quoteWaiting: !!quoteOrderBySequence[item.sequence], leadStatus: lead?.status,
       orderLabel: orderViewOf(device)?.label,
+      charge: device?.charge, inspectionFee: checkout?.inspectionFee,
     });
   };
 
@@ -467,7 +470,8 @@ export default function CustomerVisitScreen() {
             </TouchableOpacity>
           )}
 
-          {checkout && visit.status !== 'cancelled' && (
+          {/* A visit whose every device was refused may be cancelled yet still owe its one inspection fee. */}
+          {checkout && (visit.status !== 'cancelled' || checkout.inspectionFee?.status === 'due' || checkout.inspectionFee?.status === 'paid') && (
             <View style={styles.card} testID="visit-payment">
               <Text style={styles.cardTitle}>Thanh toán cả lượt</Text>
               {!!checkoutError && <Text style={styles.errorText} accessibilityRole="alert">{checkoutError}</Text>}
@@ -475,9 +479,12 @@ export default function CustomerVisitScreen() {
                 {checkout.devices.map((d) => (
                   <View key={d.bookingId} style={styles.row}>
                     <Text style={styles.hint}>Máy {d.sequence}</Text>
-                    <Text style={styles.value}>{d.state === 'open' ? 'Chờ kết quả' : formatVnd(d.amount)}</Text>
+                    <Text style={styles.value}>{d.state === 'open' ? 'Chờ kết quả' : d.charge === 'inspection' ? visitDeviceStateLabel(d.state, d.charge, checkout.inspectionFee) : formatVnd(d.amount)}</Text>
                   </View>
                 ))}
+                {!!visitInspectionFeeLine(checkout.inspectionFee) && (
+                  <Text style={styles.value} testID="visit-inspection-fee">{visitInspectionFeeLine(checkout.inspectionFee)}</Text>
+                )}
                 <View style={styles.row}>
                   <Text style={styles.cardTitle}>{held ? 'Tổng gốc' : 'Tổng cộng'}</Text>
                   <Text style={styles.cardTitle} testID="visit-total">{payState === 'waiting' ? '—' : formatVnd(visitGrandTotal(checkout))}</Text>
@@ -508,7 +515,8 @@ export default function CustomerVisitScreen() {
                   </View>
                 </View>
               )}
-              {(payState === 'pending_cash' || payState === 'ready' || payState === 'vnpay' || payState === 'wallet_short') && !!checkout.total && (
+              {(payState === 'pending_cash' || payState === 'ready' || payState === 'vnpay' || payState === 'wallet_short') && !!checkout.total
+                && checkout.inspectionFee?.status !== 'due' && (
                 <VoucherCheckoutSection
                   scopeId={visitGroupId}
                   applied={held}

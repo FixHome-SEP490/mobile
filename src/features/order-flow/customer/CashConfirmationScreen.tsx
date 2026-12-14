@@ -5,7 +5,7 @@ import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useCustomerOrderPayment } from './useCustomerOrderPayment';
-import { cashFact, hasCompletionRequest, invoiceFact } from './payment-facts';
+import { cashFact, invoiceFact, paymentStageOpen } from './payment-facts';
 import { sameOrderSession } from '../domain/order-session.types';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { quoteMoneyText } from '../shared/DecisionSummary';
@@ -56,7 +56,7 @@ export default function CashConfirmationScreen() {
   const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
   const order = orderValue && !isHistoricalOrder(orderValue) ? orderValue : null;
   const current = !!key && !!order && snapshot?.access === 'current' && sameOrderSession(snapshot.key, key)
-    && key.role === 'customer' && order.id === key.serviceOrderId && hasCompletionRequest(order);
+    && key.role === 'customer' && order.id === key.serviceOrderId && paymentStageOpen(order, snapshot);
   const ownerKey = key ? `${key.userId}/${key.sessionGeneration}/${key.serviceOrderId}` : null;
   const invoice = current && key ? invoiceFact(snapshot, key) : null;
   const cash = current && key ? cashFact(snapshot, key) : undefined;

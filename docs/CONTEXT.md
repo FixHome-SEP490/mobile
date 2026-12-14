@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-13 11:05 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_ĐKT
+> Cập nhật lần cuối: 2026-12-14 23:35 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: feat/inspection-fee
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -95,6 +95,13 @@ Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức c
 - Workspace kỹ thuật viên chỉ được dựng sau khi API onboarding xác nhận approved; khôi phục phiên/OTP vào onboarding trước, lỗi giữ màn thử lại, Back không về workspace. Quyền tạm trong bộ nhớ gắn với tài khoản và thế hệ phiên; không đổi tiến trình hồ sơ. Thiết bị thật và E2E liên thông CHƯA KIỂM CHỨNG.
 
 - Đăng ký kỹ thuật viên: giới hạn kinh nghiệm theo tuổi Việt Nam và ngày sinh hồ sơ KYC; nhãn kinh nghiệm tổng thể độc lập tay nghề từng dịch vụ; cam kết chủ động tại bước cá nhân và gửi hồ sơ (phiên bản 2026-12-11). Điểm khởi tạo 5,0 chỉ hiển thị cho thợ được duyệt, đang hoạt động và chưa có đánh giá thật; không thay đổi xếp hạng.
+
+### Phí kiểm tra (14/12/2026, nhánh `feat/inspection-fee`)
+
+- Đặt lịch đơn lẻ và lượt nhiều thiết bị: khi có thiết bị cần kiểm tra (Catalog V2 không có biến thể giá chắc chắn, dịch vụ cũ theo `pricingMode`), màn xem lại hiện khối "Phí kiểm tra" đọc từ `GET /inspection-fee/policy` (`InspectionFeeConsent.tsx`, `inspection-fee.api.ts`) và bắt tick đồng ý; payload chỉ gửi `inspectionFeeConsent: { policyVersion }`. 422 `INSPECTION_FEE_CONSENT_REQUIRED` hoặc 409 `INSPECTION_FEE_POLICY_CHANGED` thì tải lại chính sách và bắt đồng ý lại. Ứng dụng không tự tính hay viết cứng số tiền.
+- Từ chối báo giá: lấy điều khoản đã chốt từ `GET /bookings/:id`; khi có phí, phải tick "Tôi đồng ý thanh toán phí kiểm tra" rồi mới gửi `REJECT` kèm `inspectionFeeAcknowledged: true`; 422 `INSPECTION_FEE_ACK_REQUIRED` mở lại hộp xác nhận.
+- Hoá đơn `kind: INSPECTION` trên đơn lẻ đã `CANCELLED` vẫn trả được (ví, VNPay, tiền mặt; không voucher). Thợ cũ báo nhận tiền mặt ở màn đơn đã rời (`InspectionFeeCashCard`); nếu bản tóm tắt đơn có `inspectionVisitGroupId` (server chỉ gửi cho thợ báo giá khi phí lượt còn nợ) thì thu qua khối tiền mặt của lượt, không hiện thẻ đơn lẻ và không tra danh sách lượt. Lượt nhiều thiết bị hiện `inspectionFee` của checkout và nhãn "Bạn không duyệt báo giá" cho thiết bị chịu phí.
+- Typecheck, lint, Jest, Expo check, thiết bị thật và E2E với Backend: CHƯA KIỂM CHỨNG (chưa chạy, chờ duyệt).
 
 ### Hồ sơ linh kiện (Part Records), FixHome chỉ thu tiền công (11/12/2026, nhánh `feat/part-records`)
 
@@ -404,6 +411,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 
 ## 5. Hợp đồng với repo khác
 
+- Phí kiểm tra: `GET /inspection-fee/policy` trả `{ enabled, amountVnd, policyVersion }`; `POST /bookings` và `POST /visit-groups` nhận `inspectionFeeConsent: { policyVersion }`; lệnh báo giá `REJECT` nhận `inspectionFeeAcknowledged`; `Invoice.kind` là `REPAIR` hoặc `INSPECTION`; checkout lượt có `inspectionFee` và `charge` theo thiết bị. Số tiền luôn do máy chủ tính.
 - Quản lý bảo hành của thợ (PO 06/11/2026, đồng bộ với mục Bảo hành của web; CHƯA KIỂM CHỨNG trên thiết bị và với Backend thật): tab Công việc có ba phần "Công việc đơn", "Nhiều thiết bị" và "Bảo hành" (hàng phân đoạn kéo ngang được; mở thẳng bằng tham số `TechnicianMain` `{ screen: 'Jobs', params: { mode: 'warranty' } }`). `TechnicianWarrantyList` (`src/screens/technician/warranty/`) đọc `GET /warranty-claims/mine` theo trang 20 (`useWarrantyClaims`), chia ba nhóm như web (Cần xử lý: `submitted|accepted|in_progress`; Đang chờ phản hồi: `inspected|awaiting_customer|disputed`; Đã đóng: `resolved|rejected`), mỗi hàng có #mã, nhãn trạng thái theo góc nhìn của thợ, hạng mục, khách, địa chỉ, "Khách mô tả" và bước kế tiếp. Lời mời bảo hành là yêu cầu `submitted` đang chờ thợ nhận: hiện ở đầu tab Lời mời (`WarrantyInvitations`) và cộng vào badge tab Lời mời (`badge.store.pendingWarranty`, `useInvitationCount`). Thông báo `WARRANTY_*` và mục "Công việc bảo hành" ở Hồ sơ mở phần Bảo hành của tab Công việc; `TechnicianWarrantyInbox` chỉ còn chuyển tới đó. Màn chi tiết `TechnicianWarrantyTaskScreen` dựng lại thành các khối thẻ (đầu trang, Thông tin, Khách mô tả, Kết luận đã đề xuất, Nộp linh kiện hỏng, Phản hồi của quản lý, việc của bước hiện tại), giữ nguyên bước xác nhận hai lần và nhật ký lệnh.
 
 - Lịch kiểm tra và tự duyệt bảo hành (PO 07/11/2026, CHƯA KIỂM TRA TRÊN THIẾT BỊ): thợ phải chọn buổi (ngày và sáng/chiều/tối, dùng `BookingSessionPicker`, không có "Tới ngay") khi nhận yêu cầu, và đổi lịch bằng `technicianWarrantyApi.rescheduleVisit` trước khi check-in; khách thấy "Lịch kiểm tra" ở chi tiết yêu cầu (`inspectionScheduledAt`) và "Lịch sử yêu cầu bảo hành" gồm cả yêu cầu đã đóng. Lỗi do công không linh kiện được hệ thống tự duyệt nên thợ sửa lại ngay. Bấm thông báo bảo hành mở đúng màn bảo hành của đơn (`orderWarrantyRoute`). "Làm mới" thoát được trạng thái `unknown`/`denied`; ảnh đang hiện được báo lại cho controller trước khi đề xuất; chọn linh kiện hỏng dùng một khung gộp có bộ đếm.
@@ -456,6 +464,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 
 ## 8. Việc đang dở và rủi ro đã biết
 
+- Phí kiểm tra: đường gửi bản nháp đặt lịch của Backend (`booking-drafts`) chưa áp dụng chính sách phí nên đơn gửi từ bản nháp không có điều khoản phí dù khách đã đồng ý; bản tóm tắt đơn lịch sử của thợ không có `visitGroupId`; chưa rõ thợ cũ có được đọc `cash/reservation` của đơn đã huỷ. Mobile không có màn cấu hình phí cho admin. CHƯA KIỂM CHỨNG.
 - Kiểm tra 2026-12-12: typecheck, lint và 55 test phạm vi đăng ký/điểm/modal/context đạt; toàn bộ Jest còn 179 suite lỗi (nhiều lỗi khởi tạo Expo/Jest path null), 210 suite đạt. Chưa xác định toàn bộ nguyên nhân; không coi full regression là PASS.
 - Đăng ký kỹ thuật viên: migration 1797000000000 chưa áp dụng; kiểm thử PostgreSQL thật, duyệt KYC thực tế và giao diện trên thiết bị: NOT VERIFIED. Backend/Web/Mobile cần phát hành đồng bộ hợp đồng declarationAccepted/declarationVersion.
 
@@ -492,6 +501,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 
 ## 9. Nhật ký cập nhật context
 
+- 2026-12-14 23:35 (UTC+7) | hoangtruong01 | feat/inspection-fee | Thêm giao diện phí kiểm tra: đồng ý khi đặt lịch, xác nhận khi từ chối báo giá, hoá đơn phí trên đơn đã huỷ, hiển thị ở lượt và thợ báo nhận tiền mặt (CHƯA KIỂM CHỨNG).
 - 2026-12-13 11:05 (UTC+7) | hoangtruong01 | hoang_ĐKT | Siết truy cập workspace kỹ thuật viên theo duyệt hồ sơ cuối, giữ nguyên đăng ký và xét duyệt.
 
 - 2026-12-12 00:05 (UTC+7) | truonghoang_11 | hoang_ĐKT | Hoàn thiện giới hạn kinh nghiệm, cam kết thông tin và điểm khởi tạo; thêm kiểm thử hồi quy, chưa chạy migration hay triển khai.
@@ -532,7 +542,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-11-28 14:18 (UTC+7) | Hgnv11 | dev | PO 28/11: màn bảo hành của thợ hiện trạng thái từng dòng linh kiện hỏng (kho nhận, gửi hãng, kết quả hãng) thay cho chờ kiểm tra
 - 2026-11-28 10:52 (UTC+7) | Hgnv11 | dev | Quản lý linh kiện của thợ: bấm Nhận linh kiện (QR) mở camera quét ngay và tự cuộn lên khung nhận; thêm một nút lưu chung số lượng đã dùng cho các ô đang mở, giữ nguyên nút và ô cũ của từng linh kiện.
 - 2026-11-28 10:40 (UTC+7) | Hgnv11 | dev | Thợ: nút ở màn chờ duyệt phát sinh đổi thành "Quay lại"; màn Đang sửa chữa hiện thẻ đề xuất đang chờ khách duyệt; màn đề xuất liệt kê các đề xuất trước (bấm để sửa nếu còn chờ duyệt); bấm xác nhận gửi không còn nháy về form trống; bấm một đề xuất trước thì mở chồng lên (back về danh sách), đề xuất đã xử lý xem được ở dạng chỉ đọc.
-- 2026-11-28 09:59 (UTC+7) | Hgnv11 | dev | Dọn thông báo vô nghĩa ở luồng đơn của khách và thợ (khối chữ cố định, câu dặn làm mới, câu kỹ thuật, dòng mã nội bộ); khung thông báo khách quyết định phát sinh thay cho hộp thoại.
 
 
 ### Lịch sử giữ lại khi tích hợp

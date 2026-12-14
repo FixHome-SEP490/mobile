@@ -93,6 +93,22 @@ jest.mock('../../api/bookings.api', () => ({
   },
 }));
 
+// The fee consent block reads the server policy; here its answer is set per test.
+const mockFee = { blocked: false, consent: undefined as { policyVersion: string } | undefined, changed: 0 };
+jest.mock('../../components/InspectionFeeConsent', () => ({
+  useInspectionFeeConsent: () => ({
+    blocked: (required: boolean) => required && mockFee.blocked,
+    consentFor: (required: boolean) => (required ? mockFee.consent : undefined),
+    onPolicyChanged: async () => { mockFee.changed += 1; },
+  }),
+  InspectionFeeConsent: () => null,
+}));
+jest.mock('../../api/inspection-fee.api', () => ({
+  deviceNeedsInspectionFee: (d: { pricingMode?: string }) => d.pricingMode !== 'fixed_price',
+  isInspectionFeeConsentError: (e: { response?: { data?: { error?: { code?: string } } } }) =>
+    ['INSPECTION_FEE_CONSENT_REQUIRED', 'INSPECTION_FEE_POLICY_CHANGED'].includes(e?.response?.data?.error?.code ?? ''),
+}));
+
 jest.mock('../../api/media.api', () => ({
   mediaApi: {
     uploadBookingPhoto: (...args: unknown[]) => mockUploadBookingPhoto(...args),
@@ -352,6 +368,7 @@ async function renderScreen(): Promise<TestRenderer> {
 }
 
 beforeEach(() => {
+  mockFee.blocked = false; mockFee.consent = undefined; mockFee.changed = 0;
   let raw: string | null = null;
   mockEntryJournal = createEntryAttemptJournal({ getItem: async () => raw, setItem: async (_, value) => { raw = value; } });
   mockGetBooking.mockImplementation(async (id: string) => ({ id, customerId: mockAuthState.user.id }));
@@ -1671,5 +1688,49 @@ describe('changing the service of a device of a multi-device visit (pencil on it
       delete prefill.description;
       delete prefill.devices;
     }
+  });
+});
+
+describe('inspection fee consent (single booking)', () => {
+  async function reviewWith(pricingMode: 'fixed_price' | 'inspection_required') {
+    mockGetServices.mockResolvedValue({ data: [{ ...service, pricingMode }], total: 1 });
+    const renderer = await renderScreen();
+    const input = findDescriptionInput(renderer);
+    if (input) await act(async () => { (input.props.onChangeText as (value: string) => void)('Máy lạnh chảy nước'); });
+    await advanceToSchedule(renderer);
+    const review = findActions(renderer, 'Xem lại yêu cầu')[0];
+    await act(async () => { (review.props.onPress as () => void)(); await flushPromises(); });
+    return renderer;
+  }
+  const confirmOf = (renderer: TestRenderer) => findActions(renderer, 'Xác nhận đặt lịch')[0];
+
+  it('a firm-price service never sends a consent', async () => {
+    mockFee.consent = { policyVersion: 'IF1-50000' };
+    const renderer = await reviewWith('fixed_price');
+    await act(async () => { (confirmOf(renderer).props.onPress as () => void)(); await flushPromises(); });
+    expect(mockCreateBooking.mock.calls[0][0]).not.toHaveProperty('inspectionFeeConsent');
+    await act(async () => renderer.unmount());
+  });
+
+  it('a service quoted on site waits for the tick, then sends only the policy version', async () => {
+    mockFee.blocked = true;
+    const renderer = await reviewWith('inspection_required');
+    expect(confirmOf(renderer).props.disabled).toBe(true);
+    mockFee.blocked = false; mockFee.consent = { policyVersion: 'IF1-50000' };
+    await act(async () => { renderer.update(<CustomerBookingCreateScreen />); });
+    await act(async () => { (confirmOf(renderer).props.onPress as () => void)(); await flushPromises(); });
+    expect(mockCreateBooking.mock.calls[0][0]).toMatchObject({ inspectionFeeConsent: { policyVersion: 'IF1-50000' } });
+    await act(async () => renderer.unmount());
+  });
+
+  it('a changed policy keeps the review open and asks again, never an unknown result', async () => {
+    mockFee.consent = { policyVersion: 'IF1-50000' };
+    mockCreateBooking.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'INSPECTION_FEE_POLICY_CHANGED', details: {} } } } });
+    const renderer = await reviewWith('inspection_required');
+    await act(async () => { (confirmOf(renderer).props.onPress as () => void)(); await flushPromises(); });
+    expect(mockFee.changed).toBe(1);
+    expect(confirmOf(renderer)).toBeDefined();
+    expect(textContent(renderer.root)).not.toContain('Chưa xác minh được kết quả');
+    await act(async () => renderer.unmount());
   });
 });

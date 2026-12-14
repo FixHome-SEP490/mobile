@@ -1,18 +1,20 @@
-import React, { useEffect, useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useTechnicianCashDeclaration } from './useTechnicianCashDeclaration';
 import { hasCompletionRequest, invoiceFact, cashFact } from '../customer/payment-facts';
 import { sameOrderSession } from '../domain/order-session.types';
-import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
+import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/TaskScreenShell';
 import { quoteMoneyText } from '../shared/DecisionSummary';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import { parseWholeVndInput } from '../shared/m6-amount-input';
 import { formatVnd } from '../../../utils/format';
-import { CASH_VOUCHER_UNCHECKED } from './technician-cash-controller';
+import { CASH_VOUCHER_UNCHECKED, createInspectionFeeCashController } from './technician-cash-controller';
+import { ordersApi } from '../../../api/orders.api';
+import { rememberedVisitGroup } from '../navigation/visit-device-tabs';
 import { backFromFlow } from '../navigation/resume-order';
 import { useCashIntent } from '../customer/useCashIntent';
 
@@ -242,5 +244,58 @@ export default function CashDeclarationScreen() {
       {formError ? <ReadOnlyNotice>{formError}</ReadOnlyNotice> : null}
       {state.message && state.phase !== 'unknown' ? <ReadOnlyNotice>{state.message}</ReadOnlyNotice> : null}
     </TaskScreenShell>
+  );
+}
+
+/**
+ * A device of a visit collects its fee through the visit's cash panel, never here. The screen shows this card only when the
+ * server named no visit for the fee (inspectionVisitGroupId); a visit this device remembers is the last guard, with no extra read.
+ */
+const isVisitDevice = (orderId: string): Promise<boolean> => Promise.resolve(!!rememberedVisitGroup(orderId));
+
+/**
+ * The refused quote's inspection fee for the technician who quoted a single order (now cancelled and no longer
+ * theirs). Shown only while the server lets them read the unpaid INSPECTION invoice; 403 shows nothing.
+ */
+export function InspectionFeeCashCard({ orderId }: { orderId: string }) {
+  const controller = useMemo(() => createInspectionFeeCashController({
+    orderId,
+    getInvoice: (id) => ordersApi.getInvoice(id),
+    getCash: (id) => ordersApi.getCashSettlement(id),
+    isVisitDevice,
+    declareCash: (id, dto) => ordersApi.declareCashSettlement(id, dto),
+  }), [orderId]);
+  const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
+  useEffect(() => { void controller.load(); }, [controller]);
+  if (state.phase === 'none' || state.phase === 'loading') return null;
+  return (
+    <Section title="Thu phí kiểm tra">
+      <View testID="inspection-fee-cash" style={{ paddingVertical: spacing.md, gap: spacing.sm }}>
+        {state.phase === 'error' ? (
+          <>
+            <Text accessibilityRole="alert" style={{ color: colors.textSecondary, fontSize: 14, lineHeight: 20 }}>{state.message}</Text>
+            <Pressable testID="inspection-fee-cash-retry" accessibilityRole="button" onPress={() => void controller.load()} style={{ minHeight: 48, justifyContent: 'center' }}>
+              <Text style={{ color: colors.primaryStrong, fontSize: 15, fontWeight: '600' }}>Thử lại</Text>
+            </Pressable>
+          </>
+        ) : (
+          <>
+            <Text style={{ color: colors.text, fontSize: 15, lineHeight: 22 }}>Khách từ chối báo giá.</Text>
+            {state.phase === 'declared' ? (
+              <Text testID="inspection-fee-cash-declared" style={{ color: colors.tone.success.text, fontSize: 15, lineHeight: 22, fontWeight: '600' }}>Đã báo nhận tiền mặt, chờ khách xác nhận</Text>
+            ) : (
+              <Pressable testID="inspection-fee-cash-declare" accessibilityRole="button" disabled={state.sending}
+                accessibilityState={{ disabled: state.sending, busy: state.sending }} onPress={() => void controller.declare()}
+                style={{ minHeight: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.md,
+                  backgroundColor: state.sending ? colors.border : colors.primary }}>
+                {state.sending ? <ActivityIndicator color={colors.surface} />
+                  : <Text style={{ color: colors.surface, fontSize: 15, fontWeight: '700' }}>{`Tôi đã nhận tiền mặt ${formatVnd(state.amount)}`}</Text>}
+              </Pressable>
+            )}
+            {state.phase === 'due' && !!state.message && <Text accessibilityRole="alert" style={{ color: colors.tone.danger.text, fontSize: 14, lineHeight: 20 }}>{state.message}</Text>}
+          </>
+        )}
+      </View>
+    </Section>
   );
 }

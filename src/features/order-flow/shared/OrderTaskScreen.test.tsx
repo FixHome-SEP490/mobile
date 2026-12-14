@@ -124,6 +124,18 @@ jest.mock('../technician/ExtraWaitingScreen', () => {
   return MockedExtraWaiting;
 });
 
+// The refused quote's cash card reads the server; here it only records the order it was given.
+const mockFeeCardOrders: string[] = [];
+jest.mock('../technician/CashDeclarationScreen', () => {
+  const ReactRuntime = jest.requireActual('react');
+  const Native = jest.requireActual('react-native');
+  return {
+    __esModule: true,
+    default: () => ReactRuntime.createElement(Native.Text, { testID: 'dispatched-T15a' }, 't15a'),
+    InspectionFeeCashCard: ({ orderId }: { orderId: string }) => { mockFeeCardOrders.push(orderId); return null; },
+  };
+});
+
 function baseOrder(status: string, extra: Record<string, unknown> = {}) {
   return {
     id: 'order-1',
@@ -184,6 +196,19 @@ describe('an order that is no longer the technician\'s', () => {
     expect(texts).toContain('Đơn #SO-9 đã bị hủy');
     expect(texts).toContain('Hủy lúc');
     expect(texts).not.toContain('Đang xác minh quyền truy cập');
+    // A cancelled order may still owe the refused quote's inspection fee: the cash card checks it.
+    expect(mockFeeCardOrders).toContain('order-1');
+    await act(async () => renderer.unmount());
+  });
+
+  it('collects the fee of a visit device through the visit named by the server, never through the single-order card', async () => {
+    mockRole = 'technician';
+    mockFeeCardOrders.length = 0;
+    mockSnapshot = historical('CANCELLED', { cancelledAt: '2026-10-31T07:45:00.000Z', inspectionVisitGroupId: 'visit-1' });
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<OrderTaskScreen role={mockRole} />); });
+    expect(shown(renderer)).toContain('Đơn #SO-9 đã bị hủy');
+    expect(mockFeeCardOrders).toHaveLength(0);
     await act(async () => renderer.unmount());
   });
 

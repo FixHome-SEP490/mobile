@@ -33,10 +33,27 @@ export function actionableExtras(s: OrderSessionSnapshot) {
   const replaced = new Set(resource.data.map(row => row.supersedesId).filter(Boolean));
   return resource.data.filter(row => !replaced.has(row.id) && row.serviceOrderId === s.key.serviceOrderId && upper(row.status) === 'PENDING_APPROVAL');
 }
+/**
+ * The one payable invoice of a CANCELLED order: the inspection fee after the customer refused the quote
+ * (single order, invoice kind INSPECTION). Paid, REPAIR or a visit device: null, the order stays CX.
+ */
+function inspectionFeeTask(s: OrderSessionSnapshot, o: ServiceOrderItem): OrderTaskResolution | null {
+  if (o.visitGroupId || s.resources.invoice.status !== 'ready' || !s.resources.invoice.data) return null;
+  const invoice = s.resources.invoice.data;
+  if (invoice.serviceOrderId !== o.id || invoice.kind !== 'INSPECTION') return null;
+  if (s.pendingIntent) return result('C11', 4, true, ['unknown-command']);
+  if (upper(invoice.paymentStatus) !== 'UNPAID') return null;
+  if (s.resources.cash.status !== 'ready') return result('CX', 4, true, ['resource']);
+  if (s.resources.cash.data) {
+    if (s.resources.cash.data.serviceOrderId !== o.id) return result('CX', 4, true, ['resource']);
+    return result('C10', 4, upper(s.resources.cash.data.status) !== 'PENDING_CONFIRMATION');
+  }
+  return result('C09', 4, false);
+}
 export function resolveCustomerTask(s: OrderSessionSnapshot): OrderTaskResolution {
   const o = accessOrder(s, 'customer');
   if (!o) return result('CX', null, true, ['access']);
-  if (o.status === 'CANCELLED') return result('CX', 4);
+  if (o.status === 'CANCELLED') return inspectionFeeTask(s, o) ?? result('CX', 4);
   if (o.status === 'COMPLETED') return result('C12', 4);
   if (s.pendingIntent) return result(o.completionRequestedAt ? 'C11' : 'CX', o.completionRequestedAt ? 4 : null, true, ['unknown-command']);
   // Stopped on site: the quote and extras that were waiting can no longer be decided (the server refuses), so show the stop, never a decision screen.

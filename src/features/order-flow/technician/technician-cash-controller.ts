@@ -131,3 +131,80 @@ export function createTechnicianCashController(deps: TechnicianCashDependencies)
   };
 }
 export type TechnicianCashController = ReturnType<typeof createTechnicianCashController>;
+
+/**
+ * The inspection fee of a refused quote, collected in cash by the technician who quoted (single order only;
+ * a visit collects through its own cash panel). The order is CANCELLED and no longer held, so the session
+ * has only a summary: the invoice is read directly. The server allows that read only while the INSPECTION
+ * invoice is unpaid (403 otherwise = nothing to collect). The declared amount is the server's grand total.
+ */
+export type InspectionFeeCashState =
+  | { phase: 'loading' }
+  | { phase: 'none' }
+  | { phase: 'error'; message: string }
+  | { phase: 'due'; invoiceId: string; amount: number; sending: boolean; message: string | null }
+  | { phase: 'declared'; amount: number };
+export interface InspectionFeeCashDependencies {
+  orderId: string;
+  getInvoice: (orderId: string) => Promise<unknown>;
+  getCash: (orderId: string) => Promise<unknown>;
+  /** True when the order is a device of a visit (its fee is collected for the whole visit). */
+  isVisitDevice: (orderId: string) => Promise<boolean>;
+  declareCash: (orderId: string, dto: CashDeclarationDto) => Promise<unknown>;
+}
+const statusOfError = (error: unknown) => financialRecord(financialRecord(error)?.response)?.status;
+export const INSPECTION_FEE_CASH_LOAD_ERROR = 'Chưa tải được phí kiểm tra. Vui lòng thử lại.';
+export const INSPECTION_FEE_CASH_SEND_ERROR = 'Chưa báo nhận tiền mặt được. Vui lòng thử lại.';
+export function createInspectionFeeCashController(deps: InspectionFeeCashDependencies) {
+  let state: InspectionFeeCashState = { phase: 'loading' };
+  let busy = false, seq = 0;
+  const listeners = new Set<() => void>();
+  const publish = (next: InspectionFeeCashState) => { state = next; listeners.forEach(fn => fn()); };
+  async function load() {
+    const mine = ++seq;
+    publish({ phase: 'loading' });
+    try {
+      let raw: unknown;
+      try { raw = await deps.getInvoice(deps.orderId); }
+      catch (error) {
+        const status = statusOfError(error);
+        if (mine === seq) publish(status === 403 || status === 404 ? { phase: 'none' } : { phase: 'error', message: INSPECTION_FEE_CASH_LOAD_ERROR });
+        return;
+      }
+      const invoice = financialRecord(raw), amount = wholeVnd(invoice?.grandTotal);
+      if (!invoice || invoice.kind !== 'INSPECTION' || invoice.serviceOrderId !== deps.orderId || typeof invoice.id !== 'string'
+        || String(invoice.paymentStatus).toUpperCase() !== 'UNPAID' || amount === null || amount <= 0) { if (mine === seq) publish({ phase: 'none' }); return; }
+      if (await deps.isVisitDevice(deps.orderId)) { if (mine === seq) publish({ phase: 'none' }); return; }
+      // A declaration already made waits for the customer; its read may be refused to a former holder, which proves nothing.
+      let cash: Record<string, unknown> | null = null;
+      try { cash = financialRecord(await deps.getCash(deps.orderId)); } catch { cash = null; }
+      if (mine !== seq) return;
+      const cashStatus = String(cash?.status ?? '').toUpperCase();
+      if (cash && cash.serviceOrderId === deps.orderId && cashStatus === 'PENDING_CONFIRMATION') publish({ phase: 'declared', amount });
+      else publish({ phase: 'due', invoiceId: invoice.id, amount, sending: false, message: null });
+    } catch {
+      if (mine === seq) publish({ phase: 'error', message: INSPECTION_FEE_CASH_LOAD_ERROR });
+    }
+  }
+  return {
+    getState: () => state,
+    subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
+    load,
+    /** One declaration of exactly the server's total; a second tap while sending, or after, sends nothing. */
+    async declare() {
+      const current = state;
+      if (busy || current.phase !== 'due' || current.sending) return;
+      busy = true;
+      publish({ ...current, sending: true, message: null });
+      try {
+        await deps.declareCash(deps.orderId, { declaredAmount: current.amount });
+        publish({ phase: 'declared', amount: current.amount });
+      } catch (error) {
+        // Already declared or no longer payable: read the server again instead of guessing.
+        if (statusOfError(error) === 409 || statusOfError(error) === 403) { busy = false; await load(); return; }
+        publish({ ...current, sending: false, message: INSPECTION_FEE_CASH_SEND_ERROR });
+      } finally { busy = false; }
+    },
+  };
+}
+export type InspectionFeeCashController = ReturnType<typeof createInspectionFeeCashController>;

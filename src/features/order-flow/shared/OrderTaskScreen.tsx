@@ -7,7 +7,7 @@ import { resolveCustomerTask, resolveTechnicianTask } from '../domain/order-task
 import type { OrderTaskResolution, OrderSessionKey, OrderSessionSnapshot } from '../domain/order-session.types';
 import { sameOrderSession } from '../domain/order-session.types';
 import { getRestoredQuotationRecovery } from '../domain/quotation-recovery';
-import { isUnresolvedMarker } from '../customer/payment-facts';
+import { inspectionFeeSession, isUnresolvedMarker } from '../customer/payment-facts';
 import { handoverSeenKey, useHandoverSeen } from '../customer/handover-seen';
 import type { OrderCommandJournal } from '../runtime/order-command-journal';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
@@ -42,7 +42,7 @@ import PaymentWaitingScreen from '../technician/PaymentWaitingScreen';
 import CompletedOrderScreen from './CompletedOrderScreen';
 import AfterEvidenceScreen from '../technician/AfterEvidenceScreen';
 import CompletionRequestScreen from '../technician/CompletionRequestScreen';
-import CashDeclarationScreen from '../technician/CashDeclarationScreen';
+import CashDeclarationScreen, { InspectionFeeCashCard } from '../technician/CashDeclarationScreen';
 import { getRestoredExtraRecovery } from '../domain/extra-and-parts-recovery';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from './TaskScreenShell';
 import { serviceOrderDisplayView } from '../../../screens/technician/technician-status';
@@ -168,6 +168,10 @@ export default function OrderTaskScreen({ role }: { role: 'customer' | 'technici
               : `Đơn #${gone.code} không còn do bạn phụ trách.`}
         </ReadOnlyNotice>
         <VisitTechnicianPanel section="devices" />
+        {/* A refused quote may still owe its inspection fee: one collection block only. The visit's cash panel when the server
+            names the visit, otherwise (a single order) the order's own card. */}
+        {gone.inspectionVisitGroupId ? <VisitTechnicianPanel section="cash" />
+          : cancelled && <InspectionFeeCashCard orderId={gone.id} />}
         <Section title="Thông tin đơn">
           <DetailRow label="Mã đơn" value={gone.code} />
           <DetailRow label="Trạng thái" value={serviceOrderDisplayView(gone).label} />
@@ -211,7 +215,8 @@ export default function OrderTaskScreen({ role }: { role: 'customer' | 'technici
     if (resolution.taskId === 'C08') return <HandoverReviewScreen />;
     // A device of a multi-device visit is paid with the whole visit, once every device has its result: its payment step is the handover
     // review itself (details of the device and of every device), whose button opens the visit's payment.
-    if ((resolution.taskId === 'C09' || resolution.taskId === 'C10') && (!handoverSeen || handoverOrder?.visitGroupId)) return <HandoverReviewScreen />;
+    // The inspection fee of a refused quote has no handover: straight to its payment.
+    if ((resolution.taskId === 'C09' || resolution.taskId === 'C10') && !inspectionFeeSession(snapshot) && (!handoverSeen || handoverOrder?.visitGroupId)) return <HandoverReviewScreen />;
     if (resolution.taskId === 'C09') return <PaymentMethodScreen />;
     if (resolution.taskId === 'C10') return <CashConfirmationScreen />;
     if (resolution.taskId === 'C11') return <PaymentResultScreen />;
@@ -265,6 +270,9 @@ export default function OrderTaskScreen({ role }: { role: 'customer' | 'technici
 
   // A cancelled order (including one cancelled by rejecting its quotation) is not a dead end: say so and give the way out.
   const cancelled = role === 'customer' && snapshot.order.status === 'ready' && !isHistoricalOrder(snapshot.order.data) && snapshot.order.data.status === 'CANCELLED';
+  // The refused quote's inspection fee, already paid: the order stays cancelled, no warranty or review.
+  const inspectionFeePaid = cancelled && inspectionFeeSession(snapshot) && snapshot.resources.invoice.status === 'ready'
+    && String(snapshot.resources.invoice.data?.paymentStatus ?? '').toUpperCase() === 'PAID';
   const technicianCancelled = role === 'technician' && snapshot.order.status === 'ready' && !isHistoricalOrder(snapshot.order.data) && snapshot.order.data.status === 'CANCELLED';
   return (
     <TaskScreenShell
@@ -281,6 +289,7 @@ export default function OrderTaskScreen({ role }: { role: 'customer' | 'technici
             ? 'Đơn này đã hủy, không còn bước nào cần làm. Nếu lượt còn máy khác, chọn máy đó ở mục bên dưới để tiếp tục.'
             : 'Đơn đang được cập nhật.'}
       </ReadOnlyNotice>
+      {inspectionFeePaid && <ReadOnlyNotice tone="success">Đã thanh toán phí kiểm tra</ReadOnlyNotice>}
       {role === 'technician' && <VisitTechnicianPanel section="devices" />}
     </TaskScreenShell>
   );
