@@ -1,4 +1,4 @@
-import { createInspectionFeeCashController, createTechnicianCashController, INSPECTION_FEE_CASH_LOAD_ERROR, INSPECTION_FEE_CASH_SEND_ERROR } from './technician-cash-controller';
+import { createInspectionFeeCashController, createTechnicianCashController, INSPECTION_FEE_CASH_LOAD_ERROR, INSPECTION_FEE_CASH_SEND_ERROR, INSPECTION_FEE_INVOICE_ONLY } from './technician-cash-controller';
 import { m6Fixture, deferred } from '../customer/m6-fixtures.test-utils';
 import { createOrderCommandJournal } from '../runtime/order-command-journal';
 jest.mock('../../../api/client', () => ({ __esModule: true, default: {} }));
@@ -120,5 +120,18 @@ describe('inspection fee cash (refused quote, order no longer held)', () => {
     (deps.getCash as jest.Mock).mockImplementation(async () => ({ id: 'cash', serviceOrderId: 'order', status: 'PENDING_CONFIRMATION' }));
     await c.declare();
     expect(c.getState()).toEqual({ phase: 'declared', amount: 50000 });
+  });
+  it('a 409 that leaves the fee due (cash-first, no legacy cash) says the invoice is paid and offers no second declaration', async () => {
+    const { c, deps } = fee({ declareCash: jest.fn(async () => { throw httpError(409); }) });
+    await c.load(); await c.declare();
+    expect(deps.declareCash).toHaveBeenCalledTimes(1);
+    expect(deps.getInvoice).toHaveBeenCalledTimes(2);
+    expect(c.getState()).toEqual({ phase: 'invoice-only', amount: 50000 });
+    expect(INSPECTION_FEE_INVOICE_ONLY).toBe('Khách thanh toán qua hóa đơn FixHome.');
+    await c.declare();
+    expect(deps.declareCash).toHaveBeenCalledTimes(1);
+    // A later read (focus, retry) keeps the invoice-only answer while the fee is still due.
+    await c.load();
+    expect(c.getState()).toEqual({ phase: 'invoice-only', amount: 50000 });
   });
 });

@@ -396,8 +396,10 @@ it('reject with agreed fee terms needs the fee tick and sends the acknowledgemen
   expect(flat(renderer)).not.toMatch(/trả trực tiếp/);
   const submitBtn = () => renderer.root.findByProps({ testID: 'quote-confirm-submit' });
   expect(submitBtn().props.disabled).toBe(true);
+  // Even a forced press while unticked sends nothing and keeps the confirmation (with its box) open.
   await act(async () => { submitBtn().props.onPress(); });
   expect(mockSubmit).not.toHaveBeenCalled();
+  expect(renderer.root.findAll((n: any) => n.props?.testID === 'quote-confirm-sheet').length).toBeGreaterThan(0);
   await act(async () => { renderer.root.findByProps({ testID: 'quote-fee-ack' }).props.onPress(); });
   expect(submitBtn().props.disabled).toBe(false);
   await act(async () => { submitBtn().props.onPress(); });
@@ -432,4 +434,8 @@ it('a 422 INSPECTION_FEE_ACK_REQUIRED reopens the refusal with the fee box and t
 it('visit refusal copy names the one fee for the whole visit', () => {
   expect(rejectInspectionFeeText(50000, true)).toMatch(/tối đa .* cho cả lượt/);
   expect(rejectInspectionFeeText(50000, false)).toMatch(/Đơn sẽ được hủy/);
+  for (const visit of [true, false]) {
+    expect(rejectInspectionFeeText(50000, visit)).toMatch(/thanh toán qua hóa đơn FixHome/);
+    expect(rejectInspectionFeeText(50000, visit)).not.toMatch(/trả trực tiếp|thợ thu|Chỉ thu/);
+  }
 });

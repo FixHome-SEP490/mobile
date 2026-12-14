@@ -143,7 +143,10 @@ export type InspectionFeeCashState =
   | { phase: 'none' }
   | { phase: 'error'; message: string }
   | { phase: 'due'; invoiceId: string; amount: number; sending: boolean; message: string | null }
-  | { phase: 'declared'; amount: number };
+  | { phase: 'declared'; amount: number }
+  /** The server refused the cash declaration (409, e.g. cash-first without legacy cash) and the fee is still due: the customer pays the invoice. */
+  | { phase: 'invoice-only'; amount: number };
+export const INSPECTION_FEE_INVOICE_ONLY = 'Khách thanh toán qua hóa đơn FixHome.';
 export interface InspectionFeeCashDependencies {
   orderId: string;
   getInvoice: (orderId: string) => Promise<unknown>;
@@ -158,6 +161,8 @@ export const INSPECTION_FEE_CASH_SEND_ERROR = 'Chưa báo nhận tiền mặt đ
 export function createInspectionFeeCashController(deps: InspectionFeeCashDependencies) {
   let state: InspectionFeeCashState = { phase: 'loading' };
   let busy = false, seq = 0;
+  // Set once the server refused a declaration with 409 while the fee stayed due: no button is offered again.
+  let cashRefused = false;
   const listeners = new Set<() => void>();
   const publish = (next: InspectionFeeCashState) => { state = next; listeners.forEach(fn => fn()); };
   async function load() {
@@ -181,6 +186,7 @@ export function createInspectionFeeCashController(deps: InspectionFeeCashDepende
       if (mine !== seq) return;
       const cashStatus = String(cash?.status ?? '').toUpperCase();
       if (cash && cash.serviceOrderId === deps.orderId && cashStatus === 'PENDING_CONFIRMATION') publish({ phase: 'declared', amount });
+      else if (cashRefused) publish({ phase: 'invoice-only', amount });
       else publish({ phase: 'due', invoiceId: invoice.id, amount, sending: false, message: null });
     } catch {
       if (mine === seq) publish({ phase: 'error', message: INSPECTION_FEE_CASH_LOAD_ERROR });
@@ -200,8 +206,11 @@ export function createInspectionFeeCashController(deps: InspectionFeeCashDepende
         await deps.declareCash(deps.orderId, { declaredAmount: current.amount });
         publish({ phase: 'declared', amount: current.amount });
       } catch (error) {
-        // Already declared or no longer payable: read the server again instead of guessing.
-        if (statusOfError(error) === 409 || statusOfError(error) === 403) { busy = false; await load(); return; }
+        // Already declared or no longer payable: read the server again instead of guessing. A 409 that leaves the
+        // fee due means the server takes no declaration here (cash-first): say the invoice is paid, no second try.
+        const status = statusOfError(error);
+        if (status === 409) cashRefused = true;
+        if (status === 409 || status === 403) { busy = false; await load(); return; }
         publish({ ...current, sending: false, message: INSPECTION_FEE_CASH_SEND_ERROR });
       } finally { busy = false; }
     },

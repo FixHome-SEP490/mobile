@@ -136,6 +136,23 @@ jest.mock('../technician/CashDeclarationScreen', () => {
   };
 });
 
+// The visit panels read the visit and its cash request; never the real client here.
+const mockGetCheckout: jest.Mock = jest.fn(async () => { throw new Error('offline'); });
+jest.mock('../../../api/visit-groups.api', () => {
+  const actual = jest.requireActual('../../../api/visit-groups.api');
+  return {
+    ...actual,
+    visitGroupsApi: {
+      ...actual.visitGroupsApi,
+      getCheckout: (...args: unknown[]) => mockGetCheckout(...args),
+      getAssignedPage: jest.fn(async () => ({ data: [], total: 0 })),
+    },
+  };
+});
+jest.mock('../../../api/cash-intents.api', () => ({
+  cashIntentsApi: { get: jest.fn(async () => ({ cashFirstEnabled: false, intent: null })) },
+}));
+
 function baseOrder(status: string, extra: Record<string, unknown> = {}) {
   return {
     id: 'order-1',

@@ -1056,6 +1056,8 @@ export default function CustomerBookingCreateScreen() {
             if (!sent.bookingId) throw new Error('Chưa xác nhận được mã yêu cầu từ bản nháp.');
             return { id: sent.bookingId, customerId: ownerUserId };
           } catch (e) {
+            // The inspection fee refusal (422/409) keeps its own response: the fee is asked again, the draft stays.
+            if (isInspectionFeeConsentError(e)) throw e;
             // A stale, expired or used draft is refused before anything is written; say so apart from an unknown answer.
             if (isDraftConflict(e)) throw Object.assign(new Error(DRAFT_SUBMIT_CHANGED), { draftConflict: DRAFT_SUBMIT_CHANGED });
             throw e;
@@ -1066,6 +1068,8 @@ export default function CustomerBookingCreateScreen() {
           // Refused before anything was saved: keep the review open and ask for the new fee.
           const original = getOwnerCreateState(ownerUserId);
           if (original?.kind === 'in-flight' && original.flowId === flowId && original.attempt === attempt) setOwnerCreateState(ownerUserId, null);
+          // The draft (if any) stays; a new operation key for the next send, as after any refusal.
+          if (draft) draftKey.current = newUuidV4();
           if (sameSubmissionSession()) void inspectionFee.onPolicyChanged();
           return;
         }
@@ -1286,12 +1290,17 @@ export default function CustomerBookingCreateScreen() {
         ],
       });
     } catch (e) {
+      // The fee changed or was not agreed: nothing was saved, so the customer reads it again and ticks again.
+      // Checked before the draft conflict (also a 409): the draft stays, only its operation key is renewed.
+      if (isInspectionFeeConsentError(e)) {
+        if (draft) draftKey.current = newUuidV4();
+        void inspectionFee.onPolicyChanged();
+        return;
+      }
       if (draft && isDraftConflict(e)) {
         setDraft(null); draftKey.current = newUuidV4(); setDraftNotice(DRAFT_SUBMIT_CHANGED); setReviewError(DRAFT_SUBMIT_CHANGED);
         return;
       }
-      // The fee changed or was not agreed: nothing was saved, so the customer reads it again and ticks again.
-      if (isInspectionFeeConsentError(e)) { void inspectionFee.onPolicyChanged(); return; }
       // A send with no answer may have been saved: the same key makes a retry safe, but the customer checks first.
       if (!(e as { response?: unknown })?.response) {
         setVisitUnknown(true);

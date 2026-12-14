@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { isHistoricalOrder } from '../../../api/orders.api';
+import { isHistoricalOrder, ordersApi } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useTechnicianCashDeclaration } from './useTechnicianCashDeclaration';
 import { hasCompletionRequest, invoiceFact, cashFact } from '../customer/payment-facts';
@@ -12,8 +12,7 @@ import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import { parseWholeVndInput } from '../shared/m6-amount-input';
 import { formatVnd } from '../../../utils/format';
-import { CASH_VOUCHER_UNCHECKED, createInspectionFeeCashController } from './technician-cash-controller';
-import { ordersApi } from '../../../api/orders.api';
+import { CASH_VOUCHER_UNCHECKED, createInspectionFeeCashController, INSPECTION_FEE_INVOICE_ONLY } from './technician-cash-controller';
 import { rememberedVisitGroup } from '../navigation/visit-device-tabs';
 import { backFromFlow } from '../navigation/resume-order';
 import { useCashIntent } from '../customer/useCashIntent';
@@ -283,6 +282,8 @@ export function InspectionFeeCashCard({ orderId }: { orderId: string }) {
             <Text style={{ color: colors.text, fontSize: 15, lineHeight: 22 }}>Khách từ chối báo giá.</Text>
             {state.phase === 'declared' ? (
               <Text testID="inspection-fee-cash-declared" style={{ color: colors.tone.success.text, fontSize: 15, lineHeight: 22, fontWeight: '600' }}>Đã báo nhận tiền mặt, chờ khách xác nhận</Text>
+            ) : state.phase === 'invoice-only' ? (
+              <Text testID="inspection-fee-cash-invoice-only" style={{ color: colors.textSecondary, fontSize: 15, lineHeight: 22 }}>{INSPECTION_FEE_INVOICE_ONLY}</Text>
             ) : (
               <Pressable testID="inspection-fee-cash-declare" accessibilityRole="button" disabled={state.sending}
                 accessibilityState={{ disabled: state.sending, busy: state.sending }} onPress={() => void controller.declare()}

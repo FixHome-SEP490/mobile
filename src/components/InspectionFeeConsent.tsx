@@ -9,13 +9,17 @@ export const INSPECTION_FEE_CHANGED_MESSAGE = 'Phí kiểm tra vừa thay đổi
 
 /**
  * The fee policy shown before a booking is sent. `required` is true when at least one
- * device is quoted on site; the confirm button waits for `blocked(required)` to be false.
+ * device is quoted on site (local guess); once the server refused for the fee
+ * (`serverAsked`) the consent is asked whatever the guess. The confirm button waits for
+ * `blocked(required)` only while a known, enabled policy is not agreed: a policy still
+ * loading or not readable never blocks, the server decides and its 422/409 asks again.
  */
 export function useInspectionFeeConsent(load = true) {
   const [policy, setPolicy] = useState<InspectionFeePolicy | null>(null);
   const [acceptedVersion, setAcceptedVersion] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [serverAsked, setServerAsked] = useState(false);
   const seq = useRef(0);
   const reload = useCallback(async () => {
     const mine = ++seq.current;
@@ -27,20 +31,24 @@ export function useInspectionFeeConsent(load = true) {
       if (mine === seq.current) setError('Chưa tải được phí kiểm tra.');
     }
   }, []);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the policy from the server once the screen needs it
   useEffect(() => { if (load) void reload(); }, [load, reload]);
   const consent: Consent | undefined = policy?.enabled && acceptedVersion === policy.policyVersion
     ? { policyVersion: policy.policyVersion } : undefined;
+  const needed = (required: boolean) => required || serverAsked;
   return {
-    policy, consent, error, notice,
+    policy, consent, error, notice, serverAsked,
     accepted: !!consent,
     reload,
     toggle: () => { setNotice(''); setAcceptedVersion(consent ? null : policy?.policyVersion ?? null); },
-    /** Consent body field for the request, only when a device needs it. */
-    consentFor: (required: boolean) => (required ? consent : undefined),
-    /** Confirm stays off while the policy is unknown or not agreed for an inspected device. */
-    blocked: (required: boolean) => required && (!policy || (policy.enabled && !consent)),
-    /** 409/422 from the server: the policy moved, so read it again and ask again. */
-    onPolicyChanged: async () => { await reload(); setNotice(INSPECTION_FEE_CHANGED_MESSAGE); },
+    /** Whether the consent block applies: a device needs it, or the server asked for it. */
+    needed,
+    /** Consent body field for the request, only when a device needs it or the server asked. */
+    consentFor: (required: boolean) => (needed(required) ? consent : undefined),
+    /** Confirm stays off only while a known, enabled policy is not agreed; an unknown policy lets the server decide. */
+    blocked: (required: boolean) => needed(required) && !!policy?.enabled && !consent,
+    /** 409/422 from the server: it wants the consent (or the policy moved), so read it again and ask again. */
+    onPolicyChanged: async () => { setServerAsked(true); await reload(); setNotice(INSPECTION_FEE_CHANGED_MESSAGE); },
   };
 }
 export type InspectionFeeConsentState = ReturnType<typeof useInspectionFeeConsent>;
@@ -63,7 +71,7 @@ export function InspectionFeeCheckbox({ checked, disabled = false, label, onTogg
 export function InspectionFeeConsent({ state, required, disabled = false }: {
   state: InspectionFeeConsentState; required: boolean; disabled?: boolean;
 }) {
-  if (!required) return null;
+  if (!required && !state.serverAsked) return null;
   if (!state.policy) {
     return (
       <View testID="inspection-fee-consent" style={styles.card}>
@@ -83,7 +91,7 @@ export function InspectionFeeConsent({ state, required, disabled = false }: {
         <Text style={styles.title}>Phí kiểm tra</Text>
         <Text style={styles.amount}>{formatVnd(state.policy.amountVnd)} / lượt</Text>
       </View>
-      <Text style={styles.body}>Chỉ thu khi bạn từ chối báo giá sau khi kỹ thuật viên đã đến kiểm tra.</Text>
+      <Text style={styles.body}>Chỉ áp dụng khi bạn từ chối báo giá sau khi kỹ thuật viên đã đến kiểm tra, và được thanh toán qua hóa đơn FixHome.</Text>
       <Text style={styles.body}>Nếu đồng ý sửa, phí đã nằm trong tiền công.</Text>
       <Text style={styles.body}>Không áp dụng ưu đãi.</Text>
       {!!state.notice && <Text testID="inspection-fee-notice" accessibilityLiveRegion="polite" style={styles.notice}>{state.notice}</Text>}

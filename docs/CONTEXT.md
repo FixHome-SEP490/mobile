@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-14 23:35 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: feat/inspection-fee
+> Cập nhật lần cuối: 2026-12-15 00:01 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: feat/inspection-fee
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -98,9 +98,10 @@ Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức c
 
 ### Phí kiểm tra (14/12/2026, nhánh `feat/inspection-fee`)
 
-- Đặt lịch đơn lẻ và lượt nhiều thiết bị: khi có thiết bị cần kiểm tra (Catalog V2 không có biến thể giá chắc chắn, dịch vụ cũ theo `pricingMode`), màn xem lại hiện khối "Phí kiểm tra" đọc từ `GET /inspection-fee/policy` (`InspectionFeeConsent.tsx`, `inspection-fee.api.ts`) và bắt tick đồng ý; payload chỉ gửi `inspectionFeeConsent: { policyVersion }`. 422 `INSPECTION_FEE_CONSENT_REQUIRED` hoặc 409 `INSPECTION_FEE_POLICY_CHANGED` thì tải lại chính sách và bắt đồng ý lại. Ứng dụng không tự tính hay viết cứng số tiền.
+- Đặt lịch đơn lẻ và lượt nhiều thiết bị: khi có thiết bị cần kiểm tra (Catalog V2 không có biến thể giá chắc chắn, dịch vụ cũ theo `pricingMode`), màn xem lại hiện khối "Phí kiểm tra" đọc từ `GET /inspection-fee/policy` (`InspectionFeeConsent.tsx`, `inspection-fee.api.ts`) và bắt tick đồng ý khi chính sách đã đọc được và đang bật; payload chỉ gửi `inspectionFeeConsent: { policyVersion }`. Chính sách đang tải hoặc đọc lỗi thì không chặn nút gửi (gửi không kèm đồng ý, máy chủ quyết định). 422 `INSPECTION_FEE_CONSENT_REQUIRED` hoặc 409 `INSPECTION_FEE_POLICY_CHANGED` thì tải lại chính sách và bắt đồng ý lại, hiện khối phí kể cả khi ứng dụng đoán thiết bị không cần (`serverAsked`); lỗi này được xét trước xung đột bản nháp nên không xoá bản nháp. Ứng dụng không tự tính hay viết cứng số tiền.
 - Từ chối báo giá: lấy điều khoản đã chốt từ `GET /bookings/:id`; khi có phí, phải tick "Tôi đồng ý thanh toán phí kiểm tra" rồi mới gửi `REJECT` kèm `inspectionFeeAcknowledged: true`; 422 `INSPECTION_FEE_ACK_REQUIRED` mở lại hộp xác nhận.
 - Hoá đơn `kind: INSPECTION` trên đơn lẻ đã `CANCELLED` vẫn trả được (ví, VNPay, tiền mặt; không voucher). Thợ cũ báo nhận tiền mặt ở màn đơn đã rời (`InspectionFeeCashCard`); nếu bản tóm tắt đơn có `inspectionVisitGroupId` (server chỉ gửi cho thợ báo giá khi phí lượt còn nợ) thì thu qua khối tiền mặt của lượt, không hiện thẻ đơn lẻ và không tra danh sách lượt. Lượt nhiều thiết bị hiện `inspectionFee` của checkout và nhãn "Bạn không duyệt báo giá" cho thiết bị chịu phí.
+- Thợ báo nhận tiền mặt phí kiểm tra: nếu máy chủ trả 409 (thanh toán tiền mặt theo bước mới, không bật tương thích cũ) mà phí vẫn còn nợ thì thẻ thay nút bằng "Khách thanh toán qua hóa đơn FixHome." và không cho gửi lại.
 - Typecheck, lint, Jest, Expo check, thiết bị thật và E2E với Backend: CHƯA KIỂM CHỨNG (chưa chạy, chờ duyệt).
 
 ### Hồ sơ linh kiện (Part Records), FixHome chỉ thu tiền công (11/12/2026, nhánh `feat/part-records`)
@@ -464,7 +465,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 
 ## 8. Việc đang dở và rủi ro đã biết
 
-- Phí kiểm tra: đường gửi bản nháp đặt lịch của Backend (`booking-drafts`) chưa áp dụng chính sách phí nên đơn gửi từ bản nháp không có điều khoản phí dù khách đã đồng ý; bản tóm tắt đơn lịch sử của thợ không có `visitGroupId`; chưa rõ thợ cũ có được đọc `cash/reservation` của đơn đã huỷ. Mobile không có màn cấu hình phí cho admin. CHƯA KIỂM CHỨNG.
+- Phí kiểm tra: Backend áp dụng chính sách phí cả khi gửi qua bản nháp (`booking-drafts`, đơn lẻ và lượt). Bản tóm tắt đơn lịch sử của thợ không có `visitGroupId` nhưng có `inspectionVisitGroupId` cho thợ báo giá khi phí lượt còn nợ. Khi bật thanh toán tiền mặt theo bước mới mà không bật tương thích cũ, thợ không báo nhận tiền mặt phí kiểm tra được (409) và khách cũng không có bước chọn tiền mặt cho hoá đơn phí; chỉ còn ví/VNPay. Mobile không có màn cấu hình phí cho admin. CHƯA KIỂM CHỨNG.
 - Kiểm tra 2026-12-12: typecheck, lint và 55 test phạm vi đăng ký/điểm/modal/context đạt; toàn bộ Jest còn 179 suite lỗi (nhiều lỗi khởi tạo Expo/Jest path null), 210 suite đạt. Chưa xác định toàn bộ nguyên nhân; không coi full regression là PASS.
 - Đăng ký kỹ thuật viên: migration 1797000000000 chưa áp dụng; kiểm thử PostgreSQL thật, duyệt KYC thực tế và giao diện trên thiết bị: NOT VERIFIED. Backend/Web/Mobile cần phát hành đồng bộ hợp đồng declarationAccepted/declarationVersion.
 
@@ -501,6 +502,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 
 ## 9. Nhật ký cập nhật context
 
+- 2026-12-15 00:01 (UTC+7) | hoangtruong01 | feat/inspection-fee | Sửa sau review phí kiểm tra: chính sách chưa đọc được không chặn gửi, lỗi phí xét trước xung đột bản nháp, hộp từ chối không tự đóng khi chưa tick, câu chữ hoá đơn FixHome, thẻ tiền mặt của thợ khi máy chủ từ chối 409 (CHƯA KIỂM CHỨNG).
 - 2026-12-14 23:35 (UTC+7) | hoangtruong01 | feat/inspection-fee | Thêm giao diện phí kiểm tra: đồng ý khi đặt lịch, xác nhận khi từ chối báo giá, hoá đơn phí trên đơn đã huỷ, hiển thị ở lượt và thợ báo nhận tiền mặt (CHƯA KIỂM CHỨNG).
 - 2026-12-13 11:05 (UTC+7) | hoangtruong01 | hoang_ĐKT | Siết truy cập workspace kỹ thuật viên theo duyệt hồ sơ cuối, giữ nguyên đăng ký và xét duyệt.
 
@@ -541,7 +543,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-11-28 23:07 (UTC+7) | Hgnv11 | dev | Bảo hành thợ và khách thêm chuỗi minh chứng hiện trường khi bật `proofRequired` (`TW02b` di chuyển + tracker 15s, `TW03` check-in GPS, `TW03b` khuôn mặt, `TW03c`/`TW05` ảnh BEFORE/AFTER bằng camera, bản đồ theo dõi và timeline/ảnh cho khách); CHƯA KIỂM CHỨNG trên máy thật và backend thật.
 - 2026-11-28 14:18 (UTC+7) | Hgnv11 | dev | PO 28/11: màn bảo hành của thợ hiện trạng thái từng dòng linh kiện hỏng (kho nhận, gửi hãng, kết quả hãng) thay cho chờ kiểm tra
 - 2026-11-28 10:52 (UTC+7) | Hgnv11 | dev | Quản lý linh kiện của thợ: bấm Nhận linh kiện (QR) mở camera quét ngay và tự cuộn lên khung nhận; thêm một nút lưu chung số lượng đã dùng cho các ô đang mở, giữ nguyên nút và ô cũ của từng linh kiện.
-- 2026-11-28 10:40 (UTC+7) | Hgnv11 | dev | Thợ: nút ở màn chờ duyệt phát sinh đổi thành "Quay lại"; màn Đang sửa chữa hiện thẻ đề xuất đang chờ khách duyệt; màn đề xuất liệt kê các đề xuất trước (bấm để sửa nếu còn chờ duyệt); bấm xác nhận gửi không còn nháy về form trống; bấm một đề xuất trước thì mở chồng lên (back về danh sách), đề xuất đã xử lý xem được ở dạng chỉ đọc.
 
 
 ### Lịch sử giữ lại khi tích hợp

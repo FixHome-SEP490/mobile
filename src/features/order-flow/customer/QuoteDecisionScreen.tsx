@@ -25,7 +25,7 @@ import { formatVnd } from '../../../utils/format';
 /** Refusal copy when the booking agreed to the inspection fee (amount from the server only). */
 export function rejectInspectionFeeText(amountVnd: number, visit: boolean): string {
   return visit
-    ? `Thiết bị này sẽ không được sửa. Phí kiểm tra tối đa ${formatVnd(amountVnd)} cho cả lượt, chỉ tính khi không thiết bị nào được sửa và không có thiết bị bị gián đoạn.`
+    ? `Thiết bị này sẽ không được sửa. Phí kiểm tra tối đa ${formatVnd(amountVnd)} cho cả lượt, chỉ áp dụng khi không thiết bị nào được sửa và không có thiết bị bị gián đoạn, và được thanh toán qua hóa đơn FixHome.`
     : `Đơn sẽ được hủy, thiết bị không được sửa. Phí kiểm tra ${formatVnd(amountVnd)} sẽ được thanh toán qua hóa đơn FixHome.`;
 }
 
@@ -151,10 +151,11 @@ export default function QuoteDecisionScreen() {
   const submitSheet = () => {
     if (busy) return;
     const frozenDraft = sheet;
-    setSheet(null);
     if (!frozenDraft) return;
     const needsTick = frozenDraft.action === 'REJECT' && feeAmount !== null;
+    // Not ticked yet: the confirmation stays open with its box, nothing is sent.
     if (needsTick && !feeTicked) return;
+    setSheet(null);
     void controller.submit(needsTick && feeTicked);
   };
 
@@ -166,6 +167,7 @@ export default function QuoteDecisionScreen() {
   // The server asked for the fee tick: open the same refusal confirmation again, now with the box.
   const ackSignal = state.inspectionFeeAck;
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reopens the confirmation when the server answers 422
     if (ackSignal && !sheet) openSheet('REJECT');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ackSignal]);
