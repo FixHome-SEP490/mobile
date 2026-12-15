@@ -6,7 +6,7 @@ import { isHistoricalOrder } from '../../../api/orders.api';
 import { visitGroupsApi, type VisitCheckout } from '../../../api/visit-groups.api';
 import { useLiveRefresh } from '../../../hooks/useLiveRefresh';
 import { extractApiErrorMessage } from '../../../utils/input-validation';
-import { VISIT_DEVICE_STATE_LABEL } from '../../../screens/customer/customer-visit';
+import { visitDeviceStateLabel } from '../../../screens/customer/customer-visit';
 import { useOptionalOrderSession } from '../runtime/OrderSessionProvider';
 import { useRegisterVisitDevices, visitDeviceTabName } from '../navigation/visit-device-tabs';
 import { PanelRow, visitPanelStyles as styles } from '../shared/VisitPanelRow';
@@ -126,7 +126,7 @@ function Body({ groupId, orderId, status }: { groupId: string; orderId: string; 
             {!!error && <Text accessibilityRole="alert" style={styles.note}>{error}</Text>}
             {devices.map((d) => {
               const active = d.serviceOrderId === orderId;
-              const state = VISIT_DEVICE_STATE_LABEL[d.state];
+              const state = visitDeviceStateLabel(d.state, d.charge, checkout?.inspectionFee);
               return (
                 <View key={d.bookingId} style={styles.divider}>
                   <PanelRow

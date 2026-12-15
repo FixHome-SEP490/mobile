@@ -8,10 +8,10 @@ import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useCustomerOrderPayment } from './useCustomerOrderPayment';
-import { hasCompletionRequest, invoiceFact, cashFact } from './payment-facts';
+import { invoiceFact, cashFact, inspectionFeeSession, paymentStageOpen } from './payment-facts';
 import { sameOrderSession } from '../domain/order-session.types';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
-import { M6InvoiceSummary } from '../shared/M6InvoiceSummary';
+import { InspectionFeeInvoiceCard, M6InvoiceSummary } from '../shared/M6InvoiceSummary';
 import { HubSection, type HubLink } from '../shared/TechnicianOrderHub';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
@@ -50,7 +50,9 @@ export default function PaymentMethodScreen() {
   const navigation = useNavigation<any>();
   const { controller, state } = useCustomerOrderPayment();
   useLoadUnloadedResources(snapshot, ['invoice', 'cash'], loadResource);
-  const cashIntent = useCashIntent('SOLO', key?.serviceOrderId ?? null);
+  // The inspection fee of a refused quote: no voucher, no handover, cash only after the technician declares it.
+  const inspectionFee = inspectionFeeSession(snapshot);
+  const cashIntent = useCashIntent('SOLO', inspectionFee ? null : key?.serviceOrderId ?? null);
   // Cash first: the customer asks, the server fixes the amount, the technician confirms receipt.
   const [cashAsk, setCashAsk] = useState(false);
 
@@ -67,7 +69,7 @@ export default function PaymentMethodScreen() {
   const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
   const order = orderValue && !isHistoricalOrder(orderValue) ? orderValue : null;
   const current = !!key && !!order && snapshot?.access === 'current' && sameOrderSession(snapshot.key, key)
-    && key.role === 'customer' && order.id === key.serviceOrderId && hasCompletionRequest(order);
+    && key.role === 'customer' && order.id === key.serviceOrderId && paymentStageOpen(order, snapshot);
   const ownerKey = key ? `${key.userId}/${key.sessionGeneration}/${key.serviceOrderId}` : null;
   const invoice = current && key ? invoiceFact(snapshot, key) : null;
   const cash = current && key ? cashFact(snapshot, key) : undefined;
@@ -158,7 +160,7 @@ export default function PaymentMethodScreen() {
 
   return (
     <TaskScreenShell
-      title="Thanh toán"
+      title={inspectionFee ? 'Hóa đơn phí kiểm tra' : 'Thanh toán'}
       stage={4}
       onBack={() => {
         if (sheetValid || cashAsk) cancelSheet();
@@ -202,7 +204,7 @@ export default function PaymentMethodScreen() {
       ) : unknown ? (
         <ReadOnlyNotice>Có thao tác thanh toán chưa rõ kết quả. Bạn không thể đổi phương thức để bỏ qua; hãy kiểm tra kết quả từ máy chủ trước.</ReadOnlyNotice>
       ) : null}
-      {invoice ? <M6InvoiceSummary invoice={{ id: invoice.id, grandTotal: invoice.grandTotal, paymentStatus: invoice.paymentStatus, items: invoice.items }} /> : (
+      {invoice && inspectionFee ? <InspectionFeeInvoiceCard invoice={invoice} /> : invoice ? <M6InvoiceSummary invoice={{ id: invoice.id, grandTotal: invoice.grandTotal, paymentStatus: invoice.paymentStatus, items: invoice.items }} /> : (
         <ReadOnlyNotice>Đang chờ hóa đơn từ máy chủ. Tổng tiền do máy chủ trả về; ứng dụng không tự tính lại.</ReadOnlyNotice>
       )}
       {cashAsk && cashIntent.cashFirst && !cashIntent.active ? (
@@ -256,7 +258,7 @@ export default function PaymentMethodScreen() {
           </TouchableOpacity>
         </View>
       ) : null}
-      {invoice && key && unpaid && invoice.amount > 0 ? (
+      {invoice && key && unpaid && invoice.amount > 0 && !inspectionFee ? (
         <VoucherCheckoutSection
           scopeId={key.serviceOrderId}
           applied={voucher}
@@ -269,22 +271,22 @@ export default function PaymentMethodScreen() {
       {cashIntent.cashFirst ? <CashIntentPanel intent={cashIntent.intent} busy={cashIntent.busy} onCancel={() => { void cashIntent.cancel(); }} /> : null}
       {cashIntent.error ? <ReadOnlyNotice tone="error">{cashIntent.error}</ReadOnlyNotice> : null}
       {cashIntent.active ? null : <HubSection title="Phương thức thanh toán" items={(invoice?.amount === 0 ? [NO_CHARGE_METHOD] : voucher?.customerDueVnd === 0 ? [VOUCHER_ZERO_METHOD] : METHODS).map((method): HubLink => {
-        const cashFirstOffer = cashIntent.cashFirst && !cashIntent.active;
+        const cashFirstOffer = cashIntent.cashFirst && !cashIntent.active && !inspectionFee;
         const cashBlocked = method.id === 'cash' && !cashAwaiting && !cashFirstOffer;
         const vnpayTooSmall = method.id === 'vnpay' && !!invoice && payable < VNPAY_MIN;
         return {
           screen: method.id, testID: `payment-method-${method.id}`, label: method.label, Icon: METHOD_ICONS[method.id],
           accessibilityHint: method.hint,
-          sub: cashBlocked ? 'Chờ kỹ thuật viên khai báo số tiền đã nhận.' : method.id === 'cash' && !cashAwaiting && cashFirstOffer ? 'Gửi yêu cầu để kỹ thuật viên xác nhận khi nhận tiền.' : vnpayTooSmall ? 'VNPay chỉ nhận từ 5.000 ₫; hãy dùng ví hoặc tiền mặt.' : method.hint,
+          sub: cashBlocked ? (inspectionFee ? 'Chỉ xác nhận sau khi kỹ thuật viên báo đã nhận tiền mặt.' : 'Chờ kỹ thuật viên khai báo số tiền đã nhận.') : method.id === 'cash' && !cashAwaiting && cashFirstOffer ? 'Gửi yêu cầu để kỹ thuật viên xác nhận khi nhận tiền.' : vnpayTooSmall ? 'VNPay chỉ nhận từ 5.000 ₫; hãy dùng ví hoặc tiền mặt.' : method.hint,
           disabled: frozen || !unpaid || !invoice || cashBlocked || vnpayTooSmall || busy,
           onPress: () => choose(method.id),
         };
       })} onOpen={() => {}} />}
-      <HubSection title="Bàn giao" items={[{
+      {inspectionFee ? null : <HubSection title="Bàn giao" items={[{
         screen: 'HandoverReview', testID: 'payment-handover-link', label: 'Xem lại bàn giao', Icon: ClipboardCheck, disabled: !current,
         sub: 'Ảnh, ghi chú và phạm vi bàn giao trước khi thanh toán',
         onPress: () => { if (current) navigation.navigate('HandoverReview'); },
-      }]} onOpen={() => {}} />
+      }]} onOpen={() => {}} />}
       {state.message && state.phase !== 'unknown' && !vnpayOpen ? <ReadOnlyNotice>{state.message}</ReadOnlyNotice> : null}
     </TaskScreenShell>
   );

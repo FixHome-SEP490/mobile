@@ -5,7 +5,7 @@ import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useCustomerOrderPayment } from './useCustomerOrderPayment';
-import { financialResult, hasCompletionRequest, invoiceFact } from './payment-facts';
+import { financialResult, inspectionFeeSession, invoiceFact, paymentStageOpen } from './payment-facts';
 import { sameOrderSession } from '../domain/order-session.types';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { quoteMoneyText } from '../shared/DecisionSummary';
@@ -27,7 +27,7 @@ export default function PaymentResultScreen() {
   const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
   const order = orderValue && !isHistoricalOrder(orderValue) ? orderValue : null;
   const current = !!key && !!order && snapshot?.access === 'current' && sameOrderSession(snapshot.key, key)
-    && key.role === 'customer' && order.id === key.serviceOrderId && hasCompletionRequest(order);
+    && key.role === 'customer' && order.id === key.serviceOrderId && paymentStageOpen(order, snapshot);
   const refreshing = snapshot?.order.status === 'loading';
   const canRefresh = snapshot?.access === 'current' && !!key && !refreshing;
   const busy = state.phase === 'submitting' || state.phase === 'verifying';
@@ -88,6 +88,9 @@ export default function PaymentResultScreen() {
           value={!invoice ? 'Chưa có dữ liệu' : invoice.status === 'paid' ? 'Đã thanh toán' : invoice.status === 'refunded' ? 'Đã hoàn tiền' : 'Chưa thanh toán'}
         />
       </View>
+      {inspectionFeeSession(snapshot) && invoice?.status === 'paid' ? (
+        <ReadOnlyNotice tone="success">Đã thanh toán phí kiểm tra</ReadOnlyNotice>
+      ) : null}
       {updating ? (
         <ReadOnlyNotice>Hóa đơn đã được thanh toán; đơn đang chờ máy chủ hoàn tất. Đây chưa phải đơn hoàn thành.</ReadOnlyNotice>
       ) : null}

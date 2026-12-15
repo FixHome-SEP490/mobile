@@ -108,6 +108,8 @@ export interface HistoricalOrderItem {
   cancelledBy?: 'customer' | 'system' | 'technician' | 'service_manager' | 'admin' | null;
   cancelReason?: string | null;
   serviceName?: string | null;
+  /** Set by the server only for the quoting technician while the visit's inspection fee is due: the visit that collects it. */
+  inspectionVisitGroupId?: string;
 }
 
 export type TechnicianOrderItem = ServiceOrderItem | HistoricalOrderItem;
@@ -958,8 +960,9 @@ export const ordersApi = {
     return post(`/quotations/${id}/decision`, { action: 'APPROVE' });
   },
 
-  async rejectQuotation(id: string) {
-    return post(`/quotations/${id}/decision`, { action: 'REJECT' });
+  /** `inspectionFeeAcknowledged` only when the booking agreed to the inspection fee (else 422 INSPECTION_FEE_ACK_REQUIRED). */
+  async rejectQuotation(id: string, inspectionFeeAcknowledged = false) {
+    return post(`/quotations/${id}/decision`, { action: 'REJECT', ...(inspectionFeeAcknowledged ? { inspectionFeeAcknowledged: true } : {}) });
   },
 
   async getAdditionalCosts(id: string): Promise<CostRequest[]> {

@@ -1,5 +1,6 @@
 // src/api/bookings.api.ts
 import apiClient from './client';
+import type { InspectionFeeConsent } from './inspection-fee.api';
 import { CANDIDATES_TIMEOUT_MS } from '../constants/config';
 import type { BookingDeviceAttributes } from './catalog-pricing.api';
 import type { BookingSchedule } from '../utils/booking-session';
@@ -45,6 +46,8 @@ export interface CustomerBookingInvitation {
 export interface BookingItem {
   id: string;
   customerId: string;
+  /** Fee terms frozen when the customer agreed at booking; null when no fee applies. Read with readInspectionFeeTerms. */
+  inspectionFeeTerms?: unknown;
   /** Only bookings made from an AI chat have one; the technician who took the job reads it. */
   aiSummary?: AiBookingSummary | null;
   serviceOrderId?: string | null;
@@ -95,6 +98,8 @@ function toPositiveInt(value: number, fallback: number): number {
 
 export interface CreateBookingDto {
   serviceId: string;
+  /** Required by the server while the inspection fee is on and the device is quoted on site. */
+  inspectionFeeConsent?: InspectionFeeConsent;
   addressId: string;
   description: string;
   preferredStartAt: string;

@@ -10,6 +10,28 @@ export const FINANCIAL_UNKNOWN = 'Chưa xác nhận được kết quả. Vui l�
 export function hasCompletionRequest(order: { completionRequestedAt?: unknown } | null) {
   return typeof order?.completionRequestedAt === 'string' && !!order.completionRequestedAt && Number.isFinite(Date.parse(order.completionRequestedAt));
 }
+/** The inspection fee invoice of a refused quote (kind INSPECTION), the one invoice payable on a CANCELLED order. */
+export function isInspectionInvoice(invoice: { kind?: unknown } | null | undefined): boolean {
+  return invoice?.kind === 'INSPECTION';
+}
+/**
+ * A single (non-visit) CANCELLED order whose invoice is the inspection fee: the narrow exception that may
+ * still be paid. REPAIR on CANCELLED stays hidden; a visit pays its fee through the visit checkout.
+ */
+export function inspectionFeeOrder(order: { status?: unknown; visitGroupId?: unknown } | null | undefined, invoice: { kind?: unknown } | null | undefined): boolean {
+  return order?.status === 'CANCELLED' && !order.visitGroupId && isInspectionInvoice(invoice);
+}
+/** inspectionFeeOrder read from the session: the invoice must be the server's, for this order. */
+export function inspectionFeeSession(s: OrderSessionSnapshot | null): boolean {
+  if (!s || s.order.status !== 'ready' || isHistoricalOrder(s.order.data)) return false;
+  const invoice = s.resources.invoice;
+  return invoice.status === 'ready' && !!invoice.data && invoice.data.serviceOrderId === s.order.data.id
+    && inspectionFeeOrder(s.order.data, invoice.data);
+}
+/** The payment screens open after the handover request, or for the inspection fee of a refused quote. */
+export function paymentStageOpen(order: { completionRequestedAt?: unknown } | null, s: OrderSessionSnapshot | null): boolean {
+  return hasCompletionRequest(order) || inspectionFeeSession(s);
+}
 export function m6Order(s: OrderSessionSnapshot | null, key: OrderSessionKey) {
   if (!s || !sameOrderSession(s.key, key) || s.access !== 'current' || s.order.status !== 'ready'
     || isHistoricalOrder(s.order.data) || s.order.data.id !== key.serviceOrderId
@@ -39,7 +61,8 @@ export function cashFact(s: OrderSessionSnapshot | null, key: OrderSessionKey) {
 export function financialResult(s: OrderSessionSnapshot | null, key: OrderSessionKey): FinancialResult {
   const invoice = invoiceFact(s, key), order = m6Order(s, key);
   if (!invoice || !order) return 'unverified';
-  if (invoice.status === 'paid') return order.status === 'COMPLETED' ? 'completed' : 'paid-awaiting-order';
+  // A paid inspection fee closes nothing more: the order stays CANCELLED.
+  if (invoice.status === 'paid') return order.status === 'COMPLETED' || inspectionFeeOrder(order, invoice) ? 'completed' : 'paid-awaiting-order';
   if (invoice.status === 'refunded') return 'refunded';
   const cash = cashFact(s, key);
   if (cash === undefined) return 'unverified';

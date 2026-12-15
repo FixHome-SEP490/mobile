@@ -4,6 +4,7 @@ import type { SummaryPrice } from '../../utils/visit-device-pricing';
 import { VISIT_DEVICE_LIMIT, type CreateVisitDto, type VisitDeviceInput } from '../../api/visit-groups.api';
 import type { BookingSchedule } from '../../utils/booking-session';
 import type { BookingDeviceAttributes, CatalogPricingPreview } from '../../api/catalog-pricing.api';
+import type { InspectionFeeConsent } from '../../api/inspection-fee.api';
 
 export const VISIT_DESCRIPTION_MAX = 5000;
 export const VISIT_PHOTOS_PER_DEVICE = 5;
@@ -85,8 +86,10 @@ export function buildVisitDto(args: {
   note: string;
   idempotencyKey: string;
   aiSessionId?: string;
+  /** Only when a device is quoted on site and the customer agreed to the current fee. */
+  inspectionFeeConsent?: InspectionFeeConsent;
 }): CreateVisitDto {
-  const { devices, addressId, schedule, note, idempotencyKey, aiSessionId } = args;
+  const { devices, addressId, schedule, note, idempotencyKey, aiSessionId, inspectionFeeConsent } = args;
   const items: VisitDeviceInput[] = devices.map((d, i) => ({
     serviceId: d.serviceId,
     deviceLabel: `Máy ${i + 1}`,
@@ -103,6 +106,7 @@ export function buildVisitDto(args: {
     urgency: 'NORMAL',
     idempotencyKey,
     ...(aiSessionId ? { aiSessionId } : {}),
+    ...(inspectionFeeConsent ? { inspectionFeeConsent: { policyVersion: inspectionFeeConsent.policyVersion } } : {}),
     items,
   };
 }

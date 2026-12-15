@@ -144,3 +144,32 @@ describe('an order the technician stopped on site', () => {
     expect(resolveCustomerTask(customerSnapshot({ status: 'UNDER_REPAIR', workStopped: true })).taskId).toBe('C06');
   });
 });
+describe('inspection fee invoice on a CANCELLED order (refused quote)', () => {
+  const cancelled = (invoice: Record<string, unknown> | null, patch: Partial<ServiceOrderItem> = {}, cash: unknown = null) => {
+    const s = snapshot({ status: 'CANCELLED', pricingMode: 'inspection_required', ...patch }, true);
+    s.resources.invoice = readyResource(invoice as never, 1, 1);
+    s.resources.cash = readyResource(cash as never, 1, 1);
+    return s;
+  };
+  const inv = (patch: Record<string, unknown> = {}) => ({ id: 'inv', serviceOrderId: 'order', kind: 'INSPECTION', paymentStatus: 'UNPAID', grandTotal: 50000, ...patch });
+  it('an unpaid INSPECTION invoice is payable (C09), a declared cash goes to C10', () => {
+    expect(resolveCustomerTask(cancelled(inv()))).toMatchObject({ taskId: 'C09', readOnly: false });
+    const cash = { id: 'cash', serviceOrderId: 'order', status: 'PENDING_CONFIRMATION', declaredAmount: 50000 };
+    expect(resolveCustomerTask(cancelled(inv(), {}, cash))).toMatchObject({ taskId: 'C10', readOnly: false });
+  });
+  it('REPAIR, paid, a visit device or no invoice stay CX', () => {
+    expect(resolveCustomerTask(cancelled(inv({ kind: 'REPAIR' }))).taskId).toBe('CX');
+    expect(resolveCustomerTask(cancelled(inv({ kind: undefined }))).taskId).toBe('CX');
+    expect(resolveCustomerTask(cancelled(inv({ paymentStatus: 'PAID' }))).taskId).toBe('CX');
+    expect(resolveCustomerTask(cancelled(inv(), { visitGroupId: 'visit' })).taskId).toBe('CX');
+    expect(resolveCustomerTask(cancelled(null)).taskId).toBe('CX');
+    expect(resolveCustomerTask(cancelled(inv({ serviceOrderId: 'other' }))).taskId).toBe('CX');
+  });
+  it('a payment in flight shows its result (C11), never a second payment', () => {
+    const s = cancelled(inv()); s.pendingIntent = true;
+    expect(resolveCustomerTask(s)).toMatchObject({ taskId: 'C11', readOnly: true });
+  });
+  it('the technician side of a cancelled order is unchanged', () => {
+    expect(resolveTechnicianTask(snapshot({ status: 'CANCELLED' })).taskId).toBe('TX');
+  });
+});

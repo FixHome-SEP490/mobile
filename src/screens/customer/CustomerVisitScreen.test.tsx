@@ -344,3 +344,37 @@ describe('cash first (web #184)', () => {
     expect(mockCash.create).not.toHaveBeenCalled();
   });
 });
+
+describe('inspection fee of a visit whose devices were refused', () => {
+  const declined = (over: Record<string, unknown> = {}) => baseCheckout({
+    total: 50000, ready: true,
+    devices: [device(1, { serviceOrderId: 'o1', state: 'quote_declined', amount: 50000, charge: 'inspection' }), device(2, { serviceOrderId: 'o2', state: 'quote_declined', charge: 'none' })],
+    inspectionFee: { status: 'due', amountVnd: 50000, serviceOrderId: 'o1', invoiceId: 'inv1' },
+    ...over,
+  });
+  it('a cancelled visit still shows the payment of its due fee, once, with no voucher', async () => {
+    mockVisit.get.mockResolvedValue({ ...baseVisit('CLOSED'), status: 'cancelled' });
+    mockVisit.getCheckout.mockResolvedValue(declined());
+    mockOrder.mockImplementation(async (id: string) => ({ id, status: 'CANCELLED' }));
+    const tree = await mount();
+    const all = texts(tree);
+    expect(tree.root.findAll((n) => n.props.testID === 'visit-payment').length).toBeGreaterThan(0);
+    expect(all.filter((t) => /^Phí kiểm tra 50\.000/.test(t))).toHaveLength(1);
+    expect(all).toContain('Bạn không duyệt báo giá');
+    expect(all).not.toContain('Bạn không duyệt báo giá, không tính tiền');
+    expect(press(tree, 'mock-voucher-apply')).toBeUndefined();
+  });
+  it('a paid fee says so; no fee keeps the old wording and a cancelled visit shows no payment', async () => {
+    mockVisit.get.mockResolvedValue({ ...baseVisit('CLOSED'), status: 'cancelled' });
+    mockVisit.getCheckout.mockResolvedValue(declined({ total: 0, paid: true, inspectionFee: { status: 'paid', amountVnd: 50000, serviceOrderId: 'o1', invoiceId: 'inv1' } }));
+    mockOrder.mockImplementation(async (id: string) => ({ id, status: 'CANCELLED' }));
+    let tree = await mount();
+    expect(texts(tree)).toContain('Đã thanh toán phí kiểm tra');
+    await act(async () => tree.unmount());
+    mockVisit.getCheckout.mockResolvedValue(declined({ total: 0, ready: false, inspectionFee: null,
+      devices: [device(1, { serviceOrderId: 'o1', state: 'quote_declined' }), device(2, { serviceOrderId: 'o2', state: 'quote_declined' })] }));
+    tree = await mount();
+    expect(texts(tree)).toContain('Bạn không duyệt báo giá, không tính tiền');
+    expect(tree.root.findAll((n) => n.props.testID === 'visit-payment')).toHaveLength(0);
+  });
+});

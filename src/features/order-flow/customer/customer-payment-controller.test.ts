@@ -253,3 +253,25 @@ describe('zero invoice (no charge)', () => {
     expect(f.journal.list('customer')[0].status).toBe('failed-known'); expect(f.controller.getState().phase).toBe('failed-known');
   });
 });
+describe('inspection fee invoice on a CANCELLED order', () => {
+  const inspection = (kind: 'INSPECTION' | 'REPAIR' = 'INSPECTION', patch: Record<string, unknown> = {}) => {
+    const f = setup();
+    Object.assign(f.server.order, { status: 'CANCELLED', completionRequestedAt: null, pricingMode: 'inspection_required', ...patch });
+    f.server.invoice = { id: 'invoice', serviceOrderId: 'order', kind, paymentStatus: 'unpaid', grandTotal: '50000' };
+    return f;
+  };
+  it('is payable by wallet and ends as completed with the order still CANCELLED', async () => {
+    const f = inspection(); await pay(f);
+    expect(f.transport.payWallet).toHaveBeenCalledWith('invoice');
+    expect(f.controller.getState()).toMatchObject({ phase: 'resolved', result: 'completed' });
+    expect(f.server.order.status).toBe('CANCELLED');
+  });
+  it('a REPAIR invoice on a CANCELLED order stays unpayable', async () => {
+    const f = inspection('REPAIR'); await pay(f); await pay(f, 'vnpay');
+    expect(f.transport.payWallet).not.toHaveBeenCalled(); expect(f.transport.createVnpayUrl).not.toHaveBeenCalled();
+  });
+  it('a visit device pays its fee through the visit, not here', async () => {
+    const f = inspection('INSPECTION', { visitGroupId: 'visit' }); await pay(f);
+    expect(f.transport.payWallet).not.toHaveBeenCalled();
+  });
+});

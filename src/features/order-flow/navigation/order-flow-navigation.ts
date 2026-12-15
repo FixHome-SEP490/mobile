@@ -7,6 +7,9 @@ export type TaskRouteTransition = { kind: 'hold' } | { kind: 'replace'; taskId: 
 export function requiredTaskResources(snapshot: OrderSessionSnapshot): OrderResourceKind[] {
   if (snapshot.access !== 'current' || snapshot.order.status !== 'ready' || isHistoricalOrder(snapshot.order.data)) return [];
   const order = snapshot.order.data;
+  // A single order cancelled by refusing an on-site quote may carry the inspection fee invoice (kind INSPECTION).
+  if (order.status === 'CANCELLED' && snapshot.key.role === 'customer' && !order.visitGroupId
+    && order.pricingMode?.toUpperCase() === 'INSPECTION_REQUIRED') return ['invoice', 'cash'];
   if (order.status === 'COMPLETED' || order.status === 'CANCELLED') return [];
   if (snapshot.key.role === 'customer') {
     if (order.completionRequestedAt) return ['invoice', 'cash', 'evidence'];
