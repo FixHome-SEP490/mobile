@@ -27,6 +27,7 @@ import { backFromFlow } from '../navigation/resume-order';
 import BookingMediaViewer from '../../../components/technician/BookingMediaViewer';
 import { AiSummaryCard } from '../../../components/technician/InvitationJobDetails';
 import { bookingsApi, type AiBookingSummary } from '../../../api/bookings.api';
+import TravelRouteSection from './TravelRouteSection';
 
 const PRICING_LABELS: Record<string, string> = {
   FIXED_PRICE: 'Giá cố định',
@@ -176,6 +177,7 @@ export default function OrderInformationScreen() {
         {order.customerNote ? <InfoRow Icon={FileText} label={isTech ? 'Ghi chú của khách' : 'Ghi chú của bạn'} value={order.customerNote} last /> : null}
       </Section>
       {snapshot?.key.role === 'customer' && isOldFinanceReview(order) ? <StoppedWorkFinanceNote /> : null}
+      <TravelRouteSection order={order} role={isTech ? 'technician' : 'customer'} />
       <Section title="Giá và bảo hành">
         <View style={styles.priceList}>
           <PriceRow label="Hình thức giá" value={PRICING_LABELS[String(order.pricingMode ?? '').toUpperCase()] ?? 'Chưa xác định'} />

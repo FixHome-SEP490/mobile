@@ -25,6 +25,7 @@ import { useAppTheme } from '../../constants/theme';
 import { NO_RATING_TEXT, formatRating, ratingSummary, ratingValue } from '../../utils/rating';
 import { useReduceMotion } from '../../hooks/useReduceMotion';
 import { vnDateString } from '../../utils/vn-time';
+import { formatDuration } from '../../utils/geo-route';
 import PillText from '../../components/PillText';
 
 const numberFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
@@ -41,9 +42,9 @@ function displayRating(candidate: TechnicianCandidate): { value: number | null; 
   return { value, text: ratingSummary(candidate.averageRating, candidate.ratingCount, candidate.initialRating) };
 }
 
-function displayDistance(candidate: TechnicianCandidate): string | null {
-  if (candidate.distanceKm == null || !Number.isFinite(candidate.distanceKm) || candidate.distanceKm < 0) return null;
-  return `Khoảng cách tham khảo: ${numberFormat.format(candidate.distanceKm)} km`;
+function displayEta(candidate: TechnicianCandidate): string | null {
+  if (candidate.etaSeconds == null || !Number.isFinite(candidate.etaSeconds) || candidate.etaSeconds < 0) return null;
+  return `khoảng ${formatDuration(candidate.etaSeconds)}`;
 }
 
 function displayExperience(candidate: TechnicianCandidate): string | null {
@@ -162,6 +163,7 @@ export function MatchingTechnicianCard({
   const distance = candidate.distanceKm != null && Number.isFinite(candidate.distanceKm) && candidate.distanceKm >= 0
     ? `${numberFormat.format(candidate.distanceKm)} km`
     : null;
+  const eta = displayEta(candidate);
 
   return (
     <Animated.View
@@ -214,6 +216,9 @@ export function MatchingTechnicianCard({
               {distance && (
                 <Text style={[styles.metadataText, { color: colors.textSecondary }]}>• {distance} tham khảo</Text>
               )}
+              {eta && (
+                <Text style={[styles.metadataText, { color: colors.primaryStrong, fontWeight: '600' }]}>• {eta}</Text>
+              )}
             </View>
             {priority > 0 && <Text style={[styles.priorityLabel, { color: colors.primaryStrong }]}>Xem hồ sơ</Text>}
           </View>
@@ -263,7 +268,7 @@ export function MatchingTechnicianDetailSheet({
   const reduceMotion = useReduceMotion(true);
   const name = candidate ? displayName(candidate) : '';
   const rating = candidate ? displayRating(candidate) : null;
-  const distance = candidate ? displayDistance(candidate) : null;
+  const eta = candidate ? displayEta(candidate) : null;
   const experience = candidate ? displayExperience(candidate) : null;
   const listedPrice = candidate ? displayListedPrice(candidate) : null;
   const warranty = candidate ? displayWarranty(candidate) : null;
@@ -469,7 +474,10 @@ export function MatchingTechnicianDetailSheet({
               <View>
                 <Text style={[styles.sectionTitle, { color: colors.text }]}>Thông tin dịch vụ</Text>
                 <View style={[styles.detailCard, { borderColor: colors.border, backgroundColor: colors.background }]}>
-                  {distance && candidate.distanceKm != null && <DetailRow label="Khoảng cách tham khảo" value={numberFormat.format(candidate.distanceKm) + ' km'} colors={colors} />}
+                  {candidate.distanceKm != null && Number.isFinite(candidate.distanceKm) && candidate.distanceKm >= 0 && (
+                    <DetailRow label="Khoảng cách tham khảo" value={`${numberFormat.format(candidate.distanceKm)} km`} colors={colors} />
+                  )}
+                  {eta && <DetailRow label="Thời gian di chuyển dự kiến" value={eta} colors={colors} />}
                   {experience && <DetailRow label="Kinh nghiệm" value={experience} colors={colors} />}
                   <DetailRow label="Giá công tham khảo" value={listedPrice ?? 'Theo báo giá'} colors={colors} />
                   {warranty && <DetailRow label="Bảo hành tham khảo" value={warranty} colors={colors} />}

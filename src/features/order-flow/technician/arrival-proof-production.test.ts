@@ -34,8 +34,14 @@ it('point of use permission denial never reads GPS; granted uses fresh current O
   expect(sample).toMatchObject({ source: 'os', permission: 'granted', lat: 10, lng: 106, timestamp: 123 }); expect(sample.accuracyMeters).toBeNaN();
 });
 it('background tracker never prompts permissions and disposes exact native watcher', async () => {
-  createProductionOrderLocationTracker(runtime);
-  expect(mockLocation.patch).toBe(ordersApi.updateOrderLocation);
+  let skip = false;
+  createProductionOrderLocationTracker(runtime, { skipPatch: () => skip });
+  await mockLocation.patch('order', { lat: 10, lng: 106, accuracyMeters: 8 });
+  expect(ordersApi.updateOrderLocation).toHaveBeenCalledWith('order', { lat: 10, lng: 106, accuracyMeters: 8 });
+  // The OS background task is the one sending positions: this tracker only watches for "near the address".
+  skip = true; (ordersApi.updateOrderLocation as jest.Mock).mockClear();
+  await mockLocation.patch('order', { lat: 10, lng: 106, accuracyMeters: 8 });
+  expect(ordersApi.updateOrderLocation).not.toHaveBeenCalled();
   (Location.getForegroundPermissionsAsync as jest.Mock).mockResolvedValueOnce({ granted: false });
   await expect(mockLocation.watch(jest.fn())).rejects.toThrow('Location permission required');
   expect(Location.requestForegroundPermissionsAsync).not.toHaveBeenCalled(); expect(Location.watchPositionAsync).not.toHaveBeenCalled();

@@ -2,6 +2,8 @@ import React from 'react';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import StatusStepScreen from './StatusStepScreen';
+import LiveArrivalCard from './LiveArrivalCard';
+import ArrivalCheckInMap from '../shared/ArrivalCheckInMap';
 
 /** C04 — EN_ROUTE without an actionable quote. Read-only; never shows face evidence. */
 export default function ArrivalStatusScreen() {
@@ -13,6 +15,10 @@ export default function ArrivalStatusScreen() {
   const approved = quotes?.status === 'ready' && Array.isArray(quotes.data) && quotes.data.some((q) => String(q.status).toUpperCase() === 'APPROVED');
   if (verified && approved) return <StatusStepScreen title="Đã duyệt báo giá" stage={2} message="Bạn đã duyệt báo giá thành công. Kỹ thuật viên sẽ bắt đầu sửa chữa." />;
   return verified
-    ? <StatusStepScreen title="Kỹ thuật viên đã tới nơi" stage={2} message="Kỹ thuật viên đang kiểm tra tại nhà bạn." />
-    : <StatusStepScreen title="Kỹ thuật viên đang đến" stage={1} />;
+    ? (
+      <StatusStepScreen title="Kỹ thuật viên đã tới nơi" stage={2} message="Kỹ thuật viên đang kiểm tra tại nhà bạn.">
+        {value?.arrivalCheckIn ? <ArrivalCheckInMap who="customer" destination={value.destination ?? null} position={value.arrivalCheckIn} distanceMeters={value.arrivalCheckIn.distanceMeters} checkedInAt={value.arrivalCheckIn.checkedInAt} radiusMeters={value.geofenceRadiusMeters} /> : null}
+      </StatusStepScreen>
+    )
+    : <StatusStepScreen title="Kỹ thuật viên đang đến" stage={1}>{value && !isHistoricalOrder(value) ? <LiveArrivalCard order={value} /> : null}</StatusStepScreen>;
 }

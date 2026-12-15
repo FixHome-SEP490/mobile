@@ -1,10 +1,13 @@
 import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { technicianEarningsApi, type EarningsSummary } from '../../api/technician-earnings.api';
+import { ordersApi } from '../../api/orders.api';
 import EarningsPeriodPanel from './EarningsPeriodPanel';
 
-jest.mock('lucide-react-native', () => ({ ChevronLeft: () => null, ChevronRight: () => null }));
+jest.mock('lucide-react-native', () => ({ ChevronLeft: () => null, ChevronRight: () => null, Navigation: () => null }));
 jest.mock('../../api/technician-earnings.api', () => ({ technicianEarningsApi: { getMyEarnings: jest.fn() } }));
+jest.mock('../../api/orders.api', () => ({ ordersApi: { getTravelStats: jest.fn() } }));
+const travelApi = ordersApi.getTravelStats as jest.Mock;
 const api = technicianEarningsApi as jest.Mocked<typeof technicianEarningsApi>;
 const NOW = Date.parse('2026-10-14T22:00:00Z'); // Thu 15/10/2026 VN
 
@@ -22,9 +25,22 @@ async function mount() {
   await flush();
   return r;
 }
-beforeEach(() => { jest.clearAllMocks(); api.getMyEarnings.mockResolvedValue(summary()); });
+beforeEach(() => { jest.clearAllMocks(); api.getMyEarnings.mockResolvedValue(summary()); travelApi.mockResolvedValue({ trips: 0, distanceMeters: 0, durationSeconds: 0 }); });
 
 describe('EarningsPeriodPanel', () => {
+  it('shows the distance driven in the same period, and hides the line when there were no trips or it fails', async () => {
+    travelApi.mockResolvedValue({ trips: 34, distanceMeters: 126400, durationSeconds: 90000 });
+    const r = await mount();
+    expect(travelApi).toHaveBeenLastCalledWith('2026-10-12', '2026-10-18');
+    expect(byId(r, 'earnings-travel')[0].props.children.join('')).toBe('Đã di chuyển 126,4 km · 34 chuyến');
+    act(() => r.unmount());
+    travelApi.mockRejectedValue(new Error('500'));
+    const failed = await mount();
+    expect(byId(failed, 'earnings-travel')).toHaveLength(0);
+    expect(byId(failed, 'earnings-net').length).toBeGreaterThan(0);
+    act(() => failed.unmount());
+  });
+
   it('asks the server for the current week, then the previous one', async () => {
     const r = await mount();
     expect(api.getMyEarnings).toHaveBeenLastCalledWith({ from: '2026-10-12', to: '2026-10-18', page: 1, pageSize: 10 });

@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-13 17:34 (UTC+7) · Người cập nhật (git): Hgnv11 · Nhánh: dev
+> Cập nhật lần cuối: 2026-12-14 13:29 (UTC+7) · Người cập nhật (git): Hgnv11 · Nhánh: feat/live-tracking
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -76,7 +76,7 @@ mobile ┘                                   │
                                            ├──▶ Supabase PostgreSQL (TypeORM, migration); Supabase Storage (riêng ảnh KYC)
                                            ├──▶ Cloudinary (ảnh đại diện, ảnh booking, ảnh bằng chứng sửa chữa)
                                            ├──▶ VNPay (thanh toán hoá đơn, nạp ví) và payOS (chi tiền rút ví)
-                                           ├──▶ MapTiler (gợi ý địa chỉ, đổi toạ độ ra địa chỉ)
+                                           ├──▶ MapTiler (gợi ý địa chỉ, đổi toạ độ ra địa chỉ, chỉ đường và ETA)
                                            └──▶ Google OAuth (đăng nhập Google), SMTP (gửi OTP)
 ```
 
@@ -91,6 +91,13 @@ Ba điều không đổi giữa các repo:
 Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức của nhóm). Mâu thuẫn giữa code và tài liệu thì ghi vào mục 8 và hỏi PO, không tự quyết.
 
 ## 3. Trạng thái hiện tại
+
+### Theo dõi thợ trên đường đến, ETA, lộ trình, thợ gần bạn (14/12/2026, nhánh `feat/live-tracking`)
+
+- Khách: màn C04 (`ArrivalStatusScreen`) có `LiveArrivalCard`: bản đồ, "Còn khoảng X phút · Y km", giờ cập nhật; dữ liệu đầu từ đơn (`technicianLocation`, `eta`, `routeGeometry`), sau đó mỗi sự kiện `order:location` (`useLiveRefresh`, mất socket thì đọc lại đơn mỗi 15 giây). `eta.source = 'estimate'` hiện "Ước tính còn khoảng…" (Backend dùng đường chim bay khi MapTiler Directions không trả lời). Đường đi là polyline độ chính xác 6 (`decodePolyline6`, `src/utils/geo-route.ts`). Khi thợ đã check-in, `ArrivalCheckInMap` hiện vùng hợp lệ (`geofenceRadiusMeters`), ghim nhà khách và chỗ thợ check-in, kèm khoảng cách và giờ. Mục "Lộ trình di chuyển" ở `OrderInformationScreen` (`TravelRouteSection`, cả hai vai trò) hiện quãng đường, thời gian và đường đã đi (`GET /service-orders/:id/route`; khách chỉ thấy đoạn trong 5 km quanh địa chỉ).
+- Thợ: `background-location-task.ts` (`expo-task-manager` + `expo-location`, định nghĩa ở `index.ts`) giữ gửi vị trí khi chuyển sang app khác, chỉ từ lúc bấm di chuyển đến lúc check-in (Android: thông báo dịch vụ nền; iOS: chỉ báo vị trí nền). Xin quyền "Luôn cho phép" một lần kèm lời giải thích; từ chối thì giữ bộ theo dõi cũ khi app mở. Task tự dừng khi không còn phiên kỹ thuật viên, khi Backend trả 400/403/404/409, hoặc khi đơn rời EN_ROUTE/đã check-in (`useTechnicianArrivalProof`). Khi task chạy, bộ theo dõi trong app chỉ canh "gần địa chỉ" (dưới 150 m thì rung + banner ở `TravelScreen`; nền thì nhận push `CHECKIN_REMINDER`). `RoutePreviewCard` (ở `AcceptedJobScreen`) hiện đường, km, phút trước khi đi (`POST /service-orders/:id/route-preview`, không tự xin quyền vị trí) và nút "Mở Google Maps chỉ đường" (liên kết `directionsUrl`, không gọi API Google). `EarningsPeriodPanel` thêm "Đã di chuyển X km · N chuyến" (`GET /service-orders/my/travel-stats`).
+- Chọn thợ: `CustomerMatchingScreen` có "Xem thợ gần bạn trên bản đồ" (`NearbyTechniciansMap`, nạp khi mở): ghim nhà khách (`meta.customerLocation`) và ghim từng thợ theo `approxLocation` (chỉ khoảng ±1 km); chạm ghim chọn thợ như chạm thẻ; thẻ thợ có "di chuyển khoảng X" từ `etaSeconds`. Luồng chọn thợ theo lượt (visit group) chưa có bản đồ.
+- Thông báo mới: `TECHNICIAN_NEARBY` (khách, thợ còn dưới 1 km), `CHECKIN_REMINDER` (thợ, dưới 150 m). `app.json` bật vị trí nền (`isAndroidBackgroundLocationEnabled`, `isAndroidForegroundServiceEnabled`, `isIosBackgroundLocationEnabled`) và bỏ câu "không theo dõi vị trí nền"; `app.config.contract.test.cjs` giữ các cờ này. Cần build lại APK (native module mới). Thiết bị thật, iOS, chạy nền khi vuốt tắt app và Backend thật: CHƯA KIỂM CHỨNG.
 
 - Workspace kỹ thuật viên chỉ được dựng sau khi API onboarding xác nhận approved; khôi phục phiên/OTP vào onboarding trước, lỗi giữ màn thử lại, Back không về workspace. Quyền tạm trong bộ nhớ gắn với tài khoản và thế hệ phiên; không đổi tiến trình hồ sơ. Thiết bị thật và E2E liên thông CHƯA KIỂM CHỨNG.
 
@@ -459,6 +466,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 
 ## 8. Việc đang dở và rủi ro đã biết
 
+- Theo dõi thợ (14/12/2026): luồng bảo hành (`warranty-location-tracker`) chưa chạy nền và chưa lưu lộ trình; web chưa vẽ đường đi và lộ trình; hạn giữ điểm GPS chưa chốt (đề xuất 90 ngày, cần PO); bản đồ thợ gần bạn chưa có cho đặt lịch theo lượt. Thợ vuốt tắt app thì không còn gửi vị trí (task không có phiên). CHƯA KIỂM CHỨNG trên thiết bị thật.
 - Kiểm tra 2026-12-12: typecheck, lint và 55 test phạm vi đăng ký/điểm/modal/context đạt; toàn bộ Jest còn 179 suite lỗi (nhiều lỗi khởi tạo Expo/Jest path null), 210 suite đạt. Chưa xác định toàn bộ nguyên nhân; không coi full regression là PASS.
 - Đăng ký kỹ thuật viên: migration 1797000000000 chưa áp dụng; kiểm thử PostgreSQL thật, duyệt KYC thực tế và giao diện trên thiết bị: NOT VERIFIED. Backend/Web/Mobile cần phát hành đồng bộ hợp đồng declarationAccepted/declarationVersion.
 
@@ -494,6 +502,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-14 13:29 (UTC+7) | Hgnv11 | feat/live-tracking | Thêm theo dõi thợ realtime có ETA/lộ trình, vị trí nền cho thợ, check-in trên bản đồ, xem đường trước khi đi, thống kê km, bản đồ thợ gần bạn.
 - 2026-12-13 17:34 (UTC+7) | Hgnv11 | dev | Thẻ báo giá của khách gọn lại: tiền công không còn số lượng/đơn giá/mũi tên, linh kiện bỏ dòng tóm tắt nối, dòng thụt vào và số tiền thẳng cột (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-13 17:07 (UTC+7) | Hgnv11 | dev | Đặt 1 thiết bị: màn chờ chuyển sang chọn thợ thay cho thẻ "Đã gửi yêu cầu" nháy ra; thẻ chỉ còn là dự phòng sau 2,5 giây (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-13 11:05 (UTC+7) | hoangtruong01 | hoang_ĐKT | Siết truy cập workspace kỹ thuật viên theo duyệt hồ sơ cuối, giữ nguyên đăng ký và xét duyệt.
@@ -533,7 +542,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-11-29 11:50 (UTC+7) | Hgnv11 | dev | PO 29/11: bảo hành khách có màn riêng CustomerWarrantyClaimDetail (ngoài stack đơn; tiến trình, link hai chiều với đơn, đổi lịch, realtime qua socket order:updated + warranty:location, poll chỉ khi socket rớt); khách chọn buổi hẹn từ lịch rảnh thợ gốc khi tạo yêu cầu (WarrantySlotSheet); thợ chỉ xác nhận, không đổi lịch claim mới; CHƯA chạy trên thiết bị thật, chưa có màn xem thay đổi trong tab Jobs
 - 2026-11-29 10:48 (UTC+7) | ToanAltF4 | fix/push-hardening | Bấm push lúc app tắt không còn bị rơi về Home; gỡ push của cuộc trò chuyện khi mở nó và của cuộc gọi khi hết đổ chuông, để thông báo cũ không nằm lại hay hiện lại
 - 2026-11-29 00:32 (UTC+7) | ToanAltF4 | feat/onesignal-push | Thông báo đẩy OneSignal: login/logout theo tài khoản, kênh Android riêng cho cuộc gọi/tin nhắn/hệ thống, bấm mở đúng màn hình cả khi app đã tắt; bỏ expo-notifications; env EXPO_PUBLIC_ONESIGNAL_APP_ID
-- 2026-11-28 23:07 (UTC+7) | Hgnv11 | dev | Bảo hành thợ và khách thêm chuỗi minh chứng hiện trường khi bật `proofRequired` (`TW02b` di chuyển + tracker 15s, `TW03` check-in GPS, `TW03b` khuôn mặt, `TW03c`/`TW05` ảnh BEFORE/AFTER bằng camera, bản đồ theo dõi và timeline/ảnh cho khách); CHƯA KIỂM CHỨNG trên máy thật và backend thật.
 
 
 ### Lịch sử giữ lại khi tích hợp

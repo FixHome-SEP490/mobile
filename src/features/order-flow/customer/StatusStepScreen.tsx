@@ -15,7 +15,7 @@ import { actionableExtras } from '../domain/order-task-resolver';
  * C03, C04 and C06 share one read-only body: the order frame above already shows the technician, appointment and
  * address, so this says only what is happening, and the footer button calls the technician.
  */
-export default function StatusStepScreen({ title, stage, message, repairSummary }: { title: string; stage: 1 | 2 | 3 | 4; message?: string; repairSummary?: boolean }) {
+export default function StatusStepScreen({ title, stage, message, repairSummary, children }: { title: string; stage: 1 | 2 | 3 | 4; message?: string; repairSummary?: boolean; children?: React.ReactNode }) {
   const { key, snapshot } = useOrderSession();
   const navigation = useNavigation<any>();
   const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
@@ -55,6 +55,7 @@ export default function StatusStepScreen({ title, stage, message, repairSummary 
         />
       )}
       {!revoked && isOldFinanceReview(order) && <StoppedWorkFinanceNote />}
+      {!revoked && !stopped && !replacing && children}
       {!revoked && <CustomerContinuationCard order={order} />}
       {!revoked && !stopped && repairSummary && (
         <>

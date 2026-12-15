@@ -1,5 +1,5 @@
 import { Alert, Linking } from 'react-native';
-import { mapsUrl, openExternal, telUrl } from './external-links';
+import { mapsUrl, openExternal, telUrl, directionsUrl } from './external-links';
 
 describe('telUrl', () => {
   it('keeps digits and a leading +', () => {
@@ -46,5 +46,15 @@ describe('openExternal', () => {
   it('does nothing for a null link', async () => {
     await openExternal(null, 't', 'm');
     expect(open).not.toHaveBeenCalled();
+  });
+});
+
+describe('directionsUrl', () => {
+  it('builds a Google Maps driving-directions link to the coordinates', () => {
+    expect(directionsUrl({ lat: 10.8231, lng: 106.6297 })).toBe('https://www.google.com/maps/dir/?api=1&destination=10.8231,106.6297&travelmode=driving');
+  });
+  it('is null without usable coordinates', () => {
+    expect(directionsUrl(null)).toBeNull();
+    expect(directionsUrl({ lat: Number.NaN, lng: 106 })).toBeNull();
   });
 });

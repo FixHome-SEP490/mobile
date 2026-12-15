@@ -10,6 +10,7 @@ import TechnicianOrderHub from '../shared/TechnicianOrderHub';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { backFromFlow } from '../navigation/resume-order';
+import RoutePreviewCard from './RoutePreviewCard';
 
 /** T02 — ACCEPTED. Explicit two-step departure through the frozen controller. No location tracking here. */
 export default function AcceptedJobScreen() {
@@ -101,6 +102,7 @@ export default function AcceptedJobScreen() {
           }
         />
       </View>
+      {!revoked && order ? <RoutePreviewCard order={order} /> : null}
       {revoked ? (
         <ReadOnlyNotice>{NOT_OPENABLE}</ReadOnlyNotice>
       ) : !timeGatePassed ? (
