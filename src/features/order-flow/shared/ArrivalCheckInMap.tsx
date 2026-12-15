@@ -33,8 +33,8 @@ function region(points: LatLng[], radiusMeters: number): MapRegion {
 }
 
 /**
- * PO 14/12/2026: shows the check-in on a map, the way a delivery app shows "arrived": the valid zone around the address,
- * the customer's pin and where the technician stands, with the measured distance in words.
+ * PO 14/12/2026: the check-in in words (distance, inside or outside the zone) for the technician; the customer also sees it on a
+ * read-only map: the valid zone around the address, their pin and where the technician stood.
  */
 export default function ArrivalCheckInMap({ destination, position, radiusMeters, distanceMeters: measured, checkedInAt, who }: Props) {
   const meters = measured ?? (destination && position ? distanceMeters(position, destination) : null);
@@ -44,7 +44,8 @@ export default function ArrivalCheckInMap({ destination, position, radiusMeters,
     ? `Bạn đang cách địa chỉ khách ${formatDistance(meters)}${inside === null ? '' : inside ? ' · trong vùng check-in' : ' · ngoài vùng check-in'}`
     : `Kỹ thuật viên check-in cách địa chỉ của bạn ${formatDistance(meters)}${time}`;
   const points = [destination, position].filter((p): p is LatLng => !!p);
-  const showMap = isNativeMapAvailable() && !!destination && points.length > 0;
+  // The technician gets words only (the zone is kilometres wide and Google Maps shows the road); the customer sees where the check-in happened.
+  const showMap = who === 'customer' && isNativeMapAvailable() && !!destination && points.length > 0;
   if (!line && !showMap) return null;
 
   const statusTone = inside === false
@@ -67,7 +68,7 @@ export default function ArrivalCheckInMap({ destination, position, radiusMeters,
       {showMap ? (
         <>
           <View style={styles.mapBox}>
-            <MapView style={styles.map} region={region(points, radiusMeters ?? 0)}>
+            <MapView interactive={false} style={styles.map} region={region(points, radiusMeters ?? 0)}>
               {radiusMeters ? <Circle id="checkin-zone" center={{ latitude: destination.lat, longitude: destination.lng }} radiusMeters={radiusMeters} color={colors.success} /> : null}
               <Marker testID="arrival-destination-marker" coordinate={{ latitude: destination.lat, longitude: destination.lng }} title="Địa chỉ sửa chữa" pinColor={colors.primaryStrong} />
               {position ? <Marker testID="arrival-position-marker" coordinate={{ latitude: position.lat, longitude: position.lng }} title="Vị trí kỹ thuật viên" pinColor={colors.success} /> : null}
@@ -81,7 +82,7 @@ export default function ArrivalCheckInMap({ destination, position, radiusMeters,
             {position ? (
               <View style={styles.legendItem}>
                 <View style={[styles.legendDot, { backgroundColor: colors.success }]} />
-                <Text style={styles.legendText}>{who === 'technician' ? 'Vị trí của bạn' : 'Vị trí kỹ thuật viên'}</Text>
+                <Text style={styles.legendText}>Vị trí kỹ thuật viên</Text>
               </View>
             ) : null}
             {radiusMeters ? (

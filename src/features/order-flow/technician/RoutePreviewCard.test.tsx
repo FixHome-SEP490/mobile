@@ -8,11 +8,6 @@ import RoutePreviewCard from './RoutePreviewCard';
 jest.mock('expo-location', () => ({ Accuracy: { Balanced: 3 }, getForegroundPermissionsAsync: jest.fn(), getCurrentPositionAsync: jest.fn() }));
 jest.mock('../../../api/orders.api', () => ({ ordersApi: { getRoutePreview: jest.fn() } }));
 jest.mock('../../../utils/external-links', () => ({ ...jest.requireActual('../../../utils/external-links'), openExternal: jest.fn() }));
-jest.mock('../../../screens/guest/PublicOrderTrackingMap', () => {
-  const Native = jest.requireActual('react-native');
-  const ReactActual = jest.requireActual('react');
-  return { __esModule: true, default: (props: Record<string, unknown>) => ReactActual.createElement(Native.View, { testID: 'map', ...props }) };
-});
 
 const order = { id: 'order-1', addressSummary: '123 Đường Mẫu', destination: { lat: 10.8231, lng: 106.6297 } } as unknown as ServiceOrderItem;
 const loc = Location as jest.Mocked<typeof Location>;
@@ -31,6 +26,7 @@ it('shows distance and time from MapTiler and opens Google Maps turn by turn', a
   const r = await render();
   expect(api).toHaveBeenCalledWith('order-1', { lat: 10.7769, lng: 106.7009 });
   expect(find(r, 'route-preview-summary')[0].props.children.join('')).toBe('8,4 km · khoảng 22 phút');
+  expect(r.root.findAll((n) => n.props?.technicianLocation !== undefined)).toHaveLength(0); // numbers only, no in-app map
   find(r, 'route-preview-open-maps')[0].props.onPress();
   expect((openExternal as jest.Mock).mock.calls[0][0]).toBe('https://www.google.com/maps/dir/?api=1&destination=10.8231,106.6297&travelmode=driving');
 });

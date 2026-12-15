@@ -19,8 +19,8 @@ type Props = {
   onPick: (userId: string) => void;
   /** Opens the technician's profile sheet from the card shown after a pin tap. */
   onOpenDetails?: (candidate: TechnicianCandidate) => void;
-  /** True while a finger is on the map, so the screen can stop scrolling and let the map pan instead. */
-  onScrollLock?: (locked: boolean) => void;
+  /** Fills its parent (the full-screen map) instead of being a 224 dp card in a scrolling page. */
+  fill?: boolean;
 };
 
 export const hasMappableCandidates = (candidates: TechnicianCandidate[]) => candidates.some((c) => !!c.approxLocation);
@@ -39,7 +39,7 @@ function regionOf(points: Point[]): MapRegion {
  * travel time. A technician's place is only known to about 1 km, and the map says so. Tapping a pin picks that technician
  * the same way tapping the card does.
  */
-export default function NearbyTechniciansMap({ candidates, customerLocation, selectedIds, onPick, onOpenDetails, onScrollLock }: Props) {
+export default function NearbyTechniciansMap({ candidates, customerLocation, selectedIds, onPick, onOpenDetails, fill }: Props) {
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const mappable = candidates.filter((c) => !!c.approxLocation);
   if (mappable.length === 0) return null;
@@ -56,7 +56,7 @@ export default function NearbyTechniciansMap({ candidates, customerLocation, sel
   const focusedPriority = focused ? selectedIds.indexOf(focused.userId) + 1 : 0;
   const points = [...mappable.map((c) => c.approxLocation as Point), ...(customerLocation ? [customerLocation] : [])];
   return (
-    <View testID="nearby-technicians-map" style={styles.card}>
+    <View testID="nearby-technicians-map" style={[styles.card, fill && styles.fill]}>
       <View style={styles.headerRow}>
         <View style={styles.headerLeft}>
           <View style={styles.iconTile} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -71,12 +71,7 @@ export default function NearbyTechniciansMap({ candidates, customerLocation, sel
         </View>
       </View>
 
-      <View
-        style={styles.mapBox}
-        onTouchStart={() => onScrollLock?.(true)}
-        onTouchEnd={() => onScrollLock?.(false)}
-        onTouchCancel={() => onScrollLock?.(false)}
-      >
+      <View style={[styles.mapBox, fill && styles.mapBoxFill]}>
         <MapView style={styles.map} region={regionOf(points)}>
           {customerLocation ? (
             <Marker testID="nearby-customer-marker" coordinate={{ latitude: customerLocation.lat, longitude: customerLocation.lng }} title="Địa chỉ của bạn" pinColor={colors.primaryStrong} />
@@ -154,6 +149,8 @@ const styles = StyleSheet.create({
   countPillText: { fontSize: 12, lineHeight: 16, fontWeight: '600', fontVariant: ['tabular-nums'] },
   mapBox: { height: 224, borderRadius: 12, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   map: { flex: 1 },
+  fill: { flex: 1 },
+  mapBoxFill: { flex: 1, height: undefined, minHeight: 240 },
   focusCard: { backgroundColor: colors.primarySoft, borderRadius: 12, padding: 12, gap: 4 },
   focusName: { color: colors.text, fontSize: 15, lineHeight: 20, fontWeight: '700' },
   focusMeta: { color: colors.textSecondary, fontSize: 12, lineHeight: 17 },

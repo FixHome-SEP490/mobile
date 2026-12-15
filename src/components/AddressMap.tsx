@@ -1,5 +1,5 @@
 import React, { useId } from 'react';
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { lightTheme as colors } from '../constants/theme';
 import { isNativeMapAvailable, MAP_UNAVAILABLE_BODY, mapTilerStyleUrl, mapUnavailableTitle, zoomForDelta } from './map-availability';
 
@@ -32,6 +32,8 @@ export type AddressMapProps = {
   initialRegion?: MapRegion;
   region?: MapRegion;
   onPress?: (event: MapPressEvent) => void;
+  /** false: a read-only preview. The map ignores touches, so a finger on it scrolls the page instead of panning the map. */
+  interactive?: boolean;
   children?: React.ReactNode;
 };
 
@@ -89,7 +91,7 @@ export function MapUnavailable({ style }: { style?: StyleProp<ViewStyle> }) {
 }
 
 /** MapTiler map (MapLibre) when the build has its key, otherwise a readable placeholder. */
-export default function AddressMap({ style, testID, initialRegion, region, onPress, children }: AddressMapProps) {
+export default function AddressMap({ style, testID, initialRegion, region, onPress, interactive = true, children }: AddressMapProps) {
   const native = loadMapLibre();
   if (!native) return <MapUnavailable style={style} />;
   const { Map, Camera } = native;
@@ -103,6 +105,12 @@ export default function AddressMap({ style, testID, initialRegion, region, onPre
       mapStyle={mapTilerStyleUrl()}
       logo={false}
       attribution
+      dragPan={interactive}
+      touchZoom={interactive}
+      doubleTapZoom={interactive}
+      doubleTapHoldZoom={interactive}
+      touchRotate={interactive}
+      touchPitch={interactive}
       onPress={onPress ? (event) => {
         const [longitude, latitude] = event.nativeEvent.lngLat;
         onPress({ nativeEvent: { coordinate: { latitude, longitude } } });
@@ -123,11 +131,12 @@ export function Marker({ coordinate, title, pinColor = colors.primaryStrong, tes
   if (!native) return null;
   const MapLibreMarker = native.Marker;
   return (
-    <MapLibreMarker id={testID ?? autoId} lngLat={[coordinate.longitude, coordinate.latitude]} anchor="bottom">
-      <Pressable testID={testID} accessible accessibilityLabel={title} accessibilityRole={onPress ? 'button' : undefined} disabled={!onPress} onPress={onPress} hitSlop={12} style={({ pressed }) => [styles.pinWrap, pressed && onPress && styles.pinPressed]}>
+    // A tap is reported by the map itself (it hit-tests the pins), not by a Pressable inside the marker, so the handler goes on the Marker.
+    <MapLibreMarker id={testID ?? autoId} lngLat={[coordinate.longitude, coordinate.latitude]} anchor="bottom" onPress={onPress ? () => onPress() : undefined}>
+      <View testID={testID} accessible accessibilityLabel={title} accessibilityRole={onPress ? 'button' : undefined} style={styles.pinWrap}>
         <View style={[styles.pinHead, { backgroundColor: pinColor }]} />
         <View style={[styles.pinTail, { borderTopColor: pinColor }]} />
-      </Pressable>
+      </View>
     </MapLibreMarker>
   );
 }
@@ -137,7 +146,6 @@ const styles = StyleSheet.create({
   title: { color: colors.text, fontSize: 14, fontWeight: '600', textAlign: 'center' },
   body: { color: colors.textSecondary, fontSize: 13, lineHeight: 18, textAlign: 'center' },
   pinWrap: { alignItems: 'center' },
-  pinPressed: { opacity: 0.72 },
   pinHead: {
     width: 22,
     height: 22,

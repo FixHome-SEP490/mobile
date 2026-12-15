@@ -40,7 +40,7 @@ export default function PublicOrderTrackingMap({ technicianLocation, destination
   const region = mapRegion([technicianLocation, ...(destination ? [destination] : [])]);
   return (
     <View testID="public-tracking-map-container" style={styles.container}>
-      <MapView testID="public-tracking-map" style={styles.map} region={region}>
+      <MapView interactive={false} testID="public-tracking-map" style={styles.map} region={region}>
         {plannedRoute.length > 1 ? <Polyline id="planned-route" coordinates={toMap(plannedRoute)} color={colors.primaryStrong} width={4} /> : null}
         {traveledPath.length > 1 ? <Polyline id="traveled-path" coordinates={toMap(traveledPath)} color={colors.success} width={4} dashed /> : null}
         <Marker

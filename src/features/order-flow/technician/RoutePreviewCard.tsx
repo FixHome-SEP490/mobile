@@ -1,16 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Location from 'expo-location';
 import { Clock, ExternalLink, Navigation } from 'lucide-react-native';
 import { ordersApi, type RoutePreview, type ServiceOrderItem } from '../../../api/orders.api';
 import PillText from '../../../components/PillText';
 import { iconSize, iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
-import PublicOrderTrackingMap from '../../../screens/guest/PublicOrderTrackingMap';
 import { directionsUrl, mapsUrl, openExternal } from '../../../utils/external-links';
-import { decodePolyline6, formatDistance, formatDuration, type LatLng } from '../../../utils/geo-route';
+import { formatDistance, formatDuration, type LatLng } from '../../../utils/geo-route';
 
 /**
- * PO 14/12/2026: before setting out, the technician sees the road, distance and time to the customer (MapTiler through
+ * PO 14/12/2026: before setting out, the technician sees the distance and time to the customer (numbers only, no in-app map: Google Maps shows the road) (MapTiler through
  * Backend) and can hand the drive to Google Maps for voice navigation. Never asks for location permission: without it,
  * or when Backend cannot answer, only the Google Maps button shows.
  */
@@ -39,7 +38,6 @@ export default function RoutePreviewCard({ order }: { order: ServiceOrderItem })
   }, [orderId, destination?.lat, destination?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loading = !!destination && !done;
-  const road = useMemo(() => (state?.route.geometry ? decodePolyline6(state.route.geometry) : []), [state]);
   const url = directionsUrl(destination) ?? mapsUrl(order.addressSummary);
   if (!url) return null;
 
@@ -70,15 +68,12 @@ export default function RoutePreviewCard({ order }: { order: ServiceOrderItem })
       ) : null}
 
       {state ? (
-        <>
-          <View style={styles.summaryBox}>
+        <View style={styles.summaryBox}>
             <Clock size={15} strokeWidth={iconStroke} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
             <Text testID="route-preview-summary" style={styles.summary}>
               {formatDistance(state.route.distanceMeters)} · {state.route.source === 'estimate' ? 'ước tính ' : ''}khoảng {formatDuration(state.route.durationSeconds)}
             </Text>
-          </View>
-          {destination ? <PublicOrderTrackingMap technicianLocation={state.from} destination={destination} plannedRoute={road} /> : null}
-        </>
+        </View>
       ) : null}
 
       <Pressable

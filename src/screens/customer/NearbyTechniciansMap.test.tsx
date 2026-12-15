@@ -50,15 +50,6 @@ it('marks the picked technicians by priority; a pin tap shows the technician car
   expect(r.root.findAllByProps({ testID: 'nearby-customer-marker' })).toHaveLength(0);
 });
 
-it('asks the screen to stop scrolling while a finger is on the map', () => {
-  const onScrollLock = jest.fn();
-  const r = render(<NearbyTechniciansMap candidates={list} customerLocation={null} selectedIds={[]} onPick={jest.fn()} onScrollLock={onScrollLock} />);
-  const box = r.root.findAll((n) => typeof n.props.onTouchStart === 'function')[0];
-  act(() => { box.props.onTouchStart(); });
-  act(() => { box.props.onTouchEnd(); });
-  expect(onScrollLock.mock.calls).toEqual([[true], [false]]);
-});
-
 it('says the map is unavailable instead of drawing nothing', () => {
   mockMapAvailable = false;
   try {

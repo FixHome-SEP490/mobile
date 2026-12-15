@@ -11,8 +11,8 @@ jest.mock('./map-availability', () => ({
 jest.mock('@maplibre/maplibre-react-native', () => {
   const ReactActual = jest.requireActual('react');
   const Native = jest.requireActual('react-native');
-  const Map = ({ children, onPress, mapStyle }: { children?: React.ReactNode; onPress?: unknown; mapStyle?: string }) =>
-    ReactActual.createElement(Native.View, { testID: 'native-map', onPress, mapStyle }, children);
+  const Map = ({ children, ...props }: { children?: React.ReactNode } & Record<string, unknown>) =>
+    ReactActual.createElement(Native.View, { ...props, testID: 'native-map' }, children);
   const Camera = (props: Record<string, unknown>) => ReactActual.createElement(Native.View, { ...props, testID: 'native-camera' });
   const Marker = ({ children, lngLat }: { children?: React.ReactNode; lngLat: unknown }) =>
     ReactActual.createElement(Native.View, { testID: 'native-marker', lngLat }, children);
@@ -51,6 +51,16 @@ describe('AddressMap', () => {
     expect(tree.root.findAllByProps({ testID: 'native-marker' }).length).toBeGreaterThan(0);
     expect(tree.root.findAllByProps({ testID: 'map-unavailable' })).toHaveLength(0);
     await act(async () => tree.unmount());
+  });
+
+  it('a read-only preview ignores every touch so a finger on it scrolls the page', async () => {
+    mockAvailable = true;
+    const live = await render({ region: { latitude: 10.8, longitude: 106.6, latitudeDelta: 0.01, longitudeDelta: 0.01 } });
+    expect(live.root.findAllByProps({ testID: 'native-map' })[0].props.dragPan).toBe(true);
+    const still = await render({ interactive: false, region: { latitude: 10.8, longitude: 106.6, latitudeDelta: 0.01, longitudeDelta: 0.01 } });
+    const props = still.root.findAllByProps({ testID: 'native-map' })[0].props;
+    expect([props.dragPan, props.touchZoom, props.doubleTapZoom, props.doubleTapHoldZoom, props.touchRotate, props.touchPitch]).toEqual(Array(6).fill(false));
+    await act(async () => { live.unmount(); still.unmount(); });
   });
 
   it('keeps the press shape the screens use and centres the camera on the region', async () => {

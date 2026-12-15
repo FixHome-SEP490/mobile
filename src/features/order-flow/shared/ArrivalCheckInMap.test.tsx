@@ -19,13 +19,15 @@ it('tells the technician how far they are and whether that is inside the zone', 
   expect(text(inside)).toBe('Bạn đang cách địa chỉ khách 30 m · trong vùng check-in');
   const outside = render(<ArrivalCheckInMap who="technician" destination={dest} position={{ lat: 10.8331, lng: 106.6297 }} radiusMeters={300} />);
   expect(text(outside)).toMatch(/ngoài vùng check-in$/);
-  expect(inside.root.findAllByProps({ testID: 'zone' }).length).toBeGreaterThan(0);
+  expect(inside.root.findAllByProps({ testID: 'map' })).toHaveLength(0); // words only for the technician
 });
 
 it('tells the customer the server-measured check-in distance and time', () => {
   const r = render(<ArrivalCheckInMap who="customer" destination={dest} position={dest} distanceMeters={35} checkedInAt="2026-12-14T07:02:00.000Z" />);
   expect(text(r)).toBe('Kỹ thuật viên check-in cách địa chỉ của bạn 40 m · 14:02');
   expect(r.root.findAllByProps({ testID: 'zone' })).toHaveLength(0);
+  expect(r.root.findAllByProps({ testID: 'map' }).length).toBeGreaterThan(0);
+  expect(r.root.findAllByProps({ testID: 'map' })[0].props.interactive).toBe(false); // read-only: a finger on it scrolls the page
 });
 
 it('draws nothing without an address or a position', () => {

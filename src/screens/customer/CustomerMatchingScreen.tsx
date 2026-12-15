@@ -1,7 +1,7 @@
 import BookingActionBar from '../../components/BookingActionBar';
 import { sessionLabel } from '../../utils/booking-session';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Image, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { AppState, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { List, MapPin } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
@@ -61,7 +61,7 @@ const postShortlist = (bookingId: string, visitGroupId: string | undefined, ids:
   visitGroupId ? visitGroupsApi.sendShortlist(visitGroupId, ids) : bookingsApi.sendShortlist(bookingId, ids);
 
 // The map (MapLibre) is loaded only when the customer opens it, so the list screen never pays for it.
-function NearbyTechniciansMapLazy(props: { candidates: TechnicianCandidate[]; customerLocation: { lat: number; lng: number } | null; selectedIds: string[]; onPick: (userId: string) => void; onOpenDetails: (candidate: TechnicianCandidate) => void; onScrollLock: (locked: boolean) => void }) {
+function NearbyTechniciansMapLazy(props: { candidates: TechnicianCandidate[]; customerLocation: { lat: number; lng: number } | null; selectedIds: string[]; onPick: (userId: string) => void; onOpenDetails: (candidate: TechnicianCandidate) => void; fill?: boolean }) {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const Map = (require('./NearbyTechniciansMap') as typeof import('./NearbyTechniciansMap')).default;
   return <Map {...props} />;
@@ -144,7 +144,6 @@ export default function CustomerMatchingScreen() {
   // PO 14/12/2026: "technicians near you" map, closed until the customer opens it.
   const [customerLocation, setCustomerLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [showMap, setShowMap] = useState(false);
-  const [mapTouched, setMapTouched] = useState(false);
   const [techNames, setTechNames] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1093,7 +1092,6 @@ export default function CustomerMatchingScreen() {
         <View style={styles.barSpacer} />
       </View>
       <ScrollView
-        scrollEnabled={!mapTouched}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -1312,7 +1310,7 @@ export default function CustomerMatchingScreen() {
                         testID="matching-toggle-map"
                         accessibilityRole="button"
                         accessibilityState={{ selected: showMap }}
-                        onPress={() => setShowMap((open) => !open)}
+                        onPress={() => setShowMap(true)}
                         style={({ pressed }) => [
                           styles.viewToggleBtn,
                           showMap && { backgroundColor: colors.primarySoft },
@@ -1321,11 +1319,19 @@ export default function CustomerMatchingScreen() {
                       >
                         <MapPin size={iconSize.sm} strokeWidth={iconStroke} color={showMap ? colors.primaryStrong : colors.textSecondary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
                         <Text style={[styles.viewToggleText, { color: showMap ? colors.primaryStrong : colors.textSecondary }]}>
-                          {showMap ? 'Ẩn bản đồ' : 'Bản đồ gần bạn'}
+                          Bản đồ gần bạn
                         </Text>
                       </Pressable>
                     </View>
-                    {showMap ? <NearbyTechniciansMapLazy candidates={candidates} customerLocation={customerLocation} selectedIds={selected} onPick={choose} onOpenDetails={openDetails} onScrollLock={setMapTouched} /> : null}
+                    {/* A full-screen map: panning a map inside a scrolling page fights the page scroll on Android. */}
+                    <Modal visible={showMap} animationType="slide" onRequestClose={() => setShowMap(false)}>
+                      <SafeAreaView style={{ flex: 1, backgroundColor: colors.background, padding: 12, gap: 8 }}>
+                        <TouchableOpacity testID="matching-map-close" accessibilityRole="button" accessibilityLabel="Đóng bản đồ" onPress={() => setShowMap(false)} style={{ alignSelf: 'flex-end', padding: 8 }}>
+                          <Text style={{ color: colors.primaryStrong, fontSize: 15, fontWeight: '600' }}>Đóng</Text>
+                        </TouchableOpacity>
+                        {showMap ? <NearbyTechniciansMapLazy fill candidates={candidates} customerLocation={customerLocation} selectedIds={selected} onPick={choose} onOpenDetails={(candidate) => { setShowMap(false); openDetails(candidate); }} /> : null}
+                      </SafeAreaView>
+                    </Modal>
                   </>
                 ) : null}
                 {candidates.slice(0, shownCount).map((candidate) => {
