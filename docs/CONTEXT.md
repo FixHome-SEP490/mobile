@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-15 19:37 (UTC+7) · Người cập nhật (git): Hgnv11 · Nhánh: dev
+> Cập nhật lần cuối: 2026-12-16 00:27 (UTC+7) · Người cập nhật (git): Hgnv11 · Nhánh: dev
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -512,6 +512,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-16 00:27 (UTC+7) | Hgnv11 | dev | Bản đồ theo dõi thợ: chạm mở toàn màn hình để kéo và phóng to (bản nhỏ chỉ xem, trang cuộn bình thường); "Xem hồ sơ" từ bản đồ chọn thợ mở hồ sơ ngay trên bản đồ; thẻ chỉ đường của thợ có nút "Cho phép vị trí" khi chưa có quyền (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-15 19:37 (UTC+7) | Hgnv11 | dev | Bản đồ: chọn thợ mở toàn màn hình và chạm ghim hiện thẻ thợ; bản đồ chỉ xem không còn nhận cử chỉ (trang cuộn bình thường); thợ không còn bản đồ ở thẻ chỉ đường và check-in (chỉ số liệu + Google Maps); "Lấy vị trí mới" dùng ngay vị trí OS dưới 10 giây nếu sai số ≤100 m (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-15 17:13 (UTC+7) | Hgnv11 | dev | Bản đồ thợ gần bạn: chạm ghim mở thẻ thợ (xem hồ sơ, chọn/bỏ chọn) thay vì chọn ngầm; chạm vào bản đồ thì khóa cuộn trang để kéo bản đồ (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-15 15:47 (UTC+7) | Hgnv11 | dev | Gộp theo dõi thợ realtime vào dev; màn chọn thợ có bản đồ gần bạn, nơi không có bản đồ native (web, Expo Go, thiếu khóa MapTiler) hiện thẻ "Bản đồ chưa khả dụng" thay vì để trống (CHƯA KIỂM CHỨNG trên thiết bị).
@@ -551,7 +552,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-11-30 21:04 (UTC+7) | Lạc Vỹ | vy | Đồng bộ badge đỏ cho tab Lời mời và ẩn dock khi cuộn cho các tab thợ; thu gọn chữ ở chi tiết bảo hành thợ và đưa 11 lý do không bảo hành vào bottom sheet
 - 2026-11-30 19:50 (UTC+7) | Lạc Vỹ | vy | Tách 6 bộ lọc theo bước ở tab Bảo hành của thợ, ưu tiên thẻ đang thao tác lên đầu và sửa lỗi kẹt bấm nút xác nhận hoàn tất ở bước 6
 - 2026-11-29 23:04 (UTC+7) | Hgnv11 | dev | Màn Thông tin đơn của thợ hiện lại tóm tắt AI sau khi nhận đơn, lấy từ `GET /bookings/:id` như web (thẻ `AiSummaryCard` dùng chung với lời mời)
-- 2026-11-29 15:42 (UTC+7) | ToanAltF4 | fix/push-system-heads-up | Cuộc gọi đến khi app tắt/chạy nền đổ chuông như cuộc gọi thật (CallStyle, nút Nghe/Từ chối, chuông lặp, màn khoá); thông báo đơn/báo giá nổi banner (fh_updates); icon thông báo là ngôi nhà FixHome
 
 
 ### Lịch sử giữ lại khi tích hợp

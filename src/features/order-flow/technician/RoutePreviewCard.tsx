@@ -9,13 +9,15 @@ import { directionsUrl, mapsUrl, openExternal } from '../../../utils/external-li
 import { formatDistance, formatDuration, type LatLng } from '../../../utils/geo-route';
 
 /**
- * PO 14/12/2026: before setting out, the technician sees the distance and time to the customer (numbers only, no in-app map: Google Maps shows the road) (MapTiler through
- * Backend) and can hand the drive to Google Maps for voice navigation. Never asks for location permission: without it,
- * or when Backend cannot answer, only the Google Maps button shows.
+ * PO 14/12/2026: before setting out, the technician sees the distance and time to the customer (MapTiler through Backend; numbers only,
+ * Google Maps shows the road) and can hand the drive to Google Maps for voice navigation. Never asks for location permission on its own:
+ * without it a line and a button let the technician allow it; when Backend cannot answer, only the Google Maps button shows.
  */
 export default function RoutePreviewCard({ order }: { order: ServiceOrderItem }) {
   const [state, setState] = useState<{ from: LatLng; route: RoutePreview } | null>(null);
   const [done, setDone] = useState(false);
+  const [needsPermission, setNeedsPermission] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const orderId = order.id, destination = order.destination ?? null;
 
   useEffect(() => {
@@ -23,7 +25,11 @@ export default function RoutePreviewCard({ order }: { order: ServiceOrderItem })
     let cancelled = false;
     (async () => {
       try {
-        if (!(await Location.getForegroundPermissionsAsync()).granted) return;
+        let permission = await Location.getForegroundPermissionsAsync();
+        // Only a tap on "Cho phép vị trí" (attempt > 0) may show the system prompt.
+        if (!permission.granted && attempt > 0) permission = await Location.requestForegroundPermissionsAsync();
+        if (!permission.granted) { if (!cancelled) setNeedsPermission(true); return; }
+        if (!cancelled) setNeedsPermission(false);
         const p = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
         const from = { lat: p.coords.latitude, lng: p.coords.longitude };
         const route = await ordersApi.getRoutePreview(orderId, from);
@@ -35,7 +41,7 @@ export default function RoutePreviewCard({ order }: { order: ServiceOrderItem })
       }
     })();
     return () => { cancelled = true; };
-  }, [orderId, destination?.lat, destination?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [orderId, destination?.lat, destination?.lng, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loading = !!destination && !done;
   const url = directionsUrl(destination) ?? mapsUrl(order.addressSummary);
@@ -64,6 +70,19 @@ export default function RoutePreviewCard({ order }: { order: ServiceOrderItem })
         <View style={styles.loadingRow}>
           <ActivityIndicator testID="route-preview-loading" size="small" color={colors.primaryStrong} />
           <Text style={styles.loadingText}>Đang tính lộ trình…</Text>
+        </View>
+      ) : null}
+
+      {needsPermission && !state ? (
+        <View style={styles.summaryBox}>
+          <Text style={styles.loadingText}>Cho phép vị trí để xem khoảng cách và thời gian di chuyển.</Text>
+          <Pressable
+            testID="route-preview-allow"
+            accessibilityRole="button"
+            onPress={() => { setNeedsPermission(false); setDone(false); setAttempt((n) => n + 1); }}
+          >
+            <Text style={styles.buttonText}>Cho phép</Text>
+          </Pressable>
         </View>
       ) : null}
 

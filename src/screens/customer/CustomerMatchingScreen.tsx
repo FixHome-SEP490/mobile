@@ -1329,7 +1329,7 @@ export default function CustomerMatchingScreen() {
                         <TouchableOpacity testID="matching-map-close" accessibilityRole="button" accessibilityLabel="Đóng bản đồ" onPress={() => setShowMap(false)} style={{ alignSelf: 'flex-end', padding: 8 }}>
                           <Text style={{ color: colors.primaryStrong, fontSize: 15, fontWeight: '600' }}>Đóng</Text>
                         </TouchableOpacity>
-                        {showMap ? <NearbyTechniciansMapLazy fill candidates={candidates} customerLocation={customerLocation} selectedIds={selected} onPick={choose} onOpenDetails={(candidate) => { setShowMap(false); openDetails(candidate); }} /> : null}
+                        {showMap ? <NearbyTechniciansMapLazy fill candidates={candidates} customerLocation={customerLocation} selectedIds={selected} onPick={choose} onOpenDetails={openDetails} /> : null}
                       </SafeAreaView>
                     </Modal>
                   </>

@@ -5,7 +5,7 @@ import { ordersApi, type ServiceOrderItem } from '../../../api/orders.api';
 import { openExternal } from '../../../utils/external-links';
 import RoutePreviewCard from './RoutePreviewCard';
 
-jest.mock('expo-location', () => ({ Accuracy: { Balanced: 3 }, getForegroundPermissionsAsync: jest.fn(), getCurrentPositionAsync: jest.fn() }));
+jest.mock('expo-location', () => ({ Accuracy: { Balanced: 3 }, getForegroundPermissionsAsync: jest.fn(), requestForegroundPermissionsAsync: jest.fn(), getCurrentPositionAsync: jest.fn() }));
 jest.mock('../../../api/orders.api', () => ({ ordersApi: { getRoutePreview: jest.fn() } }));
 jest.mock('../../../utils/external-links', () => ({ ...jest.requireActual('../../../utils/external-links'), openExternal: jest.fn() }));
 
@@ -37,11 +37,18 @@ it('calls an estimate an estimate', async () => {
   expect(find(r, 'route-preview-summary')[0].props.children.join('')).toBe('8,4 km · ước tính khoảng 22 phút');
 });
 
-it('never asks for permission: without it only the Google Maps button shows', async () => {
+it('never asks for permission on its own: without it a button asks, and a tap then shows the numbers', async () => {
   loc.getForegroundPermissionsAsync.mockResolvedValue({ granted: false } as never);
+  loc.requestForegroundPermissionsAsync.mockResolvedValue({ granted: true } as never);
+  api.mockResolvedValue({ distanceMeters: 240, durationSeconds: 120, geometry: null, source: 'maptiler' });
   const r = await render();
   expect(api).not.toHaveBeenCalled();
-  expect(find(r, 'route-preview-summary')).toHaveLength(0);
+  expect(loc.requestForegroundPermissionsAsync).not.toHaveBeenCalled();
+  expect(find(r, 'route-preview-allow').length).toBeGreaterThan(0);
+  await act(async () => { find(r, 'route-preview-allow')[0].props.onPress(); });
+  expect(loc.requestForegroundPermissionsAsync).toHaveBeenCalledTimes(1);
+  expect(find(r, 'route-preview-summary')[0].props.children.join('')).toBe('240 m · khoảng 2 phút');
+  expect(find(r, 'route-preview-allow')).toHaveLength(0);
   expect(find(r, 'route-preview-open-maps').length).toBeGreaterThan(0);
 });
 
