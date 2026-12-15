@@ -61,7 +61,7 @@ const postShortlist = (bookingId: string, visitGroupId: string | undefined, ids:
   visitGroupId ? visitGroupsApi.sendShortlist(visitGroupId, ids) : bookingsApi.sendShortlist(bookingId, ids);
 
 // The map (MapLibre) is loaded only when the customer opens it, so the list screen never pays for it.
-function NearbyTechniciansMapLazy(props: { candidates: TechnicianCandidate[]; customerLocation: { lat: number; lng: number } | null; selectedIds: string[]; onPick: (userId: string) => void }) {
+function NearbyTechniciansMapLazy(props: { candidates: TechnicianCandidate[]; customerLocation: { lat: number; lng: number } | null; selectedIds: string[]; onPick: (userId: string) => void; onOpenDetails: (candidate: TechnicianCandidate) => void; onScrollLock: (locked: boolean) => void }) {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const Map = (require('./NearbyTechniciansMap') as typeof import('./NearbyTechniciansMap')).default;
   return <Map {...props} />;
@@ -144,6 +144,7 @@ export default function CustomerMatchingScreen() {
   // PO 14/12/2026: "technicians near you" map, closed until the customer opens it.
   const [customerLocation, setCustomerLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [showMap, setShowMap] = useState(false);
+  const [mapTouched, setMapTouched] = useState(false);
   const [techNames, setTechNames] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1092,6 +1093,7 @@ export default function CustomerMatchingScreen() {
         <View style={styles.barSpacer} />
       </View>
       <ScrollView
+        scrollEnabled={!mapTouched}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -1323,7 +1325,7 @@ export default function CustomerMatchingScreen() {
                         </Text>
                       </Pressable>
                     </View>
-                    {showMap ? <NearbyTechniciansMapLazy candidates={candidates} customerLocation={customerLocation} selectedIds={selected} onPick={choose} /> : null}
+                    {showMap ? <NearbyTechniciansMapLazy candidates={candidates} customerLocation={customerLocation} selectedIds={selected} onPick={choose} onOpenDetails={openDetails} onScrollLock={setMapTouched} /> : null}
                   </>
                 ) : null}
                 {candidates.slice(0, shownCount).map((candidate) => {

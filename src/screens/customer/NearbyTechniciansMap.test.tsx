@@ -33,14 +33,30 @@ it('pins the customer and every technician with a known place, with the travel t
   expect(r.root.findAllByProps({ testID: 'nearby-marker-c' })).toHaveLength(0);
 });
 
-it('marks the picked technicians by priority and picks on a pin tap', () => {
+it('marks the picked technicians by priority; a pin tap shows the technician card, which picks and opens the profile', () => {
   const onPick = jest.fn();
-  const r = render(<NearbyTechniciansMap candidates={list} customerLocation={null} selectedIds={['b', 'a']} onPick={onPick} />);
+  const onOpenDetails = jest.fn();
+  const r = render(<NearbyTechniciansMap candidates={list} customerLocation={null} selectedIds={['b', 'a']} onPick={onPick} onOpenDetails={onOpenDetails} />);
   expect(marker(r, 'nearby-marker-b').props.title).toMatch(/ưu tiên 1$/);
   expect(marker(r, 'nearby-marker-a').props.title).toMatch(/ưu tiên 2$/);
-  marker(r, 'nearby-marker-a').props.onPress();
+  expect(r.root.findAllByProps({ testID: 'nearby-focused-card' })).toHaveLength(0);
+  act(() => { marker(r, 'nearby-marker-a').props.onPress(); });
+  expect(onPick).not.toHaveBeenCalled();
+  expect(r.root.findAllByProps({ testID: 'nearby-focused-card' }).length).toBeGreaterThan(0);
+  act(() => { r.root.findAllByProps({ testID: 'nearby-focused-pick' })[0].props.onPress(); });
   expect(onPick).toHaveBeenCalledWith('a');
+  act(() => { r.root.findAllByProps({ testID: 'nearby-focused-details' })[0].props.onPress(); });
+  expect(onOpenDetails).toHaveBeenCalledWith(expect.objectContaining({ userId: 'a' }));
   expect(r.root.findAllByProps({ testID: 'nearby-customer-marker' })).toHaveLength(0);
+});
+
+it('asks the screen to stop scrolling while a finger is on the map', () => {
+  const onScrollLock = jest.fn();
+  const r = render(<NearbyTechniciansMap candidates={list} customerLocation={null} selectedIds={[]} onPick={jest.fn()} onScrollLock={onScrollLock} />);
+  const box = r.root.findAll((n) => typeof n.props.onTouchStart === 'function')[0];
+  act(() => { box.props.onTouchStart(); });
+  act(() => { box.props.onTouchEnd(); });
+  expect(onScrollLock.mock.calls).toEqual([[true], [false]]);
 });
 
 it('says the map is unavailable instead of drawing nothing', () => {

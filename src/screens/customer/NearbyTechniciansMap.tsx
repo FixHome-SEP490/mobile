@@ -1,5 +1,5 @@
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Info, MapPin } from 'lucide-react-native';
 import MapView, { Marker, type MapRegion } from '../../components/AddressMap';
 import { isNativeMapAvailable, mapUnavailableTitle } from '../../components/map-availability';
@@ -7,6 +7,7 @@ import PillText from '../../components/PillText';
 import { iconSize, iconStroke, lightTheme as colors } from '../../constants/theme';
 import type { TechnicianCandidate } from '../../api/bookings.api';
 import { formatDuration } from '../../utils/geo-route';
+import { ratingSummary } from '../../utils/rating';
 
 type Point = { lat: number; lng: number };
 type Props = {
@@ -16,6 +17,10 @@ type Props = {
   /** User IDs the customer picked, in priority order. */
   selectedIds: string[];
   onPick: (userId: string) => void;
+  /** Opens the technician's profile sheet from the card shown after a pin tap. */
+  onOpenDetails?: (candidate: TechnicianCandidate) => void;
+  /** True while a finger is on the map, so the screen can stop scrolling and let the map pan instead. */
+  onScrollLock?: (locked: boolean) => void;
 };
 
 export const hasMappableCandidates = (candidates: TechnicianCandidate[]) => candidates.some((c) => !!c.approxLocation);
@@ -34,7 +39,8 @@ function regionOf(points: Point[]): MapRegion {
  * travel time. A technician's place is only known to about 1 km, and the map says so. Tapping a pin picks that technician
  * the same way tapping the card does.
  */
-export default function NearbyTechniciansMap({ candidates, customerLocation, selectedIds, onPick }: Props) {
+export default function NearbyTechniciansMap({ candidates, customerLocation, selectedIds, onPick, onOpenDetails, onScrollLock }: Props) {
+  const [focusedId, setFocusedId] = useState<string | null>(null);
   const mappable = candidates.filter((c) => !!c.approxLocation);
   if (mappable.length === 0) return null;
   // Web, Expo Go or a build without the MapTiler key: say so, instead of an "open map" button that shows nothing.
@@ -46,6 +52,8 @@ export default function NearbyTechniciansMap({ candidates, customerLocation, sel
       </View>
     );
   }
+  const focused = mappable.find((c) => c.userId === focusedId) ?? null;
+  const focusedPriority = focused ? selectedIds.indexOf(focused.userId) + 1 : 0;
   const points = [...mappable.map((c) => c.approxLocation as Point), ...(customerLocation ? [customerLocation] : [])];
   return (
     <View testID="nearby-technicians-map" style={styles.card}>
@@ -63,7 +71,12 @@ export default function NearbyTechniciansMap({ candidates, customerLocation, sel
         </View>
       </View>
 
-      <View style={styles.mapBox}>
+      <View
+        style={styles.mapBox}
+        onTouchStart={() => onScrollLock?.(true)}
+        onTouchEnd={() => onScrollLock?.(false)}
+        onTouchCancel={() => onScrollLock?.(false)}
+      >
         <MapView style={styles.map} region={regionOf(points)}>
           {customerLocation ? (
             <Marker testID="nearby-customer-marker" coordinate={{ latitude: customerLocation.lat, longitude: customerLocation.lng }} title="Địa chỉ của bạn" pinColor={colors.primaryStrong} />
@@ -77,13 +90,34 @@ export default function NearbyTechniciansMap({ candidates, customerLocation, sel
                 testID={`nearby-marker-${c.userId}`}
                 coordinate={{ latitude: c.approxLocation!.lat, longitude: c.approxLocation!.lng }}
                 title={`${c.fullName || 'Kỹ thuật viên'}${eta}${priority ? ` · ưu tiên ${priority}` : ''}`}
-                pinColor={priority ? colors.success : colors.muted}
-                onPress={() => onPick(c.userId)}
+                pinColor={priority ? colors.success : c.userId === focusedId ? colors.primary : colors.muted}
+                onPress={() => setFocusedId(c.userId)}
               />
             );
           })}
         </MapView>
       </View>
+
+      {focused ? (
+        <View testID="nearby-focused-card" style={styles.focusCard}>
+          <Text style={styles.focusName}>{focused.fullName || 'Kỹ thuật viên'}</Text>
+          <Text style={styles.focusMeta}>
+            {[ratingSummary(focused.averageRating, focused.ratingCount, focused.initialRating),
+              focused.etaSeconds != null ? `khoảng ${formatDuration(focused.etaSeconds)}` : null,
+              focused.yearsExperience > 0 ? `${focused.yearsExperience} năm kinh nghiệm` : null].filter(Boolean).join(' · ')}
+          </Text>
+          <View style={styles.focusActions}>
+            {onOpenDetails ? (
+              <Pressable testID="nearby-focused-details" accessibilityRole="button" onPress={() => onOpenDetails(focused)} style={styles.focusBtn}>
+                <Text style={styles.focusBtnText}>Xem hồ sơ</Text>
+              </Pressable>
+            ) : null}
+            <Pressable testID="nearby-focused-pick" accessibilityRole="button" onPress={() => onPick(focused.userId)} style={[styles.focusBtn, styles.focusBtnPrimary]}>
+              <Text style={[styles.focusBtnText, styles.focusBtnPrimaryText]}>{focusedPriority ? 'Bỏ chọn' : 'Chọn thợ này'}</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
 
       <View style={styles.legendRow} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         {customerLocation ? (
@@ -104,7 +138,7 @@ export default function NearbyTechniciansMap({ candidates, customerLocation, sel
 
       <View style={styles.noteBox}>
         <Info size={14} strokeWidth={iconStroke} color={colors.textSecondary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-        <Text style={styles.note}>Vị trí thợ chỉ hiển thị khoảng ±1 km. Chạm vào ghim để chọn thợ.</Text>
+        <Text style={styles.note}>Vị trí thợ chỉ hiển thị khoảng ±1 km. Chạm vào ghim để xem thợ.</Text>
       </View>
     </View>
   );
@@ -120,6 +154,14 @@ const styles = StyleSheet.create({
   countPillText: { fontSize: 12, lineHeight: 16, fontWeight: '600', fontVariant: ['tabular-nums'] },
   mapBox: { height: 224, borderRadius: 12, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   map: { flex: 1 },
+  focusCard: { backgroundColor: colors.primarySoft, borderRadius: 12, padding: 12, gap: 4 },
+  focusName: { color: colors.text, fontSize: 15, lineHeight: 20, fontWeight: '700' },
+  focusMeta: { color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
+  focusActions: { flexDirection: 'row', gap: 8, marginTop: 6 },
+  focusBtn: { flex: 1, minHeight: 40, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  focusBtnText: { color: colors.primaryStrong, fontSize: 13, fontWeight: '600' },
+  focusBtnPrimary: { backgroundColor: colors.primaryStrong, borderColor: colors.primaryStrong },
+  focusBtnPrimaryText: { color: '#FFFFFF' },
   legendRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   legendDot: { width: 8, height: 8, borderRadius: 4 },

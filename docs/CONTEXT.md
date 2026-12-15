@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-15 15:47 (UTC+7) · Người cập nhật (git): Hgnv11 · Nhánh: dev
+> Cập nhật lần cuối: 2026-12-15 17:13 (UTC+7) · Người cập nhật (git): Hgnv11 · Nhánh: dev
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -512,6 +512,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-15 17:13 (UTC+7) | Hgnv11 | dev | Bản đồ thợ gần bạn: chạm ghim mở thẻ thợ (xem hồ sơ, chọn/bỏ chọn) thay vì chọn ngầm; chạm vào bản đồ thì khóa cuộn trang để kéo bản đồ (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-15 15:47 (UTC+7) | Hgnv11 | dev | Gộp theo dõi thợ realtime vào dev; màn chọn thợ có bản đồ gần bạn, nơi không có bản đồ native (web, Expo Go, thiếu khóa MapTiler) hiện thẻ "Bản đồ chưa khả dụng" thay vì để trống (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-15 00:25 (UTC+7) | hoangtruong01 | feat/inspection-fee | Ghi lại phí kiểm tra sau khi gộp dev: đồng ý khi đặt, xác nhận khi từ chối báo giá, hóa đơn phí trên đơn đã hủy, thu tiền mặt của thợ.
 - 2026-12-14 13:29 (UTC+7) | Hgnv11 | feat/live-tracking | Thêm theo dõi thợ realtime có ETA/lộ trình, vị trí nền cho thợ, check-in trên bản đồ, xem đường trước khi đi, thống kê km, bản đồ thợ gần bạn.
@@ -551,7 +552,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-11-29 23:04 (UTC+7) | Hgnv11 | dev | Màn Thông tin đơn của thợ hiện lại tóm tắt AI sau khi nhận đơn, lấy từ `GET /bookings/:id` như web (thẻ `AiSummaryCard` dùng chung với lời mời)
 - 2026-11-29 15:42 (UTC+7) | ToanAltF4 | fix/push-system-heads-up | Cuộc gọi đến khi app tắt/chạy nền đổ chuông như cuộc gọi thật (CallStyle, nút Nghe/Từ chối, chuông lặp, màn khoá); thông báo đơn/báo giá nổi banner (fh_updates); icon thông báo là ngôi nhà FixHome
 - 2026-11-29 12:40 (UTC+7) | ToanAltF4 | fix/push-discard | Vá react-native-onesignal (patch-package): push bị giữ khi app đang mở được bỏ hẳn, không còn bật lên sau 30 giây khi app ra nền
-- 2026-11-29 11:50 (UTC+7) | Hgnv11 | dev | PO 29/11: bảo hành khách có màn riêng CustomerWarrantyClaimDetail (ngoài stack đơn; tiến trình, link hai chiều với đơn, đổi lịch, realtime qua socket order:updated + warranty:location, poll chỉ khi socket rớt); khách chọn buổi hẹn từ lịch rảnh thợ gốc khi tạo yêu cầu (WarrantySlotSheet); thợ chỉ xác nhận, không đổi lịch claim mới; CHƯA chạy trên thiết bị thật, chưa có màn xem thay đổi trong tab Jobs
 
 
 ### Lịch sử giữ lại khi tích hợp
