@@ -121,6 +121,35 @@ export function isHistoricalOrder(order: unknown): order is HistoricalOrderItem 
     && 'historical' in order && order.historical === true;
 }
 
+/** `source: 'estimate'` is a straight-line guess used when MapTiler could not answer: show it as "khoảng". */
+export interface OrderEta { seconds: number; distanceMeters: number | null; source: 'maptiler' | 'estimate'; updatedAt: string }
+export interface TravelSummary { distanceMeters: number; durationSeconds: number }
+/** `points` are [lng, lat]; a customer gets only the stretch near their address. */
+export interface OrderRoute { points: [number, number][]; plannedGeometry: string | null; travelSummary: TravelSummary | null }
+export interface RoutePreview { distanceMeters: number; durationSeconds: number; geometry: string | null; source: 'maptiler' | 'estimate' }
+export interface TravelStats { trips: number; distanceMeters: number; durationSeconds: number }
+
+const finiteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+export function normalizeOrderRoute(value: unknown): OrderRoute {
+  const row = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const summary = row.travelSummary as Partial<TravelSummary> | null | undefined;
+  return {
+    points: (Array.isArray(row.points) ? row.points : []).filter((p): p is [number, number] => Array.isArray(p) && finiteNumber(p[0]) && finiteNumber(p[1])),
+    plannedGeometry: typeof row.plannedGeometry === 'string' ? row.plannedGeometry : null,
+    travelSummary: summary && finiteNumber(summary.distanceMeters) && finiteNumber(summary.durationSeconds)
+      ? { distanceMeters: summary.distanceMeters, durationSeconds: summary.durationSeconds } : null,
+  };
+}
+export function normalizeRoutePreview(value: unknown): RoutePreview | null {
+  const row = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  if (!finiteNumber(row.distanceMeters) || !finiteNumber(row.durationSeconds)) return null;
+  return {
+    distanceMeters: row.distanceMeters, durationSeconds: row.durationSeconds,
+    geometry: typeof row.geometry === 'string' ? row.geometry : null,
+    source: row.source === 'maptiler' ? 'maptiler' : 'estimate',
+  };
+}
+
 export interface ServiceOrderItem {
   id: string;
   code: string;
@@ -140,6 +169,17 @@ export interface ServiceOrderItem {
   completionRequestedAt?: string;
   customerConfirmed?: boolean;
   arrivalVerified?: boolean;
+  /** PO 14/12/2026: where the technician is (while EN_ROUTE), where they are going, and the ETA/road Backend worked out from MapTiler. */
+  technicianLocation?: { lat: number; lng: number; updatedAt: string | null } | null;
+  destination?: { lat: number; lng: number } | null;
+  eta?: OrderEta | null;
+  /** Planned road as a precision-6 polyline (decode with `decodePolyline6`); only while EN_ROUTE and only when MapTiler answered. */
+  routeGeometry?: string | null;
+  /** Fixed at the valid check-in: distance driven and time from setting out. */
+  travelSummary?: TravelSummary | null;
+  /** The valid check-in: where the technician stood, for the zone map. Detail read only. */
+  arrivalCheckIn?: { lat: number; lng: number; accuracyMeters: number; distanceMeters: number | null; checkedInAt: string } | null;
+  geofenceRadiusMeters?: number | null;
   /** On-site work was stopped and the technician released (web #183): the status stays EN_ROUTE / UNDER_REPAIR, the money is under review. */
   workStopped?: boolean;
   assignmentReleased?: boolean;
@@ -671,6 +711,21 @@ export const ordersApi = {
 
   async updateOrderLocation(id: string, coords: UpdateLocationDto) {
     return unwrap((await apiClient.patch(`/service-orders/${id}/location`, coords)).data);
+  },
+
+  async getOrderRoute(id: string): Promise<OrderRoute> {
+    return normalizeOrderRoute(await get<unknown>(`/service-orders/${id}/route`));
+  },
+
+  /** Technician, before setting out: road, distance and time from `from` to the customer's address; null when Backend could not work it out. */
+  async getRoutePreview(id: string, from: { lat: number; lng: number }): Promise<RoutePreview | null> {
+    return normalizeRoutePreview(unwrap((await apiClient.post(`/service-orders/${id}/route-preview`, from)).data));
+  },
+
+  /** Technician: trips and distance driven in a period of Vietnam dates (YYYY-MM-DD, both included). */
+  async getTravelStats(from: string, to: string): Promise<TravelStats> {
+    const row = await get<Partial<TravelStats>>('/service-orders/my/travel-stats', { params: { from, to } });
+    return { trips: Number(row.trips) || 0, distanceMeters: Number(row.distanceMeters) || 0, durationSeconds: Number(row.durationSeconds) || 0 };
   },
 
   async startRepair(id: string) {

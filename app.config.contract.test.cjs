@@ -67,6 +67,17 @@ try {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
   process.stdout.write('Phone push (OneSignal) build-time config contract PASS\n');
+  // Live tracking (PO 14/12/2026): the technician keeps sending positions while in a navigation app, only between
+  // "bắt đầu di chuyển" and the check-in. That needs the OS background-location permission and a visible Android
+  // foreground-service notification, declared by the expo-location plugin, and the task library.
+  const location = base.plugins.find((p) => Array.isArray(p) && p[0] === 'expo-location')[1];
+  assert.equal(location.isAndroidBackgroundLocationEnabled, true, 'Android background location is enabled');
+  assert.equal(location.isAndroidForegroundServiceEnabled, true, 'Android foreground service (visible notification) is enabled');
+  assert.equal(location.isIosBackgroundLocationEnabled, true, 'iOS background location is enabled');
+  assert.ok(location.locationAlwaysAndWhenInUsePermission.includes('check-in'), 'the permission text says when background location is used');
+  assert.ok(!/không theo dõi vị trí nền/i.test(JSON.stringify(location)), 'the old "no background tracking" promise is gone');
+  assert.ok(pkg.dependencies['expo-task-manager'], 'expo-task-manager is a dependency');
+  process.stdout.write('Live tracking (background location) build-time config contract PASS\n');
 } finally {
   for (const [name, value] of [['EXPO_PUBLIC_MAPTILER_KEY', saved.key], ['FIXHOME_ANDROID_MAPS_API_KEY', saved.google], ['EAS_BUILD_PLATFORM', saved.eas]]) {
     if (value == null) delete process.env[name]; else process.env[name] = value;

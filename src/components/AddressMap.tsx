@@ -1,5 +1,5 @@
 import React, { useId } from 'react';
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { lightTheme as colors } from '../constants/theme';
 import { isNativeMapAvailable, MAP_UNAVAILABLE_BODY, mapTilerStyleUrl, mapUnavailableTitle, zoomForDelta } from './map-availability';
 
@@ -40,7 +40,44 @@ export type MarkerProps = {
   title?: string;
   pinColor?: string;
   testID?: string;
+  /** Makes the pin tappable (the map of technicians near the customer). */
+  onPress?: () => void;
 };
+
+export type PolylineProps = { id: string; coordinates: MapCoordinate[]; color?: string; width?: number; dashed?: boolean };
+
+/** A line on the map (a route). Draws nothing when the map is unavailable or there are fewer than two points. */
+export function Polyline({ id, coordinates, color = colors.primaryStrong, width = 4, dashed }: PolylineProps) {
+  const native = loadMapLibre();
+  if (!native || coordinates.length < 2) return null;
+  const { GeoJSONSource, Layer } = native;
+  return (
+    <GeoJSONSource id={`${id}-src`} data={{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coordinates.map((c) => [c.longitude, c.latitude]) } }}>
+      <Layer id={`${id}-line`} type="line" layout={{ 'line-cap': 'round', 'line-join': 'round' }} paint={{ 'line-color': color, 'line-width': width, ...(dashed ? { 'line-dasharray': [2, 2] } : {}) }} />
+    </GeoJSONSource>
+  );
+}
+
+export type CircleProps = { id: string; center: MapCoordinate; radiusMeters: number; color?: string };
+
+/** A filled circle of a given radius in metres (the check-in zone), drawn as a 64-sided polygon. */
+export function Circle({ id, center, radiusMeters, color = colors.success }: CircleProps) {
+  const native = loadMapLibre();
+  if (!native || !(radiusMeters > 0)) return null;
+  const { GeoJSONSource, Layer } = native;
+  const dLat = radiusMeters / 111320;
+  const dLng = radiusMeters / (111320 * Math.cos((center.latitude * Math.PI) / 180));
+  const ring = Array.from({ length: 65 }, (_, i) => {
+    const angle = (i / 64) * 2 * Math.PI;
+    return [center.longitude + dLng * Math.cos(angle), center.latitude + dLat * Math.sin(angle)];
+  });
+  return (
+    <GeoJSONSource id={`${id}-src`} data={{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } }}>
+      <Layer id={`${id}-fill`} type="fill" paint={{ 'fill-color': color, 'fill-opacity': 0.15 }} />
+      <Layer id={`${id}-edge`} type="line" paint={{ 'line-color': color, 'line-width': 2 }} />
+    </GeoJSONSource>
+  );
+}
 
 export function MapUnavailable({ style }: { style?: StyleProp<ViewStyle> }) {
   return (
@@ -79,7 +116,7 @@ export default function AddressMap({ style, testID, initialRegion, region, onPre
   );
 }
 
-export function Marker({ coordinate, title, pinColor = colors.primaryStrong, testID }: MarkerProps) {
+export function Marker({ coordinate, title, pinColor = colors.primaryStrong, testID, onPress }: MarkerProps) {
   // MapLibre refuses a marker whose id changes, and the pin moves on every tap: the id must not follow the coordinate.
   const autoId = useId();
   const native = loadMapLibre();
@@ -87,10 +124,10 @@ export function Marker({ coordinate, title, pinColor = colors.primaryStrong, tes
   const MapLibreMarker = native.Marker;
   return (
     <MapLibreMarker id={testID ?? autoId} lngLat={[coordinate.longitude, coordinate.latitude]} anchor="bottom">
-      <View testID={testID} accessible accessibilityLabel={title} style={styles.pinWrap}>
+      <Pressable testID={testID} accessible accessibilityLabel={title} accessibilityRole={onPress ? 'button' : undefined} disabled={!onPress} onPress={onPress} hitSlop={12} style={({ pressed }) => [styles.pinWrap, pressed && onPress && styles.pinPressed]}>
         <View style={[styles.pinHead, { backgroundColor: pinColor }]} />
         <View style={[styles.pinTail, { borderTopColor: pinColor }]} />
-      </View>
+      </Pressable>
     </MapLibreMarker>
   );
 }
@@ -100,6 +137,18 @@ const styles = StyleSheet.create({
   title: { color: colors.text, fontSize: 14, fontWeight: '600', textAlign: 'center' },
   body: { color: colors.textSecondary, fontSize: 13, lineHeight: 18, textAlign: 'center' },
   pinWrap: { alignItems: 'center' },
-  pinHead: { width: 22, height: 22, borderRadius: 11, borderWidth: 3, borderColor: '#FFFFFF' },
+  pinPressed: { opacity: 0.72 },
+  pinHead: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 3,
+    borderColor: '#FFFFFF',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.2,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
+  },
   pinTail: { width: 0, height: 0, marginTop: -2, borderLeftWidth: 6, borderRightWidth: 6, borderTopWidth: 9, borderLeftColor: 'transparent', borderRightColor: 'transparent' },
 });

@@ -35,3 +35,11 @@ it('late native watch start is removed after unmount and cannot PATCH', async ()
   const tracker = createOrderLocationTracker(f.deps); const starting = tracker.start(); tracker.stop(); release(f.remove); await starting;
   expect(f.remove).toHaveBeenCalledTimes(1); expect(f.patch).not.toHaveBeenCalled();
 });
+it('says "near" once, the first time a position is within 150 m of the address, and still pings', async () => {
+  const f = fixture(); await f.coordinator.refreshOrderSession(key, 'test'); const onNear = jest.fn();
+  const tracker = createOrderLocationTracker({ ...f.deps, destination: () => ({ lat: 10, lng: 106 }), onNear }); await tracker.start();
+  f.emit(10.1); expect(onNear).not.toHaveBeenCalled(); // about 11 km away
+  f.advance(); f.emit(10.0005); expect(onNear).toHaveBeenCalledTimes(1); // about 55 m away
+  f.advance(); f.emit(10.0004); expect(onNear).toHaveBeenCalledTimes(1);
+  await Promise.resolve(); expect(f.patch).toHaveBeenCalled(); tracker.stop();
+});

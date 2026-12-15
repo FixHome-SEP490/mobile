@@ -23,6 +23,11 @@ describe('notificationKind', () => {
     expect(notificationKind('WARRANTY_TECHNICIAN_EN_ROUTE')).toEqual({ tone: 'info', icon: 'truck' });
   });
 
+  it('covers the live-tracking pushes: technician nearby (customer) and check-in reminder (technician)', () => {
+    expect(notificationKind('TECHNICIAN_NEARBY')).toEqual({ tone: 'info', icon: 'truck' });
+    expect(notificationKind('CHECKIN_REMINDER')).toEqual({ tone: 'warning', icon: 'clipboard' });
+  });
+
   it('leaves unknown or empty types to the caller default', () => {
     expect(notificationKind('SOMETHING_NEW')).toBeNull();
     expect(notificationKind(undefined)).toBeNull();

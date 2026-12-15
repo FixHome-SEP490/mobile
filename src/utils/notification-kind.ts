@@ -24,7 +24,10 @@ export function notificationKind(type?: string | null): NotificationKind | null 
     case 'COMPLETION_REQUESTED':
       return { tone: 'warning', icon: 'clipboard' };
     case 'TECHNICIAN_EN_ROUTE':
+    case 'TECHNICIAN_NEARBY':
       return { tone: 'info', icon: 'truck' };
+    case 'CHECKIN_REMINDER':
+      return { tone: 'warning', icon: 'clipboard' };
     case 'BOOKING_INVITATION':
       return { tone: 'repair', icon: 'clipboard' };
     case 'BOOKING_MATCHING_EXHAUSTED':

@@ -9,7 +9,7 @@ type PublicOrderTrackingMapProps = {
   destination: Coordinates | null;
 };
 
-export default function PublicOrderTrackingMap({ technicianLocation, destination }: PublicOrderTrackingMapProps) {
+export default function PublicOrderTrackingMap({ technicianLocation, destination }: PublicOrderTrackingMapProps & { plannedRoute?: Coordinates[]; traveledPath?: Coordinates[] }) {
   void technicianLocation;
   void destination;
   return (

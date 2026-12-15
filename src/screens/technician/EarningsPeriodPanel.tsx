@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, Navigation } from 'lucide-react-native';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ordersApi, type TravelStats } from '../../api/orders.api';
 import { technicianEarningsApi, type EarningsPayout, type EarningsSummary } from '../../api/technician-earnings.api';
-import { useAppTheme } from '../../constants/theme';
+import { formatDistance } from '../../utils/geo-route';
+import { iconStroke, useAppTheme } from '../../constants/theme';
 import { formatVnd } from '../../utils/format';
 import { periodRange, type EarningsPeriod } from './earnings-period';
 
@@ -21,6 +23,7 @@ export default function EarningsPeriodPanel({ nowMs }: { nowMs?: number }) {
   const [loading, setLoading] = useState(true);
   const [moreLoading, setMoreLoading] = useState(false);
   const [error, setError] = useState(false);
+  const [travelRead, setTravelRead] = useState<{ period: string; stats: TravelStats } | null>(null);
   const seq = useRef(0);
   const range = periodRange(period, offset, now);
 
@@ -42,9 +45,19 @@ export default function EarningsPeriodPanel({ nowMs }: { nowMs?: number }) {
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- reload when the period changes
   useEffect(() => { void load(1); }, [load]);
+  // PO 14/12/2026: the distance driven to customers in the same period. A failure just hides the line.
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try { const stats = await ordersApi.getTravelStats(range.from, range.to); if (alive) setTravelRead({ period: `${range.from}|${range.to}`, stats }); } catch { /* the line stays hidden */ }
+    })();
+    return () => { alive = false; };
+  }, [range.from, range.to]);
 
   const small = { fontSize: 12, lineHeight: 18, color: colors.textSecondary };
   const text = { fontSize: 14, lineHeight: 20, color: colors.text };
+  // A reading that belongs to another period is not shown while the new one loads.
+  const travel = travelRead?.period === `${range.from}|${range.to}` ? travelRead.stats : null;
   const page = Math.ceil(rows.length / PAGE_SIZE);
   return (
     <View testID="earnings-period-panel" style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -79,6 +92,12 @@ export default function EarningsPeriodPanel({ nowMs }: { nowMs?: number }) {
           <Text testID="earnings-net" style={[styles.big, { color: colors.text }]}>{formatVnd(summary.totalNet)}</Text>
           <Text style={small}>Thực nhận sau phí{summary.commissionRatePercent != null ? ` (phí ${summary.commissionRatePercent}%)` : ''} · {summary.totalCompletedOrders} đơn hoàn thành</Text>
           <Text style={small}>Tiền công {formatVnd(summary.totalGross)} · Phí nền tảng {formatVnd(summary.totalCommission)}</Text>
+          {travel && travel.trips > 0 ? (
+            <View style={[styles.travelPill, { backgroundColor: colors.primarySoft }]}>
+              <Navigation size={14} strokeWidth={iconStroke} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+              <Text testID="earnings-travel" style={[styles.travelText, { color: colors.primaryStrong }]}>Đã di chuyển {formatDistance(travel.distanceMeters)} · {travel.trips} chuyến</Text>
+            </View>
+          ) : null}
           {summary.pendingDueCount > 0 && <Text style={small}>Chờ thanh toán: {summary.pendingDueCount} đơn · {formatVnd(summary.pendingDueAmount)}</Text>}
           {rows.length === 0 && <Text style={small}>Không có đơn hoàn thành trong kỳ này.</Text>}
           {rows.map((p) => (
@@ -109,5 +128,7 @@ const styles = StyleSheet.create({
   seg: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
   nav: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   big: { fontSize: 28, lineHeight: 36, fontWeight: '700' },
+  travelPill: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
+  travelText: { fontSize: 12, lineHeight: 18, fontWeight: '600', fontVariant: ['tabular-nums'] },
   item: { flexDirection: 'row', gap: 12, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, alignItems: 'center' },
 });

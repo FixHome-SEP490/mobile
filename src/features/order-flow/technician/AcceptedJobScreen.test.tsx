@@ -22,6 +22,7 @@ jest.mock('../runtime/OrderSessionProvider', () => ({
     loadResource: mockLoadResource,
   }),
 }));
+jest.mock('./RoutePreviewCard', () => ({ __esModule: true, default: () => null }));
 jest.mock('./useTechnicianArrivalProof', () => ({
   useTechnicianArrivalProof: () => ({
     controller: { depart: mockDepart, verify: mockVerify },
