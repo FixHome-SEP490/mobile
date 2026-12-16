@@ -2,7 +2,7 @@ import type { TechnicianOrderItem } from '../../api/orders.api';
 import { delayDraftErrors, delayReportErrorText, isReleaseCandidate, loadReleasable, overrunBlockText, type DelayDraft } from './technician-overrun-release';
 
 const job = (id: string, status: string, extra: object = {}) => ({ id, code: id.toUpperCase(), status, ...extra }) as unknown as TechnicianOrderItem;
-const ok = (eligible: boolean) => ({ eligible, block: eligible ? null : 'NOT_STARTING_SOON' as const, currentOrderCode: 'CUR', currentOrderId: 'cur', currentOrderStatus: 'UNDER_REPAIR', windowMinutes: 180, delayNotice: null });
+const ok = (eligible: boolean) => ({ eligible, canRelease: eligible, block: eligible ? null : 'NOT_STARTING_SOON' as const, currentOrderCode: 'CUR', currentOrderId: 'cur', currentOrderStatus: 'UNDER_REPAIR', windowMinutes: 180, delayNotice: null });
 
 describe('delay report draft', () => {
   const full: DelayDraft = { orderId: 'o', reasonCode: 'new_fault_found', reason: 'Phát sinh lỗi thêm cần thay linh kiện', photoCount: 1, confirmed: true, minutes: 60 };

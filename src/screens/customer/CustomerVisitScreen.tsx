@@ -6,13 +6,15 @@ import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as WebBrowser from 'expo-web-browser';
 import BackButton, { HomeButton, goHome } from '../../components/BackButton';
+import DelayNoticeCard from '../../features/order-flow/customer/DelayNoticeCard';
+import { delayNoticeState } from '../../features/order-flow/customer/delay-notice';
 import OrderStepBar from '../../features/order-flow/customer/OrderStepBar';
 import { findChatForBooking } from '../technician/technician-chat-shortcut';
 import BookingRescheduleSheet from '../../components/BookingRescheduleSheet';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { confirmAction } from '../../utils/confirm-action';
 import { customerWalletApi, wholeVnd } from '../../api/customer-wallet.api';
-import { ordersApi } from '../../api/orders.api';
+import { ordersApi, type ServiceOrderItem } from '../../api/orders.api';
 import { visitGroupsApi, type Visit, type VisitCheckout, type VisitDeviceState } from '../../api/visit-groups.api';
 import { useAppTheme, type ToneName } from '../../constants/theme';
 import { serviceOrderDisplayView, type StatusView } from '../technician/technician-status';
@@ -62,6 +64,8 @@ export default function CustomerVisitScreen() {
   const [orderStatuses, setOrderStatuses] = useState<Record<string, string> | null>(null);
   const [orderViews, setOrderViews] = useState<Record<string, StatusView>>({});
   const [orderReadIncomplete, setOrderReadIncomplete] = useState(false);
+  // The device the technician reported late; answering it answers for the whole visit.
+  const [lateOrder, setLateOrder] = useState<ServiceOrderItem | null>(null);
   const [technician, setTechnician] = useState<{ fullName: string; phoneNumber?: string } | null>(null);
   const [openingChat, setOpeningChat] = useState(false);
   const [quoteOrderBySequence, setQuoteOrderBySequence] = useState<Record<number, string>>({});
@@ -105,9 +109,9 @@ export default function CustomerVisitScreen() {
       if (mine !== generation.current) return;
       setCheckout(nextCheckout);
       // Each device order tells whether repair has started and whether a quotation waits for the customer.
-      const orderIds = [...new Set((nextCheckout?.devices ?? []).flatMap((d) => (d.serviceOrderId?.trim() ? [d.serviceOrderId.trim()] : [])))].slice(0, 3);
+      const orderIds = [...new Set((nextCheckout?.devices ?? []).flatMap((d) => (d.serviceOrderId?.trim() ? [d.serviceOrderId.trim()] : [])))].slice(0, 5);
       if (orderIds.length === 0) {
-        setOrderStatuses({}); setOrderViews({}); setQuoteOrderBySequence({}); setOrderReadIncomplete(false); setTechnician(null);
+        setOrderStatuses({}); setOrderViews({}); setQuoteOrderBySequence({}); setOrderReadIncomplete(false); setTechnician(null); setLateOrder(null);
         return;
       }
       const results = await Promise.allSettled(orderIds.map((id) => ordersApi.getOrder(id)));
@@ -128,6 +132,8 @@ export default function CustomerVisitScreen() {
         if (!tech && result.value.technician?.fullName) tech = { fullName: result.value.technician.fullName, phoneNumber: result.value.technician.phoneNumber };
         if (device && needsQuoteDecision(result.value)) quotes[device.sequence] = orderIds[index];
       });
+      const late = results.flatMap((r) => (r.status === 'fulfilled' && r.value && delayNoticeState(r.value) ? [r.value] : []));
+      setLateOrder(late.find((o) => delayNoticeState(o)?.kind === 'ask') ?? late[0] ?? null);
       setOrderStatuses(statuses); setOrderViews(views); setQuoteOrderBySequence(quotes); setOrderReadIncomplete(incomplete); setTechnician(tech);
     } catch (error) {
       if (mine === generation.current) setLoadError(extractApiErrorMessage(error, 'Không tải được lượt sửa. Vui lòng thử lại.'));
@@ -150,6 +156,8 @@ export default function CustomerVisitScreen() {
   useLiveRefresh(['order:updated', 'booking:updated', 'notification:new', 'realtime:resync'], () => { void load(); }, undefined, { pollMs: 20_000 });
 
   const actions = visit ? visitActions({ visit, checkout, orderStatuses, orderReadIncomplete }) : null;
+  // While a late notice waits for an answer, its card holds the cancellation that costs no points.
+  const canCancelVisit = !!actions?.canCancel && !(lateOrder && delayNoticeState(lateOrder)?.kind === 'ask');
   const lead = visit?.items.find((item) => item.booking?.id === visit.leadBookingId)?.booking ?? null;
   const devices = visit?.items ?? [];
   const resolved = checkout ? checkout.devices.filter((d) => d.state !== 'open').length : 0;
@@ -323,6 +331,7 @@ export default function CustomerVisitScreen() {
           )}
 
           {visit.status !== 'cancelled' && <OrderStepBar step={visitStep({ payState, orderStatuses })} />}
+          {visit.status !== 'cancelled' && !!lateOrder && <DelayNoticeCard order={{ ...lateOrder, visitGroupId }} onAnswered={() => load()} />}
           <View style={styles.card} testID="visit-summary">
             <View style={styles.row}>
               <View style={styles.flex}>
@@ -556,14 +565,14 @@ export default function CustomerVisitScreen() {
             </View>
           )}
 
-          {(actions?.canReschedule || actions?.canCancel) && (
+          {(actions?.canReschedule || canCancelVisit) && (
             <View style={styles.row}>
-              {actions.canReschedule && (
+              {actions?.canReschedule && (
                 <TouchableOpacity style={[styles.secondaryBtn, styles.flex]} onPress={openReschedule} disabled={busy} accessibilityRole="button" testID="visit-reschedule">
                   <Text style={styles.secondaryText}>Đổi lịch cả lượt</Text>
                 </TouchableOpacity>
               )}
-              {actions.canCancel && (
+              {canCancelVisit && (
                 <TouchableOpacity style={[styles.secondaryBtn, styles.flex]} onPress={confirmCancel} disabled={busy} accessibilityRole="button" testID="visit-cancel">
                   <Text style={[styles.secondaryText, { color: tone('danger').text }]}>Hủy lượt sửa</Text>
                 </TouchableOpacity>

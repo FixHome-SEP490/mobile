@@ -326,9 +326,10 @@ export default function DelayReportScreen() {
 
         {busy && <View style={styles.line}><ActivityIndicator size="small" color={colors.primaryStrong} /><Text style={styles.meta}>Đang tải ảnh và gửi báo cáo…</Text></View>}
         {!!sendError && <ReadOnlyNotice tone="error">{sendError}</ReadOnlyNotice>}
-        <Pressable testID="delay-release" accessibilityRole="button" disabled={busy} onPress={release} style={({ pressed }) => [styles.editBtn, pressed && styles.pressed]}>
+        {/* A device of a visit is reported late but never released alone; an older Backend does not send canRelease. */}
+        {(selected.status.canRelease ?? !selected.job.visitGroupId) && <Pressable testID="delay-release" accessibilityRole="button" disabled={busy} onPress={release} style={({ pressed }) => [styles.editBtn, pressed && styles.pressed]}>
           <Text style={styles.editText}>Không kịp, nhả đơn cho khách chọn thợ khác</Text>
-        </Pressable>
+        </Pressable>}
         {editing && (
           <Pressable testID="delay-keep" accessibilityRole="button" disabled={busy} onPress={() => setEditing(false)} style={({ pressed }) => [styles.editBtn, pressed && styles.pressed]}>
             <Text style={styles.editText}>Giữ báo cáo đã gửi</Text>
