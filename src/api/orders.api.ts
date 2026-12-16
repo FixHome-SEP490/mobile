@@ -61,13 +61,18 @@ export interface DelayNoticeView {
   noticedAt: string;
   decision: DelayDecision | null;
   reasonCode: DelayReasonCode | null;
+  /** Until when the customer agreed to wait; null until they choose "wait", absent on an older Backend. */
+  waitUntil?: string | null;
   /** Only in the technician's own read (`overrun-release`): what they wrote and the photos they attached. The customer's order never carries these. */
   reason?: string | null;
   evidenceIds?: string[];
 }
 
 export interface OverrunReleaseStatus {
+  /** May report this order late. */
   eligible: boolean;
+  /** May release it alone: never a device of a visit. Null when an older Backend does not say. */
+  canRelease: boolean | null;
   block: OverrunReleaseBlock | null;
   currentOrderCode: string | null;
   /** The job the technician is on: its order screen holds the report form and its photos. */
@@ -758,6 +763,7 @@ export const ordersApi = {
     const data = await get<Partial<OverrunReleaseStatus> | null>(`/service-orders/${id}/overrun-release`);
     return {
       eligible: data?.eligible === true,
+      canRelease: typeof data?.canRelease === 'boolean' ? data.canRelease : null,
       block: data?.block ?? null,
       currentOrderCode: data?.currentOrderCode ?? null,
       currentOrderId: data?.currentOrderId ?? null,

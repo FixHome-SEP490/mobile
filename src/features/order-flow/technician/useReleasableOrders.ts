@@ -6,6 +6,7 @@ import { loadReleasable, type ReleasableJob } from '../../../screens/technician/
  * The technician's upcoming orders that can be reported late while the current job overruns
  * (same rule and API as the "Không kịp tới" tab). A failed read leaves the list empty.
  *
+ * Devices of a visit are included: `nextJobsFor` turns them into one row per visit.
  * Only the orders still waiting for the technician are asked for, and the answer is shared: the row in the
  * order hub and the report page it opens read the same list, so the page opens at once with what the hub already has.
  */
@@ -16,7 +17,7 @@ let inflight: { owner: string; promise: Promise<ReleasableJob[]> } | null = null
 
 async function fetchReleasable(owner: string, force: boolean): Promise<ReleasableJob[]> {
   if (!force && inflight?.owner === owner) return inflight.promise;
-  const promise = ordersApi.getTechnicianJobs({ excludeVisitGroups: true, statuses: WAITING })
+  const promise = ordersApi.getTechnicianJobs({ statuses: WAITING })
     .then((jobs) => loadReleasable(jobs, ordersApi.overrunReleaseStatus))
     .then((found) => { shared = { owner, at: Date.now(), items: found.items }; return found.items; })
     .finally(() => { if (inflight?.promise === promise) inflight = null; });

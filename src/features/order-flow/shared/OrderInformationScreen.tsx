@@ -3,6 +3,7 @@ import { NOT_OPENABLE, LOADING } from './notice-copy';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useNavigation } from '@react-navigation/native';
+import { delayNoticeState } from '../customer/delay-notice';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { ReadOnlyNotice, Section, TaskScreenShell } from './TaskScreenShell';
@@ -90,6 +91,8 @@ export default function OrderInformationScreen() {
   // Same rule as the web: the technician accepted but has not set out yet.
   // A device of a multi-device visit is moved, cancelled and paid with the whole visit, never on its own.
   const visitGroupId = snapshot?.key.role === 'customer' ? order?.visitGroupId ?? null : null;
+  // The late notice's own card cancels without losing points; do not offer the cancellation that costs them.
+  const lateUnanswered = snapshot?.key.role === 'customer' && !!order && delayNoticeState(order)?.kind === 'ask';
   const canReschedule = snapshot?.key.role === 'customer' && !!order?.bookingId && !visitGroupId && String(order.status).toUpperCase() === 'ACCEPTED';
   const openChat = async (bookingId: string) => {
     if (openingChat) return;
@@ -120,7 +123,7 @@ export default function OrderInformationScreen() {
     ...(canRebook ? [{ screen: 'rebook', testID: 'order-rebook-entry', label: rebook.label, Icon: Repeat, disabled: rebook.disabled, onPress: rebook.press }] : []),
     ...(visitGroupId ? [{ screen: 'CustomerVisit', testID: 'order-visit-entry', label: 'Xem lượt sửa nhiều thiết bị', Icon: Layers, onPress: () => navigation.navigate('CustomerVisit', { visitGroupId }) }] : []),
     { screen: 'SupportCases', testID: 'order-support-entry', label: 'Yêu cầu hỗ trợ', Icon: Headset },
-    ...(visitGroupId || ['COMPLETED', 'CANCELLED'].includes(String(order?.status).toUpperCase()) ? [] : [{ screen: 'OrderException', testID: 'order-cancel-entry', label: 'Hủy đơn hoặc kiểm tra điều kiện', Icon: XCircle }]),
+    ...(visitGroupId || lateUnanswered || ['COMPLETED', 'CANCELLED'].includes(String(order?.status).toUpperCase()) ? [] : [{ screen: 'OrderException', testID: 'order-cancel-entry', label: 'Hủy đơn hoặc kiểm tra điều kiện', Icon: XCircle }]),
   ];
   const historicalOrder = history && orderValue && isHistoricalOrder(orderValue) ? orderValue : null;
   const statusView = order ? serviceOrderDisplayView(order) : historicalOrder ? serviceOrderStatusView(historicalOrder.status) : null;

@@ -11,6 +11,7 @@ import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import VisitTechnicianPanel from '../technician/VisitTechnicianPanel';
 import { useReleasableOrders } from '../technician/useReleasableOrders';
+import { nextJobsFor } from '../../../screens/technician/technician-overrun-release';
 import PillText from '../../../components/PillText';
 
 type HubScreen = 'OrderInformation' | 'PersonalOrderNotes' | 'OrderProgressHistory'
@@ -92,7 +93,8 @@ export default function TechnicianOrderHub() {
   const revoked = !snapshot || snapshot.access !== 'current' || !key || !order || order.technician?.id !== key.userId || order.id !== key.serviceOrderId;
   const repairing = order?.status === 'UNDER_REPAIR' && !order.completionRequestedAt;
   // The report needs photos of this job, which Backend only takes while it is under repair.
-  const nextOrders = useReleasableOrders(key?.userId, !revoked && repairing).items.filter((item) => item.status.currentOrderId === order?.id).length;
+  const waiting = useReleasableOrders(key?.userId, !revoked && repairing).items;
+  const nextOrders = nextJobsFor(waiting, order).length;
   const open = (screen: HubScreen) => { if (!revoked) navigation.navigate(screen as never); };
   const partsResource = snapshot?.resources.parts;
   const parts = partsResource?.status === 'ready' ? partsResource.data : [];
