@@ -63,6 +63,17 @@ jest.mock('../../features/order-flow/customer/VoucherCheckoutSection', () => {
     ),
   };
 });
+// The real card has its own tests; here it only shows which order it got and lets the test answer it.
+jest.mock('../../features/order-flow/customer/DelayNoticeCard', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { TouchableOpacity } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({ order, onAnswered }: { order: { id: string; visitGroupId?: string }; onAnswered?: () => void }) => (
+      <TouchableOpacity testID="mock-delay-card" accessibilityLabel={`${order.id}/${order.visitGroupId}`} onPress={() => onAnswered?.()} />
+    ),
+  };
+});
 const mockCash = { get: jest.fn(), create: jest.fn(), cancel: jest.fn() };
 jest.mock('../../api/cash-intents.api', () => ({
   cashIntentsApi: {
@@ -222,6 +233,23 @@ it('asks before cancelling the whole visit and reads again if the cancel fails',
   expect(mockVisit.cancel).toHaveBeenCalledWith('v1', 'Khách hủy lượt sửa');
   expect(mockVisit.get.mock.calls.length).toBeGreaterThan(readsBefore);
   alert.mockRestore();
+});
+
+it('shows the late notice of one device for the whole visit, and the ordinary cancel only once it is answered', async () => {
+  let decision: string | null = null;
+  mockVisit.get.mockResolvedValue(baseVisit('MATCHED'));
+  mockVisit.getCheckout.mockResolvedValue(baseCheckout({ devices: [device(1, { serviceOrderId: 'o1' }), device(2, { serviceOrderId: 'o2' })] }));
+  mockOrder.mockImplementation(async (id: string) => ({
+    id, status: 'ACCEPTED',
+    delayNotice: id === 'o2' ? { minutes: 60, noticedAt: '2026-10-26T00:00:00.000Z', decision, reasonCode: 'waiting_parts' } : null,
+  }));
+  const tree = await mount();
+  expect(press(tree, 'mock-delay-card').props.accessibilityLabel).toBe('o2/v1');
+  expect(press(tree, 'visit-cancel')).toBeUndefined();
+  decision = 'wait';
+  await act(async () => { press(tree, 'mock-delay-card').props.onPress(); });
+  await act(async () => { await Promise.resolve(); });
+  expect(press(tree, 'visit-cancel')).toBeDefined();
 });
 
 it('shows a retry when the visit cannot be loaded', async () => {
