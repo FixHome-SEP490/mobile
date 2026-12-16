@@ -1,5 +1,5 @@
 import type { TechnicianOrderItem } from '../../api/orders.api';
-import { delayDraftErrors, delayReportErrorText, isReleaseCandidate, loadReleasable, overrunBlockText, type DelayDraft } from './technician-overrun-release';
+import { delayDraftErrors, delayReportErrorText, isReleaseCandidate, loadReleasable, nextJobsFor, overrunBlockText, type DelayDraft, type ReleasableJob } from './technician-overrun-release';
 
 const job = (id: string, status: string, extra: object = {}) => ({ id, code: id.toUpperCase(), status, ...extra }) as unknown as TechnicianOrderItem;
 const ok = (eligible: boolean) => ({ eligible, canRelease: eligible, block: eligible ? null : 'NOT_STARTING_SOON' as const, currentOrderCode: 'CUR', currentOrderId: 'cur', currentOrderStatus: 'UNDER_REPAIR', windowMinutes: 180, delayNotice: null });
@@ -46,6 +46,14 @@ describe('technician delay report helpers', () => {
     expect(getStatus).toHaveBeenCalledTimes(3);
     expect(result.items.map((i) => i.job.id)).toEqual(['a']);
     expect(result.failed).toBe(1);
+  });
+
+  it('lists a visit once, through the device already reported, and never the visit being repaired', () => {
+    const row = (id: string, visitGroupId: string | null, extra: object = {}) =>
+      ({ job: job(id, 'ACCEPTED', { visitGroupId }), status: { ...ok(true), ...extra } }) as unknown as ReleasableJob;
+    const items = [row('a', 'g'), row('b', 'g', { delayNotice: { minutes: 60 } }), row('c', null), row('d', 'mine'), row('e', null, { currentOrderId: 'other' })];
+    expect(nextJobsFor(items, { id: 'cur', visitGroupId: 'mine' }).map((i) => i.job.id)).toEqual(['b', 'c']);
+    expect(nextJobsFor(items, null)).toEqual([]);
   });
 
   it('explains every block in terms of reporting a delay', () => {
