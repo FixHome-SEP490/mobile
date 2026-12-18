@@ -11,6 +11,7 @@ import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreen
 import { vnDateTimeString } from '../../../utils/vn-time';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { backFromFlow } from '../navigation/resume-order';
+import ArrivalCheckInMap from '../shared/ArrivalCheckInMap';
 
 /**
  * Manual T04 — separate typed route, never an automatic OrderTask taskId.
@@ -102,6 +103,9 @@ export default function ArrivalCheckInScreen() {
           }
         />
       </View>
+      {!revoked && order?.destination ? (
+        <ArrivalCheckInMap who="technician" destination={order.destination} position={position && position.permission === 'granted' ? position : null} radiusMeters={order.geofenceRadiusMeters} />
+      ) : null}
       {alreadyVerified ? (
         <ReadOnlyNotice>Vị trí đã được máy chủ xác minh. Nhấn “Tiếp tục” để chuyển sang bước tiếp theo.</ReadOnlyNotice>
       ) : revoked ? (

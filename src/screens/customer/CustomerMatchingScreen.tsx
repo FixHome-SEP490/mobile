@@ -1,8 +1,9 @@
 import BookingActionBar from '../../components/BookingActionBar';
 import { sessionLabel } from '../../utils/booking-session';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { AppState, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { List, MapPin } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useIsFocused, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -13,7 +14,7 @@ import { matchingEmptyView } from './customer-matching-empty';
 import { visitGroupsApi } from '../../api/visit-groups.api';
 
 import { ordersApi, type ServiceOrderItem } from '../../api/orders.api';
-import { useAppTheme } from '../../constants/theme';
+import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
 import { CUSTOMER_UI_ARTWORK } from '../../constants/customer-artwork';
 import { useAuthStore } from '../../store';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
@@ -54,10 +55,17 @@ import CustomerMatchingRadar from './CustomerMatchingRadar';
 import { canShowCustomerMatchingRadar } from './customer-matching-radar-state';
 import PillText from '../../components/PillText';
 // A multi-device visit lists candidates and takes the shortlist on the visit; its lead booking carries everything else.
-const readCandidates = (bookingId: string, visitGroupId?: string, onEmptyReason?: (reason: CandidateEmptyReason | null) => void) =>
-  visitGroupId ? visitGroupsApi.getCandidates(visitGroupId, onEmptyReason) : bookingsApi.getCandidates(bookingId, onEmptyReason);
+const readCandidates = (bookingId: string, visitGroupId?: string, onEmptyReason?: (reason: CandidateEmptyReason | null) => void, onCustomerLocation?: (location: { lat: number; lng: number } | null) => void) =>
+  visitGroupId ? visitGroupsApi.getCandidates(visitGroupId, onEmptyReason) : bookingsApi.getCandidates(bookingId, onEmptyReason, onCustomerLocation);
 const postShortlist = (bookingId: string, visitGroupId: string | undefined, ids: Parameters<typeof bookingsApi.sendShortlist>[1]) =>
   visitGroupId ? visitGroupsApi.sendShortlist(visitGroupId, ids) : bookingsApi.sendShortlist(bookingId, ids);
+
+// The map (MapLibre) is loaded only when the customer opens it, so the list screen never pays for it.
+function NearbyTechniciansMapLazy(props: { candidates: TechnicianCandidate[]; customerLocation: { lat: number; lng: number } | null; selectedIds: string[]; onPick: (userId: string) => void; onOpenDetails: (candidate: TechnicianCandidate) => void; fill?: boolean }) {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const Map = (require('./NearbyTechniciansMap') as typeof import('./NearbyTechniciansMap')).default;
+  return <Map {...props} />;
+}
 
 type MatchingRoute = RouteProp<RootStackParamList, 'CustomerMatching'>;
 type CandidateDetailTarget = { bookingId: string; ownerId: string; candidateUserId: string };
@@ -133,6 +141,9 @@ export default function CustomerMatchingScreen() {
   // Cards appear 5 at a time; the rest load when the customer scrolls down (the list itself is read once).
   const [shownCount, setShownCount] = useState(5);
   const [emptyReason, setEmptyReason] = useState<CandidateEmptyReason | null>(null);
+  // PO 14/12/2026: "technicians near you" map, closed until the customer opens it.
+  const [customerLocation, setCustomerLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [showMap, setShowMap] = useState(false);
   const [techNames, setTechNames] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -348,10 +359,12 @@ export default function CustomerMatchingScreen() {
         if (canChooseTechnicians(nextBooking) && !shortlistRequestLockedRef.current) {
           try {
             let reason: CandidateEmptyReason | null = null;
-            const list = await readCandidates(bookingId, visitGroupId, (value) => { reason = value; });
+            let place: { lat: number; lng: number } | null = null;
+            const list = await readCandidates(bookingId, visitGroupId, (value) => { reason = value; }, (value) => { place = value; });
             if (!sessionAlive()) return;
             publishCandidates(list);
             setEmptyReason(reason);
+            setCustomerLocation(place);
           } catch (candidateError) {
             if (!sessionAlive()) return;
             if (!isTransientMatchingReadFailure(candidateError)) clearCandidateView();
@@ -449,10 +462,12 @@ export default function CustomerMatchingScreen() {
         && !shortlistRequestLockedRef.current && !uncertainSendRef.current && !rejectedDefinitiveRef.current) {
         try {
           let reason: CandidateEmptyReason | null = null;
-          const list = await readCandidates(bookingId, visitGroupId, (value) => { reason = value; });
+          let place: { lat: number; lng: number } | null = null;
+          const list = await readCandidates(bookingId, visitGroupId, (value) => { reason = value; }, (value) => { place = value; });
           if (!sessionAlive()) return;
           publishCandidates(list);
           setEmptyReason(reason);
+          setCustomerLocation(place);
         } catch (candidateError) {
           if (!sessionAlive()) return;
           // Denied/invalid reads fail closed; a transient refresh keeps last-good owner-bound data.
@@ -1272,6 +1287,53 @@ export default function CustomerMatchingScreen() {
                     </Text>
                   </View>
                 )}
+                {candidates.some((candidate) => !!candidate.approxLocation) ? (
+                  <>
+                    <View style={[styles.viewToggleRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                      <Pressable
+                        testID="matching-toggle-list"
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: !showMap }}
+                        onPress={() => setShowMap(false)}
+                        style={({ pressed }) => [
+                          styles.viewToggleBtn,
+                          !showMap && { backgroundColor: colors.primarySoft },
+                          pressed && styles.viewTogglePressed,
+                        ]}
+                      >
+                        <List size={iconSize.sm} strokeWidth={iconStroke} color={!showMap ? colors.primaryStrong : colors.textSecondary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                        <Text style={[styles.viewToggleText, { color: !showMap ? colors.primaryStrong : colors.textSecondary }]}>
+                          Danh sách ({candidates.length})
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        testID="matching-toggle-map"
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: showMap }}
+                        onPress={() => setShowMap(true)}
+                        style={({ pressed }) => [
+                          styles.viewToggleBtn,
+                          showMap && { backgroundColor: colors.primarySoft },
+                          pressed && styles.viewTogglePressed,
+                        ]}
+                      >
+                        <MapPin size={iconSize.sm} strokeWidth={iconStroke} color={showMap ? colors.primaryStrong : colors.textSecondary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                        <Text style={[styles.viewToggleText, { color: showMap ? colors.primaryStrong : colors.textSecondary }]}>
+                          Bản đồ gần bạn
+                        </Text>
+                      </Pressable>
+                    </View>
+                    {/* A full-screen map: panning a map inside a scrolling page fights the page scroll on Android. */}
+                    <Modal visible={showMap} animationType="slide" onRequestClose={() => setShowMap(false)}>
+                      <SafeAreaView style={{ flex: 1, backgroundColor: colors.background, padding: 12, gap: 8 }}>
+                        <TouchableOpacity testID="matching-map-close" accessibilityRole="button" accessibilityLabel="Đóng bản đồ" onPress={() => setShowMap(false)} style={{ alignSelf: 'flex-end', padding: 8 }}>
+                          <Text style={{ color: colors.primaryStrong, fontSize: 15, fontWeight: '600' }}>Đóng</Text>
+                        </TouchableOpacity>
+                        {showMap ? <NearbyTechniciansMapLazy fill candidates={candidates} customerLocation={customerLocation} selectedIds={selected} onPick={choose} onOpenDetails={openDetails} /> : null}
+                      </SafeAreaView>
+                    </Modal>
+                  </>
+                ) : null}
                 {candidates.slice(0, shownCount).map((candidate) => {
                   const priority = selected.indexOf(candidate.userId) + 1;
                   return (
@@ -1441,4 +1503,17 @@ const styles = StyleSheet.create({
   secondaryAction: { minHeight: 48, padding: 12, borderWidth: 1, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   secondaryActionText: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
   actionText: { fontSize: 16, lineHeight: 24, fontWeight: '600', textAlign: 'center' },
+  viewToggleRow: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 14, borderWidth: 1 },
+  viewToggleBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+  },
+  viewTogglePressed: { opacity: 0.78 },
+  viewToggleText: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
 });

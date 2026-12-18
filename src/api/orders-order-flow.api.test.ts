@@ -73,8 +73,11 @@ it('reads whether the next order can be reported late, with the job the technici
   const status = { eligible: true, block: null, currentOrderCode: 'C1', currentOrderId: 'c1', currentOrderStatus: 'under_repair', windowMinutes: 180,
     delayNotice: { minutes: 60, noticedAt: '2026-10-31T03:00:00Z', decision: null, reasonCode: 'new_fault_found' } };
   api.get.mockResolvedValue({ data: { data: status } });
-  expect(await ordersApi.overrunReleaseStatus('o')).toEqual(status);
+  // A Backend that does not answer canRelease yet leaves it unknown, never "yes".
+  expect(await ordersApi.overrunReleaseStatus('o')).toEqual({ ...status, canRelease: null });
   expect(api.get).toHaveBeenCalledWith('/service-orders/o/overrun-release');
+  api.get.mockResolvedValue({ data: { data: { ...status, canRelease: false } } });
+  expect((await ordersApi.overrunReleaseStatus('o')).canRelease).toBe(false);
   api.get.mockResolvedValue({ data: { data: null } });
   expect((await ordersApi.overrunReleaseStatus('o')).eligible).toBe(false);
 });
@@ -100,4 +103,11 @@ it('asks Backend to filter the technician list by status before it builds each o
   expect(api.get).toHaveBeenLastCalledWith('/service-orders/my', { params: { pageSize: 100, excludeVisitGroups: 'true' } });
   await ordersApi.getTechnicianJobs();
   expect(api.get).toHaveBeenLastCalledWith('/service-orders/my', { params: { pageSize: 100 } });
+});
+it('quotation REJECT sends inspectionFeeAcknowledged only when ticked', async () => {
+  api.post.mockResolvedValue({ data: { data: { id: 'q' } } });
+  await ordersApi.rejectQuotation('q');
+  expect(api.post).toHaveBeenLastCalledWith('/quotations/q/decision', { action: 'REJECT' });
+  await ordersApi.rejectQuotation('q', true);
+  expect(api.post).toHaveBeenLastCalledWith('/quotations/q/decision', { action: 'REJECT', inspectionFeeAcknowledged: true });
 });

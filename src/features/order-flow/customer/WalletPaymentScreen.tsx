@@ -6,7 +6,7 @@ import { isHistoricalOrder } from '../../../api/orders.api';
 import { wholeVnd } from '../../../api/customer-wallet.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useCustomerOrderPayment } from './useCustomerOrderPayment';
-import { hasCompletionRequest, invoiceFact } from './payment-facts';
+import { invoiceFact, paymentStageOpen } from './payment-facts';
 import { secondsLeft } from './voucher-checkout';
 import { sameOrderSession } from '../domain/order-session.types';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/TaskScreenShell';
@@ -42,7 +42,7 @@ export default function WalletPaymentScreen() {
   const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
   const order = orderValue && !isHistoricalOrder(orderValue) ? orderValue : null;
   const current = !!key && !!order && snapshot?.access === 'current' && sameOrderSession(snapshot.key, key)
-    && key.role === 'customer' && order.id === key.serviceOrderId && hasCompletionRequest(order);
+    && key.role === 'customer' && order.id === key.serviceOrderId && paymentStageOpen(order, snapshot);
   const ownerKey = key ? `${key.userId}/${key.sessionGeneration}/${key.serviceOrderId}` : null;
   const invoice = current && key ? invoiceFact(snapshot, key) : null;
   const refreshing = snapshot?.order.status === 'loading';

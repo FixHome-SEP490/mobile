@@ -1,5 +1,6 @@
 // src/api/bookings.api.ts
 import apiClient from './client';
+import type { InspectionFeeConsent } from './inspection-fee.api';
 import { CANDIDATES_TIMEOUT_MS } from '../constants/config';
 import type { BookingDeviceAttributes } from './catalog-pricing.api';
 import type { BookingSchedule } from '../utils/booking-session';
@@ -11,6 +12,13 @@ export type CandidateEmptyReason = 'BOOKING_LOCATION_MISSING' | 'OUTSIDE_COVERAG
 const CANDIDATE_EMPTY_REASONS: readonly string[] = ['BOOKING_LOCATION_MISSING', 'OUTSIDE_COVERAGE', 'TIME_UNAVAILABLE', 'UNAVAILABLE'];
 
 /** Keeps the reason only for an empty list and a value we know; anything else is the generic empty state. */
+/** The customer's own address from the candidates meta, for the "technicians near you" map; null when absent or malformed. */
+export function readCandidateCustomerLocation(body: unknown): { lat: number; lng: number } | null {
+  const point = (body as { meta?: { customerLocation?: { lat?: unknown; lng?: unknown } } } | null)?.meta?.customerLocation;
+  return typeof point?.lat === 'number' && Number.isFinite(point.lat) && typeof point.lng === 'number' && Number.isFinite(point.lng)
+    ? { lat: point.lat, lng: point.lng } : null;
+}
+
 export function readCandidateEmptyReason(body: unknown, count: number): CandidateEmptyReason | null {
   if (count > 0 || !body || typeof body !== 'object') return null;
   const reason = (body as { meta?: { emptyReason?: unknown } }).meta?.emptyReason;
@@ -38,6 +46,8 @@ export interface CustomerBookingInvitation {
 export interface BookingItem {
   id: string;
   customerId: string;
+  /** Fee terms frozen when the customer agreed at booking; null when no fee applies. Read with readInspectionFeeTerms. */
+  inspectionFeeTerms?: unknown;
   /** Only bookings made from an AI chat have one; the technician who took the job reads it. */
   aiSummary?: AiBookingSummary | null;
   serviceOrderId?: string | null;
@@ -88,6 +98,8 @@ function toPositiveInt(value: number, fallback: number): number {
 
 export interface CreateBookingDto {
   serviceId: string;
+  /** Required by the server while the inspection fee is on and the device is quoted on site. */
+  inspectionFeeConsent?: InspectionFeeConsent;
   addressId: string;
   description: string;
   preferredStartAt: string;
@@ -123,6 +135,10 @@ export interface TechnicianCandidate {
   yearsExperience: number;
   reliabilityScore: number;
   distanceKm?: number;
+  /** About 1 km (two decimals), for the map of technicians near the customer; never the exact place. */
+  approxLocation?: { lat: number; lng: number } | null;
+  /** Seconds from where the technician is based to the customer (MapTiler or an estimate; the five nearest only). */
+  etaSeconds?: number | null;
   isAvailable: boolean;
   listedLaborPrice?: number | null;
   typicalWarrantyDays?: number;
@@ -426,6 +442,7 @@ export const bookingsApi = {
   async getCandidates(
     bookingId: string,
     onEmptyReason?: (reason: CandidateEmptyReason | null) => void,
+    onCustomerLocation?: (location: { lat: number; lng: number } | null) => void,
   ): Promise<TechnicianCandidate[]> {
     const res = await apiClient.get(
       `/bookings/${bookingId}/technician-candidates`,
@@ -433,6 +450,7 @@ export const bookingsApi = {
     );
     const candidates = unwrap<TechnicianCandidate[]>(res.data);
     onEmptyReason?.(readCandidateEmptyReason(res.data, candidates.length));
+    onCustomerLocation?.(readCandidateCustomerLocation(res.data));
     return candidates.map((candidate) => {
       // Backend exposes both IDs. Only the User ID is valid in a shortlist.
       if (!candidate.userId || !USER_UUID_REGEX.test(candidate.userId)) {

@@ -5,7 +5,7 @@ import { useNavigation } from '@react-navigation/native';
 import { Camera, Check, Clock, MapPin, X } from 'lucide-react-native';
 import { isHistoricalOrder, ordersApi, type DelayDecision, type DelayReasonCode } from '../../../api/orders.api';
 import {
-  DELAY_MINUTES, DELAY_PHOTO_MAX, DELAY_REASON_MAX, DELAY_REASON_MIN, DELAY_REASONS, delayDraftErrors, delayReportErrorText,
+  DELAY_MINUTES, DELAY_PHOTO_MAX, DELAY_REASON_MAX, DELAY_REASON_MIN, DELAY_REASONS, delayDraftErrors, delayReportErrorText, nextJobsFor,
   type DelayField,
 } from '../../../screens/technician/technician-overrun-release';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
@@ -23,6 +23,9 @@ import PillText from '../../../components/PillText';
 const Decor = ({ children }: { children: React.ReactNode }) => (
   <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{children}</View>
 );
+
+/** One row stands for every device of the visit. */
+const VISIT_LABEL = 'Lượt sửa nhiều thiết bị';
 
 const reasonLabel = (code: DelayReasonCode | null | undefined) => DELAY_REASONS.find((r) => r.code === code)?.label ?? 'Lý do khác';
 
@@ -55,7 +58,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   return <View style={styles.row}><Text style={styles.rowLabel}>{label}</Text><View style={styles.rowValue}>{children}</View></View>;
 }
 
-function ReportSummary({ report, code, when, address, onEdit }: { report: Report; code: string; when?: string; address?: string; onEdit: () => void }) {
+function ReportSummary({ report, code, when, address, visit, onEdit }: { report: Report; code: string; when?: string; address?: string; visit: boolean; onEdit: () => void }) {
   const waiting = report.decision === null;
   return (
     <View testID="delay-summary" style={styles.stack}>
@@ -69,7 +72,7 @@ function ReportSummary({ report, code, when, address, onEdit }: { report: Report
           </Text>
           <Text style={styles.bannerText}>
             {waiting
-              ? 'Khách sẽ chọn đợi thêm, đổi kỹ thuật viên hoặc hủy. Bạn sẽ nhận thông báo khi khách trả lời.'
+              ? `${visit ? 'Khách sẽ chọn đợi thêm hoặc hủy cả lượt' : 'Khách sẽ chọn đợi thêm, đổi kỹ thuật viên hoặc hủy'}. Bạn sẽ nhận thông báo khi khách trả lời.`
               : `Hãy tới đơn #${code} đúng giờ bạn đã báo, trễ khoảng ${report.minutes} phút.`}
           </Text>
         </View>
@@ -79,6 +82,7 @@ function ReportSummary({ report, code, when, address, onEdit }: { report: Report
         <Text accessibilityRole="header" style={styles.stepTitle}>Báo cáo đã gửi</Text>
         <Row label="Đơn kế tiếp">
           <Text style={styles.value}>{`#${code}`}</Text>
+          {visit && <Text style={styles.meta}>{VISIT_LABEL}</Text>}
           {!!when && <Text style={styles.meta}>{when}</Text>}
           {!!address && <Text style={styles.meta} numberOfLines={2}>{address}</Text>}
         </Row>
@@ -123,7 +127,7 @@ export default function DelayReportScreen() {
   const repairing = !!order && !!key && snapshot?.access === 'current' && order.id === key.serviceOrderId
     && order.technician?.id === key.userId && order.status === 'UNDER_REPAIR' && !order.completionRequestedAt;
   // Only the upcoming orders Backend ties to THIS job; the report's photos belong to it.
-  const items = all.filter((item) => item.status.currentOrderId === order?.id);
+  const items = nextJobsFor(all, order);
 
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [reasonCode, setReasonCode] = useState<DelayReasonCode | null>(null);
@@ -230,11 +234,11 @@ export default function DelayReportScreen() {
 
       {showReport && selected && report && (
         <ReportSummary report={report} code={selected.job.code || selected.job.id.slice(0, 8)}
-          when={selected.job.scheduledAt ? vnDateTimeString(selected.job.scheduledAt) : undefined} address={selected.job.addressSummary} onEdit={() => setEditing(true)} />
+          when={selected.job.scheduledAt ? vnDateTimeString(selected.job.scheduledAt) : undefined} address={selected.job.addressSummary} visit={!!selected.job.visitGroupId} onEdit={() => setEditing(true)} />
       )}
 
       {showForm && selected && <>
-        <ReadOnlyNotice>{`Bạn đang làm đơn #${order?.code}. Báo cho khách biết bạn sẽ tới trễ; khách quyết định đợi, đổi kỹ thuật viên hoặc hủy. Không bị trừ điểm uy tín.`}</ReadOnlyNotice>
+        <ReadOnlyNotice>{`Bạn đang làm đơn #${order?.code}. Báo cho khách biết bạn sẽ tới trễ; ${selected.job.visitGroupId ? 'khách quyết định đợi hoặc hủy cả lượt' : 'khách quyết định đợi, đổi kỹ thuật viên hoặc hủy'}. Không bị trừ điểm uy tín.`}</ReadOnlyNotice>
 
         <Step step={1} title="Đơn kế tiếp" error={shown.order}>
           <View accessibilityRole="radiogroup" style={styles.stack}>
@@ -244,10 +248,11 @@ export default function DelayReportScreen() {
               const sentBefore = item.status.delayNotice;
               return (
                 <Pressable key={item.job.id} testID={`delay-order-${item.job.id}`} accessibilityRole="radio" accessibilityState={{ selected: on, disabled: busy }}
-                  accessibilityLabel={`Đơn ${code}${item.job.scheduledAt ? `, ${vnDateTimeString(item.job.scheduledAt)}` : ''}`}
+                  accessibilityLabel={`Đơn ${code}${item.job.visitGroupId ? `, ${VISIT_LABEL}` : ''}${item.job.scheduledAt ? `, ${vnDateTimeString(item.job.scheduledAt)}` : ''}`}
                   disabled={busy} onPress={() => setPickedId(item.job.id)} style={({ pressed }) => [styles.order, on && styles.orderOn, pressed && styles.pressed]}>
                   <View style={styles.orderBody}>
                     <Text style={styles.orderCode}>{`#${code}`}</Text>
+                    {!!item.job.visitGroupId && <Text style={styles.meta}>{VISIT_LABEL}</Text>}
                     {!!item.job.scheduledAt && <View style={styles.line}><Decor><Clock size={16} strokeWidth={1.75} color={colors.textSecondary} /></Decor><Text style={styles.meta}>{vnDateTimeString(item.job.scheduledAt)}</Text></View>}
                     {!!item.job.addressSummary && <View style={styles.line}><Decor><MapPin size={16} strokeWidth={1.75} color={colors.textSecondary} /></Decor><Text style={[styles.meta, styles.flex]} numberOfLines={2}>{item.job.addressSummary}</Text></View>}
                     {!!sentBefore && <Text style={styles.sentNote}>{sentBefore.decision === 'wait' ? 'Khách đã chọn đợi thêm' : `Đã báo trễ ${sentBefore.minutes} phút · chờ khách trả lời`}</Text>}
@@ -326,9 +331,10 @@ export default function DelayReportScreen() {
 
         {busy && <View style={styles.line}><ActivityIndicator size="small" color={colors.primaryStrong} /><Text style={styles.meta}>Đang tải ảnh và gửi báo cáo…</Text></View>}
         {!!sendError && <ReadOnlyNotice tone="error">{sendError}</ReadOnlyNotice>}
-        <Pressable testID="delay-release" accessibilityRole="button" disabled={busy} onPress={release} style={({ pressed }) => [styles.editBtn, pressed && styles.pressed]}>
+        {/* A device of a visit is reported late but never released alone; an older Backend does not send canRelease. */}
+        {(selected.status.canRelease ?? !selected.job.visitGroupId) && <Pressable testID="delay-release" accessibilityRole="button" disabled={busy} onPress={release} style={({ pressed }) => [styles.editBtn, pressed && styles.pressed]}>
           <Text style={styles.editText}>Không kịp, nhả đơn cho khách chọn thợ khác</Text>
-        </Pressable>
+        </Pressable>}
         {editing && (
           <Pressable testID="delay-keep" accessibilityRole="button" disabled={busy} onPress={() => setEditing(false)} style={({ pressed }) => [styles.editBtn, pressed && styles.pressed]}>
             <Text style={styles.editText}>Giữ báo cáo đã gửi</Text>

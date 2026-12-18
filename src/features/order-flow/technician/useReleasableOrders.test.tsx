@@ -29,9 +29,9 @@ beforeEach(() => {
   mockStatus.mockImplementation(async (id: string) => ({ eligible: id === 'a', block: null, currentOrderCode: 'C', currentOrderId: 'cur', currentOrderStatus: 'UNDER_REPAIR', windowMinutes: 180, delayNotice: null }));
 });
 
-it('asks Backend only for the orders still waiting for the technician, outside visits', async () => {
+it('asks Backend only for the orders still waiting for the technician, visits included', async () => {
   await mount({ owner: 'tech-1' });
-  expect(mockJobs).toHaveBeenCalledWith({ excludeVisitGroups: true, statuses: ['accepted', 'en_route'] });
+  expect(mockJobs).toHaveBeenCalledWith({ statuses: ['accepted', 'en_route'] });
   expect(latest().items.map((i) => i.job.id)).toEqual(['a']);
   expect(latest().loading).toBe(false);
 });

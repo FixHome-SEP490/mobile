@@ -63,6 +63,7 @@ export function normalizeOrderResource<K extends OrderResourceKind>(kind: K, pay
       || (row.technicianNotes !== undefined && row.technicianNotes !== null && (typeof row.technicianNotes !== 'string' || row.technicianNotes.length > 2000)))) throw new Error('Invalid cash declaration');
     return (kind === 'invoice' ? {
       id: row.id, serviceOrderId: orderId, paymentStatus: status, grandTotal: amount,
+      ...(row.kind === 'REPAIR' || row.kind === 'INSPECTION' ? { kind: row.kind } : {}),
       laborTotal: row.laborTotal, partsTotal: row.partsTotal, issuedAt: row.issuedAt, paidAt: row.paidAt, items: invoiceItems(row.items),
       ...invoiceVoucher(row),
     } : { id: row.id, serviceOrderId: orderId, status, declaredAmount: amount, confirmedAmount: row.confirmedAmount,

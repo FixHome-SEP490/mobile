@@ -4,6 +4,7 @@ import {
   mergeNotificationPage,
   technicianNotificationOrderId,
   technicianNotificationOpensInvitations,
+  technicianNotificationSupportCaseId,
 } from './technician-notifications';
 
 const NOW = Date.parse('2026-09-30T07:00:00Z'); // 14:00 30/09/2026 VN
@@ -76,5 +77,20 @@ describe('technicianNotificationOpensInvitations', () => {
   it('still opens the order when the notice names a real order', () => {
     expect(technicianNotificationOpensInvitations({ type: 'INVITATION_AUTO_ACCEPTED', referenceType: 'SERVICE_ORDER', referenceId: orderId })).toBe(false);
     expect(technicianNotificationOpensInvitations({ type: 'QUOTATION_APPROVED', referenceType: 'SERVICE_ORDER', referenceId: orderId })).toBe(false);
+  });
+});
+
+describe('technicianNotificationSupportCaseId', () => {
+  const id = '22222222-2222-4222-8222-222222222222';
+  it('returns the case of a SUPPORT_CASE notice, chat messages included', () => {
+    expect(technicianNotificationSupportCaseId({ referenceType: 'SUPPORT_CASE', referenceId: id })).toBe(id);
+    expect(technicianNotificationSupportCaseId({ referenceType: 'support_case', referenceId: ` ${id} ` })).toBe(id);
+  });
+  it('ignores other references and malformed ids', () => {
+    expect(technicianNotificationSupportCaseId({ referenceType: 'SERVICE_ORDER', referenceId: id })).toBeNull();
+    expect(technicianNotificationSupportCaseId({ referenceType: 'SUPPORT_CASE', referenceId: 'nope' })).toBeNull();
+  });
+  it('does not send a support case notice to the invitations tab', () => {
+    expect(technicianNotificationOpensInvitations({ referenceType: 'SUPPORT_CASE', referenceId: id, type: 'SUPPORT_CHAT_MESSAGE' })).toBe(false);
   });
 });

@@ -1,7 +1,8 @@
 // Pure rules for the multi-device visit screens (web CustomerVisitPage / CustomerOrdersPage parity).
 import type { ToneName } from '../../constants/theme';
 import { isOrderWorkStopped } from '../../api/order-work-stopped';
-import type { Visit, VisitCheckout, VisitDeviceState, VisitGroupReadStatus } from '../../api/visit-groups.api';
+import type { Visit, VisitCheckout, VisitDeviceCharge, VisitDeviceState, VisitGroupReadStatus, VisitInspectionFee } from '../../api/visit-groups.api';
+import { formatVnd } from '../../utils/format';
 
 /** Label and tone of a visit row in a list; same wording as the web. */
 export const VISIT_STATUS: Record<VisitGroupReadStatus, { label: string; tone: ToneName }> = {
@@ -42,6 +43,26 @@ export const VISIT_DEVICE_STATE_LABEL: Record<VisitDeviceState, string> = {
   open: 'Đang xử lý',
   interrupted: 'Đã dừng sửa · Tiền cũ cần đối soát',
 };
+
+/**
+ * State of one device. A refused quote says "không tính tiền" only while no inspection fee is due or paid
+ * for the visit; otherwise the state alone, the fee being shown once in the visit summary.
+ */
+export function visitDeviceStateLabel(state: VisitDeviceState, charge?: VisitDeviceCharge, fee?: Pick<VisitInspectionFee, 'status'> | null): string {
+  if (state === 'quote_declined' && (charge === 'inspection' || fee?.status === 'due' || fee?.status === 'paid')) return 'Bạn không duyệt báo giá';
+  return VISIT_DEVICE_STATE_LABEL[state];
+}
+
+/** The one summary line of the visit's inspection fee, from the server only; null when there is none. */
+export function visitInspectionFeeLine(fee: VisitInspectionFee | null | undefined): string | null {
+  switch (fee?.status) {
+    case 'due': return `Phí kiểm tra ${formatVnd(fee.amountVnd)}`;
+    case 'paid': return 'Đã thanh toán phí kiểm tra';
+    case 'included_in_labor': return 'Phí kiểm tra đã nằm trong tiền công';
+    case 'pending': return 'Phí kiểm tra (nếu có) được xác định khi mọi thiết bị có kết quả';
+    default: return null;
+  }
+}
 
 /** Same gate as the order screen: the technician is on the way and an official quotation waits for the customer. */
 export function needsQuoteDecision(order: { status?: string; quotation?: { status?: string } | null; workStopped?: boolean; operationalDisposition?: string | null } | null | undefined): boolean {
@@ -93,10 +114,13 @@ export function visitDeviceStatusText(args: {
   leadStatus: string | undefined;
   /** What the device's own order shows ("Đang sửa chữa", "Đã đến nơi"…), the same label as everywhere else. */
   orderLabel?: string;
+  /** The device's charge and the visit's inspection fee, from the checkout. */
+  charge?: VisitDeviceCharge;
+  inspectionFee?: Pick<VisitInspectionFee, 'status'> | null;
 }): string {
   const { visit, deviceState, hasOrder, quoteWaiting, leadStatus, orderLabel } = args;
   // The child outcome is more specific than the parent: a failed repair is not a customer cancellation.
-  if (deviceState && deviceState !== 'open') return VISIT_DEVICE_STATE_LABEL[deviceState];
+  if (deviceState && deviceState !== 'open') return visitDeviceStateLabel(deviceState, args.charge, args.inspectionFee);
   if (deviceState === 'open' && quoteWaiting) return 'Chờ bạn duyệt báo giá';
   if (visit.status === 'cancelled') return 'Đã hủy';
   if (hasOrder) return orderLabel ?? VISIT_DEVICE_STATE_LABEL.open;
@@ -107,9 +131,15 @@ export function visitDeviceStatusText(args: {
   return 'Chưa chọn thợ';
 }
 
-/** What the visit costs. The server's `total` is what is still due, so it is 0 once paid; then the repaired devices' amounts are the total. */
-export const visitGrandTotal = (checkout: Pick<VisitCheckout, 'paid' | 'total' | 'devices'>): number =>
-  checkout.paid ? checkout.devices.filter((d) => d.state === 'succeeded').reduce((sum, d) => sum + d.amount, 0) : checkout.total;
+/**
+ * What the visit costs. The server's `total` is what is still due (a due inspection fee included), so it is 0 once
+ * paid; then the repaired devices' amounts, plus the inspection fee the server reports paid, are the total.
+ */
+export const visitGrandTotal = (checkout: Pick<VisitCheckout, 'paid' | 'total' | 'devices' | 'inspectionFee'>): number =>
+  checkout.paid
+    ? checkout.devices.filter((d) => d.state === 'succeeded').reduce((sum, d) => sum + d.amount, 0)
+      + (checkout.inspectionFee?.status === 'paid' ? checkout.inspectionFee.amountVnd : 0)
+    : checkout.total;
 
 export type VisitPayMethod = 'wallet' | 'vnpay' | 'cash';
 export type VisitCheckoutState = 'waiting' | 'paid' | 'pending_cash' | 'zero_due' | 'wallet_short' | 'vnpay' | 'ready';

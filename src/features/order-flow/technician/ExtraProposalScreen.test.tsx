@@ -582,8 +582,8 @@ describe('ExtraProposalScreen UX', () => {
     let tree: any;
     await act(async () => { tree = create(<ExtraProposalScreen />); });
     const initialOut = JSON.stringify(tree.toJSON()).replace(/","/g, '');
-    expect(initialOut).toContain('Từ danh mục');
-    expect(initialOut).toContain('Ngoài danh mục');
+    expect(initialOut).toContain('Dịch vụ có giá sẵn');
+    expect(initialOut).toContain('Lỗi hoặc việc khác');
     act(() => { tree.root.findByProps({ testID: 'proposal-reason-input' }).props.onChangeText('Khách nhờ vệ sinh thêm'); });
     await act(async () => { tree.root.findByProps({ testID: 'proposal-add-catalog' }).props.onPress(); });
     expect(spy).toHaveBeenCalledWith('order-1');
@@ -595,7 +595,7 @@ describe('ExtraProposalScreen UX', () => {
     expect(tree.root.findAllByType(LaborCard)).toHaveLength(1);
     const catalogOut = JSON.stringify(tree.toJSON()).replace(/","/g, '');
     expect(catalogOut).toContain('Giá niêm yết FixHome');
-    expect(catalogOut).toContain('Theo danh mục');
+    expect(catalogOut).toContain('Giá có sẵn');
     expect(tree.root.findAllByProps({ accessibilityLabel: 'Đơn giá' })).toHaveLength(0);
     act(() => { tree.root.findByProps({ testID: 'proposal-submit' }).props.onPress(); });
     act(() => { tree.root.findByProps({ testID: 'proposal-confirm-submit' }).props.onPress(); });

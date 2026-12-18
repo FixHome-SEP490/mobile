@@ -3,17 +3,22 @@ import type { UpdateLocationDto } from '../../../types/api.types';
 import { sameOrderSession, type OrderSessionKey } from '../domain/order-session.types';
 import type { OrderReadCoordinator } from '../runtime/order-read-coordinator';
 import { isFreshOrderPosition, type FreshOrderPosition } from './arrival-proof-controller';
+import { distanceMeters } from '../../../utils/geo-route';
+/** Closer than this to the address the technician is asked "Bạn đã đến nơi?". */
+export const NEAR_DESTINATION_METERS = 150;
 const owners = new WeakMap<OrderReadCoordinator, object>();
 /** Foreground/focus owner only. Location is never persisted and never proves arrival. */
 export function createOrderLocationTracker(deps: {
   coordinator: OrderReadCoordinator; getKey: () => OrderSessionKey | null;
   watch: (onPosition: (position: FreshOrderPosition) => void) => Promise<() => void>;
   patch: (orderId: string, dto: UpdateLocationDto) => Promise<unknown>; now?: () => number;
+  /** Where the technician is going, and what to do the first time a position is within 150 m of it. */
+  destination?: () => { lat: number; lng: number } | null; onNear?: () => void;
 }) {
   const owner = {};
   let active = false, generation = 0, remove: (() => void) | undefined, unsubscribe: (() => void) | undefined;
   let pending: FreshOrderPosition | null = null, sending = false, key: OrderSessionKey | null = null;
-  let lastSentAt = Number.NEGATIVE_INFINITY;
+  let lastSentAt = Number.NEGATIVE_INFINITY, nearFired = false;
   function eligible() {
     const s = deps.coordinator.getSnapshot();
     return active && key?.role === 'technician' && sameOrderSession(deps.getKey(), key) && sameOrderSession(s?.key ?? null, key)
@@ -45,13 +50,15 @@ export function createOrderLocationTracker(deps: {
   return { stop,
     async start() {
       if (active || owners.has(deps.coordinator)) return;
-      key = deps.getKey(); active = true;
+      key = deps.getKey(); active = true; nearFired = false;
       if (!eligible()) { active = false; return; }
       owners.set(deps.coordinator, owner); const gen = ++generation;
       unsubscribe = deps.coordinator.subscribe(() => { if (!eligible()) stop(); });
       try {
         const cleanup = await deps.watch(position => {
           if (!eligible() || gen !== generation || !isFreshOrderPosition(position, (deps.now ?? Date.now)())) return;
+          const destination = deps.destination?.();
+          if (!nearFired && destination && distanceMeters(position, destination) < NEAR_DESTINATION_METERS) { nearFired = true; deps.onNear?.(); }
           pending = position; void flush(gen);
         });
         if (!eligible() || gen !== generation) cleanup(); else remove = cleanup;

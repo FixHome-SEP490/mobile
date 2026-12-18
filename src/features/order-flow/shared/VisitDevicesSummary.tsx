@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { visitGrandTotal } from '../../../screens/customer/customer-visit';
+import { visitGrandTotal, visitInspectionFeeLine } from '../../../screens/customer/customer-visit';
 import { Text, View } from 'react-native';
 import { Wallet, Wrench } from 'lucide-react-native';
-import { visitGroupsApi, type VisitCheckout, type VisitDeviceState } from '../../../api/visit-groups.api';
+import { visitGroupsApi, type VisitCheckout, type VisitDeviceCharge, type VisitDeviceState, type VisitInspectionFee } from '../../../api/visit-groups.api';
 import { useLiveRefresh } from '../../../hooks/useLiveRefresh';
 import { formatVnd } from '../../../utils/format';
 import { extractApiErrorMessage } from '../../../utils/input-validation';
@@ -13,7 +13,10 @@ import { lightTheme as colors, spacing } from '../../../constants/theme';
  * Every device of a visit with what it comes to: code, service, result and money, then the total of the visit. Shown once the work is
  * handed over, so each device keeps its details next to the single payment of the visit (the same facts a single order shows).
  */
-export default function VisitDevicesSummary({ groupId, stateLabel }: { groupId: string; stateLabel: (state: VisitDeviceState) => string }) {
+export default function VisitDevicesSummary({ groupId, stateLabel }: {
+  groupId: string;
+  stateLabel: (state: VisitDeviceState, charge?: VisitDeviceCharge, inspectionFee?: VisitInspectionFee | null) => string;
+}) {
   const [checkout, setCheckout] = useState<VisitCheckout | null>(null);
   const [error, setError] = useState('');
   const generation = useRef(0);
@@ -46,11 +49,17 @@ export default function VisitDevicesSummary({ groupId, stateLabel }: { groupId: 
               Icon={Wrench}
               readOnly
               label={`Máy ${d.sequence} · ${d.serviceName || d.deviceLabel || 'Thiết bị'}`}
-              sub={[d.orderCode ? `#${d.orderCode}` : '', d.serviceOrderId ? stateLabel(d.state) : 'Chưa có công việc', d.paid ? 'Đã thanh toán' : ''].filter(Boolean).join(' · ')}
-              value={d.state === 'open' ? 'Chờ kết quả' : formatVnd(d.amount)}
+              sub={[d.orderCode ? `#${d.orderCode}` : '', d.serviceOrderId ? stateLabel(d.state, d.charge, checkout?.inspectionFee) : 'Chưa có công việc', d.paid && d.charge !== 'inspection' ? 'Đã thanh toán' : ''].filter(Boolean).join(' · ')}
+              /* The inspection fee is one line for the visit below, never repeated on a device. */
+              value={d.state === 'open' ? 'Chờ kết quả' : d.charge === 'inspection' ? undefined : formatVnd(d.amount)}
             />
           </View>
         ))}
+        {!!checkout && !!visitInspectionFeeLine(checkout.inspectionFee) && (
+          <View style={styles.divider}>
+            <Text testID="visit-summary-inspection-fee" style={styles.note}>{visitInspectionFeeLine(checkout.inspectionFee)}</Text>
+          </View>
+        )}
         {!!checkout && (
           <View style={styles.divider}>
             <PanelRow

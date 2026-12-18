@@ -13,3 +13,32 @@ it('handover timestamp must be a real server timestamp, not a truthy success fla
   expect(hasCompletionRequest({ completionRequestedAt: '2026-10-14T00:00:00Z' })).toBe(true);
   expect(hasCompletionRequest({ completionRequestedAt: 'success' })).toBe(false);
 });
+describe('inspection fee invoice (kind INSPECTION on a CANCELLED order)', () => {
+  const { inspectionFeeOrder, isInspectionInvoice, inspectionFeeSession, paymentStageOpen } = jest.requireActual('./payment-facts') as typeof import('./payment-facts');
+  const { createOrderSessionSnapshot, readyResource } = jest.requireActual('../domain/order-session.types') as typeof import('../domain/order-session.types');
+  it('keeps the server kind through the invoice read model; old payloads have none', () => {
+    const invoice = { id: 'inv', serviceOrderId: 'order', paymentStatus: 'UNPAID', grandTotal: 50000, items: [] };
+    expect(normalizeOrderResource('invoice', { ...invoice, kind: 'INSPECTION' }, 'order', 'customer')).toMatchObject({ kind: 'INSPECTION' });
+    expect(normalizeOrderResource('invoice', invoice, 'order', 'customer')).not.toHaveProperty('kind');
+    expect(normalizeOrderResource('invoice', { ...invoice, kind: 'OTHER' }, 'order', 'customer')).not.toHaveProperty('kind');
+  });
+  it('only a single CANCELLED order with an INSPECTION invoice is the exception', () => {
+    expect(isInspectionInvoice({ kind: 'INSPECTION' })).toBe(true);
+    expect(isInspectionInvoice({ kind: 'REPAIR' })).toBe(false);
+    expect(inspectionFeeOrder({ status: 'CANCELLED' }, { kind: 'INSPECTION' })).toBe(true);
+    expect(inspectionFeeOrder({ status: 'CANCELLED' }, { kind: 'REPAIR' })).toBe(false);
+    expect(inspectionFeeOrder({ status: 'CANCELLED', visitGroupId: 'v' }, { kind: 'INSPECTION' })).toBe(false);
+    expect(inspectionFeeOrder({ status: 'UNDER_REPAIR' }, { kind: 'INSPECTION' })).toBe(false);
+  });
+  it('opens the payment screens without a handover request only for that exception', () => {
+    const key = { userId: 'c', role: 'customer' as const, sessionGeneration: 1, serviceOrderId: 'order' };
+    const s = createOrderSessionSnapshot(key);
+    s.access = 'current';
+    s.order = readyResource({ id: 'order', status: 'CANCELLED' } as never, 1, 1);
+    s.resources.invoice = readyResource({ id: 'inv', serviceOrderId: 'order', kind: 'INSPECTION', paymentStatus: 'UNPAID', grandTotal: 50000 } as never, 1, 1);
+    expect(inspectionFeeSession(s)).toBe(true);
+    expect(paymentStageOpen({}, s)).toBe(true);
+    s.resources.invoice = readyResource({ id: 'inv', serviceOrderId: 'order', kind: 'REPAIR', paymentStatus: 'UNPAID', grandTotal: 50000 } as never, 1, 1);
+    expect(paymentStageOpen({}, s)).toBe(false);
+  });
+});

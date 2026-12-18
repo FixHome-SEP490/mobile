@@ -13,7 +13,7 @@ jest.mock('./order-location-tracker', () => ({ createOrderLocationTracker: (deps
 jest.mock('../runtime/entry-attempt-production', () => ({ newEntryIntentId: () => 'intent' }));
 jest.mock('../../../store/auth.store', () => ({ useAuthStore: { getState: () => mockAuth } }));
 jest.mock('../../../api/orders.api', () => ({ ordersApi: { enRoute: jest.fn(), checkIn: jest.fn(), uploadCheckInFace: jest.fn(), uploadEvidenceBefore: jest.fn(), startRepair: jest.fn(), deleteEvidence: jest.fn(), updateOrderLocation: jest.fn() } }));
-jest.mock('expo-location', () => ({ Accuracy: { High: 4 }, requestForegroundPermissionsAsync: jest.fn(), getForegroundPermissionsAsync: jest.fn(), getCurrentPositionAsync: jest.fn(), watchPositionAsync: jest.fn() }));
+jest.mock('expo-location', () => ({ Accuracy: { High: 4 }, requestForegroundPermissionsAsync: jest.fn(), getForegroundPermissionsAsync: jest.fn(), getCurrentPositionAsync: jest.fn(), getLastKnownPositionAsync: jest.fn(), watchPositionAsync: jest.fn() }));
 const runtime = { coordinator: {} as ArrivalProofDependencies['coordinator'], journal: {} as ArrivalProofDependencies['journal'], getKey: () => mockKey, isActive: () => true };
 beforeEach(() => { jest.clearAllMocks(); mockAuth = { isAuthenticated: true, user: { id: 'tech', role: 'technician' }, sessionGeneration: 1 }; });
 it('production command uses exact private order APIs and synchronously fences renewed or wrong role auth', () => {
@@ -33,9 +33,23 @@ it('point of use permission denial never reads GPS; granted uses fresh current O
   expect(Location.getCurrentPositionAsync).toHaveBeenCalledWith({ accuracy: Location.Accuracy.High });
   expect(sample).toMatchObject({ source: 'os', permission: 'granted', lat: 10, lng: 106, timestamp: 123 }); expect(sample.accuracyMeters).toBeNaN();
 });
+it('a good OS fix from the last 10 s is used at once, without waiting for a new GPS fix', async () => {
+  (Location.requestForegroundPermissionsAsync as jest.Mock).mockResolvedValueOnce({ granted: true });
+  (Location.getLastKnownPositionAsync as jest.Mock).mockResolvedValueOnce({ timestamp: 456, coords: { latitude: 10.5, longitude: 106.5, accuracy: 20 } });
+  const sample = await captureFreshOrderPosition();
+  expect(Location.getLastKnownPositionAsync).toHaveBeenCalledWith({ maxAge: 10_000, requiredAccuracy: 100 });
+  expect(Location.getCurrentPositionAsync).not.toHaveBeenCalled();
+  expect(sample).toMatchObject({ lat: 10.5, lng: 106.5, accuracyMeters: 20, timestamp: 456 });
+});
 it('background tracker never prompts permissions and disposes exact native watcher', async () => {
-  createProductionOrderLocationTracker(runtime);
-  expect(mockLocation.patch).toBe(ordersApi.updateOrderLocation);
+  let skip = false;
+  createProductionOrderLocationTracker(runtime, { skipPatch: () => skip });
+  await mockLocation.patch('order', { lat: 10, lng: 106, accuracyMeters: 8 });
+  expect(ordersApi.updateOrderLocation).toHaveBeenCalledWith('order', { lat: 10, lng: 106, accuracyMeters: 8 });
+  // The OS background task is the one sending positions: this tracker only watches for "near the address".
+  skip = true; (ordersApi.updateOrderLocation as jest.Mock).mockClear();
+  await mockLocation.patch('order', { lat: 10, lng: 106, accuracyMeters: 8 });
+  expect(ordersApi.updateOrderLocation).not.toHaveBeenCalled();
   (Location.getForegroundPermissionsAsync as jest.Mock).mockResolvedValueOnce({ granted: false });
   await expect(mockLocation.watch(jest.fn())).rejects.toThrow('Location permission required');
   expect(Location.requestForegroundPermissionsAsync).not.toHaveBeenCalled(); expect(Location.watchPositionAsync).not.toHaveBeenCalled();

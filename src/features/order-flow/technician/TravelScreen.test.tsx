@@ -9,6 +9,7 @@ let mockRefresh: jest.Mock;
 const mockLoadResource = jest.fn();
 const mockNavigate = jest.fn();
 const mockArrivalHook = jest.fn();
+let mockNear = false;
 
 jest.mock('../runtime/OrderSessionProvider', () => ({
   useOptionalOrderSession: () => null,
@@ -22,7 +23,7 @@ jest.mock('../runtime/OrderSessionProvider', () => ({
 jest.mock('./useTechnicianArrivalProof', () => ({
   useTechnicianArrivalProof: (args?: unknown) => {
     mockArrivalHook(args);
-    return { controller: {}, state: { phase: 'idle', message: null } };
+    return { controller: {}, state: { phase: 'idle', message: null }, near: mockNear };
   },
 }));
 jest.mock('@react-navigation/native', () => ({
@@ -88,5 +89,17 @@ it('opts into foreground tracking only on Travel and navigates to manual check-i
   });
   expect(mockNavigate).toHaveBeenCalledWith('ArrivalCheckIn');
   expect(mockRefresh).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});
+
+it('asks the technician to check in once the tracker says they are near the address', async () => {
+  mockSnapshot = travelSnapshot();
+  mockNear = true;
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<TravelScreen />); });
+  expect(JSON.stringify(renderer.toJSON())).toContain('Bạn đã đến gần địa chỉ khách hàng');
+  await act(async () => { renderer.root.findByProps({ testID: 'travel-near-checkin' }).props.onPress(); });
+  expect(mockNavigate).toHaveBeenCalledWith('ArrivalCheckIn');
+  mockNear = false;
   await act(async () => renderer.unmount());
 });

@@ -6,7 +6,9 @@ import {
   visitActions,
   visitDeviceStatusText,
   visitDisplayView,
+  visitDeviceStateLabel,
   visitGrandTotal,
+  visitInspectionFeeLine,
   visitPayMethods,
   visitStatusView,
   visitStep,
@@ -167,5 +169,34 @@ describe('needsQuoteDecision after a stop', () => {
   it('no longer asks for a decision on a stopped order', () => {
     expect(needsQuoteDecision({ status: 'EN_ROUTE', quotation: { status: 'SENT' }, workStopped: true })).toBe(false);
     expect(needsQuoteDecision({ status: 'EN_ROUTE', quotation: { status: 'SENT' }, operationalDisposition: 'STOPPED' })).toBe(false);
+  });
+});
+
+describe('inspection fee on a visit', () => {
+  const fee = (status: 'pending' | 'included_in_labor' | 'not_applicable' | 'due' | 'paid', amountVnd = 50000) => ({ status, amountVnd, serviceOrderId: 'o1', invoiceId: null });
+  it('a refused quote says "không tính tiền" only with no due or paid fee', () => {
+    expect(visitDeviceStateLabel('quote_declined')).toBe('Bạn không duyệt báo giá, không tính tiền');
+    expect(visitDeviceStateLabel('quote_declined', 'none', fee('not_applicable'))).toBe('Bạn không duyệt báo giá, không tính tiền');
+    expect(visitDeviceStateLabel('quote_declined', 'none', fee('included_in_labor'))).toBe('Bạn không duyệt báo giá, không tính tiền');
+    expect(visitDeviceStateLabel('quote_declined', 'inspection', fee('due'))).toBe('Bạn không duyệt báo giá');
+    expect(visitDeviceStateLabel('quote_declined', 'none', fee('paid'))).toBe('Bạn không duyệt báo giá');
+    expect(visitDeviceStateLabel('failed', 'none', fee('due'))).toBe('Không sửa được, không tính tiền sửa');
+    const base = { visit: visit({ status: 'cancelled' }), hasOrder: true, quoteWaiting: false, leadStatus: 'MATCHED' };
+    expect(visitDeviceStatusText({ ...base, deviceState: 'quote_declined', charge: 'inspection', inspectionFee: fee('due') })).toBe('Bạn không duyệt báo giá');
+  });
+  it('one summary line per fee state, the amount from the server', () => {
+    expect(visitInspectionFeeLine(fee('due', 70000))).toMatch(/^Phí kiểm tra 70\.000/);
+    expect(visitInspectionFeeLine(fee('paid'))).toBe('Đã thanh toán phí kiểm tra');
+    expect(visitInspectionFeeLine(fee('included_in_labor'))).toBe('Phí kiểm tra đã nằm trong tiền công');
+    expect(visitInspectionFeeLine(fee('pending'))).toBe('Phí kiểm tra (nếu có) được xác định khi mọi thiết bị có kết quả');
+    expect(visitInspectionFeeLine(fee('not_applicable'))).toBeNull();
+    expect(visitInspectionFeeLine(null)).toBeNull();
+    expect(visitInspectionFeeLine(undefined)).toBeNull();
+  });
+  it('grand total: the server total while due, the paid fee from the server once paid, never per-device fee sums', () => {
+    const devices = [{ state: 'quote_declined', amount: 50000, charge: 'inspection' }, { state: 'quote_declined', amount: 0, charge: 'none' }] as never;
+    expect(visitGrandTotal({ paid: false, total: 50000, devices, inspectionFee: fee('due') })).toBe(50000);
+    expect(visitGrandTotal({ paid: true, total: 0, devices, inspectionFee: fee('paid') })).toBe(50000);
+    expect(visitGrandTotal({ paid: true, total: 0, devices, inspectionFee: null })).toBe(0);
   });
 });

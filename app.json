@@ -35,7 +35,11 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "FixHome cần vị trí của bạn khi dùng ứng dụng để kỹ thuật viên check-in khi đã đến nhà khách và để bạn chọn địa chỉ sửa chữa. Ứng dụng không theo dõi vị trí nền."
+          "locationWhenInUsePermission": "FixHome cần vị trí của bạn khi dùng ứng dụng để kỹ thuật viên check-in khi đã đến nhà khách và để bạn chọn địa chỉ sửa chữa.",
+   "locationAlwaysAndWhenInUsePermission": "FixHome chỉ dùng vị trí nền của kỹ thuật viên từ lúc bấm di chuyển đến lúc check-in tại nhà khách, để khách theo dõi bạn khi bạn chuyển sang ứng dụng bản đồ khác. Khách hàng không bị theo dõi.",
+   "isAndroidBackgroundLocationEnabled": true,
+   "isAndroidForegroundServiceEnabled": true,
+   "isIosBackgroundLocationEnabled": true
         }
       ],
       [

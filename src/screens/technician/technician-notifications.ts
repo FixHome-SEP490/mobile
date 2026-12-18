@@ -49,6 +49,18 @@ export function technicianNotificationOrderId(
 }
 
 /**
+ * The support case a notification points at (manager decisions, chat messages `SUPPORT_CHAT_MESSAGE`), or null.
+ * The screen reads the case first and opens it inside its order; nothing is guessed from the text.
+ */
+export function technicianNotificationSupportCaseId(
+  item: Pick<NotificationItem, 'referenceId' | 'referenceType'>,
+): string | null {
+  if (item.referenceType?.trim().toUpperCase() !== 'SUPPORT_CASE') return null;
+  const id = item.referenceId?.trim() ?? '';
+  return UUID.test(id) ? id : null;
+}
+
+/**
  * A new invitation (`BOOKING_INVITATION`, reference BOOKING) has no order yet, so it opens the Invitations tab,
  * as the web bell does. A notification that names a real order still opens that order first.
  */

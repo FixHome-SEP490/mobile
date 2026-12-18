@@ -89,7 +89,7 @@ describe('prepareCustomerNotificationAction', () => {
       referenceId: CASE_ID,
     }), d)).resolves.toEqual({
       name: 'CustomerOrderDetail',
-      params: { serviceOrderId: ORDER_ID },
+      params: { serviceOrderId: ORDER_ID, screen: 'SupportCaseDetail', params: { caseId: CASE_ID } },
     });
     expect(d.getSupportCase).toHaveBeenCalledWith(CASE_ID);
   });

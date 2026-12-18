@@ -257,8 +257,15 @@ describe('sanitizeInvoice (production helper)', () => {
     const view = sanitizeInvoice(ORDER_ID, payload());
     expect(view).not.toBeNull();
     expect(Object.keys(view ?? {}).sort()).toEqual(
-      ['id', 'issuedText', 'items', 'laborText', 'paidText', 'paymentStatus', 'totalText', 'voucher'].sort(),
+      ['id', 'issuedText', 'items', 'kind', 'laborText', 'paidText', 'paymentStatus', 'totalText', 'voucher'].sort(),
     );
+  });
+
+  it('reads the invoice kind: INSPECTION only when the server says so, REPAIR otherwise', () => {
+    expect(sanitizeInvoice(ORDER_ID, payload({ kind: 'INSPECTION' }))?.kind).toBe('INSPECTION');
+    expect(sanitizeInvoice(ORDER_ID, payload({ kind: 'REPAIR' }))?.kind).toBe('REPAIR');
+    expect(sanitizeInvoice(ORDER_ID, payload())?.kind).toBe('REPAIR');
+    expect(sanitizeInvoice(ORDER_ID, payload({ kind: 'inspection' }))?.kind).toBe('REPAIR');
   });
 });
 

@@ -45,6 +45,27 @@ export async function loadReleasable(
   return { items, failed };
 }
 
+/**
+ * The upcoming work that runs late because of THIS job: Backend ties it to the job, a visit of several devices is one
+ * row, and the visit being repaired now is never its own next order. The device already reported stands for its visit,
+ * so the customer is asked once.
+ */
+export function nextJobsFor(items: readonly ReleasableJob[], current: { id: string; visitGroupId?: string | null } | null): ReleasableJob[] {
+  if (!current) return [];
+  const rows: ReleasableJob[] = [];
+  const rowOfVisit = new Map<string, number>();
+  for (const item of items) {
+    if (item.status.currentOrderId !== current.id) continue;
+    const visit = item.job.visitGroupId;
+    if (!visit) { rows.push(item); continue; }
+    if (visit === current.visitGroupId) continue;
+    const at = rowOfVisit.get(visit);
+    if (at === undefined) { rowOfVisit.set(visit, rows.length); rows.push(item); }
+    else if (item.status.delayNotice && !rows[at].status.delayNotice) rows[at] = item;
+  }
+  return rows;
+}
+
 /** PO 31/10/2026: a report of a late or released next order needs these; Backend checks them again. */
 export const DELAY_REASONS: { code: DelayReasonCode; label: string }[] = [
   { code: 'new_fault_found', label: 'Phát sinh lỗi thêm' },

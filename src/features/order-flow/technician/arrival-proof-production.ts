@@ -1,5 +1,5 @@
 import * as Location from 'expo-location';
-import { ordersApi } from '../../../api/orders.api';
+import { isHistoricalOrder, ordersApi } from '../../../api/orders.api';
 import { useAuthStore } from '../../../store/auth.store';
 import { sameOrderSession, type OrderSessionKey } from '../domain/order-session.types';
 import type { OrderCommandJournal } from '../runtime/order-command-journal';
@@ -27,15 +27,26 @@ function fromLocation(p: Location.LocationObject): FreshOrderPosition {
   return { source: 'os', permission: 'granted', lat: p.coords.latitude, lng: p.coords.longitude,
     accuracyMeters: p.coords.accuracy ?? Number.NaN, timestamp: p.timestamp };
 }
-/** UI calls at point of use, after explaining permission; never destination/cache GPS. */
+/** UI calls at point of use, after explaining permission; never destination GPS. */
 export async function captureFreshOrderPosition(): Promise<FreshOrderPosition> {
   const permission = await Location.requestForegroundPermissionsAsync();
   if (!permission.granted) return { source: 'os', permission: 'denied', lat: Number.NaN, lng: Number.NaN, accuracyMeters: Number.NaN, timestamp: Date.now() };
+  // The live watcher keeps the OS fix warm: a good fix from the last 10 s is as fresh as a new one and returns at once,
+  // while a cold GPS fix can take a minute. Without one, ask for a new High-accuracy sample as before.
+  try {
+    const recent = await Location.getLastKnownPositionAsync({ maxAge: 10_000, requiredAccuracy: 100 });
+    if (recent) return fromLocation(recent);
+  } catch {
+    // no recent fix: take a new one
+  }
   return fromLocation(await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }));
 }
-export function createProductionOrderLocationTracker(runtime: ArrivalProofRuntime) {
+/** `skipPatch`: the OS background task already sends the positions, so this one only watches for "near the address". */
+export function createProductionOrderLocationTracker(runtime: ArrivalProofRuntime, extra: { onNear?: () => void; skipPatch?: () => boolean } = {}) {
   return createOrderLocationTracker({ coordinator: runtime.coordinator, getKey: () => runtime.isActive() ? currentKey(runtime) : null,
-    patch: ordersApi.updateOrderLocation,
+    patch: (id, dto) => extra.skipPatch?.() ? Promise.resolve() : ordersApi.updateOrderLocation(id, dto),
+    onNear: extra.onNear,
+    destination: () => { const s = runtime.coordinator.getSnapshot(); const o = s?.order.status === 'ready' ? s.order.data : null; return o && !isHistoricalOrder(o) ? o.destination ?? null : null; },
     watch: async onPosition => {
       if (!(await Location.getForegroundPermissionsAsync()).granted) throw Error('Location permission required');
       const watcher = await Location.watchPositionAsync({ accuracy: Location.Accuracy.High, timeInterval: 15000, distanceInterval: 20 }, p => onPosition(fromLocation(p)));

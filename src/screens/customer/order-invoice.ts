@@ -18,6 +18,8 @@ export interface InvoiceItemView {
 
 export interface InvoiceView {
   id: string;
+  /** INSPECTION: the inspection fee invoice of a refused quote; REPAIR otherwise (also for old payloads). */
+  kind: 'REPAIR' | 'INSPECTION';
   paymentStatus: InvoicePaymentStatus;
   laborText: string | null;
   totalText: string | null;
@@ -136,6 +138,7 @@ export function sanitizeInvoice(
   if (record.serviceOrderId !== serviceOrderId) return null;
   return {
     id,
+    kind: record.kind === 'INSPECTION' ? 'INSPECTION' : 'REPAIR',
     paymentStatus: paymentStatusOf(record.paymentStatus),
     laborText: moneyText(record.laborTotal),
     totalText: moneyText(record.grandTotal),

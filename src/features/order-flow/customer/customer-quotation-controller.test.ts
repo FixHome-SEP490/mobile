@@ -131,6 +131,53 @@ describe('createCustomerQuotationDecisionController', () => {
     expect(ctrl.getState().decidedAction).toBe('APPROVE');
   });
 
+  it('reject sends the inspection fee acknowledgement only when ticked', async () => {
+    const ctrl = createCustomerQuotationDecisionController(deps);
+    expect(ctrl.confirm('REJECT')).toBe(true);
+    await ctrl.submit(true);
+    expect(transport.rejectQuotation).toHaveBeenCalledWith(quoteId, true);
+  });
+
+  it('a 422 INSPECTION_FEE_ACK_REQUIRED is a known refusal: keeps the draft, exposes the amount, no unknown lock', async () => {
+    const ctrl = createCustomerQuotationDecisionController(deps);
+    expect(ctrl.confirm('REJECT')).toBe(true);
+    transport.rejectQuotation = jest.fn(async () => {
+      throw { response: { status: 422, data: { error: { code: 'INSPECTION_FEE_ACK_REQUIRED', message: 'x', details: { amountVnd: 50000, policyVersion: 'IF1-50000' } } } } };
+    });
+    await ctrl.submit();
+    expect(transport.rejectQuotation).toHaveBeenCalledWith(quoteId, false);
+    expect(ctrl.getState().phase).toBe('idle');
+    expect(ctrl.getState().inspectionFeeAck).toEqual({ amountVnd: 50000 });
+    expect(ctrl.getState().confirmDraft?.action).toBe('REJECT');
+    expect(journal.hasUnresolved(key)).toBe(false);
+
+    // The retry with the tick goes through.
+    let postCalled = false;
+    transport.rejectQuotation = jest.fn(async () => { postCalled = true; return { success: true }; });
+    coordinator.refreshOrderSession.mockImplementation(async () => {
+      if (postCalled) {
+        ((snapshot.resources.quotations as any).data[0]).status = 'REJECTED';
+        ((snapshot.order as any).data).status = 'CANCELLED';
+      }
+    });
+    let n = 0;
+    deps.newIntentId = () => `intent-qd-${++n + 1}`;
+    const again = createCustomerQuotationDecisionController(deps);
+    expect(again.confirm('REJECT')).toBe(true);
+    await again.submit(true);
+    expect(transport.rejectQuotation).toHaveBeenCalledWith(quoteId, true);
+    expect(again.getState().phase).toBe('resolved');
+  });
+
+  it('any other reject error still ends unknown (no fee box invented)', async () => {
+    const ctrl = createCustomerQuotationDecisionController(deps);
+    expect(ctrl.confirm('REJECT')).toBe(true);
+    transport.rejectQuotation = jest.fn(async () => { throw { response: { status: 500, data: {} } }; });
+    await ctrl.submit();
+    expect(ctrl.getState().inspectionFeeAck).toBeUndefined();
+    expect(ctrl.getState().phase).toBe('unknown');
+  });
+
   it('reject terminal: resolves ONLY when quote is REJECTED AND order is CANCELLED', async () => {
     const ctrl = createCustomerQuotationDecisionController(deps);
     expect(ctrl.confirm('REJECT')).toBe(true);

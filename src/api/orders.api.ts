@@ -61,13 +61,18 @@ export interface DelayNoticeView {
   noticedAt: string;
   decision: DelayDecision | null;
   reasonCode: DelayReasonCode | null;
+  /** Until when the customer agreed to wait; null until they choose "wait", absent on an older Backend. */
+  waitUntil?: string | null;
   /** Only in the technician's own read (`overrun-release`): what they wrote and the photos they attached. The customer's order never carries these. */
   reason?: string | null;
   evidenceIds?: string[];
 }
 
 export interface OverrunReleaseStatus {
+  /** May report this order late. */
   eligible: boolean;
+  /** May release it alone: never a device of a visit. Null when an older Backend does not say. */
+  canRelease: boolean | null;
   block: OverrunReleaseBlock | null;
   currentOrderCode: string | null;
   /** The job the technician is on: its order screen holds the report form and its photos. */
@@ -108,6 +113,8 @@ export interface HistoricalOrderItem {
   cancelledBy?: 'customer' | 'system' | 'technician' | 'service_manager' | 'admin' | null;
   cancelReason?: string | null;
   serviceName?: string | null;
+  /** Set by the server only for the quoting technician while the visit's inspection fee is due: the visit that collects it. */
+  inspectionVisitGroupId?: string;
 }
 
 export type TechnicianOrderItem = ServiceOrderItem | HistoricalOrderItem;
@@ -119,6 +126,35 @@ export interface TechnicianOrdersPage {
 export function isHistoricalOrder(order: unknown): order is HistoricalOrderItem {
   return typeof order === 'object' && order !== null
     && 'historical' in order && order.historical === true;
+}
+
+/** `source: 'estimate'` is a straight-line guess used when MapTiler could not answer: show it as "khoảng". */
+export interface OrderEta { seconds: number; distanceMeters: number | null; source: 'maptiler' | 'estimate'; updatedAt: string }
+export interface TravelSummary { distanceMeters: number; durationSeconds: number }
+/** `points` are [lng, lat]; a customer gets only the stretch near their address. */
+export interface OrderRoute { points: [number, number][]; plannedGeometry: string | null; travelSummary: TravelSummary | null }
+export interface RoutePreview { distanceMeters: number; durationSeconds: number; geometry: string | null; source: 'maptiler' | 'estimate' }
+export interface TravelStats { trips: number; distanceMeters: number; durationSeconds: number }
+
+const finiteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+export function normalizeOrderRoute(value: unknown): OrderRoute {
+  const row = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const summary = row.travelSummary as Partial<TravelSummary> | null | undefined;
+  return {
+    points: (Array.isArray(row.points) ? row.points : []).filter((p): p is [number, number] => Array.isArray(p) && finiteNumber(p[0]) && finiteNumber(p[1])),
+    plannedGeometry: typeof row.plannedGeometry === 'string' ? row.plannedGeometry : null,
+    travelSummary: summary && finiteNumber(summary.distanceMeters) && finiteNumber(summary.durationSeconds)
+      ? { distanceMeters: summary.distanceMeters, durationSeconds: summary.durationSeconds } : null,
+  };
+}
+export function normalizeRoutePreview(value: unknown): RoutePreview | null {
+  const row = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  if (!finiteNumber(row.distanceMeters) || !finiteNumber(row.durationSeconds)) return null;
+  return {
+    distanceMeters: row.distanceMeters, durationSeconds: row.durationSeconds,
+    geometry: typeof row.geometry === 'string' ? row.geometry : null,
+    source: row.source === 'maptiler' ? 'maptiler' : 'estimate',
+  };
 }
 
 export interface ServiceOrderItem {
@@ -140,6 +176,17 @@ export interface ServiceOrderItem {
   completionRequestedAt?: string;
   customerConfirmed?: boolean;
   arrivalVerified?: boolean;
+  /** PO 14/12/2026: where the technician is (while EN_ROUTE), where they are going, and the ETA/road Backend worked out from MapTiler. */
+  technicianLocation?: { lat: number; lng: number; updatedAt: string | null } | null;
+  destination?: { lat: number; lng: number } | null;
+  eta?: OrderEta | null;
+  /** Planned road as a precision-6 polyline (decode with `decodePolyline6`); only while EN_ROUTE and only when MapTiler answered. */
+  routeGeometry?: string | null;
+  /** Fixed at the valid check-in: distance driven and time from setting out. */
+  travelSummary?: TravelSummary | null;
+  /** The valid check-in: where the technician stood, for the zone map. Detail read only. */
+  arrivalCheckIn?: { lat: number; lng: number; accuracyMeters: number; distanceMeters: number | null; checkedInAt: string } | null;
+  geofenceRadiusMeters?: number | null;
   /** On-site work was stopped and the technician released (web #183): the status stays EN_ROUTE / UNDER_REPAIR, the money is under review. */
   workStopped?: boolean;
   assignmentReleased?: boolean;
@@ -673,6 +720,21 @@ export const ordersApi = {
     return unwrap((await apiClient.patch(`/service-orders/${id}/location`, coords)).data);
   },
 
+  async getOrderRoute(id: string): Promise<OrderRoute> {
+    return normalizeOrderRoute(await get<unknown>(`/service-orders/${id}/route`));
+  },
+
+  /** Technician, before setting out: road, distance and time from `from` to the customer's address; null when Backend could not work it out. */
+  async getRoutePreview(id: string, from: { lat: number; lng: number }): Promise<RoutePreview | null> {
+    return normalizeRoutePreview(unwrap((await apiClient.post(`/service-orders/${id}/route-preview`, from)).data));
+  },
+
+  /** Technician: trips and distance driven in a period of Vietnam dates (YYYY-MM-DD, both included). */
+  async getTravelStats(from: string, to: string): Promise<TravelStats> {
+    const row = await get<Partial<TravelStats>>('/service-orders/my/travel-stats', { params: { from, to } });
+    return { trips: Number(row.trips) || 0, distanceMeters: Number(row.distanceMeters) || 0, durationSeconds: Number(row.durationSeconds) || 0 };
+  },
+
   async startRepair(id: string) {
     return post(`/service-orders/${id}/start-repair`);
   },
@@ -701,6 +763,7 @@ export const ordersApi = {
     const data = await get<Partial<OverrunReleaseStatus> | null>(`/service-orders/${id}/overrun-release`);
     return {
       eligible: data?.eligible === true,
+      canRelease: typeof data?.canRelease === 'boolean' ? data.canRelease : null,
       block: data?.block ?? null,
       currentOrderCode: data?.currentOrderCode ?? null,
       currentOrderId: data?.currentOrderId ?? null,
@@ -903,8 +966,9 @@ export const ordersApi = {
     return post(`/quotations/${id}/decision`, { action: 'APPROVE' });
   },
 
-  async rejectQuotation(id: string) {
-    return post(`/quotations/${id}/decision`, { action: 'REJECT' });
+  /** `inspectionFeeAcknowledged` only when the booking agreed to the inspection fee (else 422 INSPECTION_FEE_ACK_REQUIRED). */
+  async rejectQuotation(id: string, inspectionFeeAcknowledged = false) {
+    return post(`/quotations/${id}/decision`, { action: 'REJECT', ...(inspectionFeeAcknowledged ? { inspectionFeeAcknowledged: true } : {}) });
   },
 
   async getAdditionalCosts(id: string): Promise<CostRequest[]> {

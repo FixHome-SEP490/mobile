@@ -160,7 +160,7 @@ export function LaborCard({ row, index, errors, disabled, onChange, onRemove }: 
           <View style={styles.cardTitleGroup}>
             <Text style={styles.cardTitle}>Công việc {index + 1}</Text>
             <View style={[styles.typeBadge, { backgroundColor: colors.tone.info.bg }]}>
-              <PillText style={[styles.typeBadgeText, { color: colors.tone.info.text }]}>Theo danh mục</PillText>
+              <PillText style={[styles.typeBadgeText, { color: colors.tone.info.text }]}>Giá có sẵn</PillText>
             </View>
           </View>
           <IconButton testID={id('remove')} label={`Xóa công việc ${index + 1}`} disabled={disabled} onPress={onRemove}>
@@ -194,7 +194,7 @@ export function LaborCard({ row, index, errors, disabled, onChange, onRemove }: 
         <View style={styles.cardTitleGroup}>
           <Text style={styles.cardTitle}>Công việc {index + 1}</Text>
           <View style={[styles.typeBadge, { backgroundColor: colors.tone.neutral.bg }]}>
-            <PillText style={[styles.typeBadgeText, { color: colors.tone.neutral.text }]}>Ngoài danh mục</PillText>
+            <PillText style={[styles.typeBadgeText, { color: colors.tone.neutral.text }]}>Tự báo giá</PillText>
           </View>
         </View>
         <IconButton testID={id('remove')} label={`Xóa công việc ${index + 1}`} disabled={disabled} onPress={onRemove}>

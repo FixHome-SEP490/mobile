@@ -63,3 +63,8 @@ it('builds the request with uploaded photo ids, labels and the idempotency key',
   expect(dto).toMatchObject({ addressId: 'addr', mode: 'scheduled', date: '2026-10-27', slot: 'morning', customerNote: 'cẩn thận', urgency: 'NORMAL', idempotencyKey: 'k', aiSessionId: 'ai' });
   expect(dto.items.map((i) => [i.deviceLabel, i.photoUploadIds])).toEqual([['Máy 1', ['up1']], ['Máy 2', []]]);
 });
+it('carries the inspection fee consent as the policy version only, and nothing without it', () => {
+  const base = { devices: [dev('1'), dev('2')], addressId: 'addr', schedule, note: '', idempotencyKey: 'k' };
+  expect(buildVisitDto({ ...base, inspectionFeeConsent: { policyVersion: 'IF1-50000' } }).inspectionFeeConsent).toEqual({ policyVersion: 'IF1-50000' });
+  expect(buildVisitDto(base)).not.toHaveProperty('inspectionFeeConsent');
+});

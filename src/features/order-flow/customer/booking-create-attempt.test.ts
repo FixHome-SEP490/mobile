@@ -64,3 +64,13 @@ it('a refusal of a stale draft is proven unsent: marker closed, new bookings not
   expect(result).toMatchObject({ phase: 'denied', provenUnsent: true, draftConflict: 'Bản nháp đã thay đổi ở nơi khác.' });
   expect(f.deps.journal.blocked('owner', 'booking-create')).toBe(false);
 });
+it.each([
+  [422, 'INSPECTION_FEE_CONSENT_REQUIRED'],
+  [409, 'INSPECTION_FEE_POLICY_CHANGED'],
+])('a %i %s refusal is proven unsent: the fee is asked again, nothing blocked', async (status, code) => {
+  const f = fixture();
+  f.api.createBooking = async () => { throw { response: { status, data: { error: { code, message: 'x', details: { policy: { enabled: true, amountVnd: 70000, policyVersion: 'IF1-70000' } } } } } }; };
+  const result = await createBookingAttemptController(f.deps).create('owner', dto, []);
+  expect(result).toMatchObject({ phase: 'denied', provenUnsent: true, inspectionFeeChanged: true });
+  expect(f.deps.journal.blocked('owner', 'booking-create')).toBe(false);
+});

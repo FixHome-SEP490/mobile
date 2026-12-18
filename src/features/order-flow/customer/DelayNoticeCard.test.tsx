@@ -72,3 +72,27 @@ it('shows the Backend message when the answer is refused and lets the customer t
   await press(r, 'delay-choice-wait');
   expect(mockDecide).toHaveBeenCalledTimes(2);
 });
+
+it('a device of a visit offers waiting or cancelling the whole visit, and rereads through the caller', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const onAnswered = jest.fn();
+  let r!: ReturnType<typeof create>;
+  await act(async () => { r = create(<DelayNoticeCard order={{ ...(order(notice()) as object), visitGroupId: 'g-1' } as never} onAnswered={onAnswered} />); });
+  expect(r.root.findAll((n) => n.props.testID === 'delay-choice-switch')).toHaveLength(0);
+  expect(text(r)).toContain('đơn có thể bị hủy tự động theo giờ hẹn ban đầu');
+  await press(r, 'delay-choice-cancel');
+  await act(async () => confirm(alert, 'Hủy cả lượt, không mất phí').onPress!());
+  expect(mockDecide).toHaveBeenCalledWith('o-2', 'cancel');
+  expect(onAnswered).toHaveBeenCalledTimes(1);
+  expect(mockRefresh).not.toHaveBeenCalled();
+  await press(r, 'delay-support');
+  expect(mockNavigate).toHaveBeenCalledWith('SupportCases');
+});
+
+it('reads the order again after a refusal without sending the choice again', async () => {
+  mockDecide.mockRejectedValueOnce(new Error('network'));
+  const r = await render(order(notice()));
+  await press(r, 'delay-choice-wait');
+  expect(mockDecide).toHaveBeenCalledTimes(1);
+  expect(mockRefresh).toHaveBeenCalledTimes(1);
+});
