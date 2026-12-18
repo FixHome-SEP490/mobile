@@ -65,6 +65,15 @@ describe('Customer support-case API contract', () => {
     expect(api.post.mock.calls[0][1]).not.toHaveProperty('resolutionReason');
   });
 
+  it('reads who the case waits for and the next step, and keeps an older answer without them', async () => {
+    api.get.mockResolvedValueOnce({ data: { data: { ...row, waitingOn: 'fixhome', nextStep: 'WAIT_FOR_REVIEW' } } });
+    await expect(supportCasesApi.getMine(CASE_ID)).resolves.toMatchObject({ waitingOn: 'fixhome', nextStep: 'WAIT_FOR_REVIEW' });
+    api.get.mockResolvedValueOnce({ data: { data: row } });
+    await expect(supportCasesApi.getMine(CASE_ID)).resolves.toMatchObject({ waitingOn: null, nextStep: null });
+    api.get.mockResolvedValueOnce({ data: { data: { ...row, waitingOn: 'someone', nextStep: 'DANCE' } } });
+    await expect(supportCasesApi.getMine(CASE_ID)).resolves.toMatchObject({ waitingOn: null, nextStep: null });
+  });
+
   it('rejects unsupported server categories instead of rendering invented copy', async () => {
     api.get.mockResolvedValue({
       data: { data: [{ ...row, caseType: 'unknown_type' }], meta: { page: 1, limit: 20, total: 1, totalPages: 1 } },

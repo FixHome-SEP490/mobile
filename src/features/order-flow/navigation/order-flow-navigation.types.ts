@@ -23,6 +23,8 @@ export type CustomerOrderFlowParamList = {
   SupportCases: undefined;
   SupportCreate: undefined;
   SupportCaseDetail: { caseId: string };
+  /** "Nhắn hỗ trợ": the reader's own thread with FixHome on one support case. */
+  SupportCaseChat: { caseId: string };
   OrderException: undefined;
 };
 

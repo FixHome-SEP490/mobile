@@ -6,7 +6,7 @@ const UUID =
 
 export type CustomerNotificationTarget =
   | { name: 'CustomerBookingDetail'; params: { bookingId: string; released?: true } }
-  | { name: 'CustomerOrderDetail'; params: { serviceOrderId: string } }
+  | { name: 'CustomerOrderDetail'; params: { serviceOrderId: string } | { serviceOrderId: string; screen: 'SupportCaseDetail'; params: { caseId: string } } }
   | { name: 'CustomerVisit'; params: { visitGroupId: string } }
   | { name: 'CustomerWarranties'; params: { orderId: string } };
 
@@ -55,12 +55,13 @@ export async function resolveCustomerNotificationTarget(
 
   if (type !== 'SUPPORT_CASE') return null;
 
+  // Case notices, chat messages included (SUPPORT_CHAT_MESSAGE), open that very case inside its order.
   const supportCase = await deps.getSupportCase(referenceId);
   const serviceOrderId = validId(supportCase.serviceOrderId);
   if (serviceOrderId) {
     return {
       name: 'CustomerOrderDetail',
-      params: { serviceOrderId },
+      params: { serviceOrderId, screen: 'SupportCaseDetail', params: { caseId: referenceId } },
     };
   }
 

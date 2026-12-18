@@ -29,6 +29,7 @@ import BookingMediaViewer from '../../../components/technician/BookingMediaViewe
 import { AiSummaryCard } from '../../../components/technician/InvitationJobDetails';
 import { bookingsApi, type AiBookingSummary } from '../../../api/bookings.api';
 import TravelRouteSection from './TravelRouteSection';
+import OrderSupportCard from '../aftercare/OrderSupportCard';
 
 const PRICING_LABELS: Record<string, string> = {
   FIXED_PRICE: 'Giá cố định',
@@ -122,7 +123,6 @@ export default function OrderInformationScreen() {
     ...(snapshot?.key.role === 'customer' && order?.bookingId && canRequestStopReplace(order) ? [{ screen: 'stop-replace', testID: 'order-stop-replace-entry', label: 'Yêu cầu dừng sửa / đổi thợ', Icon: Headset, onPress: () => setStopOpen(true) }] : []),
     ...(canRebook ? [{ screen: 'rebook', testID: 'order-rebook-entry', label: rebook.label, Icon: Repeat, disabled: rebook.disabled, onPress: rebook.press }] : []),
     ...(visitGroupId ? [{ screen: 'CustomerVisit', testID: 'order-visit-entry', label: 'Xem lượt sửa nhiều thiết bị', Icon: Layers, onPress: () => navigation.navigate('CustomerVisit', { visitGroupId }) }] : []),
-    { screen: 'SupportCases', testID: 'order-support-entry', label: 'Yêu cầu hỗ trợ', Icon: Headset },
     ...(visitGroupId || lateUnanswered || ['COMPLETED', 'CANCELLED'].includes(String(order?.status).toUpperCase()) ? [] : [{ screen: 'OrderException', testID: 'order-cancel-entry', label: 'Hủy đơn hoặc kiểm tra điều kiện', Icon: XCircle }]),
   ];
   const historicalOrder = history && orderValue && isHistoricalOrder(orderValue) ? orderValue : null;
@@ -206,6 +206,7 @@ export default function OrderInformationScreen() {
       {order.scopeDescription ? <Section title="Phạm vi ban đầu"><Text selectable style={styles.bodyText}>{order.scopeDescription}</Text></Section> : null}
     </>}
     {order && !history ? <OrderCostHistory /> : null}
+    {order && !history ? <OrderSupportCard rebook={canRebook ? rebook : null} /> : null}
     {order && !history ? <HubSection title="Thao tác" items={actions} onOpen={screen => navigation.navigate(screen as never)} /> : null}
     {canReschedule ? <AcceptedRescheduleSheet bookingId={order!.bookingId} current={{ bookingMode: order!.bookingMode, slot: order!.slot, start: order!.scheduledAt }} visible={rescheduleOpen} onClose={() => setRescheduleOpen(false)} onDone={() => void refresh('manual')} /> : null}
     {order && snapshot?.key.role === 'customer' ? <StopReplaceSheet orderId={order.id} visible={stopOpen} onClose={() => setStopOpen(false)} /> : null}

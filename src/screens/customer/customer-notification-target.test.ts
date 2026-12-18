@@ -98,7 +98,7 @@ describe('resolveCustomerNotificationTarget', () => {
       referenceId: CASE_ID,
     }, { getSupportCase })).resolves.toEqual({
       name: 'CustomerOrderDetail',
-      params: { serviceOrderId: ORDER_ID },
+      params: { serviceOrderId: ORDER_ID, screen: 'SupportCaseDetail', params: { caseId: CASE_ID } },
     });
     expect(getSupportCase).toHaveBeenCalledWith(CASE_ID);
   });
