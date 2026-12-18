@@ -18,6 +18,11 @@ export type SupportCaseType =
 
 export type SupportCaseStatus = 'open' | 'in_review' | 'resolved' | 'rejected';
 
+/** Who the case waits for now (backend mine-progress.ts, SM 18/12/2026); null when an older server does not say. */
+export type SupportCaseWaitingOn = 'fixhome' | 'customer' | 'none';
+/** What happens next for the reader of the case. */
+export type SupportCaseNextStep = 'WAIT_FOR_REVIEW' | 'BEING_HANDLED' | 'CONFIRM_REBOOK' | 'VIEW_RESULT';
+
 export interface MySupportCase {
   id: string;
   caseType: SupportCaseType;
@@ -37,6 +42,8 @@ export interface MySupportCase {
   resolvedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  waitingOn?: SupportCaseWaitingOn | null;
+  nextStep?: SupportCaseNextStep | null;
 }
 
 export interface CreateSupportCasePayload {
@@ -87,6 +94,9 @@ const CASE_STATUSES = new Set<SupportCaseStatus>([
   'resolved',
   'rejected',
 ]);
+
+const WAITING_ON = new Set<SupportCaseWaitingOn>(['fixhome', 'customer', 'none']);
+const NEXT_STEPS = new Set<SupportCaseNextStep>(['WAIT_FOR_REVIEW', 'BEING_HANDLED', 'CONFIRM_REBOOK', 'VIEW_RESULT']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -145,6 +155,9 @@ function normalizeMine(value: unknown): MySupportCase {
     resolvedAt: asNullableString(raw.resolvedAt),
     createdAt: asString(raw.createdAt, 'createdAt'),
     updatedAt: asString(raw.updatedAt, 'updatedAt'),
+    // Unknown or missing values stay null instead of failing the whole case: an older server simply does not send them.
+    waitingOn: WAITING_ON.has(raw.waitingOn as SupportCaseWaitingOn) ? (raw.waitingOn as SupportCaseWaitingOn) : null,
+    nextStep: NEXT_STEPS.has(raw.nextStep as SupportCaseNextStep) ? (raw.nextStep as SupportCaseNextStep) : null,
   };
 }
 
