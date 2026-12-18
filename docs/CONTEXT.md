@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-18 13:13 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_ux
+> Cập nhật lần cuối: 2026-12-18 14:26 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_ux
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -102,6 +102,7 @@ Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức c
 - Gửi: mỗi tin có `clientMessageId`, "gửi lại" dùng đúng mã cũ (server trả tin đã lưu, không tạo tin thứ hai). 429 đọc `Retry-After` ("Thử lại sau N giây", không có thì câu chung). 403 `SUPPORT_CHAT_READ_ONLY` hoặc `canSend=false` thì chỉ đọc ("Yêu cầu đã đóng"). Lưu ý: filter lỗi backend bỏ `details`, nên app không dựa vào `details.reason`.
 - Đã đọc: `POST mine/:id/chat/read` chỉ khi màn đang focus VÀ app ở foreground, và khi có tin mới của FixHome. Socket `/chat` sẵn có nhận `support-chat:message` / `support-chat:read` qua phòng `user:<id>`, app không join phòng nào; tin trùng gộp theo `id`, tin chờ gộp theo `clientMessageId`; kết nối lại thì tải lại luồng. "FixHome đã xem" hiện khi `side='manager'` đã đọc tới tin cuối của mình.
 - Kiểm tra: typecheck + eslint. Test mới (`support-chat.api.test.ts`, `SupportChatScreen.test.tsx`, `chat-socket.support.test.ts`) chưa chạy (NOT RUN); thiết bị NOT VERIFIED.
+- Sửa CI 18/12: huy hiệu số tin chưa đọc của nút "Nhắn hỗ trợ" dùng `PillText` (một dòng, theo test `PillText.test.tsx`); test `SupportChatScreen` đặt `AppState.currentState = 'active'` như các test hook khác. Jest đủ: 404 bộ / 4122 test đạt.
 
 ### Theo dõi thợ trên đường đến, ETA, lộ trình, thợ gần bạn (14/12/2026, nhánh `feat/live-tracking`)
 
@@ -523,6 +524,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-18 14:26 (UTC+7) | hoangtruong01 | hoang_sm_ux | Sửa 2 test CI mobile của chat hỗ trợ: huy hiệu chưa đọc dùng PillText; test chat đặt AppState active như các test hook khác.
 - 2026-12-18 13:13 (UTC+7) | hoangtruong01 | hoang_sm_ux | Thêm "Nhắn hỗ trợ" theo hợp đồng B7 v1.1: nút có số chưa đọc trên thẻ hỗ trợ và chi tiết yêu cầu, màn SupportCaseChat, sự kiện support-chat:* trên socket sẵn có; jest NOT RUN.
 - 2026-12-18 13:08 (UTC+7) | hoangtruong01 | hoang_sm_ux | Thông báo hồ sơ hỗ trợ (cả tin nhắn hỗ trợ) mở thẳng ca đó trong đơn cho khách và kỹ thuật viên.
 - 2026-12-18 13:06 (UTC+7) | hoangtruong01 | hoang_sm_ux | Thêm thẻ "Hỗ trợ đơn này" ở màn Thông tin đơn cho khách và kỹ thuật viên, đọc `waitingOn` và `nextStep` của hồ sơ hỗ trợ.
@@ -562,7 +564,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-04 17:41 (UTC+7) | Hgnv11 | fix/technician-invitations-warranty-ui | Khách: bước "Kiểm tra lần cuối" trước khi gửi lượt nhiều thiết bị, lượt chưa có thợ hiện ở tab "Yêu cầu đặt lịch", danh sách thợ hiện 5 thợ một lần; nhãn trạng thái đơn thống nhất ("Đã đến nơi", "Chờ thanh toán") ở chi tiết đơn, thông tin đơn, lịch và lượt nhiều thiết bị; thông tin đơn theo vai trò, thêm dòng thanh toán; màn "Đã duyệt báo giá" sau khi duyệt; thợ: ảnh sau sửa chữa giữ nguyên giao diện khi gửi, bỏ dòng tiền công niêm yết điền sẵn trong form báo giá vì máy giá cố định trong lượt không còn báo giá (PO 04/12)
 - 2026-12-04 00:32 (UTC+7) | Hgnv11 | dev | Bước 1 đăng ký thợ khóa số điện thoại đã xác thực OTP và khóa họ tên, ngày sinh, giới tính, CCCD sau khi quét QR CCCD (trường thẻ không có thì vẫn sửa được); ô ngày giấy tờ tự chèn dấu /
 - 2026-12-03 23:15 (UTC+7) | Hgnv11 | dev | Ảnh KYC và giấy tờ kỹ năng của thợ được nén về tối đa 1600px JPEG trước khi tải lên; upload có timeout 60 giây và tự thử lại tối đa 3 lần khi mạng yếu (CHƯA KIỂM CHỨNG trên máy thật và mạng 4G)
-- 2026-12-03 23:02 (UTC+7) | Hgnv11 | dev | Bước 3 đăng ký thợ gửi các giấy tờ chờ song song thay vì lần lượt (`sendStagedEvidence`, `sendStagedSkillPapers`); API không đổi
 
 
 ### Lịch sử giữ lại khi tích hợp

@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { chatSocketService } from '../../../services/chat-socket.service';
 import { supportChatApi } from '../../../api/support-chat.api';
+import PillText from '../../../components/PillText';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 
 /**
@@ -32,7 +33,7 @@ export default function SupportChatButton({ caseId, variant = 'secondary' }: { c
     onPress={() => navigation.navigate('SupportCaseChat', { caseId })} style={[styles.button, primary ? styles.primary : styles.secondary]}>
     <Text style={primary ? styles.primaryText : styles.secondaryText}>Nhắn hỗ trợ</Text>
     {state.unread > 0 ? <View testID="support-chat-unread" style={styles.badge}>
-      <Text style={styles.badgeText}>{state.unread > 99 ? '99+' : state.unread}</Text>
+      <PillText style={styles.badgeText}>{state.unread > 99 ? '99+' : state.unread}</PillText>
     </View> : null}
   </Pressable>;
 }

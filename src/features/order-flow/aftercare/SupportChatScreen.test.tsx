@@ -1,11 +1,9 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { Text } from 'react-native';
+import { AppState, Text } from 'react-native';
 import SupportChatScreen, { failedSendNote, mergeSupportMessages } from './SupportChatScreen';
 import { supportChatApi, type SupportChatMessage } from '../../../api/support-chat.api';
 import type { ChatSocketHandlers } from '../../../services/chat-socket.service';
-
-// NOT RUN in this change (static checks only).
 
 const mockHandlers: ChatSocketHandlers[] = [];
 jest.mock('../../../services/chat-socket.service', () => ({
@@ -48,6 +46,8 @@ async function render() {
 const texts = (r: ReactTestRenderer) => r.root.findAllByType(Text).map(t => [].concat(t.props.children).join('')).join(' | ');
 
 beforeEach(() => {
+  // Thiết bị thật khởi động với trạng thái 'active'; jest để null, nên đặt như các test hook khác.
+  Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
   jest.clearAllMocks();
   mockHandlers.length = 0;
   mockFocused = true;
