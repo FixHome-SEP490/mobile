@@ -48,8 +48,10 @@ export function SupportCaseCreateScreen() {
 }
 
 export function SupportCaseDetailScreen() {
-  const navigation = useNavigation<any>(); const route = useRoute<any>(); const { controller, state } = useOrderSupport(); const id = route.params?.caseId as string | undefined;
-  useEffect(() => { if (id) void controller.loadDetail(id); return () => controller.invalidatePresentation(); }, [controller, id]);
+  const navigation = useNavigation<any>(); const route = useRoute<any>(); const { controller, state, allowedTypes } = useOrderSupport(); const id = route.params?.caseId as string | undefined;
+  // Opened straight from a notification the order context may not be ready yet, and loadDetail drops the read; ask again once it is.
+  useEffect(() => { if (id && state.detail.status === 'unloaded') void controller.loadDetail(id); }, [controller, id, state.detail.status, state.phase, allowedTypes.length]);
+  useEffect(() => () => controller.invalidatePresentation(), [controller, id]);
   const item = state.detail.status === 'ready' ? state.detail.data : null;
   return <TaskScreenShell title="Chi tiết yêu cầu hỗ trợ" onBack={() => navigation.goBack()} secondary={{ label: 'Làm mới', disabled: !id || state.phase === 'verifying', onPress: () => id && void controller.loadDetail(id) }}>
     {state.detail.status === 'loading' || state.detail.status === 'unloaded' ? <ReadOnlyNotice>Đang xác minh yêu cầu hỗ trợ…</ReadOnlyNotice> : null}

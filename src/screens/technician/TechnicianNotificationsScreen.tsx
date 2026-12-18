@@ -50,7 +50,9 @@ import {
   mergeNotificationPage,
   technicianNotificationOrderId,
   technicianNotificationOpensInvitations,
+  technicianNotificationSupportCaseId,
 } from './technician-notifications';
+import { supportCasesApi } from '../../api/support-cases.api';
 import BackButton from '../../components/BackButton';
 
 const PAGE_SIZE = 20;
@@ -285,6 +287,18 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
     const onboardingTarget = ONBOARDING_TARGET[String(item.type ?? '')];
     if (onboardingTarget) {
       navigation.navigate(onboardingTarget);
+      return;
+    }
+    // A support case notice opens that case inside its order (the order's support card and chat live there).
+    const supportCaseId = technicianNotificationSupportCaseId(item);
+    if (supportCaseId) {
+      void supportCasesApi.getMine(supportCaseId)
+        .then((supportCase) => {
+          const orderId = supportCase.serviceOrderId;
+          if (!orderId) { setLoadError('Yêu cầu hỗ trợ này không gắn với đơn nào để mở.'); return; }
+          openOrResume([orderId], () => navigation.navigate('TechnicianOrderDetail', { serviceOrderId: orderId, screen: 'SupportCaseDetail', params: { caseId: supportCaseId } }));
+        })
+        .catch(() => setLoadError('Không mở được yêu cầu hỗ trợ này. Vui lòng thử lại.'));
       return;
     }
     // A new invitation (booking or new warranty claim) lives on the Invitations tab (web bell: /tech/invitations).

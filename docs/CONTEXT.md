@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-18 13:06 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_ux
+> Cập nhật lần cuối: 2026-12-18 13:08 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_ux
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -97,6 +97,7 @@ Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức c
 - Thẻ "Hỗ trợ đơn này" (`aftercare/OrderSupportCard.tsx`) nằm ở màn Thông tin đơn cho cả khách và kỹ thuật viên, thay dòng "Yêu cầu hỗ trợ" trong Thao tác. Thẻ đọc danh sách ca của đơn qua `useOrderSupport` có sẵn (`GET /support/cases/mine?serviceOrderId`), chọn ca `open`/`in_review` mới nhất (không có thì ca mới nhất), hiện "<loại> · <trạng thái>", dòng đang chờ ai và hai nút "Xem yêu cầu" (`SupportCaseDetail`) và "Gửi yêu cầu mới" (`SupportCreate`); chưa có ca thì chỉ có nút gửi mới. Các điểm vào khác (phím tắt "Hỗ trợ", thẻ báo trễ, màn hoàn tất) giữ nguyên.
 - `MySupportCase` đọc thêm `waitingOn` (`fixhome|customer|none`) và `nextStep` (`WAIT_FOR_REVIEW|BEING_HANDLED|CONFIRM_REBOOK|VIEW_RESULT`) theo backend `mine-progress.ts`; thiếu hoặc lạ thì `null` và câu chữ suy từ trạng thái. Câu chữ: "FixHome đang xem yêu cầu của bạn", "FixHome đang xử lý", "Cần bạn đặt lịch mới để tiếp tục", "Đã có kết quả" (`aftercare/support-case-copy.ts`). Chi tiết ca có thêm dòng "Đang chờ".
 - `CONFIRM_REBOOK`: thẻ gắn đúng nút đặt lại sẵn có của đơn (`useRebookAction`, chỉ điều hướng tới màn đặt lại) khi đơn được đặt lại; thẻ không gọi lệnh nào đổi hay hủy đơn.
+- Thông báo hồ sơ hỗ trợ (`referenceType` `SUPPORT_CASE`, cả `SUPPORT_CHAT_MESSAGE`) mở thẳng ca đó trong đơn: khách qua `customer-notification-target.ts` (`CustomerOrderDetail` với `screen: 'SupportCaseDetail'`, `params.caseId`; ca không gắn đơn vẫn mở booking như cũ); kỹ thuật viên qua `technicianNotificationSupportCaseId` và `TechnicianNotificationsScreen` (đọc `GET /support/cases/mine/:id`, mở `TechnicianOrderDetail` với `screen: 'SupportCaseDetail'`; không đọc được hoặc ca không gắn đơn thì báo lỗi, không đoán). Trước đây thông báo này của kỹ thuật viên không mở gì. `SupportCaseDetail` tự đọc lại khi ngữ cảnh đơn sẵn sàng sau lúc mở.
 
 ### Theo dõi thợ trên đường đến, ETA, lộ trình, thợ gần bạn (14/12/2026, nhánh `feat/live-tracking`)
 
@@ -518,6 +519,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-18 13:08 (UTC+7) | hoangtruong01 | hoang_sm_ux | Thông báo hồ sơ hỗ trợ (cả tin nhắn hỗ trợ) mở thẳng ca đó trong đơn cho khách và kỹ thuật viên.
 - 2026-12-18 13:06 (UTC+7) | hoangtruong01 | hoang_sm_ux | Thêm thẻ "Hỗ trợ đơn này" ở màn Thông tin đơn cho khách và kỹ thuật viên, đọc `waitingOn` và `nextStep` của hồ sơ hỗ trợ.
 - 2026-12-16 18:47 (UTC+7) | hoangtruong01 | hoang_help | Kỹ thuật viên báo trễ được cho lượt nhiều thiết bị, mỗi lượt một dòng ở trang báo trễ.
 - 2026-12-16 18:44 (UTC+7) | hoangtruong01 | hoang_help | Thẻ báo trễ: lượt nhiều thiết bị đợi hoặc hủy cả lượt không trừ điểm, hiện giờ đã đồng ý đợi, ẩn hủy thường khi chưa trả lời, nút nhả đơn theo `canRelease`.
@@ -557,7 +559,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-03 23:15 (UTC+7) | Hgnv11 | dev | Ảnh KYC và giấy tờ kỹ năng của thợ được nén về tối đa 1600px JPEG trước khi tải lên; upload có timeout 60 giây và tự thử lại tối đa 3 lần khi mạng yếu (CHƯA KIỂM CHỨNG trên máy thật và mạng 4G)
 - 2026-12-03 23:02 (UTC+7) | Hgnv11 | dev | Bước 3 đăng ký thợ gửi các giấy tờ chờ song song thay vì lần lượt (`sendStagedEvidence`, `sendStagedSkillPapers`); API không đổi
 - 2026-11-30 23:00 (UTC+7) | Lạc Vỹ | vy | Thêm vuốt kéo chuyển tab cho dock khách, đổi sang skeleton loading ở 13 màn hình đang tải của khách/thợ và thêm hiệu ứng đóng mở cho thẻ bảo hành
-- 2026-11-30 22:21 (UTC+7) | Lạc Vỹ | vy | Làm gọn giao diện chi tiết bảo hành khách, bổ sung skeleton loading và sửa lỗi skeleton bị co thành một hàng ô vuông ở danh sách bảo hành
 
 
 ### Lịch sử giữ lại khi tích hợp
