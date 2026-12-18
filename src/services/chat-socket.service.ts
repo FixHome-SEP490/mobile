@@ -56,6 +56,9 @@ export interface ChatSocketHandlers {
   onConversationUpdated?: (payload: { conversationId: string }) => void;
   onTyping?: (event: TypingEvent) => void;
   onStatusChange?: (connected: boolean) => void;
+  /** Support case chat (backend B7): arrives on the personal room, no join needed. Raw payload; screens normalize. */
+  onSupportChatMessage?: (payload: { caseId?: unknown; channel?: unknown; message?: unknown }) => void;
+  onSupportChatRead?: (payload: unknown) => void;
   /**
    * Fired after the socket comes back. Nothing was pushed while it was down, so
    * a screen showing a thread must refetch instead of trusting what it holds.
@@ -208,6 +211,12 @@ class ChatSocketService {
           this.emitToHandlers('onConversationUpdated', p);
         });
         socket.on('typing', (e: TypingEvent) => this.emitToHandlers('onTyping', e));
+        // Support case chat (backend B7): the server sends these to this user's own room, so nothing is joined here.
+        socket.on('support-chat:message', (p: { caseId?: unknown; channel?: unknown; message?: unknown }) => {
+          clearApiCache(); // the thread and its unread count come from cached GETs
+          this.emitToHandlers('onSupportChatMessage', p && typeof p === 'object' ? p : {});
+        });
+        socket.on('support-chat:read', (p: unknown) => this.emitToHandlers('onSupportChatRead', p));
         for (const name of LIVE_EVENT_NAMES) {
           socket.on(name, (payload: unknown) => {
             clearApiCache(); // server data changed: cached reads are stale

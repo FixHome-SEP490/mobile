@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-18 13:08 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_ux
+> Cập nhật lần cuối: 2026-12-18 13:13 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_ux
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -98,6 +98,10 @@ Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức c
 - `MySupportCase` đọc thêm `waitingOn` (`fixhome|customer|none`) và `nextStep` (`WAIT_FOR_REVIEW|BEING_HANDLED|CONFIRM_REBOOK|VIEW_RESULT`) theo backend `mine-progress.ts`; thiếu hoặc lạ thì `null` và câu chữ suy từ trạng thái. Câu chữ: "FixHome đang xem yêu cầu của bạn", "FixHome đang xử lý", "Cần bạn đặt lịch mới để tiếp tục", "Đã có kết quả" (`aftercare/support-case-copy.ts`). Chi tiết ca có thêm dòng "Đang chờ".
 - `CONFIRM_REBOOK`: thẻ gắn đúng nút đặt lại sẵn có của đơn (`useRebookAction`, chỉ điều hướng tới màn đặt lại) khi đơn được đặt lại; thẻ không gọi lệnh nào đổi hay hủy đơn.
 - Thông báo hồ sơ hỗ trợ (`referenceType` `SUPPORT_CASE`, cả `SUPPORT_CHAT_MESSAGE`) mở thẳng ca đó trong đơn: khách qua `customer-notification-target.ts` (`CustomerOrderDetail` với `screen: 'SupportCaseDetail'`, `params.caseId`; ca không gắn đơn vẫn mở booking như cũ); kỹ thuật viên qua `technicianNotificationSupportCaseId` và `TechnicianNotificationsScreen` (đọc `GET /support/cases/mine/:id`, mở `TechnicianOrderDetail` với `screen: 'SupportCaseDetail'`; không đọc được hoặc ca không gắn đơn thì báo lỗi, không đoán). Trước đây thông báo này của kỹ thuật viên không mở gì. `SupportCaseDetail` tự đọc lại khi ngữ cảnh đơn sẵn sàng sau lúc mở.
+- "Nhắn hỗ trợ" (backend B7 v1.1): khách/KTV nhắn riêng với FixHome trên một yêu cầu hỗ trợ, chỉ chữ. Nút `SupportChatButton` nằm trên thẻ "Hỗ trợ đơn này" và màn chi tiết yêu cầu, có số tin chưa đọc (từ `GET mine/:id/chat`), ẩn khi không đọc được kênh. Màn `SupportCaseChat { caseId }` (`aftercare/SupportChatScreen.tsx`) trong stack đơn của cả hai vai trò. Tách hẳn khỏi "Nhắn tin" của đơn (khác nhãn, khác màn). API ở `src/api/support-chat.api.ts`; tin của FixHome luôn hiện tên "FixHome".
+- Gửi: mỗi tin có `clientMessageId`, "gửi lại" dùng đúng mã cũ (server trả tin đã lưu, không tạo tin thứ hai). 429 đọc `Retry-After` ("Thử lại sau N giây", không có thì câu chung). 403 `SUPPORT_CHAT_READ_ONLY` hoặc `canSend=false` thì chỉ đọc ("Yêu cầu đã đóng"). Lưu ý: filter lỗi backend bỏ `details`, nên app không dựa vào `details.reason`.
+- Đã đọc: `POST mine/:id/chat/read` chỉ khi màn đang focus VÀ app ở foreground, và khi có tin mới của FixHome. Socket `/chat` sẵn có nhận `support-chat:message` / `support-chat:read` qua phòng `user:<id>`, app không join phòng nào; tin trùng gộp theo `id`, tin chờ gộp theo `clientMessageId`; kết nối lại thì tải lại luồng. "FixHome đã xem" hiện khi `side='manager'` đã đọc tới tin cuối của mình.
+- Kiểm tra: typecheck + eslint. Test mới (`support-chat.api.test.ts`, `SupportChatScreen.test.tsx`, `chat-socket.support.test.ts`) chưa chạy (NOT RUN); thiết bị NOT VERIFIED.
 
 ### Theo dõi thợ trên đường đến, ETA, lộ trình, thợ gần bạn (14/12/2026, nhánh `feat/live-tracking`)
 
@@ -519,6 +523,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-18 13:13 (UTC+7) | hoangtruong01 | hoang_sm_ux | Thêm "Nhắn hỗ trợ" theo hợp đồng B7 v1.1: nút có số chưa đọc trên thẻ hỗ trợ và chi tiết yêu cầu, màn SupportCaseChat, sự kiện support-chat:* trên socket sẵn có; jest NOT RUN.
 - 2026-12-18 13:08 (UTC+7) | hoangtruong01 | hoang_sm_ux | Thông báo hồ sơ hỗ trợ (cả tin nhắn hỗ trợ) mở thẳng ca đó trong đơn cho khách và kỹ thuật viên.
 - 2026-12-18 13:06 (UTC+7) | hoangtruong01 | hoang_sm_ux | Thêm thẻ "Hỗ trợ đơn này" ở màn Thông tin đơn cho khách và kỹ thuật viên, đọc `waitingOn` và `nextStep` của hồ sơ hỗ trợ.
 - 2026-12-16 18:47 (UTC+7) | hoangtruong01 | hoang_help | Kỹ thuật viên báo trễ được cho lượt nhiều thiết bị, mỗi lượt một dòng ở trang báo trễ.
@@ -558,7 +563,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-04 00:32 (UTC+7) | Hgnv11 | dev | Bước 1 đăng ký thợ khóa số điện thoại đã xác thực OTP và khóa họ tên, ngày sinh, giới tính, CCCD sau khi quét QR CCCD (trường thẻ không có thì vẫn sửa được); ô ngày giấy tờ tự chèn dấu /
 - 2026-12-03 23:15 (UTC+7) | Hgnv11 | dev | Ảnh KYC và giấy tờ kỹ năng của thợ được nén về tối đa 1600px JPEG trước khi tải lên; upload có timeout 60 giây và tự thử lại tối đa 3 lần khi mạng yếu (CHƯA KIỂM CHỨNG trên máy thật và mạng 4G)
 - 2026-12-03 23:02 (UTC+7) | Hgnv11 | dev | Bước 3 đăng ký thợ gửi các giấy tờ chờ song song thay vì lần lượt (`sendStagedEvidence`, `sendStagedSkillPapers`); API không đổi
-- 2026-11-30 23:00 (UTC+7) | Lạc Vỹ | vy | Thêm vuốt kéo chuyển tab cho dock khách, đổi sang skeleton loading ở 13 màn hình đang tải của khách/thợ và thêm hiệu ứng đóng mở cho thẻ bảo hành
 
 
 ### Lịch sử giữ lại khi tích hợp

@@ -8,6 +8,7 @@ const mockNavigate = jest.fn(); const mockController = { loadList: jest.fn(), lo
 const mockState: any = { phase: 'idle', confirmation: null, message: null, knownActorOpenCount: 1, openCountSemantics: 'known-actor-created-lower-bound', list: { status: 'ready', data: [{ id: 'actual-case-id', caseType: 'quality', status: 'open' }] }, detail: { status: 'unloaded' } };
 jest.mock('./useOrderSupport', () => ({ useOrderSupport: () => ({ controller: mockController, state: mockState, allowedTypes: ['other'] }) }));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ goBack: jest.fn(), navigate: mockNavigate }) }));
+jest.mock('./SupportChatButton', () => ({ __esModule: true, default: () => null }));
 
 it('locks support case choices and draft fields while the prepared case awaits confirmation', async () => {
   mockState.phase = 'confirming'; mockState.confirmation = { operation: 'create' };

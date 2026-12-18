@@ -11,6 +11,7 @@ const mockController = { loadList: jest.fn() };
 const mockState: any = { phase: 'idle', list: { status: 'ready', data: [] } };
 jest.mock('./useOrderSupport', () => ({ useOrderSupport: () => ({ controller: mockController, state: mockState, allowedTypes: [] }) }));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
+jest.mock('./SupportChatButton', () => ({ __esModule: true, default: (p: { caseId: string }) => jest.requireActual('react').createElement('SupportChatButton', p) }));
 
 const row = (over: Record<string, unknown>) => ({ id: 'c1', caseType: 'quality', status: 'open', createdAt: '2026-12-18T01:00:00.000Z', nextStep: null, ...over });
 
@@ -28,6 +29,7 @@ it('offers only a new request when the order has no case', () => {
   expect(text).toContain('HỖ TRỢ ĐƠN NÀY');
   expect(text).toContain('Đơn này chưa có yêu cầu hỗ trợ.');
   expect(r.root.findAllByProps({ testID: 'order-support-card-open' })).toHaveLength(0);
+  expect(r.root.findAllByType('SupportChatButton' as any)).toHaveLength(0);
   act(() => r.root.findByProps({ testID: 'order-support-card-create' }).props.onPress());
   expect(mockNavigate).toHaveBeenCalledWith('SupportCreate');
 });
@@ -39,6 +41,7 @@ it('shows the open case, who it waits for, and opens it', () => {
   expect(text).toContain('FixHome đang xử lý');
   act(() => r.root.findByProps({ testID: 'order-support-card-open' }).props.onPress());
   expect(mockNavigate).toHaveBeenCalledWith('SupportCaseDetail', { caseId: 'live' });
+  expect(r.root.findByType('SupportChatButton' as any).props.caseId).toBe('live');
 });
 
 it('offers the existing rebook action only when the case asks for it, and never anything else', () => {

@@ -36,6 +36,7 @@ import CashDeclarationScreen from '../technician/CashDeclarationScreen';
 import OrderExceptionScreen from '../shared/OrderExceptionScreen';
 import { CustomerReviewScreen, CustomerWarrantyScreen, CustomerWarrantyClaimScreen, WarrantyClaimCreateScreen } from '../aftercare/CustomerAftercareScreens';
 import { SupportCaseListScreen, SupportCaseCreateScreen, SupportCaseDetailScreen } from '../aftercare/SupportCaseScreens';
+import SupportChatScreen from '../aftercare/SupportChatScreen';
 import { TechnicianWarrantyInboxScreen, TechnicianWarrantyTaskScreen } from '../technician/TechnicianWarrantyScreens';
 import TechnicianOrderWarrantyScreen from '../technician/TechnicianOrderWarrantyScreen';
 
@@ -61,6 +62,7 @@ function Screens({ Stack, role, reduceMotion }: { Stack: { Navigator: React.Comp
     <Stack.Screen name="SupportCases" component={SupportCaseListScreen} />
     <Stack.Screen name="SupportCreate" component={SupportCaseCreateScreen} />
     <Stack.Screen name="SupportCaseDetail" component={SupportCaseDetailScreen} />
+    <Stack.Screen name="SupportCaseChat" component={SupportChatScreen} />
     <Stack.Screen name="OrderException" component={OrderExceptionScreen} />
     {role === 'technician' && <Stack.Screen name="ArrivalCheckIn" component={ArrivalCheckInScreen} />}
     {role === 'technician' && <Stack.Screen name="BeforeCapture" component={BeforeEvidenceScreen} />}

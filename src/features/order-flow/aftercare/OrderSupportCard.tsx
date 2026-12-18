@@ -4,6 +4,7 @@ import { useNavigation } from '@react-navigation/native';
 import { useOrderSupport } from './useOrderSupport';
 import { caseStatusLabel, caseTypeLabel, pickCardCase, supportCaseWaitingText } from './support-case-copy';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
+import SupportChatButton from './SupportChatButton';
 
 export interface OrderSupportCardRebook {
   label: string;
@@ -13,7 +14,8 @@ export interface OrderSupportCardRebook {
 
 /**
  * "Hỗ trợ đơn này" on the order screen, for the customer and the technician (SM 18/12/2026). Shows the order's newest
- * open case (or the newest case), who it waits for, and the ways in: see the case, send a new request. When the case
+ * open case (or the newest case), who it waits for, and the ways in: see the case, message FixHome about it
+ * ("Nhắn hỗ trợ", separate from the booking chat), send a new request. When the case
  * asks the customer to book again, the existing rebook action is offered; nothing here cancels or changes the order.
  */
 export default function OrderSupportCard({ rebook }: { rebook?: OrderSupportCardRebook | null }) {
@@ -45,6 +47,7 @@ export default function OrderSupportCard({ rebook }: { rebook?: OrderSupportCard
         onPress={() => navigation.navigate('SupportCaseDetail', { caseId: item.id })} style={[styles.button, askRebook ? styles.secondary : styles.primary]}>
         <Text style={askRebook ? styles.secondaryText : styles.primaryText}>Xem yêu cầu</Text>
       </Pressable> : null}
+      {item ? <SupportChatButton caseId={item.id} /> : null}
       <Pressable testID="order-support-card-create" accessibilityRole="button"
         onPress={() => navigation.navigate('SupportCreate')} style={[styles.button, item ? styles.secondary : styles.primary]}>
         <Text style={item ? styles.secondaryText : styles.primaryText}>Gửi yêu cầu mới</Text>
