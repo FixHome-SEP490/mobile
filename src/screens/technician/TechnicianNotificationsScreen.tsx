@@ -289,16 +289,17 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
       navigation.navigate(onboardingTarget);
       return;
     }
-    // A support case notice opens that case inside its order (the order's support card and chat live there).
+    // A support case notice opens that very case by its id (V3 S13). The order may no longer be the technician's (replaced
+    // after the customer's consent), so the case screen reads only GET /support/cases/mine/:id and links to the order itself.
     const supportCaseId = technicianNotificationSupportCaseId(item);
     if (supportCaseId) {
-      void supportCasesApi.getMine(supportCaseId)
+      void supportCasesApi.getMine(supportCaseId, { fresh: true })
         .then((supportCase) => {
-          const orderId = supportCase.serviceOrderId;
-          if (!orderId) { setLoadError('Yêu cầu hỗ trợ này không gắn với đơn nào để mở.'); return; }
-          openOrResume([orderId], () => navigation.navigate('TechnicianOrderDetail', { serviceOrderId: orderId, screen: 'SupportCaseDetail', params: { caseId: supportCaseId } }));
+          if (supportCase.id !== supportCaseId) { setLoadError('Không mở được yêu cầu hỗ trợ này. Vui lòng thử lại.'); return; }
+          navigation.navigate('SupportCaseStandalone', { caseId: supportCaseId });
         })
-        .catch(() => setLoadError('Không mở được yêu cầu hỗ trợ này. Vui lòng thử lại.'));
+        .catch((error: unknown) => setLoadError([403, 404].includes(Number((error as { response?: { status?: number } })?.response?.status))
+          ? 'Bạn không có quyền xem nội dung này.' : 'Không mở được yêu cầu hỗ trợ này. Vui lòng thử lại.'));
       return;
     }
     // A new invitation (booking or new warranty claim) lives on the Invitations tab (web bell: /tech/invitations).

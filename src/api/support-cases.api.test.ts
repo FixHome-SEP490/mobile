@@ -81,3 +81,68 @@ describe('Customer support-case API contract', () => {
     await expect(supportCasesApi.listMine({ serviceOrderId: ORDER_ID })).rejects.toThrow(/không được hỗ trợ/);
   });
 });
+
+describe('V3 B01: consent contract (backend MySupportCaseDto at 07ec0f7)', () => {
+  const PROPOSAL_ID = '33333333-3333-4333-8333-333333333333';
+  const BOOKING_ID = '44444444-4444-4444-8444-444444444444';
+  const NEW_ORDER_ID = '55555555-5555-4555-8555-555555555555';
+  const COMMAND_ID = '66666666-6666-4666-8666-666666666666';
+  const proposal = {
+    id: PROPOSAL_ID, status: 'PENDING', version: 0, publicReason: 'FixHome đề xuất đặt lại với kỹ thuật viên khác.',
+    proposedAt: '2026-12-21T02:10:00.000Z', decidedAt: null, canAccept: true, canDecline: true, acceptUnavailableReason: null,
+  };
+
+  it('maps the new steps, the proposal (version 0 is valid) and the server-only links', async () => {
+    api.get.mockResolvedValueOnce({ data: { data: { ...row, status: 'in_review', waitingOn: 'customer', nextStep: 'CONFIRM_PROPOSAL', rebookProposal: proposal,
+      rebookBookingId: null, rebookServiceOrderId: null, parentCaseId: null, canFollowUp: false } } });
+    const pending = await supportCasesApi.getMine(CASE_ID);
+    expect(pending).toMatchObject({ nextStep: 'CONFIRM_PROPOSAL', waitingOn: 'customer',
+      rebookProposal: { id: PROPOSAL_ID, version: 0, canAccept: true, canDecline: true, acceptUnavailableReason: null } });
+    for (const nextStep of ['WAIT_FOR_TECHNICIAN', 'VIEW_NEW_ORDER', 'CONFIRM_REBOOK']) {
+      api.get.mockResolvedValueOnce({ data: { data: { ...row, nextStep, waitingOn: 'technician', rebookBookingId: BOOKING_ID, rebookServiceOrderId: NEW_ORDER_ID } } });
+      await expect(supportCasesApi.getMine(CASE_ID)).resolves.toMatchObject({ nextStep, waitingOn: 'technician', rebookBookingId: BOOKING_ID, rebookServiceOrderId: NEW_ORDER_ID });
+    }
+  });
+
+  it('never builds an action from an unknown proposal status, a missing version or a flag the server did not send', async () => {
+    api.get.mockResolvedValueOnce({ data: { data: { ...row, rebookProposal: { ...proposal, status: 'EXPIRED' } } } });
+    await expect(supportCasesApi.getMine(CASE_ID)).resolves.toMatchObject({ rebookProposal: { status: null, canAccept: false, canDecline: false } });
+    api.get.mockResolvedValueOnce({ data: { data: { ...row, rebookProposal: { ...proposal, version: undefined } } } });
+    await expect(supportCasesApi.getMine(CASE_ID)).resolves.toMatchObject({ rebookProposal: null });
+    api.get.mockResolvedValueOnce({ data: { data: { ...row, rebookProposal: { ...proposal, canAccept: undefined, acceptUnavailableReason: 'FixHome đang kiểm tra lại đơn này.' } } } });
+    await expect(supportCasesApi.getMine(CASE_ID)).resolves.toMatchObject({ rebookProposal: { canAccept: false, canDecline: true, acceptUnavailableReason: 'FixHome đang kiểm tra lại đơn này.' } });
+    // An older server sends none of the new fields: the old shape still reads.
+    api.get.mockResolvedValueOnce({ data: { data: row } });
+    await expect(supportCasesApi.getMine(CASE_ID)).resolves.toMatchObject({ rebookProposal: null, rebookBookingId: null, rebookServiceOrderId: null, parentCaseId: null, canFollowUp: false });
+    // A link that is not an id is dropped, never shown.
+    api.get.mockResolvedValueOnce({ data: { data: { ...row, rebookServiceOrderId: 'not-an-id' } } });
+    await expect(supportCasesApi.getMine(CASE_ID)).resolves.toMatchObject({ rebookServiceOrderId: null });
+  });
+
+  it('skips the short GET cache only when asked, for this case only', async () => {
+    api.get.mockResolvedValue({ data: { data: row } });
+    await supportCasesApi.getMine(CASE_ID, { fresh: true });
+    expect(api.get).toHaveBeenLastCalledWith(`/support/cases/mine/${CASE_ID}`, { skipCache: true });
+    api.get.mockResolvedValueOnce({ data: { data: [row], meta: { page: 1, limit: 20, total: 1, totalPages: 1 } } });
+    await supportCasesApi.listMine({ serviceOrderId: ORDER_ID }, { fresh: true });
+    expect(api.get).toHaveBeenLastCalledWith('/support/cases/mine', { params: { serviceOrderId: ORDER_ID }, skipCache: true });
+  });
+
+  it('sends accept and decline with commandId and the proposal version, nothing else', async () => {
+    api.post.mockResolvedValue({ data: { data: { receipt: { outcome: 'ACCEPTED', rebookBookingId: BOOKING_ID }, case: {} }, meta: { replayed: true } } });
+    await expect(supportCasesApi.acceptProposal(CASE_ID, PROPOSAL_ID, { commandId: COMMAND_ID, expectedVersion: 0 }))
+      .resolves.toEqual({ replayed: true, outcome: 'ACCEPTED', rebookBookingId: BOOKING_ID });
+    expect(api.post).toHaveBeenLastCalledWith(`/support/cases/mine/${CASE_ID}/rebook-proposals/${PROPOSAL_ID}/accept`, { commandId: COMMAND_ID, expectedVersion: 0 });
+    await supportCasesApi.declineProposal(CASE_ID, PROPOSAL_ID, { commandId: COMMAND_ID, expectedVersion: 3, note: '  ' });
+    expect(api.post).toHaveBeenLastCalledWith(`/support/cases/mine/${CASE_ID}/rebook-proposals/${PROPOSAL_ID}/decline`, { commandId: COMMAND_ID, expectedVersion: 3 });
+    await supportCasesApi.declineProposal(CASE_ID, PROPOSAL_ID, { commandId: COMMAND_ID, expectedVersion: 3, note: ' Giữ thợ cũ ' });
+    expect(api.post.mock.calls.at(-1)[1]).toEqual({ commandId: COMMAND_ID, expectedVersion: 3, note: 'Giữ thợ cũ' });
+  });
+
+  it('opens a follow-up on the closed case with its own command id', async () => {
+    api.post.mockResolvedValue({ data: { data: { ...row, id: PROPOSAL_ID, parentCaseId: CASE_ID }, meta: { replayed: false } } });
+    const created = await supportCasesApi.createFollowUp(CASE_ID, { commandId: COMMAND_ID, caseType: 'other', reason: '  Máy lại hỏng sau khi sửa  ' });
+    expect(api.post).toHaveBeenLastCalledWith(`/support/cases/mine/${CASE_ID}/follow-up`, { commandId: COMMAND_ID, caseType: 'other', reason: 'Máy lại hỏng sau khi sửa' });
+    expect(created).toMatchObject({ id: PROPOSAL_ID, parentCaseId: CASE_ID });
+  });
+});

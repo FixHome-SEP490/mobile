@@ -2,6 +2,7 @@
 import { DeviceEventEmitter } from 'react-native';
 import axios, {
   type AxiosInstance,
+  type AxiosRequestConfig,
   type InternalAxiosRequestConfig,
   type AxiosError,
 } from 'axios';
@@ -162,6 +163,9 @@ function getOrStartRefresh(session: AuthSessionSnapshot): Promise<string> {
 // Short-lived GET cache: re-entering a screen right after leaving it reads from memory instead of
 // reloading. Any successful mutation, socket push, or session change clears it.
 const GET_CACHE_TTL_MS = 30_000;
+
+/** Per-request opt-out of the GET cache: the response is still stored for later reads. */
+export type FreshReadConfig = AxiosRequestConfig & { skipCache?: boolean };
 const GET_CACHE_MAX = 100;
 const getCache = new Map<string, { at: number; data: unknown }>();
 
@@ -199,7 +203,7 @@ apiClient.interceptors.request.use(
     }
 
     const key = cacheKey(request);
-    const hit = key ? getCache.get(key) : undefined;
+    const hit = key && !(request as FreshReadConfig).skipCache ? getCache.get(key) : undefined;
     if (hit && Date.now() - hit.at < GET_CACHE_TTL_MS) {
       request.adapter = async () => ({
         data: hit.data,

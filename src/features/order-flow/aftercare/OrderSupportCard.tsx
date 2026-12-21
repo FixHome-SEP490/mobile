@@ -1,10 +1,12 @@
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { StackActions, useNavigation } from '@react-navigation/native';
 import { useOrderSupport } from './useOrderSupport';
 import { caseStatusLabel, caseTypeLabel, pickCardCase, supportCaseWaitingText } from './support-case-copy';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import SupportChatButton from './SupportChatButton';
+import { useSupportCasesLive } from './useSupportCaseLive';
+import { useAuthStore } from '../../../store/auth.store';
 
 export interface OrderSupportCardRebook {
   label: string;
@@ -24,8 +26,19 @@ export default function OrderSupportCard({ rebook }: { rebook?: OrderSupportCard
   // Same retry rule as the list screen: a read dropped while the controller is busy runs again when it settles.
   useEffect(() => { if (state.list.status === 'unloaded') void controller.loadList(); }, [controller, state.list.status, state.phase, allowedTypes.length]);
 
+  // V3 B04: any case event may be a case just opened on this order, so the card re-reads its own order's list (fresh).
+  const reloadList = useCallback(() => { void controller.loadList(); }, [controller]);
+  const anyCase = useCallback(() => true, []);
+  useSupportCasesLive(anyCase, reloadList, state.list.status !== 'unloaded', 'order-support-card');
+
+  const customer = useAuthStore(s => s.user?.role) !== 'technician';
   const item = state.list.status === 'ready' ? pickCardCase(state.list.data) : null;
-  const askRebook = !!item && item.nextStep === 'CONFIRM_REBOOK' && !!rebook;
+  // Server-named steps first: a consented rebook names its own booking; the legacy rebook prop stays for older cases.
+  const proposalWaiting = customer && !!item && item.nextStep === 'CONFIRM_PROPOSAL' && !!item.rebookProposal;
+  const consentBooking = customer && item?.nextStep === 'CONFIRM_REBOOK' ? item.rebookBookingId ?? null : null;
+  const newOrderId = customer && item?.nextStep === 'VIEW_NEW_ORDER' ? item.rebookServiceOrderId ?? null : null;
+  const askRebook = !!item && item.nextStep === 'CONFIRM_REBOOK' && !consentBooking && !!rebook;
+  const serverStep = proposalWaiting || !!consentBooking || !!newOrderId;
 
   return <View testID="order-support-card" style={styles.card}>
     <Text accessibilityRole="header" style={styles.eyebrow}>HỖ TRỢ ĐƠN NÀY</Text>
@@ -39,13 +52,25 @@ export default function OrderSupportCard({ rebook }: { rebook?: OrderSupportCard
       <Text testID="order-support-card-waiting" style={styles.muted}>{supportCaseWaitingText(item)}</Text>
     </View> : null}
     <View style={styles.actions}>
+      {proposalWaiting ? <Pressable testID="order-support-card-proposal" accessibilityRole="button"
+        onPress={() => navigation.navigate('SupportCaseDetail', { caseId: item!.id })} style={[styles.button, styles.primary]}>
+        <Text style={styles.primaryText}>Xem phương án</Text>
+      </Pressable> : null}
+      {consentBooking ? <Pressable testID="order-support-card-consent-rebook" accessibilityRole="button"
+        onPress={() => navigation.navigate('CustomerInterruptionRebook', { bookingId: consentBooking })} style={[styles.button, styles.primary]}>
+        <Text style={styles.primaryText}>Chọn lịch mới</Text>
+      </Pressable> : null}
+      {newOrderId ? <Pressable testID="order-support-card-new-order" accessibilityRole="button"
+        onPress={() => navigation.dispatch(StackActions.push('CustomerOrderDetail', { serviceOrderId: newOrderId }))} style={[styles.button, styles.primary]}>
+        <Text style={styles.primaryText}>Xem đơn mới</Text>
+      </Pressable> : null}
       {askRebook ? <Pressable testID="order-support-card-rebook" accessibilityRole="button" disabled={rebook!.disabled}
         onPress={rebook!.press} style={[styles.button, styles.primary, rebook!.disabled && styles.disabled]}>
         <Text style={styles.primaryText}>{rebook!.label}</Text>
       </Pressable> : null}
       {item ? <Pressable testID="order-support-card-open" accessibilityRole="button"
-        onPress={() => navigation.navigate('SupportCaseDetail', { caseId: item.id })} style={[styles.button, askRebook ? styles.secondary : styles.primary]}>
-        <Text style={askRebook ? styles.secondaryText : styles.primaryText}>Xem yêu cầu</Text>
+        onPress={() => navigation.navigate('SupportCaseDetail', { caseId: item.id })} style={[styles.button, askRebook || serverStep ? styles.secondary : styles.primary]}>
+        <Text style={askRebook || serverStep ? styles.secondaryText : styles.primaryText}>Xem yêu cầu</Text>
       </Pressable> : null}
       {item ? <SupportChatButton caseId={item.id} /> : null}
       <Pressable testID="order-support-card-create" accessibilityRole="button"

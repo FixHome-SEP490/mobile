@@ -1,6 +1,6 @@
 import { ordersApi } from '../../../api/orders.api';
 import { bookingsApi } from '../../../api/bookings.api';
-import { supportCasesApi } from '../../../api/support-cases.api';
+import { supportCasesApi, type MySupportCaseQuery } from '../../../api/support-cases.api';
 import { technicianWarrantyApi } from '../../../api/technician-warranty.api';
 import { useAuthStore } from '../../../store/auth.store';
 import { authenticatedM6Key, type M6OrderRuntime } from '../customer/order-payment-production';
@@ -38,7 +38,7 @@ export function createProductionOrderSupport(runtime: M6OrderRuntime, journal = 
     isContextRevoked: () => { const key = currentOrderKey(runtime), s = runtime.coordinator.getSnapshot(); return !key || !s || s.key.serviceOrderId !== key.serviceOrderId || ['historical', 'revoked'].includes(s.access); },
     refreshContext: async () => { const key = currentOrderKey(runtime); if (key) await runtime.coordinator.refreshOrderSession(key, 'support-context'); return context(); },
     newIntentId: newEntryIntentId, onAccessDenied: () => runtime.coordinator.invalidate(),
-    transport: { listMine: supportCasesApi.listMine, getMine: supportCasesApi.getMine, create: supportCasesApi.createCase } });
+    transport: { listMine: (query: MySupportCaseQuery) => supportCasesApi.listMine(query, { fresh: true }), getMine: (id: string) => supportCasesApi.getMine(id, { fresh: true }), create: supportCasesApi.createCase } });
 }
 export function createProductionBookingAftercare(runtime: IndependentAftercareRuntime, journal = entryAttemptJournal) {
   const getOwner = () => authenticatedAftercareOwner(runtime, 'customer');
@@ -47,7 +47,7 @@ export function createProductionBookingAftercare(runtime: IndependentAftercareRu
   const support = createSupportController({ journal, getOwner, isActive: runtime.isActive, getContext: booking.supportContext,
     isContextRevoked: () => !getOwner() || booking.getState().booking.status === 'unloaded',
     refreshContext: async () => { await booking.refresh(); return booking.supportContext(); }, newIntentId: newEntryIntentId,
-    onAccessDenied: booking.invalidatePresentation, transport: { listMine: supportCasesApi.listMine, getMine: supportCasesApi.getMine, create: supportCasesApi.createCase } });
+    onAccessDenied: booking.invalidatePresentation, transport: { listMine: (query: MySupportCaseQuery) => supportCasesApi.listMine(query, { fresh: true }), getMine: (id: string) => supportCasesApi.getMine(id, { fresh: true }), create: supportCasesApi.createCase } });
   return { booking, support };
 }
 export function createProductionTechnicianWarranty(runtime: IndependentAftercareRuntime, journal = entryAttemptJournal) {

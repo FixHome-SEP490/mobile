@@ -86,6 +86,16 @@ it('is read-only when the case is closed', async () => {
   const r = await render();
   expect(r.root.findAllByProps({ testID: 'support-chat-input' })).toHaveLength(0);
   expect(r.root.findByProps({ testID: 'support-chat-closed' })).toBeTruthy();
+  expect(texts(r)).toContain('Yêu cầu đã đóng. Bạn vẫn xem được tin nhắn cũ.');
+});
+
+it('does not say the case is closed when the technician was replaced (V3 B03)', async () => {
+  chat.getChannel.mockResolvedValue(channel({ canSend: false, readOnlyReason: 'technician_replaced' }));
+  const r = await render();
+  expect(r.root.findAllByProps({ testID: 'support-chat-input' })).toHaveLength(0);
+  const shown = texts(r);
+  expect(shown).not.toContain('Yêu cầu đã đóng');
+  expect(shown).toContain('chuyển sang kỹ thuật viên khác');
 });
 
 it('merges a pushed message once and ignores other cases', async () => {

@@ -228,7 +228,7 @@ export default function SupportChatScreen() {
             <Text style={styles.sendText}>Gửi</Text>
           </Pressable>
         </View>
-        : <Text testID="support-chat-closed" style={styles.closed}>Yêu cầu đã đóng. Bạn vẫn xem được tin nhắn cũ.</Text>}
+        : <Text testID="support-chat-closed" style={styles.closed}>{readOnlyText(channel?.readOnlyReason ?? null)}</Text>}
     </> : null}
   </SafeAreaView>;
 }
@@ -261,3 +261,10 @@ const styles = StyleSheet.create({
   link: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.md },
   linkText: { color: colors.primaryStrong, fontSize: 15, fontWeight: '700' },
 });
+
+/** Why the composer is closed, from the server's reason; an unknown or missing reason is plain read-only, never "closed". */
+export function readOnlyText(reason: string | null): string {
+  if (reason === 'case_closed') return 'Yêu cầu đã đóng. Bạn vẫn xem được tin nhắn cũ.';
+  if (reason === 'technician_replaced') return 'Đơn đã chuyển sang kỹ thuật viên khác nên bạn không nhắn thêm ở đây. Bạn vẫn xem được tin nhắn cũ.';
+  return 'Hiện bạn chỉ xem được cuộc trò chuyện này. Bạn vẫn xem được tin nhắn cũ.';
+}

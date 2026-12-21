@@ -15,7 +15,7 @@ async function mount(status: string) {
   const out: { current: Hook | null } = { current: null };
   function Harness() { out.current = useRebookAction({ bookingId: 'b1', orderId: 'o1', status, openSheet }); return null; }
   await act(async () => { create(<Harness />); });
-  await act(async () => { await Promise.resolve(); });
+  for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
   return { hook: () => out.current!, openSheet };
 }
 const interrupted = { bookingId: 'b1', caseType: 'mid_job_interruption', status: 'resolved', serviceOrderId: 'o1', resolutionCode: 'interrupted_for_rebook' };
@@ -69,4 +69,29 @@ it('offers a retry instead of guessing when the answer cannot be read', async ()
   await act(async () => { await Promise.resolve(); });
   expect(openSheet).not.toHaveBeenCalled();
   expect(hook().label).toBe('Đặt lại thợ');
+});
+
+const consentCase = (nextStep: string, rebookBookingId: string | null) => ({
+  id: 'c1', bookingId: 'b1', caseType: 'mid_job_interruption', status: 'in_review', serviceOrderId: 'o1', nextStep, rebookBookingId,
+  rebookProposal: { id: 'p1', status: 'ACCEPTED', version: 2 },
+});
+
+it('follows an open consented case instead of the ordinary rebook (V3 S11)', async () => {
+  mockCases.mockImplementation(async (query: { status?: string }) => ({ data: query.status === 'in_review' ? [consentCase('CONFIRM_REBOOK', 'b1')] : [] }));
+  const { hook, openSheet } = await mount('CANCELLED');
+  expect(hook().label).toBe('Chọn lịch mới');
+  act(() => hook().press());
+  expect(mockNavigate).toHaveBeenCalledWith('CustomerInterruptionRebook', { bookingId: 'b1' });
+  expect(openSheet).not.toHaveBeenCalled();
+  expect(mockDraft).not.toHaveBeenCalled();
+});
+
+it('keeps the button disabled while the consented case waits for a technician; no ordinary rebook in parallel', async () => {
+  mockCases.mockImplementation(async (query: { status?: string }) => ({ data: query.status === 'in_review' ? [consentCase('WAIT_FOR_TECHNICIAN', null)] : [] }));
+  const { hook, openSheet } = await mount('CANCELLED');
+  expect(hook().label).toBe('Đang xử lý qua yêu cầu hỗ trợ');
+  expect(hook().disabled).toBe(true);
+  act(() => hook().press());
+  expect(openSheet).not.toHaveBeenCalled();
+  expect(mockNavigate).not.toHaveBeenCalled();
 });
