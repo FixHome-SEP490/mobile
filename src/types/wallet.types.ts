@@ -10,6 +10,8 @@ export interface WalletSummary {
   /** Smallest amount one withdrawal may be, set by the backend. */
   minimumWithdrawal?: number;
   availableBalance: number;
+  /** V3 C03: security reserve held after the technician stopped cooperating; lowers withdrawable only. Absent on older servers. */
+  securityReserveHeld?: number;
   withdrawableBalance: number;
   eligibleForJobs: boolean;
 }

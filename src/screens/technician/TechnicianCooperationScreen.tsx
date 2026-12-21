@@ -1,0 +1,280 @@
+// V3 C: "Hợp tác với FixHome". Kỹ thuật viên dừng hợp tác qua hai bước (xem trước → xác nhận, máy chủ cấp biên nhận),
+// xem lại biên nhận và xin quay lại. Mọi điều kiện do Backend quyết; mất phản hồi thì đọc lại trạng thái, không tự gửi lại.
+import React, { useCallback, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { AlertTriangle, Info } from 'lucide-react-native';
+import { useAppTheme } from '../../constants/theme';
+import BackButton from '../../components/BackButton';
+import ToneNote from '../../components/ToneNote';
+import {
+  COOPERATION_ERROR_TEXT, EXIT_REASONS, cooperationErrorCode, technicianCooperationApi,
+  type CooperationMine, type ExitPreview, type ExitReasonCode, type ExitReceipt,
+} from '../../api/technician-cooperation.api';
+import { newCommandId } from '../../utils/command-id';
+import {
+  EXIT_REASON_LABEL, formatCooperationTime, obligationLines, obligationsDone, previewReserveText, receiptReserveText, returnStatusText,
+} from './cooperation-view';
+
+type Step = 'overview' | 'reason' | 'confirm';
+const UNKNOWN_TEXT = 'Chưa xác nhận được kết quả. Vui lòng kiểm tra trạng thái trước khi thực hiện lại.';
+const statusOf = (error: unknown) => Number((error as { response?: { status?: number } })?.response?.status) || 0;
+const unclear = (error: unknown) => { const s = statusOf(error); return s === 0 || s >= 500; };
+
+export default function TechnicianCooperationScreen() {
+  const { colors } = useAppTheme();
+  const s = makeStyles(colors);
+  const navigation = useNavigation<any>();
+  const [mine, setMine] = useState<CooperationMine | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [step, setStep] = useState<Step>('overview');
+  const [reason, setReason] = useState<ExitReasonCode | null>(null);
+  const [reasonText, setReasonText] = useState('');
+  const [preview, setPreview] = useState<ExitPreview | null>(null);
+  const [accepted, setAccepted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [returnReason, setReturnReason] = useState('');
+  // One user action = one request id; kept after an unclear result so a manual retry gets the same receipt.
+  const confirmRequest = useRef<{ previewId: string; requestId: string } | null>(null);
+  const returnRequest = useRef<string | null>(null);
+  const generation = useRef(0);
+
+  const load = useCallback(async () => {
+    const run = ++generation.current;
+    try {
+      const next = await technicianCooperationApi.getMine();
+      if (run !== generation.current) return null;
+      setMine(next); setLoadError(null);
+      return next;
+    } catch {
+      if (run === generation.current) setLoadError('Không tải được trạng thái hợp tác. Vui lòng thử lại.');
+      return null;
+    }
+  }, []);
+  useFocusEffect(useCallback(() => { void load(); }, [load]));
+
+  const resetExit = () => { setStep('overview'); setReason(null); setReasonText(''); setPreview(null); setAccepted(false); confirmRequest.current = null; };
+  const otherValid = reason !== 'OTHER' || reasonText.trim().length >= 5;
+
+  const loadPreview = async () => {
+    if (!reason || !otherValid || busy) return;
+    setBusy(true); setMessage(null);
+    try {
+      setPreview(await technicianCooperationApi.preview(reason, reason === 'OTHER' ? reasonText : undefined));
+    } catch (error) {
+      const code = cooperationErrorCode(error);
+      setMessage((code && COOPERATION_ERROR_TEXT[code]) || 'Chưa tạo được bản xem trước. Vui lòng thử lại.');
+      if (code === 'COOPERATION_ALREADY_EXITED' || code === 'COOPERATION_EXIT_DISABLED') { resetExit(); void load(); }
+    } finally { setBusy(false); }
+  };
+
+  const confirm = async () => {
+    if (!preview || !accepted || busy) return;
+    if (confirmRequest.current?.previewId !== preview.previewId) confirmRequest.current = { previewId: preview.previewId, requestId: newCommandId() };
+    setBusy(true); setMessage(null);
+    try {
+      await technicianCooperationApi.confirm(preview.previewId, preview.policyVersion, confirmRequest.current.requestId);
+      resetExit();
+      setMessage('Đã ghi nhận bạn dừng hợp tác. Biên nhận ở bên dưới.');
+      await load();
+    } catch (error) {
+      const code = cooperationErrorCode(error);
+      if (unclear(error)) {
+        // The server may have recorded it: read first; the next press reuses the same request id.
+        const next = await load();
+        if (next?.state === 'EXITED') { resetExit(); setMessage('Đã ghi nhận bạn dừng hợp tác. Biên nhận ở bên dưới.'); }
+        else setMessage(UNKNOWN_TEXT);
+      } else {
+        confirmRequest.current = null;
+        if (code === 'COOPERATION_PREVIEW_STALE') { setPreview(null); setAccepted(false); setStep('reason'); }
+        else { resetExit(); void load(); }
+        setMessage((code && COOPERATION_ERROR_TEXT[code]) || 'Chưa dừng hợp tác được. Vui lòng tải lại.');
+      }
+    } finally { setBusy(false); }
+  };
+
+  const sendReturn = async () => {
+    if (returnReason.trim().length < 10 || busy) return;
+    returnRequest.current ??= newCommandId();
+    setBusy(true); setMessage(null);
+    try {
+      await technicianCooperationApi.requestReturn(returnReason, returnRequest.current);
+      returnRequest.current = null; setReturnReason('');
+      setMessage('Đã gửi yêu cầu quay lại. FixHome sẽ xem xét và báo bạn.');
+      await load();
+    } catch (error) {
+      if (unclear(error)) { await load(); setMessage(UNKNOWN_TEXT); return; }
+      returnRequest.current = null;
+      const code = cooperationErrorCode(error);
+      setMessage((code && COOPERATION_ERROR_TEXT[code]) || 'Chưa gửi được yêu cầu. Vui lòng tải lại.');
+      void load();
+    } finally { setBusy(false); }
+  };
+
+
+  const receiptCard = (r: ExitReceipt, current: boolean) => (
+    <View testID="cooperation-receipt" style={s.card}>
+      <Text style={s.title} accessibilityRole="header">Biên nhận dừng hợp tác</Text>
+      <Text style={s.text}>Mã: {r.receiptNo} · {formatCooperationTime(r.confirmedAt)}</Text>
+      {r.reasonCode ? <Text style={s.text}>Lý do: {EXIT_REASON_LABEL[r.reasonCode]}{r.reasonText ? ` (${r.reasonText})` : ''}</Text> : null}
+      {r.policyVersion ? <Text style={s.text}>Điều khoản: phiên bản {r.policyVersion}</Text> : null}
+      <Text style={s.text}>Khoản bảo đảm: {receiptReserveText(r.reserve)}</Text>
+      {r.obligationsAtConfirm ? <Text style={s.muted}>Lúc xác nhận: {r.obligationsAtConfirm.activeOrders} đơn đang làm, {r.obligationsAtConfirm.activeWarranties} bảo hành, {r.obligationsAtConfirm.openClaims} yêu cầu bảo hành</Text> : null}
+      {current ? <>
+        <Text style={s.strong}>Việc còn lại hiện tại</Text>
+        {obligationsDone(mine?.currentObligations ?? null)
+          ? <Text style={s.text}>Đã xong các việc cũ.</Text>
+          : obligationLines(mine?.currentObligations ?? null).map((line) => <Text key={line} style={s.text}>• {line}</Text>)}
+      </> : null}
+      {r.endedAt ? <Text style={s.muted}>Đã quay lại hợp tác lúc {formatCooperationTime(r.endedAt)}</Text> : null}
+    </View>
+  );
+
+  const overview = (m: CooperationMine) => (
+    <View style={s.stack}>
+      <View testID="cooperation-state" style={s.card}>
+        <Text style={s.title} accessibilityRole="header">Trạng thái</Text>
+        <Text style={s.strong}>{m.state === 'ACTIVE' ? 'Đang hợp tác' : 'Đã dừng hợp tác'}</Text>
+        {m.state === 'EXITED' ? <Text style={s.muted}>Bạn không nhận đơn hoặc lời mời mới. Việc cũ và bảo hành của đơn cũ vẫn tiếp tục.</Text> : null}
+        {m.canStartExit ? <CoopButton s={s} testID="cooperation-start-exit" label="Dừng hợp tác" onPress={() => { setMessage(null); setStep('reason'); }} /> : null}
+      </View>
+      {m.state === 'EXITED' && m.currentReceipt ? receiptCard(m.currentReceipt, true) : null}
+      {m.state === 'EXITED' ? (
+        <View testID="cooperation-return" style={s.card}>
+          <Text style={s.title} accessibilityRole="header">Xin quay lại</Text>
+          {m.returnRequest ? <>
+            <Text testID="cooperation-return-status" style={s.strong}>{returnStatusText(m.returnRequest)}</Text>
+            {m.returnRequest.publicNote ? <Text style={s.text}>Lời nhắn của FixHome: {m.returnRequest.publicNote}</Text> : null}
+          </> : null}
+          {m.canRequestReturn ? <>
+            <TextInput accessibilityLabel="Lý do muốn quay lại" placeholder={m.returnRequest?.status === 'NEEDS_INFO' ? 'Bổ sung thông tin (ít nhất 10 ký tự)' : 'Lý do muốn quay lại (ít nhất 10 ký tự)'}
+              value={returnReason} onChangeText={setReturnReason} maxLength={2000} multiline editable={!busy} style={s.input} />
+            <CoopButton s={s} testID="cooperation-return-submit" primary label={busy ? 'Đang gửi…' : m.returnRequest?.status === 'NEEDS_INFO' ? 'Gửi bổ sung' : 'Gửi yêu cầu quay lại'}
+              disabled={busy || returnReason.trim().length < 10} onPress={() => void sendReturn()} />
+          </> : null}
+        </View>
+      ) : null}
+      {m.pastReceipts.length ? (
+        <View style={s.card}>
+          <Text style={s.title} accessibilityRole="header">Biên nhận trước đây</Text>
+          {m.pastReceipts.map((r) => (
+            <Text key={r.episodeId} style={s.muted}>{r.receiptNo} · {formatCooperationTime(r.confirmedAt)}{r.endedAt ? ` · quay lại ${formatCooperationTime(r.endedAt)}` : ''}</Text>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+
+  const reasonStep = () => (
+    <View testID="cooperation-step-1" style={s.stack}>
+      <View style={s.card}>
+        <Text style={s.title} accessibilityRole="header">Dừng hợp tác · Bước 1/2</Text>
+        <Text style={s.muted}>Lý do</Text>
+        <View style={s.chipRow}>
+          {EXIT_REASONS.map((code) => (
+            <Pressable key={code} testID={`cooperation-reason-${code}`} accessibilityRole="radio" accessibilityState={{ checked: reason === code }}
+              onPress={() => { setReason(code); setPreview(null); setAccepted(false); }} style={[s.chip, reason === code && s.chipActive]}>
+              <Text style={[s.chipText, reason === code && s.chipTextActive]}>{EXIT_REASON_LABEL[code]}</Text>
+            </Pressable>
+          ))}
+        </View>
+        {reason === 'OTHER' ? <TextInput accessibilityLabel="Lý do khác" placeholder="Lý do (ít nhất 5 ký tự)" value={reasonText}
+          onChangeText={(t) => { setReasonText(t); setPreview(null); }} maxLength={500} multiline style={s.input} /> : null}
+        {!preview ? <CoopButton s={s} testID="cooperation-preview" primary label={busy ? 'Đang kiểm tra…' : 'Xem trước'} disabled={busy || !reason || !otherValid} onPress={() => void loadPreview()} /> : null}
+      </View>
+      {preview ? (
+        <View testID="cooperation-preview-result" style={s.card}>
+          <Text style={s.strong}>Sau khi xác nhận:</Text>
+          <Text style={s.text}>• Bạn không nhận đơn hoặc lời mời mới.</Text>
+          {obligationLines(preview.obligations).map((line) => <Text key={line} style={s.text}>• {line}</Text>)}
+          <Text testID="cooperation-preview-reserve" style={s.text}>• {previewReserveText(preview.reserve)}</Text>
+          <Text style={s.text}>• Không mất phí, không tự trừ tiền.</Text>
+          <Text style={s.muted}>Điều khoản phiên bản {preview.policyVersion}</Text>
+        </View>
+      ) : null}
+      <View style={s.row}>
+        <CoopButton s={s} label="Quay lại" onPress={resetExit} disabled={busy} />
+        <CoopButton s={s} testID="cooperation-next" primary label="Tiếp tục" disabled={busy || !preview} onPress={() => { setMessage(null); setStep('confirm'); }} />
+      </View>
+    </View>
+  );
+
+  const confirmStep = () => (
+    <View testID="cooperation-step-2" style={s.card}>
+      <Text style={s.title} accessibilityRole="header">Xác nhận dừng hợp tác · Bước 2/2</Text>
+      <Text style={s.text}>Bạn chắc chắn dừng hợp tác với FixHome?</Text>
+      <Pressable testID="cooperation-accept-policy" accessibilityRole="checkbox" accessibilityState={{ checked: accepted }} onPress={() => setAccepted((v) => !v)} style={s.checkRow}>
+        <View style={[s.checkbox, accepted && s.checkboxOn]}>{accepted ? <Text style={s.checkMark}>✓</Text> : null}</View>
+        <Text style={s.text}>Tôi đã đọc điều khoản phiên bản {preview?.policyVersion}</Text>
+      </Pressable>
+      <View style={s.row}>
+        <CoopButton s={s} label="Giữ hợp tác" onPress={resetExit} disabled={busy} />
+        <CoopButton s={s} testID="cooperation-confirm" primary label={busy ? 'Đang gửi…' : 'Xác nhận dừng'} disabled={busy || !accepted} onPress={() => void confirm()} />
+      </View>
+    </View>
+  );
+
+  const goBack = () => (step !== 'overview' ? resetExit() : navigation.canGoBack?.() ? navigation.goBack() : navigation.navigate('TechnicianMain'));
+
+  return (
+    <SafeAreaView style={s.container}>
+      <View style={s.header}>
+        <BackButton onPress={goBack} />
+        <Text style={s.headerTitle} accessibilityRole="header">Hợp tác với FixHome</Text>
+        <View style={{ width: 44, height: 44 }} />
+      </View>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 48, gap: 12 }}>
+        {message ? <View testID="cooperation-message"><ToneNote tone="info" icon={Info} alert>{message}</ToneNote></View> : null}
+        {!mine && !loadError ? <ActivityIndicator color={colors.primaryStrong} /> : null}
+        {loadError ? <View style={s.stack}>
+          <ToneNote tone="danger" icon={AlertTriangle} alert>{loadError}</ToneNote>
+          <CoopButton s={s} testID="cooperation-retry" label="Thử lại" onPress={() => void load()} />
+        </View> : null}
+        {mine && step === 'overview' ? overview(mine) : null}
+        {mine && step === 'reason' ? reasonStep() : null}
+        {mine && step === 'confirm' ? confirmStep() : null}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+type ButtonProps = { label: string; onPress: () => void; primary?: boolean; disabled?: boolean; testID?: string };
+
+function CoopButton({ label, onPress, primary, disabled, testID, s }: ButtonProps & { s: ReturnType<typeof makeStyles> }) {
+  return (
+    <TouchableOpacity testID={testID} accessibilityRole="button" accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress}
+      style={[primary ? s.primaryBtn : s.secondaryBtn, disabled && s.disabled]}>
+      <Text style={primary ? s.primaryText : s.secondaryText}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
+const makeStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.background },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12, backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
+  headerTitle: { flex: 1, textAlign: 'center', fontSize: 18, fontWeight: '700', color: colors.text },
+  stack: { gap: 12 },
+  card: { backgroundColor: colors.surface, borderRadius: 14, borderWidth: 1, borderColor: colors.border, padding: 16, gap: 8 },
+  title: { fontSize: 16, fontWeight: '700', color: colors.text },
+  strong: { fontSize: 15, fontWeight: '600', color: colors.text },
+  text: { fontSize: 15, lineHeight: 22, color: colors.text, flexShrink: 1 },
+  muted: { fontSize: 14, lineHeight: 20, color: colors.textSecondary },
+  row: { flexDirection: 'row', gap: 12, flexWrap: 'wrap' },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { minHeight: 44, borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
+  chipActive: { backgroundColor: colors.primaryStrong, borderColor: colors.primaryStrong },
+  chipText: { fontSize: 14, fontWeight: '600', color: colors.text },
+  chipTextActive: { color: '#FFFFFF' },
+  input: { minHeight: 72, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.text, backgroundColor: colors.surface, textAlignVertical: 'top' },
+  checkRow: { flexDirection: 'row', gap: 10, alignItems: 'center', minHeight: 44 },
+  checkbox: { width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  checkboxOn: { backgroundColor: colors.primaryStrong, borderColor: colors.primaryStrong },
+  checkMark: { color: '#FFFFFF', fontWeight: '700' },
+  primaryBtn: { flexGrow: 1, minHeight: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryStrong, paddingHorizontal: 16 },
+  primaryText: { fontSize: 16, fontWeight: '700', color: '#FFFFFF' },
+  secondaryBtn: { flexGrow: 1, minHeight: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: 16 },
+  secondaryText: { fontSize: 16, fontWeight: '600', color: colors.text },
+  disabled: { opacity: 0.6 },
+});

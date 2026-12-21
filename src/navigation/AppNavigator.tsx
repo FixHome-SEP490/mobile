@@ -32,6 +32,7 @@ import PublicOrderTrackingScreen from '../screens/guest/PublicOrderTrackingScree
 import TechnicianKycScreen from '../screens/technician/TechnicianKycScreen';
 import TechnicianOnboardingScreen from '../screens/technician/TechnicianOnboardingScreen';
 import TechnicianOfficeVisitScreen from '../screens/technician/TechnicianOfficeVisitScreen';
+import TechnicianCooperationScreen from '../screens/technician/TechnicianCooperationScreen';
 import TechnicianWalletScreen from '../screens/technician/TechnicianWalletScreen';
 import TechnicianReviewsScreen from '../screens/technician/TechnicianReviewsScreen';
 import TechnicianScheduleScreen from '../screens/technician/TechnicianScheduleScreen';
@@ -183,6 +184,7 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
             <Stack.Screen name="TechnicianWarrantyTask" component={TechnicianWarrantyTaskScreen} />
             <Stack.Screen name="TechnicianOrderWarranty" component={TechnicianOrderWarrantyScreen} />
             <Stack.Screen name="TechnicianWallet" component={TechnicianWalletScreen} />
+            <Stack.Screen name="TechnicianCooperation" component={TechnicianCooperationScreen} />
             <Stack.Screen name="TechnicianReviews" component={TechnicianReviewsScreen} />
             <Stack.Screen name="TechnicianSchedule" component={TechnicianScheduleScreen} />
             <Stack.Screen name="TechnicianServiceAreas" component={TechnicianServiceAreasScreen} />
