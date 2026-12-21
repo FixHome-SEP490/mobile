@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-21 16:21 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_ux
+> Cập nhật lần cuối: 2026-12-21 19:32 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_ux
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -129,6 +129,14 @@ Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức c
 - Chat hỗ trợ (`SupportChatScreen`): tiêu đề "Nhắn FixHome" + mã yêu cầu; `getChannel(caseId, { fresh })`. Khi đang mở mà ca đổi (`support-case:updated` của đúng ca), app trở lại foreground, socket nối lại hoặc màn được focus lại: đọc lại riêng kênh, khoá nút Gửi tới khi có câu trả lời, giữ nháp; 403/404 xoá nội dung khỏi màn; lỗi mạng giữ tin nhưng chỉ đọc. Làm mới không tự đánh dấu đã đọc. Nút "Nhắn FixHome".
 - Hợp tác: biên nhận từ `POST exit-confirm` hiện ngay; nếu `GET` sau đó lỗi vẫn giữ biên nhận, hiện "Đã ghi nhận yêu cầu. Chưa tải lại được tình trạng." + "Thử lại" (chỉ đọc lại), ẩn "Dừng hợp tác" và "Xin quay lại" tới khi đọc được trạng thái mới; không gửi lần hai.
 - Thiết bị Android/iOS, push, chạy với backend DEV: NOT VERIFIED. `check:expo` lệch phiên bản gói có sẵn trên dev (không đổi `package.json`).
+
+### V4b SM Console — Khách/Thợ (21/12/2026, nhánh `hoang_sm_ux`, BE `hoang_sm_r2` a1441ca)
+
+- M1 `useProposalDecision`: idle → sending → reconciling → ready chỉ khi panel nhận bản ca mới (đối tượng `item` mới từ GET fresh); biên nhận hiện ngay; GET lỗi → chỉ "Kiểm tra trạng thái"; khóa đồng bộ chống bấm đúp; 409 không dùng lại lệnh cũ; kết quả không rõ giữ cùng `commandId` + payload để thử lại thủ công sau khi đọc lại; câu trả lời muộn cho phương án đã thay bị bỏ. `reload` của màn có thể trả `Promise<boolean>`.
+- M2 chat: Gửi/Gửi lại dùng chung `supportChatCanWrite` (kiểm cả trong handler; `extraData` để hàng cập nhật). Đánh dấu đã đọc chỉ khi đang focus, foreground và tin đến mới nhất nằm trong vùng hiển thị (`onViewableItemsChanged`), mỗi tin một lần. Mở lại/kết nối lại đọc trang mới nhất và badge bằng `skipCache` cho riêng lần gọi đó (cache app vẫn bật), gộp theo id giữ trang cũ, bỏ bản chờ đã được xác nhận; lỗi mạng → "Dữ liệu có thể đã cũ" + khóa gửi + Thử lại; 403/404 xóa nội dung.
+- M3: `OrderSupportCard` thêm "Xem tất cả yêu cầu (n)" theo `meta.total` (>1) mở `SupportCases`; danh sách "Tải thêm" gộp theo id (`controller.loadMore`, state `listTotal/listPage/listMore`). Chạm thông báo ca hỗ trợ (Khách và Thợ) gắn thế hệ chạm + tài khoản; trả về ID khác → không mở gì, lỗi → câu trung tính, không bao giờ mở ca mới nhất thay thế.
+- M4: Dừng hợp tác KHÔNG bật từ app. `cooperationTermSource(version)` chỉ nhận nguồn điều khoản chính thức đã duyệt theo đúng phiên bản; hiện chưa có (Backend không trả văn bản/link cho `2026-12`) → `BLOCKED_TERM_SOURCE`: không tick được, nút Xác nhận khóa, có câu giải thích. Biên nhận trước đây mở theo `GET receipts/:episodeId` (đúng episode, lỗi có Thử lại). Ô nhập tránh bàn phím (`useKeyboardInset`).
+- Thiết bị Android/iOS, large text, push: NOT VERIFIED.
 
 ### Theo dõi thợ trên đường đến, ETA, lộ trình, thợ gần bạn (14/12/2026, nhánh `feat/live-tracking`)
 
@@ -550,6 +558,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-21 19:32 (UTC+7) | hoangtruong01 | hoang_sm_ux | V4b: quyết định phương án chờ đọc lại mới hiện nút; chat dùng chung khóa Gửi/Gửi lại, đánh dấu đọc theo vùng hiển thị, làm mới khi nối lại; "Xem tất cả yêu cầu (n)" + phân trang; chạm thông báo đúng ID; Dừng hợp tác `BLOCKED_TERM_SOURCE`, xem biên nhận theo episode.
 - 2026-12-21 16:21 (UTC+7) | hoangtruong01 | hoang_sm_ux | V4: thẻ hỗ trợ theo lịch (`bookingId`) và đơn cũ của thợ, chat làm mới quyền gửi khi đang mở, biên nhận dừng hợp tác giữ ngay từ POST khi GET lỗi, copy "Nhắn FixHome".
 - 2026-12-21 10:50 (UTC+7) | hoangtruong01 | hoang_sm_ux | V3 C: màn "Hợp tác với FixHome" (dừng hợp tác hai bước có biên nhận, xin quay lại), dòng khoản bảo đảm trong ví, thông báo quyết định quay lại mở màn này.
 - 2026-12-21 10:26 (UTC+7) | hoangtruong01 | hoang_sm_ux | Hỗ trợ V3: khách trả lời phương án đặt lại (commandId + version), chọn lịch mới, xem đơn mới; cập nhật trực tiếp `support-case:updated`; màn SupportCaseStandalone; yêu cầu tiếp nối; câu chat `technician_replaced`.
@@ -589,7 +598,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-06 17:01 (UTC+7) | Hgnv11 | dev | Màn "Đang sửa chữa" của khách có thông báo và chi phí đã duyệt kèm bảo hành; trang Bàn giao chỉ hiện tổng, trạng thái và số dòng hóa đơn (M6InvoiceSummary compact).
 - 2026-12-06 13:35 (UTC+7) | Hgnv11 | fix/technician-invitations-warranty-ui | Màn trạng thái đơn của khách có nút "Hủy đơn" một chạm (mở OrderException, chỉ đơn lẻ ACCEPTED/EN_ROUTE); nhãn "Bạn đã rút" trên thẻ đơn cũ của thợ.
 - 2026-12-06 13:25 (UTC+7) | Hgnv11 | fix/technician-invitations-warranty-ui | Thẻ đơn cũ của thợ hiện tên dịch vụ, giờ hủy và ai hủy/lý do (historicalCancelNote).
-- 2026-12-05 14:00 (UTC+7) | ToanAltF4 | sec/friendly-limits | Trợ lý AI báo đúng khi hết lượt trong ngày hoặc bị tạm chặn, vẫn cho đặt lịch tay (SEP-184)
 
 
 ### Lịch sử giữ lại khi tích hợp

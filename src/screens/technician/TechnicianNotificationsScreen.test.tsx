@@ -667,6 +667,27 @@ describe('technician notifications real UI (T-RUI5)', () => {
     await act(async () => renderer.unmount());
   });
 
+  it('V4b M3: a late support case answer for an earlier tap is dropped; only the latest tap navigates', async () => {
+    const first = '22222222-2222-4222-8222-222222222222';
+    const second = '33333333-3333-4333-8333-333333333333';
+    mockNavigate.mockClear();
+    let settleFirst!: (value: unknown) => void;
+    mockGetSupportCase.mockReset();
+    mockGetSupportCase.mockReturnValueOnce(new Promise((resolve) => { settleFirst = resolve; }))
+      .mockResolvedValueOnce({ id: second, serviceOrderId: null });
+    mockNotificationsPage([
+      { ...unreadItem, id: 'n-a', title: 'Ca A', type: 'SUPPORT_REBOOK_ACCEPTED', referenceType: 'SUPPORT_CASE', referenceId: first },
+      { ...unreadItem, id: 'n-b', title: 'Ca B', type: 'SUPPORT_REBOOK_ACCEPTED', referenceType: 'SUPPORT_CASE', referenceId: second },
+    ], 1);
+    const renderer = await renderNotifications();
+    await act(async () => { inboxButton(renderer, 'Chưa đọc. Ca A. Nội dung').props.onPress(); });
+    await act(async () => { inboxButton(renderer, 'Chưa đọc. Ca B. Nội dung').props.onPress(); });
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { settleFirst({ id: first, serviceOrderId: null }); });
+    expect(mockNavigate.mock.calls.filter(c => c[0] === 'SupportCaseStandalone')).toEqual([['SupportCaseStandalone', { caseId: second }]]);
+    await act(async () => renderer.unmount());
+  });
+
   it('opens the cooperation screen from a return request decision (V3 C)', async () => {
     mockNavigate.mockClear();
     mockNotificationsPage([{ ...unreadItem, title: 'Yêu cầu quay lại đã được duyệt', type: 'TECHNICIAN_RETURN_DECIDED',

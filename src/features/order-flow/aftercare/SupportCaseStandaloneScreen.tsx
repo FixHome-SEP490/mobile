@@ -26,23 +26,29 @@ export default function SupportCaseStandaloneScreen() {
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const asked = useRef(0);
 
-  const reload = useCallback(() => {
-    if (!caseId) return;
+  /** Resolves true once this case was read fresh, false when that read failed or was overtaken. */
+  const reload = useCallback((): Promise<boolean> => {
+    if (!caseId) return Promise.resolve(false);
     const mine = ++asked.current;
-    supportCasesApi.getMine(caseId, { fresh: true }).then(
-      (item) => { if (mine === asked.current && item.id === caseId) setLoad({ status: 'ready', item }); },
+    return supportCasesApi.getMine(caseId, { fresh: true }).then(
+      (item) => {
+        if (mine !== asked.current || item.id !== caseId) return false;
+        setLoad({ status: 'ready', item });
+        return true;
+      },
       (error) => {
-        if (mine !== asked.current) return;
+        if (mine !== asked.current) return false;
         const status = Number((error as { response?: { status?: number } })?.response?.status) || 0;
         if ([401, 403, 404].includes(status)) setLoad({ status: 'denied' });
         // Keep the last copy of this case on screen, marked as not current.
         else setLoad((current) => ({ status: 'error', item: current.status === 'ready' || current.status === 'error' ? current.item : null }));
+        return false;
       },
     );
   }, [caseId]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- first read of the case named by the route
-  useEffect(() => { setLoad({ status: 'loading' }); reload(); return () => { asked.current += 1; }; }, [reload]);
+  useEffect(() => { setLoad({ status: 'loading' }); void reload(); return () => { asked.current += 1; }; }, [reload]);
   useSupportCaseLive(caseId, reload, load.status !== 'denied');
 
   const item = load.status === 'ready' ? load.item : load.status === 'error' ? load.item : null;

@@ -30,6 +30,12 @@ export function SupportCaseListScreen() {
     {rows.map(item => <Pressable key={item.id} testID={`support-case-${item.id}`} accessibilityRole="button" accessibilityLabel={`Mở yêu cầu hỗ trợ, trạng thái ${caseStatusLabel[item.status] || 'chưa xác định'}`} onPress={() => navigation.navigate('SupportCaseDetail', { caseId: item.id })} style={row}>
       <Text style={rowText}>{caseTypeLabel[item.caseType] || 'Yêu cầu hỗ trợ'} · {caseStatusLabel[item.status] || 'Chưa xác định'} ›</Text>
     </Pressable>)}
+    {/* V4b M3: further pages are merged by id; a failed page keeps what is shown. */}
+    {state.list.status === 'ready' && state.listTotal !== null && state.listPage * 100 < state.listTotal ? <Pressable testID="support-cases-more"
+      accessibilityRole="button" disabled={state.listMore === 'loading'} accessibilityState={{ disabled: state.listMore === 'loading', busy: state.listMore === 'loading' }}
+      onPress={() => void controller.loadMore()} style={row}>
+      <Text style={rowText}>{state.listMore === 'loading' ? 'Đang tải thêm…' : state.listMore === 'error' ? 'Chưa tải được. Thử lại' : `Tải thêm (${rows.length}/${state.listTotal})`}</Text>
+    </Pressable> : null}
     {state.message ? <ReadOnlyNotice>{state.message}</ReadOnlyNotice> : null}
   </TaskScreenShell>;
 }

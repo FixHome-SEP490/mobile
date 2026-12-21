@@ -58,6 +58,8 @@ export async function resolveCustomerNotificationTarget(
 
   // Case notices, chat messages included (SUPPORT_CHAT_MESSAGE), open that very case inside its order.
   const supportCase = await deps.getSupportCase(referenceId);
+  // V4b M3: only the exact case asked for; an answer for another case never opens anything.
+  if (validId(supportCase?.id) !== referenceId) return null;
   const serviceOrderId = validId(supportCase.serviceOrderId);
   if (serviceOrderId) {
     return {
@@ -67,7 +69,7 @@ export async function resolveCustomerNotificationTarget(
   }
 
   // A case without an order (a booking not yet turned into one) still opens that case, not the booking page (V3 S13).
-  if (supportCase.serviceOrderId == null && validId(supportCase.bookingId) && validId(supportCase.id) === referenceId) {
+  if (supportCase.serviceOrderId == null && validId(supportCase.bookingId)) {
     return { name: 'SupportCaseStandalone', params: { caseId: referenceId } };
   }
 

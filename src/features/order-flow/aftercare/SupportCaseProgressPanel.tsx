@@ -5,7 +5,7 @@ import { supportCasesApi, type MySupportCase, type SupportCaseType } from '../..
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { newCommandId } from '../../../utils/command-id';
 import { caseTypeLabel } from './support-case-copy';
-import { useProposalDecision } from './useProposalDecision';
+import { DECISION_TEXT, useProposalDecision, type ProposalReload } from './useProposalDecision';
 
 export type SupportCaseReader = 'customer' | 'technician';
 
@@ -24,19 +24,25 @@ const PROPOSAL_STATUS_TEXT: Record<string, string> = {
 export default function SupportCaseProgressPanel({ item, reader, reload, followUpTypes }: {
   item: MySupportCase;
   reader: SupportCaseReader;
-  reload: () => void;
+  /** Reads the case again; may resolve false when that read failed. */
+  reload: ProposalReload;
   /** Case types a follow-up may use here; the server re-checks them. Empty hides the follow-up form. */
   followUpTypes: readonly SupportCaseType[];
 }) {
   const navigation = useNavigation<any>();
   const customer = reader === 'customer';
   const proposal = customer ? item.rebookProposal ?? null : null;
-  const decision = useProposalDecision(item.id, proposal, reload);
+  // The case object itself is the freshness token: a fresh GET hands a new one.
+  const decision = useProposalDecision(item.id, proposal, reload, item);
   const [note, setNote] = useState('');
   const sending = decision.phase === 'sending';
+  const checking = sending || decision.phase === 'reconciling';
+  const ready = decision.phase === 'idle' || decision.phase === 'unknown';
 
-  const rebookBookingId = customer && item.nextStep === 'CONFIRM_REBOOK' ? item.rebookBookingId ?? null : null;
-  const newOrderId = customer && item.nextStep === 'VIEW_NEW_ORDER' ? item.rebookServiceOrderId ?? null : null;
+  // While the case is read again after an answer, its old next steps are not offered.
+  const settled = !checking && decision.phase !== 'stale';
+  const rebookBookingId = settled && customer && item.nextStep === 'CONFIRM_REBOOK' ? item.rebookBookingId ?? null : null;
+  const newOrderId = settled && customer && item.nextStep === 'VIEW_NEW_ORDER' ? item.rebookServiceOrderId ?? null : null;
 
   return <View testID="support-case-progress" style={styles.wrap}>
     {proposal ? <View testID="support-proposal" style={styles.card}>
@@ -68,11 +74,18 @@ export default function SupportCaseProgressPanel({ item, reader, reload, followU
           <Button label="Quay lại" onPress={decision.cancel} />
         </View>
       </View> : null}
-      {proposal.status === 'PENDING' && (decision.phase === 'idle' || decision.phase === 'unknown' || sending) ? <View style={styles.row}>
-        {proposal.canAccept ? <Button testID="support-proposal-accept" label={sending ? 'Đang gửi…' : 'Đồng ý đặt lại'} primary disabled={sending}
+      {proposal.status === 'PENDING' && ready ? <View style={styles.row}>
+        {proposal.canAccept ? <Button testID="support-proposal-accept" label="Đồng ý đặt lại" primary
           onPress={() => decision.ask('accept')} /> : null}
-        {proposal.canDecline ? <Button testID="support-proposal-decline" label="Không đồng ý" disabled={sending}
+        {proposal.canDecline ? <Button testID="support-proposal-decline" label="Không đồng ý"
           onPress={() => decision.ask('decline')} /> : null}
+      </View> : null}
+      {checking ? <Text testID="support-proposal-checking" accessibilityLiveRegion="polite" style={styles.muted}>
+        {sending ? 'Đang gửi…' : DECISION_TEXT.checking}
+      </Text> : null}
+      {decision.phase === 'stale' ? <View style={styles.confirm}>
+        <Text testID="support-proposal-stale" style={styles.notice}>{DECISION_TEXT.stale}</Text>
+        <Button testID="support-proposal-check" label="Kiểm tra trạng thái" onPress={decision.check} />
       </View> : null}
       {decision.message ? <Text testID="support-proposal-message" accessibilityLiveRegion="polite" style={styles.notice}>{decision.message}</Text> : null}
     </View> : null}
