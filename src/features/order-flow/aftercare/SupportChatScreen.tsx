@@ -19,6 +19,7 @@ import {
   type SupportChatChannelView,
   type SupportChatMessage,
 } from '../../../api/support-chat.api';
+import { useSupportCaseLive } from './useSupportCaseLive';
 
 /** A message typed here that the server has not confirmed yet. Retried with the same clientMessageId. */
 interface Pending {
@@ -67,11 +68,15 @@ export default function SupportChatScreen() {
   const [draft, setDraft] = useState('');
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   const generation = useRef(0);
+  // V4 C1c: while the right to send is being read again (case changed, technician replaced, back in the foreground),
+  // sending waits for the fresh answer. The draft stays.
+  const [checking, setChecking] = useState(false);
+  const channelToken = useRef(0);
 
   const load = useCallback(async () => {
     const mine = ++generation.current;
     try {
-      const [view, page] = await Promise.all([supportChatApi.getChannel(caseId), supportChatApi.listMessages(caseId)]);
+      const [view, page] = await Promise.all([supportChatApi.getChannel(caseId, { fresh: true }), supportChatApi.listMessages(caseId)]);
       if (mine !== generation.current) return;
       setChannel(view);
       setMessages(page.data);
@@ -84,6 +89,34 @@ export default function SupportChatScreen() {
   }, [caseId]);
 
   useEffect(() => { void load(); }, [load]);
+
+  /** Reads only this thread's state (canSend, readOnlyReason) again, fresh; never the messages, never marks read. */
+  const refreshChannel = useCallback(async () => {
+    const mine = ++channelToken.current;
+    const forGeneration = generation.current;
+    setChecking(true);
+    try {
+      const view = await supportChatApi.getChannel(caseId, { fresh: true });
+      if (mine !== channelToken.current || forGeneration !== generation.current) return;
+      setChannel(view);
+    } catch (error) {
+      if (mine !== channelToken.current || forGeneration !== generation.current) return;
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      // Lost access: clear the thread from view. A network error keeps it, read-only until the next answer.
+      if (status === 403 || status === 404) { setPhase('missing'); setMessages([]); setPending([]); }
+      else setChannel(current => (current ? { ...current, canSend: false } : current));
+    } finally {
+      if (mine === channelToken.current) setChecking(false);
+    }
+  }, [caseId]);
+
+  // The case's own update event, foreground and reconnect: the right to send may have changed while this screen is open.
+  useSupportCaseLive(caseId, () => { void refreshChannel(); }, phase === 'ready');
+  const wasFocused = useRef(focused);
+  useEffect(() => {
+    if (focused && !wasFocused.current && phase === 'ready') void refreshChannel();
+    wasFocused.current = focused;
+  }, [focused, phase, refreshChannel]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', state => setAppActive(state === 'active'));
@@ -137,7 +170,7 @@ export default function SupportChatScreen() {
 
   const send = () => {
     const content = draft.trim();
-    if (!content || !channel?.canSend) return;
+    if (!content || !channel?.canSend || checking) return;
     const item: Pending = { clientMessageId: newSupportChatClientId(), content, status: 'sending', note: null };
     setPending(current => [item, ...current]);
     setDraft('');
@@ -187,8 +220,10 @@ export default function SupportChatScreen() {
     <View style={styles.header}>
       <BackButton onPress={() => navigation.goBack()} />
       <View style={{ flex: 1 }}>
-        <Text accessibilityRole="header" style={styles.title}>Nhắn hỗ trợ</Text>
-        <Text style={styles.subtitle}>Trao đổi với FixHome về yêu cầu này</Text>
+        <Text accessibilityRole="header" style={styles.title}>Nhắn FixHome</Text>
+        <Text testID="support-chat-case-code" style={styles.subtitle}>
+          {caseId ? `Yêu cầu #${caseId.slice(0, 8).toUpperCase()}` : 'Trao đổi với FixHome về yêu cầu này'}
+        </Text>
       </View>
     </View>
     {phase === 'loading' ? <View style={styles.center}><ActivityIndicator color={colors.primaryStrong} /></View> : null}
@@ -224,7 +259,9 @@ export default function SupportChatScreen() {
             multiline
             style={styles.input}
           />
-          <Pressable testID="support-chat-send" accessibilityRole="button" disabled={!draft.trim()} onPress={send} style={[styles.send, !draft.trim() && styles.disabled]}>
+          <Pressable testID="support-chat-send" accessibilityRole="button" disabled={!draft.trim() || checking}
+            accessibilityState={{ disabled: !draft.trim() || checking, busy: checking }}
+            onPress={send} style={[styles.send, (!draft.trim() || checking) && styles.disabled]}>
             <Text style={styles.sendText}>Gửi</Text>
           </Pressable>
         </View>

@@ -41,6 +41,19 @@ describe('Customer support-case API contract', () => {
     expect(result.data).toMatchObject([{ id: CASE_ID, serviceOrderId: ORDER_ID }]);
   });
 
+  it('V4: lists the actor cases of one booking that has no order yet, fresh, and sends nothing empty', async () => {
+    const BOOKING_ID = '33333333-3333-4333-8333-333333333333';
+    api.get.mockResolvedValue({
+      data: { data: [{ ...row, bookingId: BOOKING_ID, serviceOrderId: null }], meta: { page: 2, limit: 5, total: 6, totalPages: 2 } },
+    });
+    const result = await supportCasesApi.listMine({ page: 2, limit: 5, bookingId: BOOKING_ID, serviceOrderId: undefined }, { fresh: true });
+    expect(api.get).toHaveBeenCalledWith('/support/cases/mine', {
+      params: { page: 2, limit: 5, bookingId: BOOKING_ID },
+      skipCache: true,
+    });
+    expect(result).toMatchObject({ page: 2, limit: 5, total: 6, totalPages: 2, data: [{ bookingId: BOOKING_ID, serviceOrderId: null }] });
+  });
+
   it('loads actor-safe detail from mine/:id rather than the manager detail endpoint', async () => {
     api.get.mockResolvedValue({ data: { data: { ...row, status: 'in_review' } } });
     const result = await supportCasesApi.getMine(CASE_ID);

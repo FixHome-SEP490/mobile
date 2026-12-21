@@ -1,4 +1,4 @@
-import apiClient from './client';
+import apiClient, { type FreshReadConfig } from './client';
 
 /**
  * Chat with FixHome on one of the reader's own support cases (backend B7, SM 18/12/2026). The customer and the
@@ -142,8 +142,10 @@ export function isSupportChatRateLimited(error: unknown): boolean {
 const base = (caseId: string) => `/support/cases/mine/${encodeURIComponent(caseId)}/chat`;
 
 export const supportChatApi = {
-  async getChannel(caseId: string): Promise<SupportChatChannelView> {
-    const response = await apiClient.get(base(caseId));
+  /** `fresh` skips the short GET cache: the right to send can change while the chat is open (V4 C1c). */
+  async getChannel(caseId: string, options: { fresh?: boolean } = {}): Promise<SupportChatChannelView> {
+    const config: FreshReadConfig = options.fresh ? { skipCache: true } : {};
+    const response = await apiClient.get(base(caseId), config);
     return normalizeSupportChatChannel(response.data);
   },
 

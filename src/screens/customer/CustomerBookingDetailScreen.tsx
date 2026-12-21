@@ -34,6 +34,7 @@ import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { sessionLabel } from '../../utils/booking-session';
 import PillText from '../../components/PillText';
 import { canCancelBookingConservative, cancelBookingConservative } from './customer-booking-manage';
+import ScopedSupportCasesCard from '../../features/order-flow/aftercare/ScopedSupportCasesCard';
 
 const MATCH_POLL_MS = 5000;
 
@@ -285,6 +286,13 @@ export default function CustomerBookingDetailScreen() {
               </View>
             </View>
           </View>
+
+          <ScopedSupportCasesCard
+            scope={{ bookingId: booking.id }}
+            eyebrow="HỖ TRỢ LỊCH NÀY"
+            emptyText="Lịch này chưa có yêu cầu hỗ trợ."
+            testID="booking-support-card"
+          />
 
           {booking.status === 'CANCELLED' && (
             <TouchableOpacity
