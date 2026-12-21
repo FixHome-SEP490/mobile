@@ -124,3 +124,41 @@ it('keeps messages newest first without duplicates and words the failure notes',
   expect(failedSendNote({ response: { status: 429, headers: {} } })).toBe('Gửi quá nhanh. Thử lại sau ít giây.');
   expect(failedSendNote(new Error('network'))).toBe('Chưa gửi được. Bấm để gửi lại.');
 });
+
+describe('V4 C1c: the right to send follows the case while the chat is open', () => {
+  const wait = (ms: number) => act(async () => { await new Promise(done => setTimeout(done, ms)); });
+
+  it('reads the channel again, fresh, when this case changes, and locks Send until the answer', async () => {
+    const r = await render();
+    expect(chat.getChannel).toHaveBeenCalledWith('case-1', { fresh: true });
+    await act(async () => { r.root.findByProps({ testID: 'support-chat-input' }).props.onChangeText('Còn đó không?'); });
+    let answer!: (v: unknown) => void;
+    chat.getChannel.mockReturnValueOnce(new Promise(done => { answer = done; }));
+    await act(async () => { mockHandlers.forEach(h => h.onSupportCaseUpdated?.({ caseId: 'other-case' } as never)); });
+    await wait(450);
+    expect(chat.getChannel).toHaveBeenCalledTimes(1); // another case never triggers a read here
+    await act(async () => { mockHandlers.forEach(h => h.onSupportCaseUpdated?.({ caseId: 'case-1' } as never)); });
+    await wait(450);
+    expect(chat.getChannel).toHaveBeenCalledTimes(2);
+    expect(r.root.findByProps({ testID: 'support-chat-send' }).props.disabled).toBe(true);
+    await act(async () => { r.root.findByProps({ testID: 'support-chat-send' }).props.onPress(); });
+    expect(chat.send).not.toHaveBeenCalled();
+    await act(async () => { answer(channel({ canSend: false, readOnlyReason: 'technician_replaced' })); });
+    expect(r.root.findAllByProps({ testID: 'support-chat-input' })).toHaveLength(0);
+    expect(r.root.findAllByProps({ testID: 'support-chat-closed' }).length).toBeGreaterThan(0);
+    expect(chat.markRead.mock.calls.length).toBeLessThanOrEqual(1); // refreshing never marks read on its own
+  });
+
+  it('clears the thread when access is lost and keeps it read-only on a network error', async () => {
+    const r = await render();
+    chat.getChannel.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => { mockHandlers.forEach(h => h.onSupportCaseUpdated?.({ caseId: 'case-1' } as never)); });
+    await wait(450);
+    expect(texts(r)).toContain('Chào bạn');
+    expect(r.root.findAllByProps({ testID: 'support-chat-input' })).toHaveLength(0);
+    chat.getChannel.mockRejectedValueOnce({ response: { status: 404 } });
+    await act(async () => { mockHandlers.forEach(h => h.onSupportCaseUpdated?.({ caseId: 'case-1' } as never)); });
+    await wait(450);
+    expect(texts(r)).not.toContain('Chào bạn');
+  });
+});

@@ -28,10 +28,10 @@ export default function SupportChatButton({ caseId, variant = 'secondary' }: { c
 
   if (state.status !== 'ready') return null;
   const primary = variant === 'primary';
-  const label = state.unread > 0 ? `Nhắn hỗ trợ, ${state.unread} tin chưa đọc` : 'Nhắn hỗ trợ';
+  const label = state.unread > 0 ? `Nhắn FixHome, ${state.unread} tin chưa đọc` : 'Nhắn FixHome';
   return <Pressable testID="support-chat-open" accessibilityRole="button" accessibilityLabel={label}
     onPress={() => navigation.navigate('SupportCaseChat', { caseId })} style={[styles.button, primary ? styles.primary : styles.secondary]}>
-    <Text style={primary ? styles.primaryText : styles.secondaryText}>Nhắn hỗ trợ</Text>
+    <Text style={primary ? styles.primaryText : styles.secondaryText}>Nhắn FixHome</Text>
     {state.unread > 0 ? <View testID="support-chat-unread" style={styles.badge}>
       <PillText style={styles.badgeText}>{state.unread > 99 ? '99+' : state.unread}</PillText>
     </View> : null}

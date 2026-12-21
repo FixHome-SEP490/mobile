@@ -123,3 +123,25 @@ it('after stopping: shows the receipt, what is left now, and sends a return requ
   expect(texts(r)).toContain('Đã gửi, đang chờ FixHome xem xét');
   expect(has(r, 'cooperation-return-submit')).toBe(false);
 });
+
+it('V4 C2: shows the receipt from the confirmation at once and never offers a second exit when the reload fails', async () => {
+  const r = await render();
+  await toConfirmStep(r);
+  api.confirm.mockResolvedValueOnce({ receipt, replayed: false });
+  api.getMine.mockRejectedValueOnce(new Error('offline'));
+  await press(r, 'cooperation-confirm');
+  expect(api.confirm).toHaveBeenCalledTimes(1);
+  expect(has(r, 'cooperation-receipt')).toBe(true);
+  expect(texts(r)).toContain('EXIT-2026-000123');
+  expect(texts(r)).toContain('Đã ghi nhận yêu cầu. Chưa tải lại được tình trạng.');
+  expect(texts(r)).toContain('Đã dừng hợp tác');
+  expect(has(r, 'cooperation-start-exit')).toBe(false);
+  expect(has(r, 'cooperation-confirm')).toBe(false);
+  expect(has(r, 'cooperation-return-submit')).toBe(false);
+  // Retry reads the state only; the confirmation is never sent again.
+  api.getMine.mockResolvedValueOnce(exited);
+  await press(r, 'cooperation-reload');
+  expect(api.confirm).toHaveBeenCalledTimes(1);
+  expect(has(r, 'cooperation-reload')).toBe(false);
+  expect(texts(r)).toContain('Việc còn lại hiện tại');
+});

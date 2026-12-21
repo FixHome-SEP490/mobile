@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-21 10:50 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_ux
+> Cập nhật lần cuối: 2026-12-21 16:21 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_ux
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -121,6 +121,14 @@ Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức c
 - Sau khi dừng: biên nhận (mã, giờ, lý do, điều khoản, khoản bảo đảm, việc lúc xác nhận, việc còn lại hiện tại; không đọc được thì nói rõ, không coi là xong), "Xin quay lại" (lý do ≥ 10 ký tự; NEEDS_INFO thì "Gửi bổ sung"; hiện lời nhắn công khai của FixHome), danh sách biên nhận trước đây. Thông báo `TECHNICIAN_RETURN_DECIDED` (`referenceType: TECHNICIAN_COOPERATION`) mở màn này.
 - Ví: `WalletSummary.securityReserveHeld` (tùy chọn) hiện dòng riêng "Khoản bảo đảm đang giữ" chỉ khi > 0, không gộp vào mức tối thiểu nhận việc (D03). Cờ Backend hiện để khoản này luôn 0.
 - Cờ Backend `technician.cooperation_exit_enabled` mặc định tắt: nút "Dừng hợp tác" ẩn, đọc trạng thái vẫn chạy. Lời văn điều khoản (D05) chưa chốt. Thiết bị, iOS và chạy với backend thật NOT VERIFIED.
+
+### V4 SM Console — phần Khách/Thợ (21/12/2026, nhánh `hoang_sm_ux`, BE `hoang_sm_r2` 9d8e440)
+
+- `MySupportCaseQuery.bookingId` (gửi `bookingId` lên `GET /support/cases/mine`). Thẻ dùng chung `ScopedSupportCasesCard` (`features/order-flow/aftercare/`): đọc mới (bỏ cache) theo đúng phạm vi, ca nổi bật + "Xem tất cả yêu cầu (n)" phân trang theo `meta`, ghép theo id; rỗng / lỗi có Thử lại / 403–404 "Không mở được hồ sơ này." tách riêng; đổi tài khoản hoặc phạm vi thì xoá ngay và bỏ phản hồi cũ. Nhấn mở `SupportCaseStandalone` theo `caseId` nên Back về đúng màn. Không có nút hủy/đặt lại/đổi thợ/gửi yêu cầu mới trên thẻ.
+- Khách: thẻ "HỖ TRỢ LỊCH NÀY" ở `CustomerBookingDetailScreen` dưới khối Tiến độ (cả lịch chưa có đơn). Thợ: thẻ "HỖ TRỢ ĐƠN CŨ" ở nhánh đơn lịch sử của `OrderInformationScreen` (`serviceOrderId` của đơn cũ; Backend chỉ trả ca thợ đó tham gia), ghi chú "Chỉ xem".
+- Chat hỗ trợ (`SupportChatScreen`): tiêu đề "Nhắn FixHome" + mã yêu cầu; `getChannel(caseId, { fresh })`. Khi đang mở mà ca đổi (`support-case:updated` của đúng ca), app trở lại foreground, socket nối lại hoặc màn được focus lại: đọc lại riêng kênh, khoá nút Gửi tới khi có câu trả lời, giữ nháp; 403/404 xoá nội dung khỏi màn; lỗi mạng giữ tin nhưng chỉ đọc. Làm mới không tự đánh dấu đã đọc. Nút "Nhắn FixHome".
+- Hợp tác: biên nhận từ `POST exit-confirm` hiện ngay; nếu `GET` sau đó lỗi vẫn giữ biên nhận, hiện "Đã ghi nhận yêu cầu. Chưa tải lại được tình trạng." + "Thử lại" (chỉ đọc lại), ẩn "Dừng hợp tác" và "Xin quay lại" tới khi đọc được trạng thái mới; không gửi lần hai.
+- Thiết bị Android/iOS, push, chạy với backend DEV: NOT VERIFIED. `check:expo` lệch phiên bản gói có sẵn trên dev (không đổi `package.json`).
 
 ### Theo dõi thợ trên đường đến, ETA, lộ trình, thợ gần bạn (14/12/2026, nhánh `feat/live-tracking`)
 
@@ -542,6 +550,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-21 16:21 (UTC+7) | hoangtruong01 | hoang_sm_ux | V4: thẻ hỗ trợ theo lịch (`bookingId`) và đơn cũ của thợ, chat làm mới quyền gửi khi đang mở, biên nhận dừng hợp tác giữ ngay từ POST khi GET lỗi, copy "Nhắn FixHome".
 - 2026-12-21 10:50 (UTC+7) | hoangtruong01 | hoang_sm_ux | V3 C: màn "Hợp tác với FixHome" (dừng hợp tác hai bước có biên nhận, xin quay lại), dòng khoản bảo đảm trong ví, thông báo quyết định quay lại mở màn này.
 - 2026-12-21 10:26 (UTC+7) | hoangtruong01 | hoang_sm_ux | Hỗ trợ V3: khách trả lời phương án đặt lại (commandId + version), chọn lịch mới, xem đơn mới; cập nhật trực tiếp `support-case:updated`; màn SupportCaseStandalone; yêu cầu tiếp nối; câu chat `technician_replaced`.
 - 2026-12-18 14:26 (UTC+7) | hoangtruong01 | hoang_sm_ux | Sửa 2 test CI mobile của chat hỗ trợ: huy hiệu chưa đọc dùng PillText; test chat đặt AppState active như các test hook khác.
@@ -581,7 +590,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-06 13:35 (UTC+7) | Hgnv11 | fix/technician-invitations-warranty-ui | Màn trạng thái đơn của khách có nút "Hủy đơn" một chạm (mở OrderException, chỉ đơn lẻ ACCEPTED/EN_ROUTE); nhãn "Bạn đã rút" trên thẻ đơn cũ của thợ.
 - 2026-12-06 13:25 (UTC+7) | Hgnv11 | fix/technician-invitations-warranty-ui | Thẻ đơn cũ của thợ hiện tên dịch vụ, giờ hủy và ai hủy/lý do (historicalCancelNote).
 - 2026-12-05 14:00 (UTC+7) | ToanAltF4 | sec/friendly-limits | Trợ lý AI báo đúng khi hết lượt trong ngày hoặc bị tạm chặn, vẫn cho đặt lịch tay (SEP-184)
-- 2026-12-04 17:41 (UTC+7) | Hgnv11 | fix/technician-invitations-warranty-ui | Khách: bước "Kiểm tra lần cuối" trước khi gửi lượt nhiều thiết bị, lượt chưa có thợ hiện ở tab "Yêu cầu đặt lịch", danh sách thợ hiện 5 thợ một lần; nhãn trạng thái đơn thống nhất ("Đã đến nơi", "Chờ thanh toán") ở chi tiết đơn, thông tin đơn, lịch và lượt nhiều thiết bị; thông tin đơn theo vai trò, thêm dòng thanh toán; màn "Đã duyệt báo giá" sau khi duyệt; thợ: ảnh sau sửa chữa giữ nguyên giao diện khi gửi, bỏ dòng tiền công niêm yết điền sẵn trong form báo giá vì máy giá cố định trong lượt không còn báo giá (PO 04/12)
 
 
 ### Lịch sử giữ lại khi tích hợp

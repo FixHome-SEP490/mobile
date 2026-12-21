@@ -100,6 +100,8 @@ export interface MySupportCaseQuery {
   limit?: number;
   status?: SupportCaseStatus;
   serviceOrderId?: string;
+  /** A booking with or without an order yet; the backend narrows to the reader's own cases only. */
+  bookingId?: string;
 }
 
 export interface SupportCasePage {
@@ -264,6 +266,7 @@ function normalizeQuery(query: MySupportCaseQuery): Record<string, unknown> {
   if (query.limit !== undefined) params.limit = query.limit;
   if (query.status) params.status = query.status;
   if (query.serviceOrderId) params.serviceOrderId = query.serviceOrderId;
+  if (query.bookingId) params.bookingId = query.bookingId;
   return params;
 }
 

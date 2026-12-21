@@ -36,6 +36,9 @@ export default function TechnicianCooperationScreen() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [returnReason, setReturnReason] = useState('');
+  // V4 C2: the receipt the confirmation returned. Shown at once and kept until a fresh read of the state succeeds,
+  // so a failed reload never hides it or offers the exit again.
+  const [confirmed, setConfirmed] = useState<ExitReceipt | null>(null);
   // One user action = one request id; kept after an unclear result so a manual retry gets the same receipt.
   const confirmRequest = useRef<{ previewId: string; requestId: string } | null>(null);
   const returnRequest = useRef<string | null>(null);
@@ -74,11 +77,9 @@ export default function TechnicianCooperationScreen() {
     if (!preview || !accepted || busy) return;
     if (confirmRequest.current?.previewId !== preview.previewId) confirmRequest.current = { previewId: preview.previewId, requestId: newCommandId() };
     setBusy(true); setMessage(null);
+    let receipt: ExitReceipt;
     try {
-      await technicianCooperationApi.confirm(preview.previewId, preview.policyVersion, confirmRequest.current.requestId);
-      resetExit();
-      setMessage('Đã ghi nhận bạn dừng hợp tác. Biên nhận ở bên dưới.');
-      await load();
+      ({ receipt } = await technicianCooperationApi.confirm(preview.previewId, preview.policyVersion, confirmRequest.current.requestId));
     } catch (error) {
       const code = cooperationErrorCode(error);
       if (unclear(error)) {
@@ -92,7 +93,22 @@ export default function TechnicianCooperationScreen() {
         else { resetExit(); void load(); }
         setMessage((code && COOPERATION_ERROR_TEXT[code]) || 'Chưa dừng hợp tác được. Vui lòng tải lại.');
       }
-    } finally { setBusy(false); }
+      setBusy(false);
+      return;
+    }
+    setConfirmed(receipt);
+    resetExit();
+    setMessage('Đã ghi nhận bạn dừng hợp tác. Biên nhận ở bên dưới.');
+    setBusy(false);
+    await reloadAfterConfirm();
+  };
+
+  /** Status and remaining work come from a fresh read; the receipt is already shown whatever that read does. */
+  const reloadAfterConfirm = async () => {
+    const next = await load();
+    if (next) { setConfirmed(null); return; }
+    setLoadError(null);
+    setMessage('Đã ghi nhận yêu cầu. Chưa tải lại được tình trạng.');
   };
 
   const sendReturn = async () => {
@@ -140,7 +156,7 @@ export default function TechnicianCooperationScreen() {
         {m.state === 'EXITED' ? <Text style={s.muted}>Bạn không nhận đơn hoặc lời mời mới. Việc cũ và bảo hành của đơn cũ vẫn tiếp tục.</Text> : null}
         {m.canStartExit ? <CoopButton s={s} testID="cooperation-start-exit" label="Dừng hợp tác" onPress={() => { setMessage(null); setStep('reason'); }} /> : null}
       </View>
-      {m.state === 'EXITED' && m.currentReceipt ? receiptCard(m.currentReceipt, true) : null}
+      {m.state === 'EXITED' && m.currentReceipt ? receiptCard(m.currentReceipt, !stale) : null}
       {m.state === 'EXITED' ? (
         <View testID="cooperation-return" style={s.card}>
           <Text style={s.title} accessibilityRole="header">Xin quay lại</Text>
@@ -216,6 +232,13 @@ export default function TechnicianCooperationScreen() {
     </View>
   );
 
+  // Until a fresh read lands, the state shown is the one the confirmation proved: stopped, with this receipt, and no
+  // second exit or return request offered from older data.
+  const view: CooperationMine | null = confirmed && mine && !(mine.state === 'EXITED' && mine.currentReceipt)
+    ? { ...mine, state: 'EXITED', currentReceipt: confirmed, canStartExit: false, canRequestReturn: false, returnRequest: null }
+    : mine;
+  const stale = !!confirmed && view !== mine;
+
   const goBack = () => (step !== 'overview' ? resetExit() : navigation.canGoBack?.() ? navigation.goBack() : navigation.navigate('TechnicianMain'));
 
   return (
@@ -232,7 +255,8 @@ export default function TechnicianCooperationScreen() {
           <ToneNote tone="danger" icon={AlertTriangle} alert>{loadError}</ToneNote>
           <CoopButton s={s} testID="cooperation-retry" label="Thử lại" onPress={() => void load()} />
         </View> : null}
-        {mine && step === 'overview' ? overview(mine) : null}
+        {view && step === 'overview' ? overview(view) : null}
+        {confirmed && step === 'overview' ? <CoopButton s={s} testID="cooperation-reload" label="Thử lại" disabled={busy} onPress={() => void reloadAfterConfirm()} /> : null}
         {mine && step === 'reason' ? reasonStep() : null}
         {mine && step === 'confirm' ? confirmStep() : null}
       </ScrollView>
