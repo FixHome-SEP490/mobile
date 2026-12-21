@@ -149,10 +149,12 @@ export const supportChatApi = {
     return normalizeSupportChatChannel(response.data);
   },
 
-  async listMessages(caseId: string, query: { before?: string; limit?: number } = {}): Promise<SupportChatPage> {
+  /** `fresh` skips the short GET cache for this read only (open, reconnect): the app-wide cache stays on (V4b M2). */
+  async listMessages(caseId: string, query: { before?: string; limit?: number } = {}, options: { fresh?: boolean } = {}): Promise<SupportChatPage> {
     const params: Record<string, unknown> = { limit: query.limit ?? 30 };
     if (query.before) params.before = query.before;
-    const response = await apiClient.get(`${base(caseId)}/messages`, { params });
+    const config: FreshReadConfig = options.fresh ? { skipCache: true } : {};
+    const response = await apiClient.get(`${base(caseId)}/messages`, { params, ...config });
     const body = response.data;
     if (!isRecord(body) || !Array.isArray(body.data)) throw new Error('Phản hồi tin nhắn hỗ trợ không hợp lệ.');
     const meta = isRecord(body.meta) ? body.meta : {};

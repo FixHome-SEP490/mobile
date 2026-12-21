@@ -37,34 +37,56 @@ const channel = (over: Record<string, unknown> = {}) => ({
   lastMessage: null, lastReadAt: null, counterpartLastReadAt: null, ...over,
 });
 
+const mounted: ReactTestRenderer[] = [];
+const appListeners: ((state: string) => void)[] = [];
+afterEach(() => { act(() => { mounted.splice(0).forEach(m => m.unmount()); }); });
 async function render() {
   let r!: ReactTestRenderer;
   await act(async () => { r = create(<SupportChatScreen />); });
+  mounted.push(r);
   await act(async () => { await Promise.resolve(); });
   return r;
 }
+/** What the list reports as on screen (keys of rendered rows), as FlatList's viewability callback would. */
+const view = async (r: ReactTestRenderer, keys: string[]) => {
+  const list = r.root.findByProps({ testID: 'support-chat-list' });
+  await act(async () => { list.props.onViewableItemsChanged({ viewableItems: keys.map(key => ({ key, isViewable: true })) }); });
+};
 const texts = (r: ReactTestRenderer) => r.root.findAllByType(Text).map(t => [].concat(t.props.children).join('')).join(' | ');
 
 beforeEach(() => {
   // Thiết bị thật khởi động với trạng thái 'active'; jest để null, nên đặt như các test hook khác.
   Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
+  appListeners.length = 0;
+  jest.spyOn(AppState, 'addEventListener').mockImplementation(((_: string, fn: (state: string) => void) => {
+    appListeners.push(fn); return { remove: () => undefined };
+  }) as never);
   jest.clearAllMocks();
   mockHandlers.length = 0;
   mockFocused = true;
+  // Drop queued one-off answers a failed test may have left behind.
+  Object.values(chat).forEach(fn => fn.mockReset());
+  chat.markRead.mockResolvedValue(undefined);
   chat.getChannel.mockResolvedValue(channel());
   chat.listMessages.mockResolvedValue({ data: [msg({})], nextBefore: null });
 });
 
-it('shows FixHome messages and marks the thread read while focused', async () => {
+it('shows FixHome messages and marks the thread read once the newest one is on screen', async () => {
   const r = await render();
   expect(texts(r)).toContain('FixHome');
   expect(texts(r)).toContain('Chào bạn');
+  // Rendered but not reported visible yet: no ACK.
+  expect(chat.markRead).not.toHaveBeenCalled();
+  await view(r, ['m1']);
   expect(chat.markRead).toHaveBeenCalledWith('case-1');
+  await view(r, ['m1']);
+  expect(chat.markRead).toHaveBeenCalledTimes(1);
 });
 
 it('does not mark read when the screen is not focused', async () => {
   mockFocused = false;
-  await render();
+  const r = await render();
+  await view(r, ['m1']);
   expect(chat.markRead).not.toHaveBeenCalled();
 });
 
@@ -159,6 +181,78 @@ describe('V4 C1c: the right to send follows the case while the chat is open', ()
     chat.getChannel.mockRejectedValueOnce({ response: { status: 404 } });
     await act(async () => { mockHandlers.forEach(h => h.onSupportCaseUpdated?.({ caseId: 'case-1' } as never)); });
     await wait(450);
+    expect(texts(r)).not.toContain('Chào bạn');
+  });
+});
+
+describe('V4b M2', () => {
+  it('reading history: a new message arriving off screen is not marked read until it is visible', async () => {
+    const r = await render();
+    await view(r, ['m1']);
+    expect(chat.markRead).toHaveBeenCalledTimes(1);
+    // The reader scrolled back: only an older message is on screen when the new one arrives.
+    await view(r, ['m0']);
+    await act(async () => { mockHandlers.forEach(h => h.onSupportChatMessage?.({ caseId: 'case-1',
+      message: msg({ id: 'm9', content: 'Tin mới', createdAt: '2026-12-18T05:00:00.000Z' }) } as never)); });
+    expect(chat.markRead).toHaveBeenCalledTimes(1);
+    await view(r, ['m9']);
+    expect(chat.markRead).toHaveBeenCalledTimes(2);
+  });
+
+  it('no ACK while the app is in the background', async () => {
+    const listeners = appListeners;
+    const r = await render();
+    await act(async () => { listeners.forEach(fn => fn('background')); });
+    await view(r, ['m1']);
+    expect(chat.markRead).not.toHaveBeenCalled();
+    await act(async () => { listeners.forEach(fn => fn('active')); });
+    expect(chat.markRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('Gửi lại uses the same guard as Gửi: locked while the right to send is read again', async () => {
+    chat.send.mockRejectedValueOnce(new Error('Network Error'));
+    const r = await render();
+    await act(async () => { r.root.findByProps({ testID: 'support-chat-input' }).props.onChangeText('Cảm ơn'); });
+    await act(async () => { r.root.findByProps({ testID: 'support-chat-send' }).props.onPress(); });
+    let settle!: (value: unknown) => void;
+    chat.getChannel.mockReturnValueOnce(new Promise(resolve => { settle = resolve; }));
+    await act(async () => { mockHandlers.forEach(h => h.onSupportCaseUpdated?.({ caseId: 'case-1' } as never)); });
+    await act(async () => { await new Promise(done => setTimeout(done, 450)); });
+    const retry = r.root.findAllByProps({ testID: 'support-chat-retry-client-1' })[0];
+    expect(chat.getChannel).toHaveBeenCalledTimes(2);
+    expect(retry.props.disabled).toBe(true);
+    // Even if the press reaches the handler, nothing is sent.
+    await act(async () => { retry.props.onPress(); });
+    expect(chat.send).toHaveBeenCalledTimes(1);
+    await act(async () => { settle(channel()); });
+    chat.send.mockResolvedValueOnce({ message: msg({ id: 'm2', mine: true, content: 'Cảm ơn', clientMessageId: 'client-1' }), duplicate: false });
+    await act(async () => { r.root.findAllByProps({ testID: 'support-chat-retry-client-1' })[0].props.onPress(); });
+    expect(chat.send).toHaveBeenCalledTimes(2);
+  });
+
+  it('reconnect reads history and channel fresh, keeps older pages and drops a confirmed pending copy', async () => {
+    chat.listMessages.mockResolvedValueOnce({ data: [msg({ id: 'm1' })], nextBefore: 'cur-1' });
+    const r = await render();
+    chat.listMessages.mockResolvedValueOnce({ data: [msg({ id: 'm0', createdAt: '2026-12-18T01:00:00.000Z', content: 'Tin cũ' })], nextBefore: null });
+    await act(async () => { r.root.findByProps({ testID: 'support-chat-list' }).props.onEndReached(); });
+    expect(texts(r)).toContain('Tin cũ');
+    chat.listMessages.mockResolvedValueOnce({ data: [msg({ id: 'm3', content: 'Bị lỡ', createdAt: '2026-12-18T04:00:00.000Z' }), msg({ id: 'm1' })], nextBefore: 'cur-2' });
+    await act(async () => { mockHandlers.forEach(h => h.onReconnected?.()); });
+    expect(chat.listMessages).toHaveBeenLastCalledWith('case-1', {}, { fresh: true });
+    expect(chat.getChannel).toHaveBeenLastCalledWith('case-1', { fresh: true });
+    expect(texts(r)).toContain('Bị lỡ');
+    expect(texts(r)).toContain('Tin cũ');
+  });
+
+  it('a network error on reconnect keeps the thread read-only with a retry; 404 clears it', async () => {
+    const r = await render();
+    chat.getChannel.mockRejectedValueOnce(new Error('Network Error'));
+    await act(async () => { mockHandlers.forEach(h => h.onReconnected?.()); });
+    expect(r.root.findAllByProps({ testID: 'support-chat-stale' }).length).toBeGreaterThan(0);
+    expect(texts(r)).toContain('Chào bạn');
+    expect(r.root.findAllByProps({ testID: 'support-chat-input' })).toHaveLength(0);
+    chat.getChannel.mockRejectedValueOnce({ response: { status: 404 } });
+    await act(async () => { r.root.findAllByProps({ testID: 'support-chat-stale-retry' })[0].props.onPress(); });
     expect(texts(r)).not.toContain('Chào bạn');
   });
 });
