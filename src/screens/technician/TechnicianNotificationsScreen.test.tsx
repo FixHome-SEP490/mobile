@@ -667,6 +667,16 @@ describe('technician notifications real UI (T-RUI5)', () => {
     await act(async () => renderer.unmount());
   });
 
+  it('opens the cooperation screen from a return request decision (V3 C)', async () => {
+    mockNavigate.mockClear();
+    mockNotificationsPage([{ ...unreadItem, title: 'Yêu cầu quay lại đã được duyệt', type: 'TECHNICIAN_RETURN_DECIDED',
+      referenceType: 'TECHNICIAN_COOPERATION', referenceId: '550e8400-e29b-41d4-a716-446655440010' }], 1);
+    const renderer = await renderNotifications();
+    await act(async () => { inboxButton(renderer, 'Chưa đọc. Yêu cầu quay lại đã được duyệt. Nội dung').props.onPress(); });
+    expect(mockNavigate).toHaveBeenLastCalledWith('TechnicianCooperation');
+    await act(async () => renderer.unmount());
+  });
+
   it('opens the Skills page from the notices of a skill review, approved or refused', async () => {
     for (const [type, title] of [['SKILL_VERIFICATION_REJECTED', 'Kỹ năng chưa được duyệt'], ['SKILL_VERIFICATION_APPROVED', 'Kỹ năng đã được duyệt']]) {
       mockNavigate.mockClear();

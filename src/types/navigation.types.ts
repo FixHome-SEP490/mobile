@@ -112,6 +112,8 @@ export type RootStackParamList = {
   TechnicianKyc: { fromOnboarding?: boolean } | undefined;
   TechnicianOnboarding: undefined;
   TechnicianOfficeVisit: undefined;
+  /** V3 C: dừng hợp tác, biên nhận và xin quay lại. */
+  TechnicianCooperation: undefined;
   TechnicianWallet: undefined;
   TechnicianReviews: undefined;
   TechnicianSchedule: undefined;

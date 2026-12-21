@@ -23,6 +23,7 @@ import {
   Camera,
   ChevronRight,
   FileText,
+  Handshake,
   MapPin,
   MessageSquareText,
   ShieldCheck,
@@ -515,6 +516,15 @@ export default function TechnicianProfileScreen() {
             desc={verification !== null && kycDesc === KYC_VIEW[verification.status].label ? undefined : kycDesc}
             badge={verification !== null ? <StatusBadge view={KYC_VIEW[verification.status]} /> : undefined}
             onPress={() => navigation.navigate('TechnicianKyc')}
+          />
+          <View style={styles.divider} />
+          <MenuRow
+            styles={styles}
+            colors={colors}
+            Icon={Handshake}
+            title="Hợp tác với FixHome"
+            desc="Dừng hợp tác, biên nhận, xin quay lại"
+            onPress={() => navigation.navigate('TechnicianCooperation')}
           />
         </View>
 

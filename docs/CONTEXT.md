@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-21 10:26 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_ux
+> Cập nhật lần cuối: 2026-12-21 10:50 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_ux
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -113,6 +113,14 @@ Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức c
 - Cập nhật trực tiếp (`useSupportCaseLive`): socket `support-case:updated {caseId, version}`, kết nối lại và app trở lại foreground đọc lại đúng ca đó (gộp trong 400 ms). Chỉ các GET hỗ trợ bỏ qua cache 30 giây (`FreshReadConfig.skipCache` ở `api/client.ts`); đổi ca hoặc rời màn thì bỏ lượt đọc đang chờ. Màn chi tiết giữ bản đọc trước của đúng ca khi đọc lại lỗi.
 - Màn `SupportCaseStandalone { caseId }` ở stack gốc cả hai vai trò: thông báo hỗ trợ của kỹ thuật viên luôn mở màn này (kể cả khi đã bị thay), ca chỉ gắn booking của khách cũng vậy. Không có quyền thì "Bạn không có quyền xem nội dung này.". Chat chỉ đọc khi `readOnlyReason = technician_replaced` có câu riêng.
 - Chưa đổi: `BookingAftercareScreen` (bản xem trước dev) và mục hỗ trợ ở chi tiết booking. Thiết bị, iOS và chạy với backend thật NOT VERIFIED.
+
+### Kỹ thuật viên dừng hợp tác và xin quay lại (V3 C, 21/12/2026, nhánh `hoang_sm_ux`, BE `hoang_sm_r2` fba11cb/37309ec)
+
+- Màn `TechnicianCooperation` (`screens/technician/TechnicianCooperationScreen.tsx`), mở từ dòng "Hợp tác với FixHome" ở trang Tài khoản của kỹ thuật viên (chỉ nhánh đã duyệt hồ sơ). API `src/api/technician-cooperation.api.ts` theo hợp đồng backend `docs/V3-C-HOP-TAC-KTV.md`: `GET /technicians/me/cooperation` (đọc mới, bỏ cache 30 giây), `exit-preview`, `exit-confirm`, `return-requests`. Dữ liệu sai dạng thì bỏ; thao tác chỉ mở khi máy chủ gửi `canStartExit` / `canRequestReturn` đúng trạng thái.
+- Hai bước: chọn lý do (Nghỉ tạm, Chuyển việc, Lý do khác 5–500 ký tự) rồi "Xem trước" hiện hậu quả (không nhận việc mới, số đơn đang làm, bảo hành, yêu cầu bảo hành, khoản bảo đảm "Chưa áp dụng"/"Chưa xác minh"/mức); bước 2 tick đã đọc điều khoản (phiên bản từ máy chủ) rồi "Xác nhận dừng". Một lần bấm giữ một `requestId`: mất phản hồi hoặc 5xx thì đọc lại trạng thái, bấm lại dùng đúng mã cũ; 409 `COOPERATION_PREVIEW_STALE` quay về bước 1 để xem trước lại; không tự gửi lại.
+- Sau khi dừng: biên nhận (mã, giờ, lý do, điều khoản, khoản bảo đảm, việc lúc xác nhận, việc còn lại hiện tại; không đọc được thì nói rõ, không coi là xong), "Xin quay lại" (lý do ≥ 10 ký tự; NEEDS_INFO thì "Gửi bổ sung"; hiện lời nhắn công khai của FixHome), danh sách biên nhận trước đây. Thông báo `TECHNICIAN_RETURN_DECIDED` (`referenceType: TECHNICIAN_COOPERATION`) mở màn này.
+- Ví: `WalletSummary.securityReserveHeld` (tùy chọn) hiện dòng riêng "Khoản bảo đảm đang giữ" chỉ khi > 0, không gộp vào mức tối thiểu nhận việc (D03). Cờ Backend hiện để khoản này luôn 0.
+- Cờ Backend `technician.cooperation_exit_enabled` mặc định tắt: nút "Dừng hợp tác" ẩn, đọc trạng thái vẫn chạy. Lời văn điều khoản (D05) chưa chốt. Thiết bị, iOS và chạy với backend thật NOT VERIFIED.
 
 ### Theo dõi thợ trên đường đến, ETA, lộ trình, thợ gần bạn (14/12/2026, nhánh `feat/live-tracking`)
 
@@ -534,6 +542,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-21 10:50 (UTC+7) | hoangtruong01 | hoang_sm_ux | V3 C: màn "Hợp tác với FixHome" (dừng hợp tác hai bước có biên nhận, xin quay lại), dòng khoản bảo đảm trong ví, thông báo quyết định quay lại mở màn này.
 - 2026-12-21 10:26 (UTC+7) | hoangtruong01 | hoang_sm_ux | Hỗ trợ V3: khách trả lời phương án đặt lại (commandId + version), chọn lịch mới, xem đơn mới; cập nhật trực tiếp `support-case:updated`; màn SupportCaseStandalone; yêu cầu tiếp nối; câu chat `technician_replaced`.
 - 2026-12-18 14:26 (UTC+7) | hoangtruong01 | hoang_sm_ux | Sửa 2 test CI mobile của chat hỗ trợ: huy hiệu chưa đọc dùng PillText; test chat đặt AppState active như các test hook khác.
 - 2026-12-18 13:13 (UTC+7) | hoangtruong01 | hoang_sm_ux | Thêm "Nhắn hỗ trợ" theo hợp đồng B7 v1.1: nút có số chưa đọc trên thẻ hỗ trợ và chi tiết yêu cầu, màn SupportCaseChat, sự kiện support-chat:* trên socket sẵn có; jest NOT RUN.
@@ -573,7 +582,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-06 13:25 (UTC+7) | Hgnv11 | fix/technician-invitations-warranty-ui | Thẻ đơn cũ của thợ hiện tên dịch vụ, giờ hủy và ai hủy/lý do (historicalCancelNote).
 - 2026-12-05 14:00 (UTC+7) | ToanAltF4 | sec/friendly-limits | Trợ lý AI báo đúng khi hết lượt trong ngày hoặc bị tạm chặn, vẫn cho đặt lịch tay (SEP-184)
 - 2026-12-04 17:41 (UTC+7) | Hgnv11 | fix/technician-invitations-warranty-ui | Khách: bước "Kiểm tra lần cuối" trước khi gửi lượt nhiều thiết bị, lượt chưa có thợ hiện ở tab "Yêu cầu đặt lịch", danh sách thợ hiện 5 thợ một lần; nhãn trạng thái đơn thống nhất ("Đã đến nơi", "Chờ thanh toán") ở chi tiết đơn, thông tin đơn, lịch và lượt nhiều thiết bị; thông tin đơn theo vai trò, thêm dòng thanh toán; màn "Đã duyệt báo giá" sau khi duyệt; thợ: ảnh sau sửa chữa giữ nguyên giao diện khi gửi, bỏ dòng tiền công niêm yết điền sẵn trong form báo giá vì máy giá cố định trong lượt không còn báo giá (PO 04/12)
-- 2026-12-04 00:32 (UTC+7) | Hgnv11 | dev | Bước 1 đăng ký thợ khóa số điện thoại đã xác thực OTP và khóa họ tên, ngày sinh, giới tính, CCCD sau khi quét QR CCCD (trường thẻ không có thì vẫn sửa được); ô ngày giấy tờ tự chèn dấu /
 
 
 ### Lịch sử giữ lại khi tích hợp

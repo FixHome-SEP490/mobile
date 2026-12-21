@@ -3,6 +3,7 @@ import { Text, TouchableOpacity } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { walletApi } from '../../api/wallet.api';
 import type { WalletSummary, WithdrawalRequest } from '../../types/wallet.types';
+import { getWalletSummaryDisplayRows } from './technician-wallet-presentation';
 import TechnicianWalletScreen from './TechnicianWalletScreen';
 
 jest.mock('../../components/customer/CustomerSkeleton', () => ({ __esModule: true, default: () => null }));
@@ -196,5 +197,22 @@ describe('technician wallet presentation', () => {
     const renderer = await renderScreen();
 
     expect(renderedText(renderer)).toContain('Chưa xác định');
+  });
+});
+
+describe('V3 C03 security reserve row', () => {
+  const base = { availableBalance: 1200000, withdrawableBalance: 500000, pendingWithdrawal: 0, processingWithdrawal: 0 };
+  it('shows a held reserve as its own line before what can be withdrawn', () => {
+    expect(getWalletSummaryDisplayRows({ ...base, securityReserveHeld: 500000 }).map((r) => [r.key, r.label, r.value])).toEqual([
+      ['availableBalance', 'Số dư khả dụng', 1200000],
+      ['securityReserveHeld', 'Khoản bảo đảm đang giữ', 500000],
+      ['withdrawableBalance', 'Có thể rút', 500000],
+      ['pendingWithdrawal', 'Chờ rút', 0],
+      ['processingWithdrawal', 'Đang chuyển', 0],
+    ]);
+  });
+  it('hides it when nothing is held or the server is older', () => {
+    expect(getWalletSummaryDisplayRows({ ...base, securityReserveHeld: 0 }).some((r) => r.key === 'securityReserveHeld')).toBe(false);
+    expect(getWalletSummaryDisplayRows(base).some((r) => r.key === 'securityReserveHeld')).toBe(false);
   });
 });

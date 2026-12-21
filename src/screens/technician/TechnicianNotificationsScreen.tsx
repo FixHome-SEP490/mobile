@@ -82,6 +82,8 @@ const TYPE_VIEW: Record<string, { tone: ToneName; Icon: typeof Bell }> = {
   // Quản lý dịch vụ xác nhận hoặc từ chối khuôn mặt check-in: chạm để mở đơn.
   CHECKIN_FACE_APPROVED: { tone: 'success', Icon: Bell },
   CHECKIN_FACE_REJECTED: { tone: 'danger', Icon: AlertTriangle },
+  // V3 C: quản lý dịch vụ trả lời yêu cầu quay lại: chạm để mở màn Hợp tác với FixHome.
+  TECHNICIAN_RETURN_DECIDED: { tone: 'info', Icon: Bell },
 };
 
 /** Thông báo onboarding -> màn xử lý tiếp. */
@@ -282,6 +284,11 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
     }
     if (item.type === 'SKILL_NOT_CONFIRMED' || item.type === 'SKILL_VERIFICATION_REJECTED' || item.type === 'SKILL_VERIFICATION_APPROVED') {
       navigation.navigate('TechnicianSkills');
+      return;
+    }
+    // V3 C: a manager decided the technician's return request; the cooperation screen reads the outcome fresh.
+    if (item.type === 'TECHNICIAN_RETURN_DECIDED' || item.referenceType === 'TECHNICIAN_COOPERATION') {
+      navigation.navigate('TechnicianCooperation');
       return;
     }
     const onboardingTarget = ONBOARDING_TARGET[String(item.type ?? '')];
