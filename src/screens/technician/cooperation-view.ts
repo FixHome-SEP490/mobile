@@ -53,3 +53,16 @@ export function returnStatusText(r: ReturnRequest): string {
     default: return 'Chưa được duyệt';
   }
 }
+
+/**
+ * V4b M4: where the technician reads the official exit terms of one policy version, before ticking "Tôi đã đọc". Only a
+ * source the owner approved for that exact version goes here; the app never writes terms of its own. While a version has
+ * no entry, the confirmation stays locked (BLOCKED_TERM_SOURCE); status and receipts stay readable.
+ */
+export const COOPERATION_TERM_SOURCES: Readonly<Record<string, { url: string }>> = {};
+
+export function cooperationTermSource(policyVersion: string | null | undefined): { url: string } | null {
+  if (!policyVersion) return null;
+  const source = COOPERATION_TERM_SOURCES[policyVersion];
+  return source && /^https:\/\//.test(source.url) ? source : null;
+}

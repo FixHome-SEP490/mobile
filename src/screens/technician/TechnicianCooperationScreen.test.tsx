@@ -19,8 +19,16 @@ jest.mock('@react-navigation/native', () => {
 });
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: (p: { children: React.ReactNode }) => p.children }));
 jest.mock('../../components/BackButton', () => ({ __esModule: true, default: () => null }));
+jest.mock('../../hooks/useKeyboardInset', () => ({ useKeyboardInset: () => 0 }));
+// No official term source exists in the app (BLOCKED_TERM_SOURCE). The confirm-flow tests stand in an approved one for
+// the test version; the V4b M4 tests remove it.
+let mockTermUrl: string | null = 'https://terms.example.invalid/2026-12';
+jest.mock('./cooperation-view', () => ({
+  ...jest.requireActual('./cooperation-view'),
+  cooperationTermSource: (version: string | null | undefined) => (version === '2026-12' && mockTermUrl ? { url: mockTermUrl } : null),
+}));
 
-const api = technicianCooperationApi as unknown as Record<'getMine' | 'preview' | 'confirm' | 'requestReturn', jest.Mock>;
+const api = technicianCooperationApi as unknown as Record<'getMine' | 'preview' | 'confirm' | 'receipt' | 'requestReturn', jest.Mock>;
 const EP = '11111111-1111-4111-8111-111111111111';
 const active: CooperationMine = { state: 'ACTIVE', policyVersion: '2026-12', exitEnabled: true, canStartExit: true, canRequestReturn: false,
   currentReceipt: null, currentObligations: null, returnRequest: null, pastReceipts: [] };
@@ -52,7 +60,7 @@ async function toConfirmStep(r: ReactTestRenderer) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks(); mockSeq = 0;
+  jest.clearAllMocks(); mockSeq = 0; mockTermUrl = 'https://terms.example.invalid/2026-12';
   api.getMine.mockResolvedValue(active);
   api.preview.mockResolvedValue(preview);
 });
@@ -144,4 +152,43 @@ it('V4 C2: shows the receipt from the confirmation at once and never offers a se
   expect(api.confirm).toHaveBeenCalledTimes(1);
   expect(has(r, 'cooperation-reload')).toBe(false);
   expect(texts(r)).toContain('Việc còn lại hiện tại');
+});
+
+describe('V4b M4: terms and receipts', () => {
+  it('BLOCKED_TERM_SOURCE: without the official text of this version the tick and the confirmation stay locked', async () => {
+    mockTermUrl = null;
+    const r = await render();
+    await press(r, 'cooperation-start-exit');
+    await press(r, 'cooperation-reason-TEMPORARY_BREAK');
+    await press(r, 'cooperation-preview');
+    await press(r, 'cooperation-next');
+    expect(has(r, 'cooperation-term-blocked')).toBe(true);
+    expect(has(r, 'cooperation-terms-link')).toBe(false);
+    await press(r, 'cooperation-accept-policy');
+    expect(r.root.findAllByProps({ testID: 'cooperation-accept-policy' })[0].props.accessibilityState).toEqual({ checked: false, disabled: true });
+    expect(r.root.findAllByProps({ testID: 'cooperation-confirm' })[0].props.disabled).toBe(true);
+    await press(r, 'cooperation-confirm');
+    expect(api.confirm).not.toHaveBeenCalled();
+  });
+
+  it('with an approved source of this version the terms link is shown and the tick works', async () => {
+    const r = await render();
+    await toConfirmStep(r);
+    expect(has(r, 'cooperation-terms-link')).toBe(true);
+    expect(r.root.findAllByProps({ testID: 'cooperation-accept-policy' })[0].props.accessibilityState.checked).toBe(true);
+  });
+
+  it('a past receipt opens by its episode id, fresh; another episode in the answer is not shown', async () => {
+    const OTHER = '33333333-3333-4333-8333-333333333333';
+    api.getMine.mockResolvedValue({ ...active, pastReceipts: [{ episodeId: EP, receiptNo: 'EXIT-2026-000123', confirmedAt: receipt.confirmedAt, endedAt: '2026-12-22T03:30:00.000Z' }] });
+    api.receipt.mockResolvedValueOnce({ ...receipt, episodeId: OTHER }).mockResolvedValueOnce(receipt);
+    const r = await render();
+    await press(r, `cooperation-past-${EP}`);
+    expect(api.receipt).toHaveBeenCalledWith(EP);
+    expect(has(r, 'cooperation-receipt')).toBe(false);
+    expect(has(r, 'cooperation-past-error')).toBe(true);
+    await press(r, 'cooperation-past-retry');
+    expect(has(r, 'cooperation-receipt')).toBe(true);
+    expect(texts(r)).toContain('EXIT-2026-000123');
+  });
 });
