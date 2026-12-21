@@ -112,6 +112,8 @@ export type RootStackParamList = {
   TechnicianKyc: { fromOnboarding?: boolean } | undefined;
   TechnicianOnboarding: undefined;
   TechnicianOfficeVisit: undefined;
+  /** V3 C: dừng hợp tác, biên nhận và xin quay lại. */
+  TechnicianCooperation: undefined;
   TechnicianWallet: undefined;
   TechnicianReviews: undefined;
   TechnicianSchedule: undefined;
@@ -120,6 +122,10 @@ export type RootStackParamList = {
   TechnicianEvidence: undefined;
   TechnicianEarnings: undefined;
   TechnicianNotifications: undefined;
+  /** One support case opened by id alone (notification, follow-up); reads only GET /support/cases/mine/:id (V3 S13). */
+  SupportCaseStandalone: { caseId: string };
+  /** The reader's support chat of one case, reachable outside the order stack (same screen as inside it). */
+  SupportCaseChat: { caseId: string };
   ChatList: undefined;
   ChatThread: {
     conversationId: string;

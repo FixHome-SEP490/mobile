@@ -7,7 +7,10 @@ export const caseStatusLabel: Record<string, string> = { open: 'Đang mở', in_
 const NEXT_STEP_TEXT: Record<SupportCaseNextStep, string> = {
   WAIT_FOR_REVIEW: 'FixHome đang xem yêu cầu của bạn',
   BEING_HANDLED: 'FixHome đang xử lý',
+  CONFIRM_PROPOSAL: 'Cần bạn trả lời phương án của FixHome',
   CONFIRM_REBOOK: 'Cần bạn đặt lịch mới để tiếp tục',
+  WAIT_FOR_TECHNICIAN: 'Đang chờ kỹ thuật viên nhận lịch mới',
+  VIEW_NEW_ORDER: 'Đã có đơn sửa chữa mới',
   VIEW_RESULT: 'Đã có kết quả',
 };
 

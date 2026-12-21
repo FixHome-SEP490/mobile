@@ -206,6 +206,11 @@ jest.mock('../../api/technician-verification.api', () => ({
   technicianVerificationApi: { getMyVerification: jest.fn(), requestUploadUrl: jest.fn(), submit: jest.fn() },
 }));
 
+const mockGetSupportCase = jest.fn();
+jest.mock('../../api/support-cases.api', () => ({
+  supportCasesApi: { getMine: (...args: unknown[]) => mockGetSupportCase(...args) },
+}));
+
 jest.mock('../../api/notifications.api', () => ({
   notificationsApi: {
     getNotifications: jest.fn(),
@@ -646,6 +651,29 @@ describe('technician notifications real UI (T-RUI5)', () => {
     const row = inboxButton(renderer, 'Chưa đọc. Lời mời nhận việc mới!. Nội dung');
     await act(async () => { row.props.onPress(); });
     expect(mockNavigate).toHaveBeenLastCalledWith('TechnicianMain', { screen: 'Invitations' });
+    await act(async () => renderer.unmount());
+  });
+
+  it('opens a support case notice on the case itself by id, even for a replaced technician (V3 S13)', async () => {
+    const caseId = '22222222-2222-4222-8222-222222222222';
+    mockNavigate.mockClear();
+    mockGetSupportCase.mockResolvedValue({ id: caseId, serviceOrderId: '550e8400-e29b-41d4-a716-446655440009' });
+    mockNotificationsPage([{ ...unreadItem, title: 'Công việc đã dừng', type: 'SUPPORT_REBOOK_ACCEPTED', referenceType: 'SUPPORT_CASE', referenceId: caseId }], 1);
+    const renderer = await renderNotifications();
+    await act(async () => { inboxButton(renderer, 'Chưa đọc. Công việc đã dừng. Nội dung').props.onPress(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(mockGetSupportCase).toHaveBeenCalledWith(caseId, { fresh: true });
+    expect(mockNavigate).toHaveBeenLastCalledWith('SupportCaseStandalone', { caseId });
+    await act(async () => renderer.unmount());
+  });
+
+  it('opens the cooperation screen from a return request decision (V3 C)', async () => {
+    mockNavigate.mockClear();
+    mockNotificationsPage([{ ...unreadItem, title: 'Yêu cầu quay lại đã được duyệt', type: 'TECHNICIAN_RETURN_DECIDED',
+      referenceType: 'TECHNICIAN_COOPERATION', referenceId: '550e8400-e29b-41d4-a716-446655440010' }], 1);
+    const renderer = await renderNotifications();
+    await act(async () => { inboxButton(renderer, 'Chưa đọc. Yêu cầu quay lại đã được duyệt. Nội dung').props.onPress(); });
+    expect(mockNavigate).toHaveBeenLastCalledWith('TechnicianCooperation');
     await act(async () => renderer.unmount());
   });
 

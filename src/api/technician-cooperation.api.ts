@@ -1,0 +1,181 @@
+// V3 C (Backend `technicians/me/cooperation*`, hợp đồng backend docs/V3-C-HOP-TAC-KTV.md): kỹ thuật viên dừng hợp tác
+// qua hai bước (xem trước, xác nhận có biên nhận) và xin quay lại. Mọi quyền và điều kiện do Backend quyết; app chỉ đọc
+// cờ khả năng (`canStartExit`, `canRequestReturn`) và hiển thị. Dữ liệu sai dạng thì bỏ, không đoán.
+import apiClient, { type FreshReadConfig } from './client';
+
+export const EXIT_REASONS = ['TEMPORARY_BREAK', 'CHANGE_JOB', 'OTHER'] as const;
+export type ExitReasonCode = typeof EXIT_REASONS[number];
+export type CooperationState = 'ACTIVE' | 'EXITED';
+export type ReserveState = 'NONE' | 'HELD' | 'RELEASED' | 'OWNER_REVIEW';
+export type ReserveQuoteStatus = 'NOT_APPLIED' | 'QUOTED' | 'UNKNOWN';
+export type ReturnStatus = 'REQUESTED' | 'NEEDS_INFO' | 'APPROVED' | 'REJECTED';
+
+export interface Obligations { activeOrders: number; activeWarranties: number; openClaims: number; observedAt: string | null }
+export interface ExitReceipt {
+  episodeId: string;
+  receiptNo: string;
+  confirmedAt: string;
+  reasonCode: ExitReasonCode | null;
+  reasonText: string | null;
+  policyVersion: string;
+  obligationsAtConfirm: Obligations | null;
+  obligationsClearedAt: string | null;
+  endedAt: string | null;
+  reserve: { state: ReserveState; amountVnd: number; live: boolean; quoteStatus: ReserveQuoteStatus; heldAt: string | null; releasedAt: string | null } | null;
+}
+export interface ReturnRequest {
+  id: string; episodeId: string; status: ReturnStatus; reason: string; publicNote: string | null;
+  createdAt: string; decidedAt: string | null; version: number;
+}
+export interface CooperationMine {
+  state: CooperationState;
+  policyVersion: string;
+  exitEnabled: boolean;
+  canStartExit: boolean;
+  canRequestReturn: boolean;
+  currentReceipt: ExitReceipt | null;
+  /** null: chưa đọc được (KHÔNG có nghĩa là đã xong). */
+  currentObligations: Obligations | null;
+  returnRequest: ReturnRequest | null;
+  pastReceipts: { episodeId: string; receiptNo: string; confirmedAt: string; endedAt: string | null }[];
+}
+export interface ExitPreview {
+  previewId: string;
+  expiresAt: string;
+  policyVersion: string;
+  reasonCode: ExitReasonCode;
+  reasonText: string | null;
+  obligations: Obligations;
+  reserve: { status: ReserveQuoteStatus; amountVnd: number; live: boolean; sufficient: boolean | null };
+}
+
+type Rec = Record<string, unknown>;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const isRec = (v: unknown): v is Rec => !!v && typeof v === 'object' && !Array.isArray(v);
+const unwrap = (body: unknown): unknown => (isRec(body) && 'data' in body ? body.data : body);
+const id = (v: unknown) => (typeof v === 'string' && UUID.test(v) ? v : null);
+const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
+const date = (v: unknown) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v : null);
+const count = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null);
+const money = (v: unknown) => { const n = typeof v === 'string' ? Number(v) : v; return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null; };
+const oneOf = <T extends string>(v: unknown, values: readonly T[]): T | null => (values.includes(v as T) ? (v as T) : null);
+const RESERVE_STATES = ['NONE', 'HELD', 'RELEASED', 'OWNER_REVIEW'] as const;
+const QUOTE_STATUSES = ['NOT_APPLIED', 'QUOTED', 'UNKNOWN'] as const;
+const RETURN_STATUSES = ['REQUESTED', 'NEEDS_INFO', 'APPROVED', 'REJECTED'] as const;
+
+function obligations(v: unknown): Obligations | null {
+  if (!isRec(v)) return null;
+  const o = count(v.activeOrders); const w = count(v.activeWarranties); const c = count(v.openClaims);
+  return o === null || w === null || c === null ? null : { activeOrders: o, activeWarranties: w, openClaims: c, observedAt: date(v.observedAt) };
+}
+
+export function normalizeReceipt(v: unknown): ExitReceipt | null {
+  if (!isRec(v)) return null;
+  const episodeId = id(v.episodeId); const receiptNo = str(v.receiptNo); const confirmedAt = date(v.confirmedAt);
+  if (!episodeId || !receiptNo || !confirmedAt) return null;
+  let reserve: ExitReceipt['reserve'] = null;
+  if (isRec(v.reserve)) {
+    const state = oneOf(v.reserve.state, RESERVE_STATES); const amountVnd = money(v.reserve.amountVnd);
+    if (state && amountVnd !== null) {
+      reserve = { state, amountVnd, live: v.reserve.live === true, quoteStatus: oneOf(v.reserve.quoteStatus, QUOTE_STATUSES) ?? 'UNKNOWN',
+        heldAt: date(v.reserve.heldAt), releasedAt: date(v.reserve.releasedAt) };
+    }
+  }
+  return { episodeId, receiptNo, confirmedAt, reasonCode: oneOf(v.reasonCode, EXIT_REASONS), reasonText: str(v.reasonText),
+    policyVersion: str(v.policyVersion) ?? '', obligationsAtConfirm: obligations(v.obligationsAtConfirm),
+    obligationsClearedAt: date(v.obligationsClearedAt), endedAt: date(v.endedAt), reserve };
+}
+
+export function normalizeReturnRequest(v: unknown): ReturnRequest | null {
+  if (!isRec(v)) return null;
+  const rid = id(v.id); const episodeId = id(v.episodeId); const status = oneOf(v.status, RETURN_STATUSES);
+  const version = count(v.version); const createdAt = date(v.createdAt);
+  if (!rid || !episodeId || !status || version === null || !createdAt) return null;
+  return { id: rid, episodeId, status, reason: typeof v.reason === 'string' ? v.reason : '', publicNote: str(v.publicNote),
+    createdAt, decidedAt: date(v.decidedAt), version };
+}
+
+export function normalizeMine(body: unknown): CooperationMine {
+  const v = unwrap(body);
+  if (!isRec(v)) throw new Error('Backend trả về trạng thái hợp tác không hợp lệ.');
+  const state = oneOf(v.state, ['ACTIVE', 'EXITED'] as const);
+  if (!state) throw new Error('Backend trả về trạng thái hợp tác không hợp lệ.');
+  return {
+    state,
+    policyVersion: str(v.policyVersion) ?? '',
+    exitEnabled: v.exitEnabled === true,
+    // Chỉ mở thao tác khi máy chủ nói rõ, và đúng trạng thái.
+    canStartExit: v.canStartExit === true && state === 'ACTIVE',
+    canRequestReturn: v.canRequestReturn === true && state === 'EXITED',
+    currentReceipt: normalizeReceipt(v.currentReceipt),
+    currentObligations: obligations(v.currentObligations),
+    returnRequest: normalizeReturnRequest(v.returnRequest),
+    pastReceipts: Array.isArray(v.pastReceipts) ? v.pastReceipts.flatMap((r) => {
+      if (!isRec(r)) return [];
+      const episodeId = id(r.episodeId); const receiptNo = str(r.receiptNo); const confirmedAt = date(r.confirmedAt);
+      return episodeId && receiptNo && confirmedAt ? [{ episodeId, receiptNo, confirmedAt, endedAt: date(r.endedAt) }] : [];
+    }) : [],
+  };
+}
+
+function normalizePreview(body: unknown): ExitPreview {
+  const v = unwrap(body);
+  const ob = isRec(v) ? obligations(v.obligations) : null;
+  const previewId = isRec(v) ? id(v.previewId) : null;
+  const reasonCode = isRec(v) ? oneOf(v.reasonCode, EXIT_REASONS) : null;
+  const r = isRec(v) && isRec(v.reserve) ? v.reserve : null;
+  const status = r ? oneOf(r.status, QUOTE_STATUSES) : null;
+  const amountVnd = r ? money(r.amountVnd) : null;
+  if (!isRec(v) || !previewId || !reasonCode || !ob || !date(v.expiresAt) || !str(v.policyVersion) || !status || amountVnd === null) {
+    throw new Error('Backend trả về bản xem trước không hợp lệ.');
+  }
+  return { previewId, expiresAt: v.expiresAt as string, policyVersion: v.policyVersion as string, reasonCode, reasonText: str(v.reasonText),
+    obligations: ob, reserve: { status, amountVnd, live: r!.live === true, sufficient: typeof r!.sufficient === 'boolean' ? r!.sufficient : null } };
+}
+
+const replayedOf = (body: unknown) => isRec(body) && isRec(body.meta) && body.meta.replayed === true;
+
+export const technicianCooperationApi = {
+  async getMine(): Promise<CooperationMine> {
+    const config: FreshReadConfig = { skipCache: true };
+    return normalizeMine((await apiClient.get('/technicians/me/cooperation', config)).data);
+  },
+  async preview(reasonCode: ExitReasonCode, reasonText?: string): Promise<ExitPreview> {
+    const text = reasonText?.trim();
+    return normalizePreview((await apiClient.post('/technicians/me/cooperation/exit-preview', { reasonCode, ...(text ? { reasonText: text } : {}) })).data);
+  },
+  async confirm(previewId: string, acceptedPolicyVersion: string, requestId: string): Promise<{ receipt: ExitReceipt; replayed: boolean }> {
+    const body = (await apiClient.post('/technicians/me/cooperation/exit-confirm', { previewId, acceptedPolicyVersion, requestId })).data;
+    const receipt = normalizeReceipt(unwrap(body));
+    if (!receipt) throw new Error('Backend trả về biên nhận không hợp lệ.');
+    return { receipt, replayed: replayedOf(body) };
+  },
+  async receipt(episodeId: string): Promise<ExitReceipt> {
+    const config: FreshReadConfig = { skipCache: true };
+    const receipt = normalizeReceipt(unwrap((await apiClient.get(`/technicians/me/cooperation/receipts/${episodeId}`, config)).data));
+    if (!receipt) throw new Error('Backend trả về biên nhận không hợp lệ.');
+    return receipt;
+  },
+  async requestReturn(reason: string, requestId: string): Promise<{ request: ReturnRequest; replayed: boolean }> {
+    const body = (await apiClient.post('/technicians/me/cooperation/return-requests', { reason: reason.trim(), requestId })).data;
+    const request = normalizeReturnRequest(unwrap(body));
+    if (!request) throw new Error('Backend trả về yêu cầu không hợp lệ.');
+    return { request, replayed: replayedOf(body) };
+  },
+};
+
+/** Mã lỗi 409 của Backend → câu cho kỹ thuật viên. */
+export const COOPERATION_ERROR_TEXT: Record<string, string> = {
+  COOPERATION_EXIT_DISABLED: 'Chức năng dừng hợp tác hiện chưa mở.',
+  COOPERATION_PREVIEW_STALE: 'Thông tin đã thay đổi so với bản xem trước. Vui lòng xem lại trước khi xác nhận.',
+  COOPERATION_ALREADY_EXITED: 'Bạn đã dừng hợp tác trước đó.',
+  COOPERATION_RETURN_OPEN: 'Bạn đã có yêu cầu quay lại đang chờ xem xét.',
+  COOPERATION_COMMAND_REUSED: 'Yêu cầu không hợp lệ. Vui lòng tải lại và thử lại.',
+};
+
+export function cooperationErrorCode(error: unknown): string | null {
+  const data = (error as { response?: { data?: unknown } })?.response?.data;
+  if (!isRec(data)) return null;
+  const err = isRec(data.error) ? data.error : data;
+  return typeof err.code === 'string' ? err.code : null;
+}

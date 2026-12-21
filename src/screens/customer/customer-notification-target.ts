@@ -8,7 +8,8 @@ export type CustomerNotificationTarget =
   | { name: 'CustomerBookingDetail'; params: { bookingId: string; released?: true } }
   | { name: 'CustomerOrderDetail'; params: { serviceOrderId: string } | { serviceOrderId: string; screen: 'SupportCaseDetail'; params: { caseId: string } } }
   | { name: 'CustomerVisit'; params: { visitGroupId: string } }
-  | { name: 'CustomerWarranties'; params: { orderId: string } };
+  | { name: 'CustomerWarranties'; params: { orderId: string } }
+  | { name: 'SupportCaseStandalone'; params: { caseId: string } };
 
 export interface CustomerNotificationTargetDeps {
   getSupportCase: (id: string) => Promise<MySupportCase>;
@@ -65,12 +66,9 @@ export async function resolveCustomerNotificationTarget(
     };
   }
 
-  const bookingId = validId(supportCase.bookingId);
-  if (bookingId) {
-    return {
-      name: 'CustomerBookingDetail',
-      params: { bookingId },
-    };
+  // A case without an order (a booking not yet turned into one) still opens that case, not the booking page (V3 S13).
+  if (supportCase.serviceOrderId == null && validId(supportCase.bookingId) && validId(supportCase.id) === referenceId) {
+    return { name: 'SupportCaseStandalone', params: { caseId: referenceId } };
   }
 
   return null;

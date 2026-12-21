@@ -9,7 +9,7 @@ import apiClient from './client';
 export type SupportChatChannel = 'customer' | 'technician';
 export type SupportChatSenderRole = 'manager' | 'customer' | 'technician';
 /** For a customer or technician only `case_closed` can come back; the others are the manager side's. */
-export type SupportChatReadOnlyReason = 'case_closed' | 'unclaimed' | 'not_your_case' | 'admin_read_only';
+export type SupportChatReadOnlyReason = 'case_closed' | 'technician_replaced' | 'unclaimed' | 'not_your_case' | 'admin_read_only';
 
 export interface SupportChatChannelView {
   caseId: string;
@@ -57,7 +57,7 @@ export const SUPPORT_CHAT_MANAGER_LABEL = 'FixHome';
 
 const CHANNELS = new Set(['customer', 'technician']);
 const ROLES = new Set(['manager', 'customer', 'technician']);
-const REASONS = new Set(['case_closed', 'unclaimed', 'not_your_case', 'admin_read_only']);
+const REASONS = new Set(['case_closed', 'technician_replaced', 'unclaimed', 'not_your_case', 'admin_read_only']);
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const unwrap = (v: unknown): unknown => (isRecord(v) && 'data' in v ? v.data : v);

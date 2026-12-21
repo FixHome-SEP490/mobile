@@ -32,6 +32,7 @@ import PublicOrderTrackingScreen from '../screens/guest/PublicOrderTrackingScree
 import TechnicianKycScreen from '../screens/technician/TechnicianKycScreen';
 import TechnicianOnboardingScreen from '../screens/technician/TechnicianOnboardingScreen';
 import TechnicianOfficeVisitScreen from '../screens/technician/TechnicianOfficeVisitScreen';
+import TechnicianCooperationScreen from '../screens/technician/TechnicianCooperationScreen';
 import TechnicianWalletScreen from '../screens/technician/TechnicianWalletScreen';
 import TechnicianReviewsScreen from '../screens/technician/TechnicianReviewsScreen';
 import TechnicianScheduleScreen from '../screens/technician/TechnicianScheduleScreen';
@@ -42,6 +43,8 @@ import TechnicianEarningsScreen from '../screens/technician/TechnicianEarningsSc
 import TechnicianNotificationsScreen from '../screens/technician/TechnicianNotificationsScreen';
 import ChatListScreen from '../screens/chat/ChatListScreen';
 import ChatThreadScreen from '../screens/chat/ChatThreadScreen';
+import SupportCaseStandaloneScreen from '../features/order-flow/aftercare/SupportCaseStandaloneScreen';
+import SupportChatScreen from '../features/order-flow/aftercare/SupportChatScreen';
 import CallOverlay from '../components/call/CallOverlay';
 
 import CustomerRoleChoiceScreen from '../screens/onboarding/CustomerRoleChoiceScreen';
@@ -181,6 +184,7 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
             <Stack.Screen name="TechnicianWarrantyTask" component={TechnicianWarrantyTaskScreen} />
             <Stack.Screen name="TechnicianOrderWarranty" component={TechnicianOrderWarrantyScreen} />
             <Stack.Screen name="TechnicianWallet" component={TechnicianWalletScreen} />
+            <Stack.Screen name="TechnicianCooperation" component={TechnicianCooperationScreen} />
             <Stack.Screen name="TechnicianReviews" component={TechnicianReviewsScreen} />
             <Stack.Screen name="TechnicianSchedule" component={TechnicianScheduleScreen} />
             <Stack.Screen name="TechnicianServiceAreas" component={TechnicianServiceAreasScreen} />
@@ -190,6 +194,8 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
             <Stack.Screen name="TechnicianNotifications" component={TechnicianNotificationsScreen} />
             <Stack.Screen name="ChatList" component={ChatListScreen} />
             <Stack.Screen name="ChatThread" component={ChatThreadScreen} />
+            <Stack.Screen name="SupportCaseStandalone" component={SupportCaseStandaloneScreen} />
+            <Stack.Screen name="SupportCaseChat" component={SupportChatScreen} />
             <Stack.Screen name="Auth" component={AuthNavigator} />
           </>
         ) : (
@@ -232,6 +238,8 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
             {__DEV__ && <Stack.Screen name="BookingAftercareDevPreview" component={BookingAftercareScreen} />}
             <Stack.Screen name="ChatList" component={ChatListScreen} />
             <Stack.Screen name="ChatThread" component={ChatThreadScreen} />
+            <Stack.Screen name="SupportCaseStandalone" component={SupportCaseStandaloneScreen} />
+            <Stack.Screen name="SupportCaseChat" component={SupportChatScreen} />
             </>}
           </>
         )}
