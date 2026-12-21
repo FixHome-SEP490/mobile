@@ -71,3 +71,32 @@ it('the "no longer allowed" notice from leaving the screen is gone once the list
   await f.c.loadList();
   expect(f.c.getState().list.status).toBe('ready'); expect(f.c.getState().message).toBeNull(); expect(f.c.getState().phase).toBe('idle');
 });
+describe('V4b M3: the order list pages by the server total and merges by id', () => {
+  it('reads page 1, then merges page 2 by id; nothing more once every page is shown', async () => {
+    const f = setup();
+    const p1 = { ...caseRow(), id: ids.case }; const p2 = { ...caseRow(), id: ids.review };
+    f.transport.listMine.mockResolvedValueOnce({ data: [p1], total: 101, page: 1, limit: 100, totalPages: 2 })
+      .mockResolvedValueOnce({ data: [p2, p1], total: 101, page: 2, limit: 100, totalPages: 2 });
+    await f.c.loadList();
+    expect(f.c.getState()).toMatchObject({ listTotal: 101, listPage: 1 });
+    await f.c.loadMore();
+    expect(f.transport.listMine).toHaveBeenLastCalledWith({ page: 2, limit: 100, serviceOrderId: ids.order });
+    const state = f.c.getState();
+    expect(state.list.status === 'ready' ? state.list.data.map(r => r.id) : []).toEqual([ids.case, ids.review]);
+    expect(state).toMatchObject({ listPage: 2, listMore: 'idle' });
+    await f.c.loadMore();
+    expect(f.transport.listMine).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failed extra page keeps the rows shown and reports only on "Tải thêm"', async () => {
+    const f = setup();
+    f.transport.listMine.mockResolvedValueOnce({ data: [caseRow()], total: 150, page: 1, limit: 100, totalPages: 2 })
+      .mockRejectedValueOnce(Error('offline'));
+    await f.c.loadList();
+    await f.c.loadMore();
+    const state = f.c.getState();
+    expect(state.list.status).toBe('ready');
+    expect(state.listMore).toBe('error');
+    expect(state.listPage).toBe(1);
+  });
+});

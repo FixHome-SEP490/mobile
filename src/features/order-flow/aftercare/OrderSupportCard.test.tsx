@@ -22,7 +22,7 @@ function render(rebook?: { label: string; press: () => void; disabled: boolean }
   return { r, text };
 }
 
-beforeEach(() => { mockNavigate.mockReset(); mockState.list = { status: 'ready', data: [] }; });
+beforeEach(() => { mockNavigate.mockReset(); mockState.list = { status: 'ready', data: [] }; mockState.listTotal = null; });
 
 it('offers only a new request when the order has no case', () => {
   const { r, text } = render();
@@ -58,4 +58,19 @@ it('falls back to the status when an older server sends no next step', () => {
   expect(supportCaseWaitingText({ status: 'open', nextStep: null })).toBe('FixHome đang xem yêu cầu của bạn');
   expect(supportCaseWaitingText({ status: 'rejected' })).toBe('Đã có kết quả');
   expect(pickCardCase([])).toBeNull();
+});
+
+describe('V4b M3: "Xem tất cả yêu cầu (n)"', () => {
+  it('appears only when the server counts more than one case, and opens the order list', () => {
+    mockState.list = { status: 'ready', data: [row({ id: 'live' })] };
+    mockState.listTotal = 1;
+    expect(render().r.root.findAllByProps({ testID: 'order-support-card-all' })).toHaveLength(0);
+    mockState.listTotal = 7;
+    const { r, text } = render();
+    expect(text).toContain('Xem tất cả yêu cầu (7)');
+    act(() => r.root.findByProps({ testID: 'order-support-card-all' }).props.onPress());
+    expect(mockNavigate).toHaveBeenCalledWith('SupportCases');
+    // One case still stands out.
+    expect(r.root.findByType('SupportChatButton' as any).props.caseId).toBe('live');
+  });
 });

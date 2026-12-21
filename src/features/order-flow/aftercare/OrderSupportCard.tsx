@@ -73,6 +73,12 @@ export default function OrderSupportCard({ rebook }: { rebook?: OrderSupportCard
         <Text style={askRebook || serverStep ? styles.secondaryText : styles.primaryText}>Xem yêu cầu</Text>
       </Pressable> : null}
       {item ? <SupportChatButton caseId={item.id} /> : null}
+      {/* V4b M3: one case stands out; the order's other cases are a tap away, paged on the list screen. */}
+      {item && (state.listTotal ?? 0) > 1 ? <Pressable testID="order-support-card-all" accessibilityRole="button"
+        accessibilityLabel={`Xem tất cả ${state.listTotal} yêu cầu hỗ trợ của đơn này`}
+        onPress={() => navigation.navigate('SupportCases')} style={[styles.button, styles.secondary]}>
+        <Text style={styles.secondaryText}>Xem tất cả yêu cầu ({state.listTotal})</Text>
+      </Pressable> : null}
       <Pressable testID="order-support-card-create" accessibilityRole="button"
         onPress={() => navigation.navigate('SupportCreate')} style={[styles.button, item ? styles.secondary : styles.primary]}>
         <Text style={item ? styles.secondaryText : styles.primaryText}>Gửi yêu cầu mới</Text>
