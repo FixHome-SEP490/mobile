@@ -103,7 +103,7 @@ describe('resolveCustomerNotificationTarget', () => {
     expect(getSupportCase).toHaveBeenCalledWith(CASE_ID);
   });
 
-  it('falls back to the owned Booking when a SupportCase has no ServiceOrder', async () => {
+  it('opens the case itself, not the booking page, when a SupportCase has no ServiceOrder yet (V3 S13)', async () => {
     const getSupportCase = jest.fn().mockResolvedValue(
       supportCase({ bookingId: BOOKING_ID }),
     );
@@ -112,8 +112,8 @@ describe('resolveCustomerNotificationTarget', () => {
       referenceType: 'support_case',
       referenceId: CASE_ID,
     }, { getSupportCase })).resolves.toEqual({
-      name: 'CustomerBookingDetail',
-      params: { bookingId: BOOKING_ID },
+      name: 'SupportCaseStandalone',
+      params: { caseId: CASE_ID },
     });
   });
 

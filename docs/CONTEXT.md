@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-18 14:26 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_ux
+> Cập nhật lần cuối: 2026-12-21 10:26 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_ux
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -103,6 +103,16 @@ Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức c
 - Đã đọc: `POST mine/:id/chat/read` chỉ khi màn đang focus VÀ app ở foreground, và khi có tin mới của FixHome. Socket `/chat` sẵn có nhận `support-chat:message` / `support-chat:read` qua phòng `user:<id>`, app không join phòng nào; tin trùng gộp theo `id`, tin chờ gộp theo `clientMessageId`; kết nối lại thì tải lại luồng. "FixHome đã xem" hiện khi `side='manager'` đã đọc tới tin cuối của mình.
 - Kiểm tra: typecheck + eslint. Test mới (`support-chat.api.test.ts`, `SupportChatScreen.test.tsx`, `chat-socket.support.test.ts`) chưa chạy (NOT RUN); thiết bị NOT VERIFIED.
 - Sửa CI 18/12: huy hiệu số tin chưa đọc của nút "Nhắn hỗ trợ" dùng `PillText` (một dòng, theo test `PillText.test.tsx`); test `SupportChatScreen` đặt `AppState.currentState = 'active'` như các test hook khác. Jest đủ: 404 bộ / 4122 test đạt.
+
+### Hỗ trợ V3: phương án đặt lại, cập nhật trực tiếp, yêu cầu tiếp nối (21/12/2026, nhánh `hoang_sm_ux`, BE `hoang_sm_r2` 07ec0f7/67641ac)
+
+- `MySupportCase` đọc thêm `rebookProposal {id, status PENDING|ACCEPTED|DECLINED, version, publicReason, canAccept, canDecline, acceptUnavailableReason}`, `rebookBookingId`, `rebookServiceOrderId`, `parentCaseId`, `canFollowUp`; `nextStep` thêm `CONFIRM_PROPOSAL|WAIT_FOR_TECHNICIAN|VIEW_NEW_ORDER`, `waitingOn` thêm `technician`. Thiếu, sai dạng hoặc trạng thái lạ thì `null` và không có nút; `version` 0 hợp lệ. Server cũ không gửi các trường này thì màn như trước.
+- Khách trả lời phương án (`SupportCaseProgressPanel`, `useProposalDecision`): hỏi xác nhận rồi `POST /support/cases/mine/:id/rebook-proposals/:pid/accept|decline {commandId, expectedVersion, note?}`. Một thao tác giữ một `commandId` (UUIDv4, `utils/command-id.ts`): mất phản hồi hoặc 5xx thì báo "Chưa xác nhận được kết quả…" và lần bấm lại dùng đúng mã cũ; 409/4xx bỏ mã, báo "Phương án vừa thay đổi…"; mọi kết quả đều đọc lại ca, không bao giờ tự gửi lại. `canAccept=false` thì hiện `acceptUnavailableReason`, vẫn cho từ chối.
+- Sau khi đồng ý: `CONFIRM_REBOOK` + `rebookBookingId` mở `CustomerInterruptionRebook` có sẵn; `WAIT_FOR_TECHNICIAN` chỉ là câu chờ; "Xem đơn mới" chỉ hiện khi server gửi `rebookServiceOrderId`. Thẻ "Hỗ trợ đơn này" có cùng các nút; `useRebookAction` thấy ca đang có phương án thì dẫn theo phương án đó, không mở luồng đặt lại thường.
+- Kỹ thuật viên chỉ thấy tiến độ, chat và yêu cầu tiếp nối, không có nút của khách. Yêu cầu tiếp nối (`canFollowUp`): `POST /support/cases/mine/:id/follow-up {commandId, caseType, reason ≥10}` rồi mở ca mới.
+- Cập nhật trực tiếp (`useSupportCaseLive`): socket `support-case:updated {caseId, version}`, kết nối lại và app trở lại foreground đọc lại đúng ca đó (gộp trong 400 ms). Chỉ các GET hỗ trợ bỏ qua cache 30 giây (`FreshReadConfig.skipCache` ở `api/client.ts`); đổi ca hoặc rời màn thì bỏ lượt đọc đang chờ. Màn chi tiết giữ bản đọc trước của đúng ca khi đọc lại lỗi.
+- Màn `SupportCaseStandalone { caseId }` ở stack gốc cả hai vai trò: thông báo hỗ trợ của kỹ thuật viên luôn mở màn này (kể cả khi đã bị thay), ca chỉ gắn booking của khách cũng vậy. Không có quyền thì "Bạn không có quyền xem nội dung này.". Chat chỉ đọc khi `readOnlyReason = technician_replaced` có câu riêng.
+- Chưa đổi: `BookingAftercareScreen` (bản xem trước dev) và mục hỗ trợ ở chi tiết booking. Thiết bị, iOS và chạy với backend thật NOT VERIFIED.
 
 ### Theo dõi thợ trên đường đến, ETA, lộ trình, thợ gần bạn (14/12/2026, nhánh `feat/live-tracking`)
 
@@ -524,6 +534,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-21 10:26 (UTC+7) | hoangtruong01 | hoang_sm_ux | Hỗ trợ V3: khách trả lời phương án đặt lại (commandId + version), chọn lịch mới, xem đơn mới; cập nhật trực tiếp `support-case:updated`; màn SupportCaseStandalone; yêu cầu tiếp nối; câu chat `technician_replaced`.
 - 2026-12-18 14:26 (UTC+7) | hoangtruong01 | hoang_sm_ux | Sửa 2 test CI mobile của chat hỗ trợ: huy hiệu chưa đọc dùng PillText; test chat đặt AppState active như các test hook khác.
 - 2026-12-18 13:13 (UTC+7) | hoangtruong01 | hoang_sm_ux | Thêm "Nhắn hỗ trợ" theo hợp đồng B7 v1.1: nút có số chưa đọc trên thẻ hỗ trợ và chi tiết yêu cầu, màn SupportCaseChat, sự kiện support-chat:* trên socket sẵn có; jest NOT RUN.
 - 2026-12-18 13:08 (UTC+7) | hoangtruong01 | hoang_sm_ux | Thông báo hồ sơ hỗ trợ (cả tin nhắn hỗ trợ) mở thẳng ca đó trong đơn cho khách và kỹ thuật viên.
@@ -563,7 +574,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-05 14:00 (UTC+7) | ToanAltF4 | sec/friendly-limits | Trợ lý AI báo đúng khi hết lượt trong ngày hoặc bị tạm chặn, vẫn cho đặt lịch tay (SEP-184)
 - 2026-12-04 17:41 (UTC+7) | Hgnv11 | fix/technician-invitations-warranty-ui | Khách: bước "Kiểm tra lần cuối" trước khi gửi lượt nhiều thiết bị, lượt chưa có thợ hiện ở tab "Yêu cầu đặt lịch", danh sách thợ hiện 5 thợ một lần; nhãn trạng thái đơn thống nhất ("Đã đến nơi", "Chờ thanh toán") ở chi tiết đơn, thông tin đơn, lịch và lượt nhiều thiết bị; thông tin đơn theo vai trò, thêm dòng thanh toán; màn "Đã duyệt báo giá" sau khi duyệt; thợ: ảnh sau sửa chữa giữ nguyên giao diện khi gửi, bỏ dòng tiền công niêm yết điền sẵn trong form báo giá vì máy giá cố định trong lượt không còn báo giá (PO 04/12)
 - 2026-12-04 00:32 (UTC+7) | Hgnv11 | dev | Bước 1 đăng ký thợ khóa số điện thoại đã xác thực OTP và khóa họ tên, ngày sinh, giới tính, CCCD sau khi quét QR CCCD (trường thẻ không có thì vẫn sửa được); ô ngày giấy tờ tự chèn dấu /
-- 2026-12-03 23:15 (UTC+7) | Hgnv11 | dev | Ảnh KYC và giấy tờ kỹ năng của thợ được nén về tối đa 1600px JPEG trước khi tải lên; upload có timeout 60 giây và tự thử lại tối đa 3 lần khi mạng yếu (CHƯA KIỂM CHỨNG trên máy thật và mạng 4G)
 
 
 ### Lịch sử giữ lại khi tích hợp

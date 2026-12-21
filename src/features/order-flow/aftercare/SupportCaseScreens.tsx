@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, Text, TextInput } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { SupportDraft } from './support-controller';
@@ -7,6 +7,10 @@ import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/T
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { caseStatusLabel, caseTypeLabel, supportCaseWaitingText } from './support-case-copy';
 import SupportChatButton from './SupportChatButton';
+import SupportCaseProgressPanel from './SupportCaseProgressPanel';
+import { useSupportCaseLive } from './useSupportCaseLive';
+import { useAuthStore } from '../../../store/auth.store';
+import type { MySupportCase } from '../../../api/support-cases.api';
 
 const input = { minHeight: 52, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: spacing.md, color: colors.text, backgroundColor: colors.surface, textAlignVertical: 'top' as const };
 const row = { minHeight: 48, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: spacing.md, justifyContent: 'center' as const, backgroundColor: colors.surface };
@@ -53,14 +57,26 @@ export function SupportCaseDetailScreen() {
   // Opened straight from a notification the order context may not be ready yet, and loadDetail drops the read; ask again once it is.
   useEffect(() => { if (id && state.detail.status === 'unloaded') void controller.loadDetail(id); }, [controller, id, state.detail.status, state.phase, allowedTypes.length]);
   useEffect(() => () => controller.invalidatePresentation(), [controller, id]);
-  const item = state.detail.status === 'ready' ? state.detail.data : null;
-  return <TaskScreenShell title="Chi tiết yêu cầu hỗ trợ" onBack={() => navigation.goBack()} secondary={{ label: 'Làm mới', disabled: !id || state.phase === 'verifying', onPress: () => id && void controller.loadDetail(id) }}>
-    {state.detail.status === 'loading' || state.detail.status === 'unloaded' ? <ReadOnlyNotice>Đang xác minh yêu cầu hỗ trợ…</ReadOnlyNotice> : null}
-    {state.detail.status === 'error' ? <ReadOnlyNotice>Không thể xác minh yêu cầu này. Hãy mở từ danh sách của bạn và thử làm mới.</ReadOnlyNotice> : null}
+  const reader = useAuthStore(s => s.user?.role) === 'technician' ? 'technician' as const : 'customer' as const;
+  // V3 B04: a live update, the app returning or a reconnect reads this case again (fresh GET of this case only).
+  const reload = useCallback(() => { if (id) void controller.loadDetail(id); }, [controller, id]);
+  useSupportCaseLive(id, reload);
+  // While a reload runs or after it fails, keep the last verified copy of this same case on screen, marked as not current.
+  const [kept, setKept] = useState<MySupportCase | null>(null);
+  const ready = state.detail.status === 'ready' && state.detail.data.id === id ? state.detail.data : null;
+  if (ready && ready !== kept) setKept(ready);
+  const item = ready ?? (kept && kept.id === id ? kept : null);
+  const stale = !ready && !!item;
+  const followUpTypes = allowedTypes.filter(type => type !== 'technician_replacement');
+  return <TaskScreenShell title="Chi tiết yêu cầu hỗ trợ" onBack={() => navigation.goBack()} secondary={{ label: 'Làm mới', disabled: !id || state.phase === 'verifying', onPress: reload }}>
+    {!item && (state.detail.status === 'loading' || state.detail.status === 'unloaded') ? <ReadOnlyNotice>Đang xác minh yêu cầu hỗ trợ…</ReadOnlyNotice> : null}
+    {!item && state.detail.status === 'error' ? <ReadOnlyNotice>Không thể xác minh yêu cầu này. Hãy mở từ danh sách của bạn và thử làm mới.</ReadOnlyNotice> : null}
+    {stale && state.detail.status === 'error' ? <ReadOnlyNotice>Chưa cập nhật được. Đang hiển thị nội dung lần đọc trước; hãy làm mới để thử lại.</ReadOnlyNotice> : null}
     {item ? <Section title="Yêu cầu hỗ trợ">
       <DetailRow label="Tình trạng" value={caseStatusLabel[item.status] || 'Chưa xác định'} /><DetailRow label="Đang chờ" value={supportCaseWaitingText(item)} /><DetailRow label="Loại hỗ trợ" value={caseTypeLabel[item.caseType] || 'Yêu cầu hỗ trợ'} /><DetailRow label="Lý do" value={item.reason} /><DetailRow label="Mô tả" value={item.description} /><DetailRow label="Hạn phản hồi" value={item.respondBy} /><DetailRow label="Lý do xử lý" value={item.resolutionReason} /><DetailRow label="Thời điểm xử lý" value={item.resolvedAt} />
       <SupportChatButton caseId={item.id} />
     </Section> : null}
+    {item && !stale ? <SupportCaseProgressPanel item={item} reader={reader} reload={reload} followUpTypes={followUpTypes} /> : null}
   </TaskScreenShell>;
 }
 

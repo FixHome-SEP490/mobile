@@ -210,7 +210,7 @@ export default function CustomerNotificationsScreen() {
           console.error('Lỗi khi đánh dấu đã đọc:', error);
           setMarkAllError('Không thể đánh dấu thông báo đã đọc. Vui lòng thử lại.');
         },
-        getSupportCase: supportCasesApi.getMine,
+        getSupportCase: (id: string) => supportCasesApi.getMine(id, { fresh: true }),
       });
       if (!target) return;
 
@@ -221,6 +221,8 @@ export default function CustomerNotificationsScreen() {
         navigation.navigate(route.name as any, route.params as any);
       } else if (target.name === 'CustomerVisit') {
         navigation.navigate('CustomerVisit', target.params);
+      } else if (target.name === 'SupportCaseStandalone') {
+        navigation.navigate('SupportCaseStandalone', target.params);
       } else {
         navigation.navigate('CustomerOrderDetail', target.params);
       }
