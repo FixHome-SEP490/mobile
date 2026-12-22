@@ -43,6 +43,7 @@ export type TechnicianOrderFlowParamList = Omit<CustomerOrderFlowParamList, 'Ord
   /** "Báo cáo vấn đề sửa chữa": stop the work on this device, or ask the manager for help (web CannotContinueDialog). */
   CannotContinue: undefined;
   ExtraProposal: { proposalId?: string; costId?: string; capturedAfter?: boolean } | undefined;
+  HandoverPartsUpdate: { proposalId?: string } | undefined;
   ExtraWaiting: undefined;
   /** Navigation-only continuation of the base scope while extras await approval. */
   RepairWorkspace: undefined;

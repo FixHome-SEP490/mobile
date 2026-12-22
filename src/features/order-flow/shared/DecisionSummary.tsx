@@ -193,7 +193,14 @@ export function DecisionSummary({ quotation }: DecisionSummaryProps) {
             </Text>
           </View>
         </View>
-      ) : null}
+      ) : (
+        <View testID="decision-no-parts" style={styles.partsFootnoteBox}>
+          <Info size={14} strokeWidth={iconStroke} color={colors.tone.info.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+          <Text style={styles.partsFootnote}>
+            Báo giá này không có linh kiện. Nếu thợ cần thay linh kiện, họ phải khai và bạn duyệt trước; linh kiện không khai báo thì FixHome chỉ chịu trách nhiệm tiền công.
+          </Text>
+        </View>
+      )}
 
       {quotation.note?.trim() ? (
         <View style={styles.noteBox}>

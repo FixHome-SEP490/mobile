@@ -181,10 +181,12 @@ export default function ExtraDecisionScreen() {
     );
   }
 
+  // The customer reported missing parts and this is the technician's parts-only answer: wording is about the part, not extra work.
+  const partsUpdate = !!order?.handoverUpdateRequestedAt && !!selectedCost && Number(selectedCost.totalLaborDelta) === 0 && Number(selectedCost.totalPartsDelta) > 0;
 
   return (
     <TaskScreenShell
-      title="Chi phí phát sinh"
+      title={partsUpdate ? 'Linh kiện bổ sung' : 'Chi phí phát sinh'}
       stage={3}
       onBack={onBack}
       secondary={
@@ -205,7 +207,7 @@ export default function ExtraDecisionScreen() {
                 },
               }
             : {
-                label: 'Từ chối phát sinh',
+                label: partsUpdate ? 'Từ chối linh kiện' : 'Từ chối phát sinh',
                 testID: 'extra-reject',
                 disabled: !canDecide,
                 accessibilityHint: 'Từ chối chi phí phát sinh nhưng vẫn tiếp tục sửa chữa theo phạm vi cũ',
@@ -228,7 +230,7 @@ export default function ExtraDecisionScreen() {
                   ? 'Kiểm tra lại'
                   : resolved
                     ? 'Tiếp tục'
-                    : 'Duyệt chi phí',
+                    : partsUpdate ? 'Duyệt linh kiện' : 'Duyệt chi phí',
               testID: verifyAvailable ? 'extra-verify' : resolved ? 'extra-continue' : 'extra-approve',
               disabled: busy || (!canDecide && !verifyAvailable && !resolved),
               accessibilityHint: 'Duyệt chi phí phát sinh bổ sung',
@@ -318,17 +320,21 @@ export default function ExtraDecisionScreen() {
               </Text>
               {sheet.action === 'approve' ? (
                 <Text style={styles.confirmText}>
-                  Duyệt chi phí phát sinh chưa phải thanh toán ngay. Số tiền {quoteMoneyText(costTotal(selectedCost))} sẽ được cộng vào hóa đơn cuối cùng khi hoàn tất sửa chữa.
+                  {partsUpdate
+                    ? `Duyệt chưa phải thanh toán ngay. Số tiền ${quoteMoneyText(costTotal(selectedCost))} được cộng vào hóa đơn sau khi thợ bàn giao lại.`
+                    : `Duyệt chi phí phát sinh chưa phải thanh toán ngay. Số tiền ${quoteMoneyText(costTotal(selectedCost))} sẽ được cộng vào hóa đơn cuối cùng khi hoàn tất sửa chữa.`}
                 </Text>
               ) : (
                 <Text style={styles.confirmText}>
-                  Từ chối chi phí phát sinh không hủy đơn sửa chữa gốc. Kỹ thuật viên sẽ tiếp tục thực hiện công việc theo phạm vi đã thống nhất ban đầu.
+                  {partsUpdate
+                    ? 'Linh kiện này sẽ không tính vào hóa đơn. Thợ sẽ cập nhật hồ sơ và bàn giao lại.'
+                    : 'Từ chối chi phí phát sinh không hủy đơn sửa chữa gốc. Kỹ thuật viên sẽ tiếp tục thực hiện công việc theo phạm vi đã thống nhất ban đầu.'}
                 </Text>
               )}
             </View>
           ) : null}
 
-          <View style={styles.card}>
+          {(selectedCost.items ?? []).length > 0 ? <View style={styles.card}>
             <Text style={styles.sectionTitle}>Chi tiết hạng mục phát sinh</Text>
             {(selectedCost.items ?? []).map((it, idx) => {
               const lineTotal = typeof it.lineTotal === 'number'
@@ -347,7 +353,7 @@ export default function ExtraDecisionScreen() {
                 </View>
               );
             })}
-          </View>
+          </View> : null}
 
           {selectedCost.evidenceUrls?.length ? (
             <View style={styles.card} testID="extra-evidence">

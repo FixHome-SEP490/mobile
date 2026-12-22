@@ -20,6 +20,7 @@ import { ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import VisitTechnicianPanel from './VisitTechnicianPanel';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import PartDeclarationEditor, {
+  partPolicyHint,
   partRowsToInputs,
   partRowsTotal,
   partSourceLabel,
@@ -421,7 +422,7 @@ export default function QuotationFormScreen() {
 
           <Section
             title="Linh kiện và vật tư"
-            hint="Linh kiện và vật tư bạn mua được tính vào tổng khách thanh toán qua FixHome; FixHome giữ phí vận hành bảo hành trên tiền linh kiện (trừ vào tiền bạn nhận). Linh kiện không khai báo thì FixHome chỉ chịu trách nhiệm tiền công."
+            hint={partPolicyHint(order?.technicianNetPreview?.partsWarrantyOpsFeeBps)}
           >
             <PartDeclarationEditor
               rows={partRows}

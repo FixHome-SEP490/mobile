@@ -23,6 +23,7 @@ import InvoiceDetailScreen from '../shared/InvoiceDetailScreen';
 import ProposalDetailScreen from '../shared/ProposalDetailScreen';
 import PersonalOrderNotesScreen from '../shared/PersonalOrderNotesScreen';
 import ExtraProposalScreen from '../technician/ExtraProposalScreen';
+import HandoverPartsUpdateScreen from '../technician/HandoverPartsUpdateScreen';
 import DelayReportScreen from '../technician/DelayReportScreen';
 import CannotContinueScreen from '../technician/CannotContinueScreen';
 import ExtraWaitingScreen from '../technician/ExtraWaitingScreen';
@@ -70,6 +71,7 @@ function Screens({ Stack, role, reduceMotion }: { Stack: { Navigator: React.Comp
     {role === 'technician' && <Stack.Screen name="DelayReport" component={DelayReportScreen} />}
     {role === 'technician' && <Stack.Screen name="CannotContinue" component={CannotContinueScreen} />}
     {role === 'technician' && <Stack.Screen name="ExtraProposal" component={ExtraProposalScreen} />}
+    {role === 'technician' && <Stack.Screen name="HandoverPartsUpdate" component={HandoverPartsUpdateScreen} />}
     {role === 'technician' && <Stack.Screen name="ExtraWaiting" component={ExtraWaitingScreen} />}
     {role === 'technician' && <Stack.Screen name="RepairWorkspace" component={RepairWorkspaceScreen} />}
     {role === 'technician' && <Stack.Screen name="AfterEvidence" component={AfterEvidenceScreen} />}

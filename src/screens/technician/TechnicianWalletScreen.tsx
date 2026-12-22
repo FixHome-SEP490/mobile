@@ -30,6 +30,8 @@ import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useAuthStore } from '../../store';
 import { walletApi } from '../../api/wallet.api';
+import { ordersApi } from '../../api/orders.api';
+import { extractApiErrorMessage } from '../../utils/input-validation';
 import { useAppTheme, type Tone } from '../../constants/theme';
 import { useReduceMotion } from '../../hooks/useReduceMotion';
 import StatusBadge from '../../components/StatusBadge';
@@ -148,6 +150,17 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
   }, [state.topUpPending]);
 
   const [activeTab, setActiveTab] = useState<'transactions' | 'withdrawals'>('transactions');
+  // Breakdown of one online earning: the order's invoice is the source of what was deducted.
+  const [earning, setEarning] = useState<{ tx: WalletTransaction; invoice: Record<string, number> | null; error: string | null } | null>(null);
+  const openEarning = async (tx: WalletTransaction) => {
+    setEarning({ tx, invoice: null, error: null });
+    try {
+      const invoice = await ordersApi.getInvoice(String(tx.referenceId)) as Record<string, number> | null;
+      setEarning((cur) => (cur?.tx.id === tx.id ? { tx, invoice, error: invoice ? null : 'Chưa có hóa đơn của đơn này.' } : cur));
+    } catch (err) {
+      setEarning((cur) => (cur?.tx.id === tx.id ? { tx, invoice: null, error: extractApiErrorMessage(err, 'Không tải được chi tiết khoản thu nhập.') } : cur));
+    }
+  };
   const [topUpVisible, setTopUpVisible] = useState(false);
   const [topUpAmount, setTopUpAmount] = useState('');
   const [withdrawVisible, setWithdrawVisible] = useState(false);
@@ -480,10 +493,15 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
                 ) : (
                   state.transactions.map((tx: WalletTransaction) => {
                     const isCredit = tx.balanceAfter >= tx.balanceBefore;
+                    const hasDetail = tx.type === 'ONLINE_EARNING' && tx.referenceType === 'SERVICE_ORDER' && !!tx.referenceId;
                     return (
-                      <View
+                      <TouchableOpacity
                         key={tx.id}
                         style={styles.txRow}
+                        disabled={!hasDetail}
+                        onPress={() => void openEarning(tx)}
+                        accessibilityRole={hasDetail ? 'button' : undefined}
+                        accessibilityHint={hasDetail ? 'Xem chi tiết khoản thu nhập' : undefined}
                         accessible
                         accessibilityLabel={`${TX_TYPE_LABELS[tx.type] ?? tx.type}, ${isCredit ? 'cộng' : 'trừ'} ${formatVnd(tx.amount)}, ${vnDateTimeString(tx.createdAt, VN_DATETIME)}`}
                       >
@@ -498,7 +516,7 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
                         >
                           {isCredit ? '+' : '-'}{formatVnd(tx.amount)}
                         </Text>
-                      </View>
+                      </TouchableOpacity>
                     );
                   })
                 )}
@@ -587,6 +605,11 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
           </>
         ) : null}
       </ScrollView>
+
+      {/* Chi tiết thu nhập */}
+      <FormModal styles={styles} visible={!!earning} title="Chi tiết thu nhập" reduceMotion={reduceMotion} onClose={() => setEarning(null)}>
+        {earning ? <EarningBreakdown styles={styles} tx={earning.tx} invoice={earning.invoice} error={earning.error} onClose={() => setEarning(null)} /> : null}
+      </FormModal>
 
       {/* Nạp tiền */}
       <FormModal
@@ -847,6 +870,42 @@ function Banner({ styles, tone, Icon, busy, text }: {
       {busy ? <ActivityIndicator size="small" color={tone.fg} /> : Icon ? <Icon size={18} color={tone.fg} strokeWidth={1.75} /> : null}
       <Text style={[styles.bannerText, { color: tone.text }]}>{text}</Text>
     </View>
+  );
+}
+
+/** What the customer paid and what FixHome deducted to reach the amount credited. The fee on declared parts is the remainder. */
+function EarningBreakdown({ styles, tx, invoice, error, onClose }: { styles: WalletStyles; tx: WalletTransaction; invoice: Record<string, number> | null; error: string | null; onClose: () => void }) {
+  if (!invoice) return (
+    <>
+      {error ? <Text style={styles.bodySmall}>{error}</Text> : <ActivityIndicator />}
+      <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12 }]} onPress={onClose} accessibilityRole="button"><Text style={styles.secondaryBtnText}>Đóng</Text></TouchableOpacity>
+    </>
+  );
+  const n = (key: string) => Number(invoice[key] ?? 0);
+  const grand = n('grandTotal'), commission = n('commissionAmount'), fixHome = n('fixHomePartsTotal'), shipping = n('shippingFee');
+  const opsFee = Math.max(0, grand - commission - fixHome - shipping - tx.amount);
+  const pct = Math.round(n('commissionRateSnapshot') * 1000) / 10;
+  const opsPct = n('partsTotal') > 0 ? Math.round(opsFee / n('partsTotal') * 1000) / 10 : 0;
+  const pctText = (v: number) => String(v).replace('.', ',');
+  const line = (label: string, value: number, minus = false, bold = false) => (
+    <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 6 }}>
+      <Text style={[bold ? styles.rowTitle : styles.bodySmall, styles.flex1]}>{label}</Text>
+      <Text style={styles.rowTitle}>{minus ? '-' : ''}{formatVnd(value)}</Text>
+    </View>
+  );
+  return (
+    <>
+      {!!tx.description && <Text style={[styles.bodySmall, { marginBottom: 8 }]}>{tx.description}</Text>}
+      {line('Tiền công', n('laborTotal'))}
+      {n('partsTotal') > 0 ? line('Linh kiện', n('partsTotal')) : null}
+      {line('Khách thanh toán', grand, false, true)}
+      {commission > 0 ? line(`Phí nền tảng${pct > 0 ? ` (${pctText(pct)}% tiền công)` : ''}`, commission, true) : null}
+      {opsFee > 0 ? line(`Phí vận hành bảo hành (${pctText(opsPct)}% tiền linh kiện)`, opsFee, true) : null}
+      {fixHome > 0 ? line('Linh kiện FixHome cấp', fixHome, true) : null}
+      {shipping > 0 ? line('Phí vận chuyển', shipping, true) : null}
+      {line('Thực nhận vào ví', tx.amount, false, true)}
+      <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12 }]} onPress={onClose} accessibilityRole="button"><Text style={styles.secondaryBtnText}>Đóng</Text></TouchableOpacity>
+    </>
   );
 }
 

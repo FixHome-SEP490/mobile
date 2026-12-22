@@ -22,6 +22,8 @@ export function notificationKind(type?: string | null): NotificationKind | null 
     case 'TECHNICIAN_ARRIVED':
       return { tone: 'success', icon: 'check' };
     case 'COMPLETION_REQUESTED':
+    case 'HANDOVER_UPDATE_REQUESTED':
+    case 'HANDOVER_UPDATE_EXPIRED':
       return { tone: 'warning', icon: 'clipboard' };
     case 'TECHNICIAN_EN_ROUTE':
     case 'TECHNICIAN_NEARBY':

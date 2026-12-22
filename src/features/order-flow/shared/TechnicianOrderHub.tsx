@@ -15,9 +15,9 @@ import { nextJobsFor } from '../../../screens/technician/technician-overrun-rele
 import PillText from '../../../components/PillText';
 
 type HubScreen = 'OrderInformation' | 'PersonalOrderNotes' | 'OrderProgressHistory'
-  | 'AfterEvidence' | 'PartRecords' | 'CompletionRequest' | 'CashDeclaration' | 'ExtraProposal' | 'DelayReport' | 'CannotContinue';
+  | 'AfterEvidence' | 'PartRecords' | 'CompletionRequest' | 'CashDeclaration' | 'ExtraProposal' | 'HandoverPartsUpdate' | 'DelayReport' | 'CannotContinue';
 
-type HubItem = { screen: HubScreen; label: string; Icon: LucideIcon; hint?: string; sub?: string };
+type HubItem = { screen: HubScreen; label: string; Icon: LucideIcon; hint?: string; sub?: string; warn?: boolean };
 
 const MANAGE: HubItem[] = [
   { screen: 'OrderInformation', label: 'Thông tin đơn', Icon: Info },
@@ -38,10 +38,11 @@ const REPAIR: HubItem[] = [
   { screen: 'CompletionRequest', label: 'Bàn giao và yêu cầu thanh toán', Icon: FileText },
 ];
 
-function Row({ screen, label, Icon, hint, disabled, last, onPress, testID, sub, accessibilityHint }: {
-  screen: string; testID?: string; sub?: string; accessibilityHint?: string; label: string; Icon: LucideIcon; hint?: string; disabled: boolean; last: boolean; onPress: () => void;
+function Row({ screen, label, Icon, hint, warn, disabled, last, onPress, testID, sub, accessibilityHint }: {
+  screen: string; testID?: string; warn?: boolean; sub?: string; accessibilityHint?: string; label: string; Icon: LucideIcon; hint?: string; disabled: boolean; last: boolean; onPress: () => void;
 }) {
-  const tone = hint ? colors.tone.warning : colors.tone.neutral;
+  const flagged = !!hint || !!warn;
+  const tone = flagged ? colors.tone.warning : colors.tone.neutral;
   return (
     <Pressable
       testID={testID ?? `task-link-${screen}`}
@@ -53,8 +54,8 @@ function Row({ screen, label, Icon, hint, disabled, last, onPress, testID, sub, 
       onPress={onPress}
       style={({ pressed }) => [styles.row, !last && styles.rowDivider, pressed && styles.pressed, disabled && styles.disabled]}
     >
-      <View style={[styles.tile, { backgroundColor: hint ? tone.bg : colors.primarySoft }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <Icon size={20} strokeWidth={1.75} color={hint ? tone.fg : colors.primaryStrong} />
+      <View style={[styles.tile, { backgroundColor: flagged ? tone.bg : colors.primarySoft }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Icon size={20} strokeWidth={1.75} color={flagged ? tone.fg : colors.primaryStrong} />
       </View>
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={styles.label}>{label}</Text>
@@ -100,11 +101,16 @@ export default function TechnicianOrderHub() {
   const parts = partsResource?.status === 'ready' ? partsResource.data : [];
   const partsOpen = parts.filter((p) => p.status === 'approved').length;
   // The part records sit between the extra-cost step and the after photos; only orders with approved parts have them.
-  const repairItems: HubItem[] = parts.length === 0 ? REPAIR : [
+  // The customer reported missing or wrong parts: its own rows lead the step list, apart from the general extra cost.
+  const reopened = !!order?.handoverUpdateRequestedAt;
+  const repairBase: HubItem[] = parts.length === 0 ? REPAIR : [
     REPAIR[0],
     { screen: 'PartRecords', label: 'Hồ sơ linh kiện', Icon: Package, ...(partsOpen > 0 ? { hint: 'Cần hoàn tất' } : {}) },
     ...REPAIR.slice(1),
   ];
+  const repairItems: HubItem[] = reopened
+    ? [{ screen: 'HandoverPartsUpdate', label: 'Thêm linh kiện còn thiếu', Icon: Package, warn: true }, ...repairBase]
+    : repairBase;
   const render = (items: HubItem[]) => items.map((item, i) => (
     <Row key={item.screen} {...item} disabled={revoked} last={i === items.length - 1} onPress={() => open(item.screen)}
       hint={item.screen === 'DelayReport' ? `${nextOrders} đơn` : item.hint} />

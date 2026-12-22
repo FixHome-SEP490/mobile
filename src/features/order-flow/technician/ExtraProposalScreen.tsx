@@ -24,6 +24,8 @@ import {
 } from '../shared/CostItemEditor';
 import { ConfirmSummary } from '../shared/ConfirmSummary';
 import PartDeclarationEditor, {
+  partFeeNote,
+  partPolicyHint,
   partRowsToInputs,
   partRowsTotal,
   partSourceLabel,
@@ -51,7 +53,8 @@ const evidenceAsset = (url: string) => url.replace(/\/s--[^/]+\//, '/').split('?
 
 const newLabor = (): CostItemRow => ({ ...createCostItemRow(), quantity: '1' });
 
-export default function ExtraProposalScreen() {
+/** `partsUpdate`: the page opened when the customer reported missing or wrong parts at the handover; parts only, no labour. */
+export default function ExtraProposalScreen({ partsUpdate = false }: { partsUpdate?: boolean } = {}) {
   const { key, snapshot, refresh, loadResource, journal } = useOrderSession();
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
@@ -72,6 +75,7 @@ export default function ExtraProposalScreen() {
   const history = rawExtras
     .filter(c => c.serviceOrderId === key?.serviceOrderId && c.technicianId === key?.userId)
     .sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
+  const baseTitle = partsUpdate ? 'Cập nhật linh kiện' : 'Đề xuất chi phí phát sinh';
   const [initialRow] = useState(newLabor);
   const [rows, setRows] = useState<CostItemRow[]>([initialRow]);
   const [partRows, setPartRows] = useState<PartDeclarationRow[]>([]);
@@ -121,7 +125,7 @@ export default function ExtraProposalScreen() {
   const canEdit = current && isUnderRepair && canRevise && extrasResource?.status === 'ready' && !frozen && state.phase !== 'resolved' && !confirming;
   const refreshing = snapshot?.order.status === 'loading' || extrasResource?.status === 'loading';
   // With parts declared, blank labour rows are dropped so an extra may be parts only.
-  const usedRows = partRows.length > 0 ? rows.filter(r => !isBlankCostItemRow(r)) : rows;
+  const usedRows = partsUpdate ? [] : partRows.length > 0 ? rows.filter(r => !isBlankCostItemRow(r)) : rows;
   const buildPayload = (): CreateAdditionalCostPayload => {
     const trimmedReason = reason.trim();
     if (!trimmedReason || trimmedReason.length > EXTRA_REASON_MAX) throw new Error('Vui lòng nhập lý do phát sinh, tối đa 2000 ký tự.');
@@ -240,19 +244,20 @@ export default function ExtraProposalScreen() {
   };
   const onStartSubmit = () => {
     if (!canEdit || !key || !latest.current.canEdit || !sameOrderSession(latest.current.key, key)) return;
+    if (partsUpdate && partRows.length === 0) { setFormError('Thêm ít nhất một linh kiện còn thiếu.'); return; }
     const errors = validateCostItemRows(usedRows);
     const pErrors = validatePartDeclarationRows(partRows);
     const missingReason = !reason.trim();
     setRowErrors(errors);
     setPartErrors(pErrors);
-    setReasonError(missingReason ? 'Nhập lý do phát sinh để khách hàng hiểu vì sao cần thêm chi phí.' : null);
+    setReasonError(missingReason ? (partsUpdate ? 'Nhập nội dung cập nhật để khách hiểu bạn đã bổ sung gì.' : 'Nhập lý do phát sinh để khách hàng hiểu vì sao cần thêm chi phí.') : null);
     const firstBad = rows.find(r => errors[r.key]);
     const pCount = Object.keys(pErrors).length;
     if (firstBad || missingReason || pCount > 0) {
       if (firstBad) setExpandedKey(firstBad.key);
       const n = Object.keys(errors).length;
       setFormError([
-        missingReason ? 'Chưa nhập lý do phát sinh.' : '',
+        missingReason ? (partsUpdate ? 'Chưa nhập nội dung cập nhật.' : 'Chưa nhập lý do phát sinh.') : '',
         n ? `${n} hạng mục cần bổ sung thông tin (báo đỏ bên dưới).` : '',
         pCount ? `${pCount} linh kiện cần bổ sung thông tin.` : '',
       ].filter(Boolean).join(' '));
@@ -305,7 +310,7 @@ export default function ExtraProposalScreen() {
 
   if (!current || !order) {
     return (
-      <TaskScreenShell title={revisingCostId ? 'Sửa đề xuất phát sinh' : 'Đề xuất chi phí phát sinh'} onBack={() => backFromFlow(navigation)}>
+      <TaskScreenShell title={revisingCostId ? 'Sửa đề xuất phát sinh' : baseTitle} onBack={() => backFromFlow(navigation)}>
         <ReadOnlyNotice>
           {snapshot?.access === 'historical'
             ? 'Không thể tạo đề xuất chi phí cho đơn lịch sử.'
@@ -315,9 +320,17 @@ export default function ExtraProposalScreen() {
     );
   }
 
+  if (partsUpdate && !order.handoverUpdateRequestedAt && !showRecovery && !isUnknown && state.phase !== 'resolved') {
+    return (
+      <TaskScreenShell title={baseTitle} stage={3} onBack={() => backFromFlow(navigation)}>
+        <ReadOnlyNotice>Khách chưa yêu cầu cập nhật linh kiện, hoặc yêu cầu đã được xử lý.</ReadOnlyNotice>
+      </TaskScreenShell>
+    );
+  }
+
   if (!isUnderRepair && !showRecovery && !isUnknown && state.phase !== 'resolved') {
     return (
-      <TaskScreenShell title="Đề xuất chi phí phát sinh" stage={3} onBack={() => backFromFlow(navigation)}>
+      <TaskScreenShell title={baseTitle} stage={3} onBack={() => backFromFlow(navigation)}>
         <ReadOnlyNotice>
           Chỉ có thể đề xuất chi phí phát sinh khi đơn đang sửa chữa và chưa yêu cầu hoàn tất.
         </ReadOnlyNotice>
@@ -352,7 +365,7 @@ export default function ExtraProposalScreen() {
 
   return (
     <TaskScreenShell
-      title={revisingCostId ? 'Sửa đề xuất phát sinh' : 'Đề xuất chi phí phát sinh'}
+      title={revisingCostId ? 'Sửa đề xuất phát sinh' : baseTitle}
       stage={3}
       onBack={onBack}
       summary={
@@ -396,7 +409,7 @@ export default function ExtraProposalScreen() {
                   : 'Xác nhận gửi đề xuất'
                 : revisingCostId
                   ? 'Gửi bản sửa đổi'
-                  : 'Gửi đề xuất chi phí',
+                  : partsUpdate ? 'Gửi khách duyệt giá' : 'Gửi đề xuất chi phí',
         testID: isUnknown || showRecovery
           ? 'proposal-verify'
           : state.phase === 'resolved'
@@ -434,7 +447,7 @@ export default function ExtraProposalScreen() {
             const total = extraGrandTotal(cost) ?? 0;
             return (
               <Pressable key={cost.id} testID={`proposal-history-${cost.id}`} accessibilityRole="button" accessibilityLabel={`Xem đề xuất ${cost.reason ?? ''}`}
-                onPress={() => navigation.push('ExtraProposal', { proposalId: cost.id })} style={({ pressed }) => [styles.historyCard, pressed && { backgroundColor: colors.divider }]}>
+                onPress={() => navigation.push(partsUpdate ? 'HandoverPartsUpdate' : 'ExtraProposal', { proposalId: cost.id })} style={({ pressed }) => [styles.historyCard, pressed && { backgroundColor: colors.divider }]}>
                 <View style={styles.historyHead}>
                   <Text style={styles.historyTime}>{cost.createdAt ? vnDateTimeString(cost.createdAt) : 'Đề xuất phát sinh'}</Text>
                   <View style={[styles.historyChip, { backgroundColor: tone.bg }]}><PillText style={{ color: tone.text, fontSize: 12, lineHeight: 16, fontWeight: '600' }}>{additionalCostStatusLabel(status as AdditionalCostStatus)}</PillText></View>
@@ -450,7 +463,7 @@ export default function ExtraProposalScreen() {
       {shown ? (
         <ConfirmSummary
           testID="proposal-confirm-sheet"
-          title={!confirming ? 'Đề xuất đã gửi cho khách' : revisingCostId ? 'Kiểm tra lại bản sửa đổi' : 'Kiểm tra lại đề xuất chi phí'}
+          title={!confirming ? (partsUpdate ? 'Đã gửi khách duyệt giá' : 'Đề xuất đã gửi cho khách') : revisingCostId ? 'Kiểm tra lại bản sửa đổi' : partsUpdate ? 'Kiểm tra lại linh kiện bổ sung' : 'Kiểm tra lại đề xuất chi phí'}
           intro={confirming ? 'Khách hàng sẽ nhận thông báo để duyệt đề xuất này. Bấm nút xác nhận bên dưới để gửi.' : state.phase === 'resolved' ? 'Khách hàng sẽ nhận thông báo để duyệt đề xuất này.' : 'Đang gửi đề xuất…'}
           items={shown.payload.items.map(item => ({
             title: item.description,
@@ -458,7 +471,8 @@ export default function ExtraProposalScreen() {
             amount: formatVnd(item.quantity * item.unitPrice),
           }))}
           lines={[
-            { label: 'Lý do', value: shown.payload.reason },
+            ...(partsUpdate ? [{ label: 'Khách báo', value: order?.handoverUpdateNote ?? '' }] : []),
+            { label: partsUpdate ? 'Nội dung cập nhật' : 'Lý do', value: shown.payload.reason },
             ...(shown.payload.note ? [{ label: 'Ghi chú', value: shown.payload.note }] : []),
             ...(shown.payload.partDeclarations ?? []).map((p, idx) => ({
               label: `Linh kiện ${idx + 1}: ${p.name}`,
@@ -466,25 +480,32 @@ export default function ExtraProposalScreen() {
                 ? `SL ${p.quantity} · ${partSourceLabel(p.source)}`
                 : `SL ${p.quantity} · ${formatVnd(p.referencePriceVnd)} (${partSourceLabel(p.source)})`,
             })),
-            { label: 'Ảnh bằng chứng', value: `${shown.payload.evidenceUrls?.length ?? 0} ảnh` },
+            ...(partsUpdate ? [] : [{ label: 'Ảnh bằng chứng', value: `${shown.payload.evidenceUrls?.length ?? 0} ảnh` }]),
           ]}
-          total={{ label: 'Tổng ước tính', value: formatVnd(shown.payload.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0)) }}
+          total={{ label: 'Tổng ước tính', value: formatVnd(shown.payload.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0) + (shown.payload.partDeclarations ?? []).reduce((sum, p) => sum + (p.source === 'customer_supplied' ? 0 : p.referencePriceVnd), 0)) }}
         />
       ) : (
         <>
-          <Section title="Lý do phát sinh" required>
+          {partsUpdate ? (
+            <ReadOnlyNotice>
+              <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 19 }}>{'Khách báo\n'}</Text>
+              <Text style={{ fontWeight: '600' }}>{order?.handoverUpdateNote ?? ''}</Text>
+              <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 19 }}>{'\nChỉ thêm linh kiện còn thiếu. Linh kiện khai sai thì sửa ở Hồ sơ linh kiện.'}</Text>
+            </ReadOnlyNotice>
+          ) : null}
+          <Section title={partsUpdate ? 'Nội dung cập nhật' : 'Lý do phát sinh'} required>
             <View style={styles.pad}>
               <TextInput
                 testID="proposal-reason-input"
                 style={[styles.reasonInput, !!reasonError && styles.inputError]}
                 multiline
                 numberOfLines={3}
-                placeholder="Ví dụ: phát hiện hỏng van áp suất gas trong lúc sửa"
+                placeholder={partsUpdate ? 'Ví dụ: đã lắp thêm tụ khởi động, quên khai lúc đầu' : 'Ví dụ: phát hiện hỏng van áp suất gas trong lúc sửa'}
                 placeholderTextColor={colors.muted}
                 value={reason}
                 onChangeText={text => { if (canEdit) { setReason(text); if (reasonError) setReasonError(null); } }}
                 editable={canEdit}
-                accessibilityLabel="Lý do phát sinh chi phí"
+                accessibilityLabel={partsUpdate ? 'Nội dung cập nhật linh kiện' : 'Lý do phát sinh chi phí'}
                 accessibilityHint={reasonError ?? undefined}
                 maxLength={EXTRA_REASON_MAX}
               />
@@ -495,7 +516,7 @@ export default function ExtraProposalScreen() {
 
           {canEdit ? (
             <>
-              <Section title="Tiền công" hint="Công kiểm tra, sửa chữa, lắp đặt.">
+              {!partsUpdate && <Section title="Tiền công" hint="Công kiểm tra, sửa chữa, lắp đặt.">
                 {rows.map((row, index) => (
                   <LaborCard key={row.key} row={row} index={index} errors={rowErrors[row.key]} disabled={!canEdit}
                     onChange={next => onRowChange(next)} onRemove={() => onRemoveRow(row.key)} />
@@ -526,11 +547,11 @@ export default function ExtraProposalScreen() {
                     },
                   ]}
                 />
-              </Section>
+              </Section>}
 
               <Section
                 title="Linh kiện và vật tư"
-                hint="Linh kiện và vật tư bạn mua được tính vào tổng khách thanh toán qua FixHome; FixHome giữ phí vận hành bảo hành trên tiền linh kiện (trừ vào tiền bạn nhận). Linh kiện không khai báo thì FixHome chỉ chịu trách nhiệm tiền công."
+                hint={partsUpdate ? `Khách duyệt giá rồi mới tính vào hóa đơn.\n${partFeeNote(order?.technicianNetPreview?.partsWarrantyOpsFeeBps)}` : partPolicyHint(order?.technicianNetPreview?.partsWarrantyOpsFeeBps)}
               >
                 <PartDeclarationEditor
                   rows={partRows}
@@ -549,7 +570,7 @@ export default function ExtraProposalScreen() {
               </Section>
             </>
           ) : (
-            <View style={styles.section}>
+            partsUpdate ? null : <View style={styles.section}>
               <Text accessibilityRole="header" style={styles.sectionTitle}>Hạng mục chi phí · {rows.length}</Text>
               {rows.map((row, index) => {
                 const subtotal = rowSubtotals[index];
@@ -558,13 +579,13 @@ export default function ExtraProposalScreen() {
             </View>
           )}
 
-          <Section title="Ghi chú">
+          {!partsUpdate && <Section title="Ghi chú">
             <View style={styles.pad}>
               <TextInput accessibilityLabel="Ghi chú đề xuất" placeholder="Thông tin thêm cho khách hàng" placeholderTextColor={colors.muted} value={note} editable={canEdit} onChangeText={text => { if (canEdit) setNote(text); }} multiline style={styles.reasonInput} />
             </View>
-          </Section>
+          </Section>}
 
-          <Section title="Ảnh bằng chứng">
+          {!partsUpdate && <Section title="Ảnh bằng chứng">
             <View style={styles.pad}>
               <EvidencePhotoPicker
                 photos={evidence}
@@ -577,7 +598,7 @@ export default function ExtraProposalScreen() {
                 onReload={() => { void loadResource('evidence'); }}
               />
             </View>
-          </Section>
+          </Section>}
         </>
       )}
       <ExtraLaborPicker visible={picker.open && canEdit} options={picker.options} categories={picker.categories} loading={picker.loading} error={picker.error}

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { NOT_OPENABLE } from '../shared/notice-copy';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { isHistoricalOrder, ordersApi } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { hasCompletionRequest } from './payment-facts';
@@ -32,6 +32,7 @@ const LINKS: HubLink[] = [
 export default function HandoverReviewScreen() {
   const { key, snapshot, refresh, loadResource } = useOrderSession();
   const navigation = useNavigation<any>();
+  const route = useRoute();
   useLoadUnloadedResources(snapshot, ['evidence', 'invoice', 'cash', 'parts'], loadResource);
 
   const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
@@ -47,6 +48,7 @@ export default function HandoverReviewScreen() {
   const installedParts = snapshot?.resources.parts.status === 'ready'
     ? snapshot.resources.parts.data.filter(p => p.status === 'installed')
     : [];
+  const partsReady = snapshot?.resources.parts.status === 'ready';
   const partsTotal = installedParts.reduce((sum, p) => sum + (p.source === 'customer_supplied' || p.billed === false || !Number.isFinite(p.referencePriceVnd) ? 0 : p.referencePriceVnd), 0);
   const [complaintOpen, setComplaintOpen] = useState(false);
   const [complaintNote, setComplaintNote] = useState('');
@@ -65,7 +67,8 @@ export default function HandoverReviewScreen() {
     try {
       await ordersApi.requestHandoverUpdate(order.id, note);
       await refresh('manual');
-      navigation.goBack();
+      // Inline in the order task the refresh already switches to the waiting screen; leaving would drop the customer out of the order.
+      if (route.name === 'HandoverReview' && navigation.canGoBack()) navigation.goBack();
     } catch (err) {
       setComplaintError(extractApiErrorMessage(err, 'Không thể gửi yêu cầu. Vui lòng thử lại.'));
     } finally {
@@ -130,16 +133,26 @@ export default function HandoverReviewScreen() {
           value={evidence === null ? 'Đang tải…' : evidence.length ? `${evidence.length} ảnh từ máy chủ` : 'Chưa có ảnh sau sửa chữa'}
         />
       </Section>
-      {installedParts.length > 0 ? (
+      {partsReady ? (
         <Section title="Linh kiện đã lắp">
           <View testID="handover-installed-parts" style={styles.partsWrap}>
-            <InstalledPartsList parts={installedParts} />
-            <Text style={styles.paidLabel}>Tổng tiền linh kiện: {formatVnd(partsTotal)} (đã nằm trong hóa đơn, bạn trả một lần cho FixHome)</Text>
-            <Text style={styles.partMeta}>Linh kiện không có trong danh sách này thì FixHome chỉ chịu trách nhiệm tiền công.</Text>
-            {order.paymentStatus === 'UNPAID' && !visitGroupId ? (
+            {installedParts.length > 0 ? (
+              <>
+                <InstalledPartsList parts={installedParts} />
+                <Text style={styles.paidLabel}>Tổng tiền linh kiện: {formatVnd(partsTotal)} (đã nằm trong hóa đơn, bạn trả một lần cho FixHome)</Text>
+              </>
+            ) : (
+              <Text testID="handover-no-parts" style={styles.paidLabel}>Kỹ thuật viên không khai linh kiện nào cho đơn này. Hóa đơn chỉ gồm tiền công.</Text>
+            )}
+            <Text style={styles.partMeta}>Linh kiện không có trong danh sách này thì FixHome chỉ chịu trách nhiệm tiền công. Nếu thợ có thay linh kiện mà chưa khai, hãy báo trước khi thanh toán.</Text>
+            {order.handoverUpdateExhausted ? (
+              <Text testID="handover-update-exhausted" style={styles.partMeta}>Thợ chưa cập nhật trong 24 giờ nên hóa đơn được giữ như trên. Cần hỗ trợ thêm, vui lòng liên hệ FixHome.</Text>
+            ) : null}
+            {order.paymentStatus === 'UNPAID' && !visitGroupId && !order.handoverUpdateExhausted && snapshot?.resources.cash.status === 'ready' && snapshot.resources.cash.data === null ? (
               <View style={styles.paidBox}>
                 {complaintOpen ? (
                   <>
+                    <Text style={styles.partMeta}>Thanh toán tạm dừng cho đến khi thợ bàn giao lại. Voucher đang giữ sẽ được nhả, bạn áp lại sau. Chỉ báo được một lần.</Text>
                     <TextInput
                       testID="handover-update-note"
                       accessibilityLabel="Linh kiện thiếu hoặc sai"
@@ -162,6 +175,9 @@ export default function HandoverReviewScreen() {
                       style={({ pressed }) => [styles.paidBtn, pressed && !complaintSending && styles.pressed, complaintSending && styles.disabled]}
                     >
                       <Text style={styles.paidBtnText}>{complaintSending ? 'Đang gửi…' : 'Gửi yêu cầu'}</Text>
+                    </Pressable>
+                    <Pressable testID="handover-update-cancel" accessibilityRole="button" accessibilityLabel="Đóng" disabled={complaintSending} onPress={() => { setComplaintOpen(false); setComplaintError(null); }} style={styles.paidBtn}>
+                      <Text style={styles.paidBtnText}>Đóng</Text>
                     </Pressable>
                   </>
                 ) : (

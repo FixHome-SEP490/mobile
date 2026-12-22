@@ -1,5 +1,6 @@
 import type { EvidenceResponse, EvidenceUploadImage } from '../../../api/orders.api';
 import { financialRecord } from '../../../api/customer-wallet.api';
+import { extractApiErrorMessage } from '../../../utils/input-validation';
 import { getOrderCapabilities } from '../domain/order-capabilities';
 import { sameOrderSession, type OrderResourceKind, type OrderSessionKey } from '../domain/order-session.types';
 import type { OrderCommandJournal, OrderCommandMarker } from '../runtime/order-command-journal';
@@ -85,7 +86,7 @@ export function createTechnicianCompletionController(deps: TechnicianCompletionD
   }
   async function dispatch(key: OrderSessionKey, operation: NonNullable<TechnicianCompletionState['operation']>, entityId: string,
     stillCurrent: () => boolean, command: (intentId: string) => Promise<unknown>) {
-    const intentId = deps.newIntentId(); let sent = false, precommit = false;
+    const intentId = deps.newIntentId(); let sent = false, precommit = false, refusal: string | null = null;
     const adapter = createOrderCommandAdapter(deps.journal, { isCurrent: k => !!order(k), refresh: k => refresh(k, resources(operation)) });
     publish({ phase: 'submitting', operation });
     await adapter.dispatch(key, { intentId, operation, entityId, ...(operation === 'evidence-delete' ? { stableKey: 'm6-after-delete' } : {}) }, async () => {
@@ -98,7 +99,11 @@ export function createTechnicianCompletionController(deps: TechnicianCompletionD
           // rejects before invoice/requestedAt/audit/notification writes and rolls back.
           // Generic 409/422 and other operations do not inherit this proof.
           const response = financialRecord(financialRecord(error)?.response), body = financialRecord(response?.data);
-          precommit = response?.status === 409 && body?.success === false && financialRecord(body.error)?.code === 'EVIDENCE_REQUIRED_AFTER';
+          const afterMissing = response?.status === 409 && body?.success === false && financialRecord(body.error)?.code === 'EVIDENCE_REQUIRED_AFTER';
+          // Any 4xx answer means the transaction rolled back: show why, the technician can fix it and hand over again.
+          const refused = typeof response?.status === 'number' && response.status !== 401 && response.status >= 400 && response.status < 500 && body?.success === false && typeof financialRecord(body.error)?.code === 'string';
+          precommit = afterMissing || refused;
+          if (precommit && !afterMissing) refusal = extractApiErrorMessage(error, 'Máy chủ chưa chấp nhận bàn giao. Kiểm tra lại hồ sơ linh kiện và đề xuất rồi thử lại.');
           throw error;
         }
         return;
@@ -112,7 +117,7 @@ export function createTechnicianCompletionController(deps: TechnicianCompletionD
     finish(key, deps.journal.list(key.userId).find(m => m.intentId === intentId));
     const done = deps.journal.list(key.userId).find(m => m.intentId === intentId);
     if (precommit && done?.status === 'failed-known' && same(key)) {
-      publish({ message: 'Máy chủ chưa chấp nhận bàn giao vì thiếu ảnh sau sửa chữa. Hãy chụp và gửi thêm ảnh sau sửa chữa rồi tạo xác nhận mới.' });
+      publish({ message: refusal ?? 'Máy chủ chưa chấp nhận bàn giao vì thiếu ảnh sau sửa chữa. Hãy chụp và gửi thêm ảnh sau sửa chữa rồi tạo xác nhận mới.' });
     }
   }
   return {

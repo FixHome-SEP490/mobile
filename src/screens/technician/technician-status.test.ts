@@ -5,6 +5,13 @@ describe('serviceOrderDisplayView', () => {
     expect(serviceOrderDisplayView({ status: 'UNDER_REPAIR', workStopped: true }).label).toBe('Đã dừng công việc');
     expect(serviceOrderDisplayView({ status: 'EN_ROUTE', operationalDisposition: 'STOPPED' }).label).toBe('Đã dừng công việc');
   });
+  it('says the handover waits for the technician while the customer\'s parts report is open', () => {
+    const reopened = { status: 'UNDER_REPAIR', completionRequestedAt: null, handoverUpdateRequestedAt: '2026-12-22T01:00:00.000Z' };
+    expect(serviceOrderDisplayView(reopened).label).toBe('Chờ cập nhật linh kiện');
+    // Handed over again (or never reopened): back to the payment label / plain repair label.
+    expect(serviceOrderDisplayView({ ...reopened, completionRequestedAt: '2026-12-22T02:00:00.000Z' }).label).toBe('Chờ thanh toán');
+    expect(serviceOrderDisplayView({ status: 'UNDER_REPAIR' }).label).toBe('Đang sửa chữa');
+  });
   it('keeps the plain labels for running and handed-over orders', () => {
     expect(serviceOrderDisplayView({ status: 'UNDER_REPAIR' }).label).toBe('Đang sửa chữa');
     expect(serviceOrderDisplayView({ status: 'UNDER_REPAIR', completionRequestedAt: '2026-11-23T01:00:00Z' }).label).toBe('Chờ thanh toán');

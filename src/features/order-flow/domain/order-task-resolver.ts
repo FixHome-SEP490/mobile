@@ -24,6 +24,8 @@ function accessOrder(s: OrderSessionSnapshot, role: 'customer' | 'technician'): 
   if (role === 'technician' && s.order.data.technician?.id !== s.key.userId) return null;
   return s.order.data;
 }
+/** The server only flips an unanswered proposal to EXPIRED when someone reads it; past its deadline it no longer blocks anything. */
+export const isExpiredCost = (row: { expiresAt?: unknown }): boolean => typeof row.expiresAt === 'string' && Date.parse(row.expiresAt) < Date.now();
 export function actionableExtras(s: OrderSessionSnapshot) {
   const resource = s.resources.extras;
   if (resource.status !== 'ready') return undefined;
@@ -31,7 +33,7 @@ export function actionableExtras(s: OrderSessionSnapshot) {
   if (resource.data.some(row => typeof row.status !== 'string'
     || !additionalCostWireStatuses.includes(row.status.toLowerCase() as AdditionalCostWireStatus))) return undefined;
   const replaced = new Set(resource.data.map(row => row.supersedesId).filter(Boolean));
-  return resource.data.filter(row => !replaced.has(row.id) && row.serviceOrderId === s.key.serviceOrderId && upper(row.status) === 'PENDING_APPROVAL');
+  return resource.data.filter(row => !replaced.has(row.id) && row.serviceOrderId === s.key.serviceOrderId && upper(row.status) === 'PENDING_APPROVAL' && !isExpiredCost(row));
 }
 /**
  * The one payable invoice of a CANCELLED order: the inspection fee after the customer refused the quote
@@ -55,7 +57,8 @@ export function resolveCustomerTask(s: OrderSessionSnapshot): OrderTaskResolutio
   if (!o) return result('CX', null, true, ['access']);
   if (o.status === 'CANCELLED') return inspectionFeeTask(s, o) ?? result('CX', 4);
   if (o.status === 'COMPLETED') return result('C12', 4);
-  if (s.pendingIntent) return result(o.completionRequestedAt ? 'C11' : 'CX', o.completionRequestedAt ? 4 : null, true, ['unknown-command']);
+  // A reopened handover is waiting for the technician: a payment attempt left unresolved before it must not hide that screen.
+  if (s.pendingIntent && !(o.handoverUpdateRequestedAt && !o.completionRequestedAt)) return result(o.completionRequestedAt ? 'C11' : 'CX', o.completionRequestedAt ? 4 : null, true, ['unknown-command']);
   // Stopped on site: the quote and extras that were waiting can no longer be decided (the server refuses), so show the stop, never a decision screen.
   if (isOrderWorkStopped(o) && (o.status === 'EN_ROUTE' || o.status === 'UNDER_REPAIR')) {
     return o.status === 'UNDER_REPAIR' ? result('C06', 3) : result('C04', o.arrivalVerified === true ? 2 : 1);

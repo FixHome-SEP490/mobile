@@ -5,6 +5,7 @@ import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useTechnicianCompletion } from './useTechnicianCompletion';
 import { getOrderCapabilities } from '../domain/order-capabilities';
+import { isExpiredCost } from '../domain/order-task-resolver';
 import { sameOrderSession } from '../domain/order-session.types';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
@@ -51,7 +52,7 @@ export default function CompletionRequestScreen() {
     ? snapshot.resources.quotations.data.filter(q => String(q.status).toUpperCase() === 'SENT')
     : null;
   const pendingExtras = snapshot?.resources.extras.status === 'ready'
-    ? snapshot.resources.extras.data.filter(e => String(e.status).toUpperCase() === 'PENDING_APPROVAL' && e.serviceOrderId === key?.serviceOrderId)
+    ? snapshot.resources.extras.data.filter(e => String(e.status).toUpperCase() === 'PENDING_APPROVAL' && e.serviceOrderId === key?.serviceOrderId && !isExpiredCost(e))
     : null;
   const openParts = snapshot?.resources.parts.status === 'ready'
     ? snapshot.resources.parts.data.filter(p => p.status === 'approved')

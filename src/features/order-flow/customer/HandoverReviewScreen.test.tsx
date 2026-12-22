@@ -19,7 +19,8 @@ jest.mock('../runtime/OrderSessionProvider', () => ({
   }),
 }));
 jest.mock('@react-navigation/native', () => ({
-  useNavigation: () => ({ navigate: mockNavigate, goBack: mockGoBack }),
+  useNavigation: () => ({ navigate: mockNavigate, goBack: mockGoBack, canGoBack: () => true }),
+  useRoute: () => ({ name: 'OrderTask' }),
 }));
 jest.mock('react-native-safe-area-context', () => {
   const Native = jest.requireActual('react-native');
@@ -78,6 +79,17 @@ it('missing invoice keeps handover inspectable and continue returns to the live 
   await act(async () => { renderer.root.findByProps({ testID: 'handover-continue-payment' }).props.onPress(); });
   expect(mockNavigate).toHaveBeenCalledWith('OrderTask');
   expect(renderer.root.findAllByProps({ testID: 'task-refresh' }).length).toBe(0);
+  await act(async () => renderer.unmount());
+});
+
+it('with no declared parts it still tells the customer and keeps the complaint action', async () => {
+  mockSnapshot = snapshotWith(invoice);
+  mockSnapshot.resources.parts = readyResource([] as any, 1, 1);
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<HandoverReviewScreen />); });
+  expect(renderer.root.findByProps({ testID: 'handover-no-parts' })).toBeTruthy();
+  expect(JSON.stringify(renderer.toJSON())).toContain('chỉ gồm tiền công');
+  expect(renderer.root.findAllByProps({ testID: 'handover-update-open' }).length).toBeGreaterThan(0);
   await act(async () => renderer.unmount());
 });
 

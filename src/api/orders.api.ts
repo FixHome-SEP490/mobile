@@ -176,9 +176,11 @@ export interface ServiceOrderItem {
   completionRequestedAt?: string;
   /** The customer asked the technician to update the declared parts; the handover is reopened until it is sent again (PO 21/12/2026). */
   handoverUpdateRequestedAt?: string | null;
+  /** The customer already reported once and it timed out: no second report. */
+  handoverUpdateExhausted?: boolean;
   handoverUpdateNote?: string | null;
   /** Technician only: what they would receive if the invoice were issued now. */
-  technicianNetPreview?: { commissionAmount: number; partsWarrantyOpsFee: number; net: number } | null;
+  technicianNetPreview?: { commissionAmount: number; partsWarrantyOpsFee: number; partsWarrantyOpsFeeBps?: number; net: number } | null;
   customerConfirmed?: boolean;
   arrivalVerified?: boolean;
   /** PO 14/12/2026: where the technician is (while EN_ROUTE), where they are going, and the ETA/road Backend worked out from MapTiler. */

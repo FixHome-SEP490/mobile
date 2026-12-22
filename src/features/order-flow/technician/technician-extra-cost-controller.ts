@@ -1,3 +1,4 @@
+import { extractApiErrorMessage } from '../../../utils/input-validation';
 import { isHistoricalOrder, ordersApi, type CreateAdditionalCostPayload, type CostRequest } from '../../../api/orders.api';
 import {
   sameOrderSession,
@@ -51,6 +52,12 @@ function currentExtras(coordinator: OrderReadCoordinator, key: OrderSessionKey):
   if (!s || !sameOrderSession(s.key, key) || s.access !== 'current') return null;
   const extras = s.resources.extras;
   return extras.status === 'ready' && Array.isArray(extras.data) ? (extras.data as unknown as CostRequest[]) : null;
+}
+
+/** A 4xx answer is the server refusing the request: nothing was written. */
+function isClientRefusal(error: unknown): boolean {
+  const status = (error as { response?: { status?: number } } | null)?.response?.status;
+  return typeof status === 'number' && status >= 400 && status < 500;
 }
 
 export function createTechnicianExtraCostController(deps: TechnicianExtraCostControllerDeps) {
@@ -146,6 +153,8 @@ export function createTechnicianExtraCostController(deps: TechnicianExtraCostCon
 
     const intentId = `extra-create-${Date.now()}`;
     let createdId: string | null = null;
+    let postError: unknown = null;
+    let sent = false;
     publish({ phase: 'submitting', operation: 'extra-create', targetId: key.serviceOrderId, revisingId: null, error: null, actionSuccess: null });
 
     await adapter.dispatch(
@@ -173,7 +182,9 @@ export function createTechnicianExtraCostController(deps: TechnicianExtraCostCon
           throw new Error('Extras resource unavailable before extra-create dispatch.');
         }
 
-        const res = await transport.createProposal(key.serviceOrderId, payload);
+        let res: unknown;
+        sent = true;
+        try { res = await transport.createProposal(key.serviceOrderId, payload); } catch (error) { postError = error; throw error; }
         const captured = createdProposalIdOf(res);
         if (captured) {
           createdId = captured;
@@ -184,15 +195,16 @@ export function createTechnicianExtraCostController(deps: TechnicianExtraCostCon
         const marker = deps.journal.list(key.userId).find((m) => m.intentId === intentId);
         const targetId = createdId ?? marker?.resultEntityId;
         if (!targetId) {
+          // Nothing left the device, or the server answered with a 4xx refusal: nothing was created, so the technician may fix it and send again.
+          if (!sent || isClientRefusal(postError)) return 'failed-known';
           // Lost ID protection: stays unknown
           return 'unresolved';
         }
         try {
           const list = await transport.getAdditionalCosts(key.serviceOrderId);
           const matched = list.find((c) => c.id === targetId && c.serviceOrderId === key.serviceOrderId);
-          if (!matched) return 'unresolved';
-          if (String(matched.status).toUpperCase() === 'PENDING_APPROVAL') return 'resolved';
-          return 'unresolved';
+          // Found in any state (the customer may already have decided it): the send went through.
+          return matched ? 'resolved' : 'unresolved';
         } catch {
           return 'unresolved';
         }
@@ -210,6 +222,13 @@ export function createTechnicianExtraCostController(deps: TechnicianExtraCostCon
         error: null,
       });
       deps.notify?.('Đề xuất chi phí', 'Đã gửi đề xuất chi phí phát sinh thành công.');
+    } else if (finalMarker?.status === 'failed-known') {
+      publish({
+        phase: 'denied',
+        operation: 'extra-create',
+        error: extractApiErrorMessage(postError, 'Máy chủ không nhận đề xuất này. Kiểm tra lại nội dung rồi gửi lại.'),
+        actionSuccess: null,
+      });
     } else {
       publish({
         phase: 'unknown',
@@ -280,6 +299,8 @@ export function createTechnicianExtraCostController(deps: TechnicianExtraCostCon
 
     const intentId = `extra-revise-${Date.now()}`;
     let createdId: string | null = null;
+    let postError: unknown = null;
+    let sent = false;
     publish({ phase: 'submitting', operation: 'extra-revise', targetId: costId, revisingId: costId, error: null, actionSuccess: null });
 
     await adapter.dispatch(
@@ -312,7 +333,9 @@ export function createTechnicianExtraCostController(deps: TechnicianExtraCostCon
           throw new Error('Target proposal invalid, expired, or not pending approval before extra-revise dispatch.');
         }
 
-        const res = await transport.reviseProposal!(costId, payload);
+        let res: unknown;
+        sent = true;
+        try { res = await transport.reviseProposal!(costId, payload); } catch (error) { postError = error; throw error; }
         const captured = createdProposalIdOf(res);
         if (captured) {
           createdId = captured;
@@ -322,18 +345,11 @@ export function createTechnicianExtraCostController(deps: TechnicianExtraCostCon
       async (): Promise<CommandReadbackVerdict> => {
         const marker = deps.journal.list(key.userId).find((m) => m.intentId === intentId);
         const targetId = createdId ?? marker?.resultEntityId;
-        if (!targetId) return 'unresolved';
+        if (!targetId) return !sent || isClientRefusal(postError) ? 'failed-known' : 'unresolved';
         try {
           const list = await transport.getAdditionalCosts(key.serviceOrderId);
           const matched = list.find((c) => c.id === targetId && c.serviceOrderId === key.serviceOrderId);
-          if (!matched) return 'unresolved';
-          if (
-            String(matched.status).toUpperCase() === 'PENDING_APPROVAL' &&
-            (matched.supersedesId === costId || matched.id === costId)
-          ) {
-            return 'resolved';
-          }
-          return 'unresolved';
+          return matched && (matched.supersedesId === costId || matched.id === costId) ? 'resolved' : 'unresolved';
         } catch {
           return 'unresolved';
         }
@@ -351,6 +367,8 @@ export function createTechnicianExtraCostController(deps: TechnicianExtraCostCon
         error: null,
       });
       deps.notify?.('Sửa đề xuất chi phí', 'Đã cập nhật bản sửa đề xuất thành công.');
+    } else if (finalMarker?.status === 'failed-known') {
+      publish({ phase: 'denied', operation: 'extra-revise', error: extractApiErrorMessage(postError, 'Máy chủ không nhận bản sửa này. Kiểm tra lại rồi gửi lại.'), actionSuccess: null });
     } else {
       publish({
         phase: 'unknown',
@@ -379,11 +397,14 @@ export function createTechnicianExtraCostController(deps: TechnicianExtraCostCon
     await adapter.verify(key, intentId, async () => {
       try {
         const targetId = marker.resultEntityId;
-        if (!targetId) return 'unresolved';
+        if (!targetId) {
+          // No id was kept: any proposal of this technician made since the send proves it went through; none proves it did not.
+          const made = (await transport.getAdditionalCosts(key.serviceOrderId)).some((c) => c.serviceOrderId === key.serviceOrderId && c.technicianId === key.userId && Date.parse(String(c.createdAt)) >= marker.dispatchedAt - 2000);
+          return made ? 'resolved' : 'failed-known';
+        }
         const list = await transport.getAdditionalCosts(key.serviceOrderId);
         const matched = list.find((c) => c.id === targetId && c.serviceOrderId === key.serviceOrderId);
-        if (!matched) return 'unresolved';
-        return String(matched.status).toUpperCase() === 'PENDING_APPROVAL' ? 'resolved' : 'unresolved';
+        return matched ? 'resolved' : 'unresolved';
       } catch {
         return 'unresolved';
       }
@@ -393,6 +414,8 @@ export function createTechnicianExtraCostController(deps: TechnicianExtraCostCon
     const finalMarker = deps.journal.list(key.userId).find((m) => m.intentId === intentId);
     if (finalMarker?.status === 'resolved') {
       publish({ phase: 'resolved', operation: marker.operation as any, error: null, actionSuccess: 'Đã xác nhận thành công.' });
+    } else if (finalMarker?.status === 'failed-known') {
+      publish({ phase: 'denied', operation: marker.operation as any, error: 'Lần gửi trước chưa được tạo trên máy chủ. Bạn có thể gửi lại.', actionSuccess: null });
     } else {
       publish({ phase: 'unknown', operation: marker.operation as any, error: 'Chưa thể xác nhận. Vui lòng thử lại sau.' });
     }

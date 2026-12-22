@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatVnd } from '../../../utils/format';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Info, Package, Trash2 } from 'lucide-react-native';
 import type { PartDeclarationInput, PartDeclarationSource, PartDeclarationView } from '../../../api/orders.api';
@@ -108,6 +109,19 @@ export function partRowsToInputs(rows: PartDeclarationRow[]): PartDeclarationInp
 /** What the declared parts add to the customer's total: customer-supplied parts are free, a blank price counts as 0. */
 export const partRowsTotal = (rows: PartDeclarationRow[]): number =>
   rows.reduce((sum, row) => sum + (row.source === 'customer_supplied' ? 0 : Number(row.referencePriceVnd.trim()) || 0), 0);
+
+/** What a technician needs to know before declaring parts: one place, so both forms say the same short thing. */
+/** Same as the backend default of `parts.warranty_ops_fee_bps` (1,5%); used only until the order carries the live rate. */
+const DEFAULT_OPS_FEE_BPS = 150;
+
+/** One clear sentence: how much is withheld, with a worked example. */
+export const partFeeNote = (feeBps?: number | null): string => {
+  const bps = typeof feeBps === 'number' ? feeBps : DEFAULT_OPS_FEE_BPS;
+  return `Phí vận hành bảo hành: trừ ${String(bps / 100).replace('.', ',')}% tiền linh kiện khỏi tiền bạn nhận (ví dụ linh kiện ${formatVnd(200000)} thì trừ ${formatVnd(Math.round(200000 * bps / 10000))}).`;
+};
+
+export const partPolicyHint = (feeBps?: number | null): string =>
+  `• Linh kiện khai ở đây được tính vào hóa đơn, khách trả qua FixHome.\n• ${partFeeNote(feeBps)}\n• Linh kiện không khai thì FixHome không chịu trách nhiệm.`;
 
 export const partSourceLabel = (source: PartDeclarationSource): string =>
   source === 'customer_supplied' ? 'Khách có sẵn' : 'Kỹ thuật viên mua';

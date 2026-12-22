@@ -286,29 +286,34 @@ describe('createTechnicianExtraCostController', () => {
       expect(marker?.status).toBe('resolved');
     });
 
-    it('leaves marker unknown if resultEntityId is missing (lost ID cannot prove newest match)', async () => {
+    it('without a kept id, resolves when a proposal of this technician was made since the send', async () => {
       const controller = createTechnicianExtraCostController(deps);
-      await journal.begin(key, {
-        intentId: 'intent-extra-lost',
-        operation: 'extra-create',
-        entityId: 'order-1',
-        // resultEntityId is intentionally undefined
-      });
+      await journal.begin(key, { intentId: 'intent-extra-lost', operation: 'extra-create', entityId: 'order-1' });
       await journal.mark(key.userId, 'intent-extra-lost', 'unknown');
-
       (transport.getAdditionalCosts as jest.Mock).mockResolvedValueOnce([
-        {
-          id: 'cost-newest',
-          serviceOrderId: 'order-1',
-          status: 'PENDING_APPROVAL',
-        } as any,
+        { id: 'cost-newest', serviceOrderId: 'order-1', technicianId: key.userId, status: 'PENDING_APPROVAL', createdAt: new Date(Date.now() + 1000).toISOString() } as any,
       ]);
 
       await controller.verify(key, 'intent-extra-lost');
 
-      expect(controller.getState().phase).toBe('unknown');
-      const marker = journal.list(key.userId).find((m) => m.intentId === 'intent-extra-lost');
-      expect(marker?.status).toBe('unknown');
+      expect(controller.getState().phase).toBe('resolved');
+      expect(journal.list(key.userId).find((m) => m.intentId === 'intent-extra-lost')?.status).toBe('resolved');
+    });
+
+    it('without a kept id, frees the technician to send again when nothing was made since the send', async () => {
+      const controller = createTechnicianExtraCostController(deps);
+      await journal.begin(key, { intentId: 'intent-extra-lost', operation: 'extra-create', entityId: 'order-1' });
+      await journal.mark(key.userId, 'intent-extra-lost', 'unknown');
+      // An older proposal and one of another technician prove nothing about this send.
+      (transport.getAdditionalCosts as jest.Mock).mockResolvedValueOnce([
+        { id: 'cost-old', serviceOrderId: 'order-1', technicianId: key.userId, status: 'PENDING_APPROVAL', createdAt: '2020-01-01T00:00:00.000Z' } as any,
+        { id: 'cost-other', serviceOrderId: 'order-1', technicianId: 'tech-2', status: 'PENDING_APPROVAL', createdAt: new Date(Date.now() + 1000).toISOString() } as any,
+      ]);
+
+      await controller.verify(key, 'intent-extra-lost');
+
+      expect(controller.getState().phase).toBe('denied');
+      expect(journal.list(key.userId).find((m) => m.intentId === 'intent-extra-lost')?.status).toBe('failed-known');
     });
 
     it('ignores verification if marker does not belong to active session', async () => {
@@ -329,6 +334,33 @@ describe('createTechnicianExtraCostController', () => {
 
       await controller.verify(key, 'intent-foreign');
       expect(controller.getState().phase).toBe('idle');
+    });
+  });
+
+  describe('refusals and decided proposals', () => {
+    it('a 409 refusal on create is shown with the server reason and frees the technician', async () => {
+      (transport.createProposal as jest.Mock).mockRejectedValueOnce({ response: { status: 409, data: { success: false, message: 'Chỉ gửi chi phí phát sinh khi đang sửa chữa.' } } });
+      const controller = createTechnicianExtraCostController(deps);
+      await controller.createProposal(key, validPayload);
+      expect(controller.getState().phase).toBe('denied');
+      expect(journal.list(key.userId)[0].status).toBe('failed-known');
+    });
+
+    it('a network failure on create stays unknown', async () => {
+      (transport.createProposal as jest.Mock).mockRejectedValueOnce(new Error('Network Error'));
+      const controller = createTechnicianExtraCostController(deps);
+      await controller.createProposal(key, validPayload);
+      expect(controller.getState().phase).toBe('unknown');
+    });
+
+    it('verify resolves a proposal the customer already decided', async () => {
+      const controller = createTechnicianExtraCostController(deps);
+      await journal.begin(key, { intentId: 'intent-decided', operation: 'extra-create', entityId: 'order-1' });
+      await journal.recordEntity(key.userId, 'intent-decided', 'cost-9');
+      await journal.mark(key.userId, 'intent-decided', 'unknown');
+      (transport.getAdditionalCosts as jest.Mock).mockResolvedValueOnce([{ id: 'cost-9', serviceOrderId: 'order-1', status: 'APPROVED' } as any]);
+      await controller.verify(key, 'intent-decided');
+      expect(journal.list(key.userId).find((m) => m.intentId === 'intent-decided')?.status).toBe('resolved');
     });
   });
 });
