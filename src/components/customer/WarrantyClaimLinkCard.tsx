@@ -1,32 +1,31 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { CalendarClock, ChevronRight } from 'lucide-react-native';
+import { AlertCircle, CalendarClock, CheckCircle2, ChevronRight, Clock, User, Wrench } from 'lucide-react-native';
 import type { WarrantyClaimView } from '../../api/orders.api';
-import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
+import { iconStroke, useAppTheme } from '../../constants/theme';
 import {
   claimNeedsCustomerResponse,
   warrantyClaimDisplayMeta,
+  warrantyCustomerPromptCopy,
   warrantyToneColors,
 } from '../../screens/customer/customer-warranty';
 import { chosenSessionLabel } from '../../screens/customer/warranty-timeline';
 import { vnDateTimeString } from '../../utils/vn-time';
 import PillText from '../PillText';
 
-const ICON_MD = iconSize?.md ?? 20;
 const STROKE = iconStroke ?? 1.75;
 
 /**
  * Tappable warranty claim row (mirrors Web `WarrantyClaimLink.vue`).
  * Routes straight into `CustomerWarrantyClaimDetail` so warranty inspection,
  * live tracking, and customer responses live on one dedicated screen.
+ * Claims of one order look alike, so the card names each by what the customer reported and when.
  */
 export default function WarrantyClaimLinkCard({
   claim,
-  coverageLabel,
   onPress,
 }: {
   claim: WarrantyClaimView;
-  coverageLabel?: string;
   onPress: () => void;
 }) {
   const { colors } = useAppTheme();
@@ -34,128 +33,196 @@ export default function WarrantyClaimLinkCard({
   const tone = warrantyToneColors(colors, meta.tone);
   const waiting = claimNeedsCustomerResponse(claim);
   const chosenSession = chosenSessionLabel(claim);
-  const schedule = chosenSession
+  // The appointment only matters until the technician has been; after that it is stale.
+  const upcoming = ['submitted', 'accepted'].includes(String(claim.status).toLowerCase());
+  const schedule = !upcoming ? '' : chosenSession
     ? `Hẹn ${chosenSession}`
     : claim.inspectionScheduledAt
       ? `Hẹn ${vnDateTimeString(claim.inspectionScheduledAt)}`
       : '';
+  const issue = claim.description?.trim() ?? '';
+  const issueTitle = issue ? issue.charAt(0).toUpperCase() + issue.slice(1) : 'Yêu cầu bảo hành';
+  const promptQuestion = waiting ? warrantyCustomerPromptCopy(claim).question : '';
+  const StatusIcon = meta.tone === 'warning'
+    ? AlertCircle
+    : meta.tone === 'success'
+      ? CheckCircle2
+      : meta.tone === 'repair'
+        ? Wrench
+        : Clock;
 
   return (
     <Pressable
       testID={`warranty-claim-link-${claim.id}`}
       accessibilityRole="button"
-      accessibilityLabel={`Xem chi tiết yêu cầu bảo hành ${coverageLabel || ''}, ${meta.label}`.trim()}
+      accessibilityLabel={`Xem chi tiết yêu cầu bảo hành, ${meta.label}${promptQuestion ? `. ${promptQuestion}` : ''}`}
       onPress={onPress}
       style={({ pressed }) => [
         styles.card,
         {
-          backgroundColor: waiting ? warrantyToneColors(colors, 'warning').bg : colors.surface,
-          borderColor: waiting ? colors.warning : colors.border,
-          opacity: pressed ? 0.85 : 1,
+          backgroundColor: colors.surface,
+          borderColor: waiting ? colors.tone.warning.fg + '55' : colors.border,
+          borderLeftColor: waiting ? colors.tone.warning.fg : colors.border,
+          borderLeftWidth: waiting ? 3.5 : 1,
+          opacity: pressed ? 0.86 : 1,
         },
       ]}
     >
-      <View style={styles.body}>
-        <View style={styles.topRow}>
-          <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>
-            {coverageLabel || 'Yêu cầu bảo hành'}
-          </Text>
-          <View style={[styles.pill, { backgroundColor: tone.bg }]}>
-            <PillText style={[styles.pillText, { color: tone.text }]}>{meta.label}</PillText>
-          </View>
+      <View style={styles.topRow}>
+        <View style={[styles.pill, { backgroundColor: tone.bg }]}>
+          <StatusIcon size={13} strokeWidth={STROKE} color={tone.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+          <PillText style={[styles.pillText, { color: tone.text }]}>{meta.label}</PillText>
         </View>
-
-        {schedule ? (
-          <View style={styles.scheduleRow}>
-            <CalendarClock size={14} strokeWidth={STROKE} color={colors.textSecondary} />
-            <Text style={[styles.scheduleText, { color: colors.textSecondary }]}>{schedule}</Text>
-          </View>
-        ) : null}
-
-        {claim.description ? (
-          <Text style={[styles.desc, { color: colors.textSecondary }]} numberOfLines={2}>
-            {claim.description}
-          </Text>
-        ) : null}
-
-        <View style={styles.bottomRow}>
-          <Text style={[styles.date, { color: colors.muted }]}>
-            Gửi lúc {vnDateTimeString(claim.submittedAt)}
-          </Text>
-          <Text style={[styles.actionCue, { color: colors.primaryStrong }]}>
-            {waiting ? 'Xem và phản hồi' : 'Xem chi tiết'}
-          </Text>
-        </View>
+        <Text style={[styles.date, { color: colors.textSecondary }]}>{vnDateTimeString(claim.submittedAt)}</Text>
       </View>
-      <ChevronRight size={ICON_MD} strokeWidth={STROKE} color={colors.muted} />
+
+      <View style={styles.issue}>
+        <Text style={[styles.eyebrow, { color: colors.textSecondary }]}>Sự cố đã báo</Text>
+        <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>{issueTitle}</Text>
+      </View>
+
+      {waiting && promptQuestion ? (
+        <View style={[styles.promptBox, { backgroundColor: colors.tone.warning.bg }]}>
+          <AlertCircle size={15} strokeWidth={STROKE} color={colors.tone.warning.fg} style={styles.promptIcon} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+          <Text style={[styles.promptText, { color: colors.tone.warning.text }]}>{promptQuestion}</Text>
+        </View>
+      ) : null}
+
+      <View style={styles.metaList}>
+        <View style={styles.metaRow}>
+          <User size={14} strokeWidth={STROKE} color={colors.textSecondary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+          <Text style={[styles.metaText, { color: colors.textSecondary }]}>
+            {claim.technician ? (
+              <>Kỹ thuật viên: <Text style={{ color: colors.text, fontWeight: '600' }}>{claim.technician.fullName}</Text></>
+            ) : 'Chưa có kỹ thuật viên'}
+          </Text>
+        </View>
+        {schedule ? (
+          <View style={styles.metaRow}>
+            <CalendarClock size={14} strokeWidth={STROKE} color={colors.textSecondary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+            <Text style={[styles.metaText, { color: colors.textSecondary }]}>{schedule}</Text>
+          </View>
+        ) : null}
+      </View>
+
+      {waiting ? (
+        <View style={[styles.actionBar, { backgroundColor: colors.primarySoft, borderColor: colors.primaryTint }]}>
+          <Text style={[styles.actionCue, { color: colors.primaryStrong }]}>Xem và phản hồi</Text>
+          <ChevronRight size={16} strokeWidth={STROKE} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+        </View>
+      ) : (
+        <View style={[styles.bottomRow, { borderTopColor: colors.divider }]}>
+          <View style={styles.cue}>
+            <Text style={[styles.actionCue, { color: colors.primaryStrong }]}>Xem chi tiết</Text>
+            <ChevronRight size={16} strokeWidth={STROKE} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+          </View>
+        </View>
+      )}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    minHeight: 68,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    borderRadius: 14,
+    gap: 10,
+    borderRadius: 16,
     borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  body: {
-    flex: 1,
-    gap: 5,
+    padding: 14,
   },
   topRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 8,
   },
-  title: {
-    fontSize: 15,
-    lineHeight: 21,
-    fontWeight: '700',
-  },
   pill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     borderRadius: 999,
     paddingHorizontal: 10,
-    paddingVertical: 3,
+    paddingVertical: 4,
+    flexShrink: 1,
   },
   pillText: {
     fontSize: 12,
     lineHeight: 16,
     fontWeight: '700',
   },
-  scheduleRow: {
+  date: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontVariant: ['tabular-nums'],
+  },
+  issue: {
+    gap: 2,
+  },
+  eyebrow: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+  },
+  title: {
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '700',
+  },
+  promptBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+  },
+  promptIcon: {
+    marginTop: 2,
+  },
+  promptText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 19,
+    fontWeight: '600',
+  },
+  metaList: {
+    gap: 6,
+  },
+  metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
-  scheduleText: {
+  metaText: {
+    flex: 1,
     fontSize: 13,
     lineHeight: 18,
-    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
   },
-  desc: {
-    fontSize: 13,
-    lineHeight: 18,
+  actionBar: {
+    minHeight: 42,
+    borderRadius: 10,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 12,
   },
   bottomRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    marginTop: 2,
+    justifyContent: 'flex-end',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 10,
   },
-  date: {
-    fontSize: 12,
-    lineHeight: 16,
+  cue: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
   },
   actionCue: {
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 14,
+    lineHeight: 20,
     fontWeight: '700',
   },
 });

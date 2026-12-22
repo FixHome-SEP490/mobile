@@ -102,6 +102,7 @@ export default function RepairWorkspaceScreen() {
         {order?.scopeDescription ? <DetailRow label="Mô tả phạm vi" value={order.scopeDescription} /> : null}
       </View>
       {revoked ? <ReadOnlyNotice>{NOT_OPENABLE}</ReadOnlyNotice> : null}
+      {!revoked && order?.handoverUpdateRequestedAt ? <ReadOnlyNotice>{`Khách yêu cầu cập nhật linh kiện: ${order.handoverUpdateNote ?? ''}. Sửa hồ sơ linh kiện hoặc gửi phát sinh linh kiện rồi bàn giao lại.`}</ReadOnlyNotice> : null}
       {!revoked && snapshot && pending.length > 0 ? (
         <Pressable testID="workspace-pending-extra" accessibilityRole="button" onPress={() => navigation.navigate('ExtraWaiting')}
           style={{ backgroundColor: colors.tone.warning.bg, borderRadius: 14, padding: spacing.md, flexDirection: 'row', alignItems: 'center', gap: 12 }}>

@@ -10,6 +10,7 @@ import { getRestoredQuotationRecovery } from '../domain/quotation-recovery';
 import type { OrderQuotation } from '../domain/order-session.types';
 import { ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import TechnicianOrderHub from '../shared/TechnicianOrderHub';
+import { quotationGrandTotal } from '../shared/cost-totals';
 import { quoteMoneyText } from '../shared/DecisionSummary';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import { formatVnd } from '../../../utils/format';
@@ -17,9 +18,6 @@ import { vnDateTimeString } from '../../../utils/vn-time';
 import { iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
 import { backFromFlow } from '../navigation/resume-order';
 import PillText from '../../../components/PillText';
-
-const num = (value: unknown): number | undefined =>
-  typeof value === 'number' && Number.isFinite(value) ? value : typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : undefined;
 
 function latestOwnQuote(quotations: OrderQuotation[] | undefined, serviceOrderId: string, technicianId: string): OrderQuotation | null {
   if (!quotations) return null;
@@ -53,8 +51,7 @@ export default function QuotationWaitingScreen() {
       )
     : null;
   const sentQuote = latest && String(latest.status).toUpperCase() === 'SENT' ? latest : null;
-  const laborNum = sentQuote ? num(sentQuote.laborTotal) : undefined;
-  const quoteTotal = laborNum;
+  const quoteTotal = sentQuote ? quotationGrandTotal(sentQuote) ?? undefined : undefined;
 
   const recovery = useMemo(
     () => (key && snapshot ? getRestoredQuotationRecovery(journal, key, snapshot) : { hasRecovery: false as const, isUnresolved: false as const }),
@@ -148,6 +145,7 @@ export default function QuotationWaitingScreen() {
 
             <View style={styles.totals}>
               <View style={styles.row}><Text style={styles.label}>Tiền công</Text><Text style={styles.value}>{quoteMoneyText(sentQuote.laborTotal)}</Text></View>
+              {Number(sentQuote.partsTotal) > 0 ? <View style={styles.row}><Text style={styles.label}>Linh kiện</Text><Text style={styles.value}>{quoteMoneyText(sentQuote.partsTotal)}</Text></View> : null}
               {quoteTotal !== undefined && (
                 <View style={styles.totalBox}>
                   <Text style={styles.totalLabel}>

@@ -1,5 +1,5 @@
 // src/navigation/AppNavigator.tsx
-import CustomerWarrantyClaimDetailScreen from '../screens/customer/CustomerWarrantyClaimDetailScreen';
+import CustomerWarrantyClaimDetailScreen, { CustomerWarrantyDetailScreen } from '../screens/customer/CustomerWarrantyClaimDetailScreen';
 import React, { useEffect } from 'react';
 import { DeviceEventEmitter, Linking } from 'react-native';
 import { PHONE_NOT_VERIFIED_EVENT, promptPhoneVerification } from '../utils/phone-verification';
@@ -57,7 +57,9 @@ import OrderFlowEntry from '../features/order-flow/navigation/OrderFlowEntry';
 import { CustomerOrderDetailEntry, TechnicianOrderDetailEntry } from '../features/order-flow/navigation/OrderDetailEntry';
 import M7AftercareDevPreviewScreen from '../features/order-flow/aftercare/M7AftercareDevPreviewScreen';
 import BookingAftercareScreen from '../features/order-flow/customer/BookingAftercareScreen';
-import { TechnicianWarrantyInboxScreen, TechnicianWarrantyTaskScreen } from '../features/order-flow/technician/TechnicianWarrantyScreens';
+import { TechnicianWarrantyInboxScreen, TechnicianWarrantyDetailScreen, TechnicianWarrantyStepScreen, TechnicianWarrantyTaskScreen } from '../features/order-flow/technician/TechnicianWarrantyScreens';
+import WarrantyPartRecordsScreen from '../features/order-flow/shared/WarrantyPartRecordsScreen';
+import WarrantyProofScreen from '../features/order-flow/shared/WarrantyProofScreen';
 import TechnicianOrderWarrantyScreen from '../features/order-flow/technician/TechnicianOrderWarrantyScreen';
 
 // A tapped push that launched the app opens its screen once the navigator is up.
@@ -168,6 +170,7 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
             <Stack.Screen name="CustomerRepairHistory" component={CustomerRepairHistoryScreen} />
             <Stack.Screen name="CustomerWarranties" component={CustomerWarrantiesScreen} />
             <Stack.Screen name="CustomerWarrantyClaimDetail" component={CustomerWarrantyClaimDetailScreen} />
+            <Stack.Screen name="CustomerWarrantyDetail" component={CustomerWarrantyDetailScreen} />
             <Stack.Screen name="CustomerSecurity" component={CustomerSecurityScreen} />
             <Stack.Screen name="TechnicianOrderDetail" component={TechnicianOrderDetailEntry} />
             {__DEV__ && <Stack.Screen name="OrderFlowDevPreview" component={OrderFlowEntry} />}
@@ -179,6 +182,9 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
             <Stack.Screen name="TechnicianOfficeVisit" component={TechnicianOfficeVisitScreen} />
             <Stack.Screen name="TechnicianWarrantyInbox" component={TechnicianWarrantyInboxScreen} />
             <Stack.Screen name="TechnicianWarrantyTask" component={TechnicianWarrantyTaskScreen} />
+            <Stack.Screen name="TechnicianWarrantyStep" component={TechnicianWarrantyStepScreen} />
+            <Stack.Screen name="TechnicianWarrantyDetail" component={TechnicianWarrantyDetailScreen} />
+            <Stack.Screen name="WarrantyPartRecords" component={WarrantyPartRecordsScreen} />
             <Stack.Screen name="TechnicianOrderWarranty" component={TechnicianOrderWarrantyScreen} />
             <Stack.Screen name="TechnicianWallet" component={TechnicianWalletScreen} />
             <Stack.Screen name="TechnicianReviews" component={TechnicianReviewsScreen} />
@@ -221,6 +227,9 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
             <Stack.Screen name="CustomerRepairHistory" component={CustomerRepairHistoryScreen} />
             <Stack.Screen name="CustomerWarranties" component={CustomerWarrantiesScreen} />
             <Stack.Screen name="CustomerWarrantyClaimDetail" component={CustomerWarrantyClaimDetailScreen} />
+            <Stack.Screen name="CustomerWarrantyDetail" component={CustomerWarrantyDetailScreen} />
+            <Stack.Screen name="WarrantyProof" component={WarrantyProofScreen} />
+            <Stack.Screen name="WarrantyPartRecords" component={WarrantyPartRecordsScreen} />
             <Stack.Screen name="CustomerSecurity" component={CustomerSecurityScreen} />
             <Stack.Screen name="CustomerWallet" component={CustomerWalletScreen} />
             <Stack.Screen name="CustomerVouchers" component={CustomerVouchersScreen} />

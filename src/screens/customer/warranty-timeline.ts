@@ -47,3 +47,22 @@ export function warrantyTimelineSteps(claim: WarrantyClaimView): WarrantyTimelin
   const waiting = accepted && !proof.enRouteAt && claim.status === 'accepted';
   return rows.map((row, index) => ({ ...row, current: waiting ? row.key === 'accepted' : index === firstOpen }));
 }
+
+const CUSTOMER_STEPS = ['Chờ kỹ thuật viên nhận', 'Chờ đến lịch kiểm tra', 'Kỹ thuật viên kiểm tra', 'Chờ duyệt kết luận', 'Đang bảo hành', 'Xác nhận kết quả'] as const;
+
+/** Where the claim stands for the customer: one name for the screen title and how many of the steps are reached (a closed claim fills the bar). */
+export function customerWarrantyStepBar(claim: Pick<WarrantyClaimView, 'status' | 'proof' | 'visitCheckedInAt'>): { label: string; total: number; reached: number } {
+  const total = CUSTOMER_STEPS.length;
+  switch (String(claim.status).toLowerCase()) {
+    case 'submitted': return { label: CUSTOMER_STEPS[0], total, reached: 1 };
+    case 'accepted': {
+      const there = !!claim.proof?.enRouteAt || !!claim.visitCheckedInAt;
+      return { label: CUSTOMER_STEPS[there ? 2 : 1], total, reached: there ? 3 : 2 };
+    }
+    case 'inspected': return { label: CUSTOMER_STEPS[3], total, reached: 4 };
+    case 'in_progress': return { label: CUSTOMER_STEPS[4], total, reached: 5 };
+    case 'resolved': return { label: 'Đã hoàn tất', total, reached: total };
+    case 'rejected': return { label: 'Không thuộc bảo hành', total, reached: total };
+    default: return { label: CUSTOMER_STEPS[5], total, reached: total };
+  }
+}

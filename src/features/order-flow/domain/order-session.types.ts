@@ -31,6 +31,8 @@ export interface OrderQuotation {
   version?: number;
   supersedesId?: string | null;
   laborTotal?: number | string;
+  /** Parts the technician declared; part of what the customer pays. Absent on an older server. */
+  partsTotal?: number | string;
   note?: string | null;
   sentAt?: string | null;
   decidedAt?: string | null;

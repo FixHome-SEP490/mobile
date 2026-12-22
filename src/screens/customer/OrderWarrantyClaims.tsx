@@ -9,7 +9,6 @@ import {
   formatWarrantyDate,
   sortWarrantyClaimsByPriority,
   warrantyCoverageKindLabel,
-  claimLineName,
   warrantyCoverageShortName,
   warrantyCoverageTerm,
   warrantyCoverageUiStatus,
@@ -98,7 +97,6 @@ export function OrderWarrantyClaims({ serviceOrderId, refreshKey }: { serviceOrd
               <WarrantyClaimLinkCard
                 key={claim.id}
                 claim={claim}
-                coverageLabel={claimLineName(claim, coverages)}
                 onPress={() => navigation.navigate('CustomerWarrantyClaimDetail', { claimId: claim.id })}
               />
             );

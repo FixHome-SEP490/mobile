@@ -12,19 +12,21 @@ export function serialText(part: PartDeclarationView): string {
 }
 
 /** Same cards as the technician's part records (status, key facts, "open the record"), read-only: the page behind "Hồ sơ linh kiện". */
-export function InstalledPartCards({ parts }: { parts: PartDeclarationView[] }) {
+export function InstalledPartCards({ parts, onOpen }: { parts: PartDeclarationView[]; onOpen?: (part: PartDeclarationView) => void }) {
   const navigation = useNavigation<any>();
-  const tone = colors.tone.success;
   return (
     <>
-      {parts.map((part) => (
+      {parts.map((part) => {
+        const replaced = part.status === 'replaced';
+        const tone = replaced ? colors.tone.neutral : colors.tone.success;
+        return (
         <Pressable
           key={part.id}
           testID={`installed-part-${part.id}`}
           accessibilityRole="button"
-          accessibilityLabel={`${part.name}, đã lắp`}
+          accessibilityLabel={`${part.name}, ${replaced ? 'đã thay' : 'đã lắp'}`}
           accessibilityHint="Xem hồ sơ chi tiết của linh kiện này"
-          onPress={() => navigation.navigate('InstalledPartDetail', { declarationId: part.id })}
+          onPress={() => (onOpen ? onOpen(part) : navigation.navigate('InstalledPartDetail', { declarationId: part.id }))}
           style={({ pressed }) => [rs.card, rs.listCard, pressed && rs.pressed]}
         >
           <View style={rs.cardHead}>
@@ -33,7 +35,7 @@ export function InstalledPartCards({ parts }: { parts: PartDeclarationView[] }) 
             </View>
             <Text style={[rs.partTitle, rs.listName]} numberOfLines={2}>{part.name}</Text>
             <View style={[rs.badge, { backgroundColor: tone.bg }]}>
-              <PillText style={[rs.badgeText, { color: tone.text }]}>Đã lắp</PillText>
+              <PillText style={[rs.badgeText, { color: tone.text }]}>{replaced ? 'Đã thay' : 'Đã lắp'}</PillText>
             </View>
           </View>
           <PartMetaBox decl={part} extra={[{ label: 'Serial', value: serialText(part) }]} />
@@ -42,7 +44,8 @@ export function InstalledPartCards({ parts }: { parts: PartDeclarationView[] }) 
             <ChevronRight size={16} strokeWidth={iconStroke} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
           </View>
         </Pressable>
-      ))}
+        );
+      })}
     </>
   );
 }

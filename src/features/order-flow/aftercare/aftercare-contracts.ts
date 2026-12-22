@@ -91,7 +91,7 @@ function inspectionOf(value: unknown): WarrantyClaimView['inspection'] {
   const i = value as Record<string, unknown>;
   if (typeof i.result !== 'string') return null;
   return { result: i.result, reasonCode: optText(i.reasonCode), findings: optText(i.findings), evidenceRefs: photoUrls(i.evidenceRefs),
-    reServiceNotes: optText(i.reServiceNotes), reServiceEvidenceRefs: photoUrls(i.reServiceEvidenceRefs), completedAt: validTimestamp(i.completedAt) ? i.completedAt : null };
+    reServiceNotes: optText(i.reServiceNotes), reServiceEvidenceRefs: photoUrls(i.reServiceEvidenceRefs), faultyPartIds: Array.isArray(i.faultyPartIds) ? i.faultyPartIds.filter(uuid4) : null, completedAt: validTimestamp(i.completedAt) ? i.completedAt : null };
 }
 function customerProofOf(value: unknown): WarrantyCustomerProof | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -140,8 +140,11 @@ export function normalizeClaim(value: unknown, orderId?: string): WarrantyClaimV
     ...(['fixed', 'unfixed', 'rejected'].includes(r.outcomeCode as never) ? { outcomeCode: r.outcomeCode as 'fixed' | 'unfixed' | 'rejected' } : {}),
     ...(typeof r.refundAmount === 'number' && Number.isFinite(r.refundAmount) ? { refundAmount: r.refundAmount } : {}),
     ...(r.proof !== undefined ? { proof: customerProofOf(r.proof) } : {}),
+    ...(r.customerSlotRequired === true ? { customerSlotRequired: true } : {}),
+    ...(r.unavailableReview === true ? { unavailableReview: true } : {}),
     ...(typeof r.preferredDate === 'string' && ['morning', 'afternoon', 'evening'].includes(r.preferredSlot as never) ? { preferredDate: r.preferredDate.slice(0, 10), preferredSlot: r.preferredSlot as 'morning' | 'afternoon' | 'evening' } : {}),
     ...(sanitizePartRecords(r.originalPartRecords) ? { originalPartRecords: sanitizePartRecords(r.originalPartRecords) } : {}),
+    ...(sanitizePartRecords(r.replacedPartRecords) ? { replacedPartRecords: sanitizePartRecords(r.replacedPartRecords) } : {}),
     ...(sanitizePartChecks(r.partChecks) !== undefined ? { partChecks: sanitizePartChecks(r.partChecks) } : {}) };
 }
 export function normalizeCoverage(value: unknown, orderId: string): WarrantyCoverageItem {
@@ -162,7 +165,7 @@ export interface WarrantyPartCheckDto {
   observedSerial?: string;
   photoRef: string;
 }
-export interface WarrantyCommandDto { scheduledAt?: string; reasonCode?: 'busy' | 'on_leave' | 'out_of_area' | 'other'; note?: string; lat?: number; lng?: number; accuracyMeters?: number; deviceInfo?: string; result?: InspectionResult; findings?: string; notCoveredReasonCode?: string; evidenceRefs?: string[]; coveredCoverageIds?: string[]; faultyInvoiceItemIds?: string[]; faultyQuantities?: Record<string, number>; partChecks?: WarrantyPartCheckDto[]; notes?: string }
+export interface WarrantyCommandDto { scheduledAt?: string; reasonCode?: 'busy' | 'on_leave' | 'out_of_area' | 'other'; note?: string; lat?: number; lng?: number; accuracyMeters?: number; deviceInfo?: string; result?: InspectionResult; findings?: string; notCoveredReasonCode?: string; evidenceRefs?: string[]; coveredCoverageIds?: string[]; faultyPartIds?: string[]; partChecks?: WarrantyPartCheckDto[]; notes?: string }
 function validCoords(r: Record<string, unknown>) {
   for (const [key, bound] of [['lat', 90], ['lng', 180]] as const) if (r[key] !== undefined && (typeof r[key] !== 'number' || !Number.isFinite(r[key]) || Math.abs(r[key] as number) > bound)) throw Error('Vị trí chưa hợp lệ.');
   if (r.accuracyMeters !== undefined && (typeof r.accuracyMeters !== 'number' || !Number.isFinite(r.accuracyMeters) || r.accuracyMeters < 0)) throw Error('Độ chính xác GPS chưa hợp lệ.');
@@ -179,7 +182,7 @@ export function warrantyCommandPayload(op: WarrantyCommand, value: unknown, refs
     decline: ['reasonCode', 'note'],
     'en-route': [],
     'check-in': proof ? ['lat', 'lng', 'accuracyMeters', 'deviceInfo'] : ['lat', 'lng'],
-    propose: ['result', 'findings', 'notCoveredReasonCode', 'evidenceRefs', 'coveredCoverageIds', 'faultyInvoiceItemIds', 'faultyQuantities', 'partChecks'],
+    propose: ['result', 'findings', 'notCoveredReasonCode', 'evidenceRefs', 'coveredCoverageIds', 'faultyPartIds', 'partChecks'],
     complete: proof ? ['notes', 'evidenceRefs', 'lat', 'lng', 'accuracyMeters'] : ['notes', 'evidenceRefs'],
   };
   if (!Object.prototype.hasOwnProperty.call(fields, op)) throw Error('Thao tác bảo hành chưa hợp lệ.');
@@ -203,16 +206,15 @@ export function warrantyCommandPayload(op: WarrantyCommand, value: unknown, refs
   if (op === 'complete') return { notes: warrantyText(r.notes), ...(evidenceRefs ? { evidenceRefs } : {}), ...validCoords(r) };
   if (!['covered_workmanship', 'covered_part', 'not_covered'].includes(String(r.result))) throw Error('Kết luận chưa hợp lệ.');
   const reasons = ['customer_misuse', 'normal_wear', 'other_component', 'not_workmanship_related', 'expired', 'cannot_reproduce', 'customer_unavailable', 'third_party_repair', 'force_majeure', 'transport_damage', 'part_defect', 'other'];
-  if ((r.notCoveredReasonCode !== undefined && !reasons.includes(String(r.notCoveredReasonCode))) || (r.result === 'not_covered' && !r.notCoveredReasonCode) || (!proof && (r.result === 'not_covered' || r.result === 'covered_part') && !evidenceRefs?.length)) throw Error(PRIVATE_ATTACHMENT_NOTICE);
-  // The warranty lines the technician found faulty (the customer named none when filing); the server also takes them from the faulty part lines.
+  if ((r.notCoveredReasonCode !== undefined && !reasons.includes(String(r.notCoveredReasonCode))) || (r.result === 'not_covered' && !r.notCoveredReasonCode) || (r.result === 'not_covered' && !evidenceRefs?.length)) throw Error(PRIVATE_ATTACHMENT_NOTICE);
+  // The warranty lines the technician found faulty (the customer named none when filing); 
   const covered = r.coveredCoverageIds;
   if (covered !== undefined && (!Array.isArray(covered) || covered.length > 30 || covered.some(id => !uuid4(id)))) throw Error('Hạng mục bảo hành chưa hợp lệ.');
-  // A part fault must say which part lines of the original job are faulty: FixHome supplies exactly those.
-  const faulty = r.faultyInvoiceItemIds;
-  if (r.result === 'covered_part' && (!Array.isArray(faulty) || !faulty.length || faulty.length > 20 || faulty.some(id => !uuid4(id)))) throw Error('Chọn ít nhất một linh kiện bị hỏng.');
-  // How many of each line are faulty (a x3 line can have one bad); only counts of the named lines, 1 or more.
-  const counts = r.faultyQuantities === undefined ? null : record(r.faultyQuantities, Array.isArray(faulty) ? (faulty as string[]) : []);
-  if (counts && Object.values(counts).some(n => !Number.isInteger(n) || (n as number) < 1)) throw Error('Số lượng linh kiện hỏng chưa hợp lệ.');
+  // The installed parts of the original job the technician found faulty; a part fault must name at least one.
+  const faulty = r.faultyPartIds;
+  if (faulty !== undefined && (!Array.isArray(faulty) || faulty.length > 20 || faulty.some(id => !uuid4(id)) || new Set(faulty).size !== faulty.length)) throw Error('Linh kiện bị lỗi chưa hợp lệ.');
+  if (r.result === 'covered_part' && !(Array.isArray(faulty) && faulty.length)) throw Error('Hãy chọn linh kiện bị lỗi.');
+  if (r.result === 'not_covered' && Array.isArray(faulty) && faulty.length) throw Error('Kết luận không bảo hành không kèm linh kiện lỗi.');
   let partChecks: WarrantyPartCheckDto[] | undefined;
   if (r.partChecks !== undefined) {
     if (!Array.isArray(r.partChecks) || r.partChecks.length > 20) throw Error('Danh sách kiểm tra linh kiện chưa hợp lệ.');
@@ -236,5 +238,5 @@ export function warrantyCommandPayload(op: WarrantyCommand, value: unknown, refs
       };
     });
   }
-  return { result: r.result as InspectionResult, findings: warrantyText(r.findings), ...(r.result !== 'not_covered' && Array.isArray(covered) && covered.length ? { coveredCoverageIds: [...new Set(covered as string[])] } : {}), ...(r.result === 'not_covered' ? { notCoveredReasonCode: r.notCoveredReasonCode as string } : {}), ...(r.result === 'covered_part' ? { faultyInvoiceItemIds: [...new Set(faulty as string[])], ...(counts ? { faultyQuantities: counts as Record<string, number> } : {}) } : {}), ...(partChecks ? { partChecks } : {}), ...(evidenceRefs ? { evidenceRefs } : {}) };
+  return { result: r.result as InspectionResult, findings: warrantyText(r.findings), ...(r.result !== 'not_covered' && Array.isArray(covered) && covered.length ? { coveredCoverageIds: [...new Set(covered as string[])] } : {}), ...(Array.isArray(faulty) && faulty.length ? { faultyPartIds: faulty as string[] } : {}), ...(r.result === 'not_covered' ? { notCoveredReasonCode: r.notCoveredReasonCode as string } : {}), ...(partChecks ? { partChecks } : {}), ...(evidenceRefs ? { evidenceRefs } : {}) };
 }

@@ -31,16 +31,16 @@ it('technician commands match actual phases DTO; check-in requires neither GPS n
   expect(() => warrantyCommandPayload('check-in', { accuracyMeters: 2 }, [])).toThrow();
   expect(() => warrantyCommandPayload('propose', { result: 'not_covered', findings: 'Kiểm tra lỗi thực tế', notCoveredReasonCode: 'other', evidenceRefs: [] }, [])).toThrow();
   expect(warrantyCommandPayload('propose', { result: 'not_covered', findings: 'Kiểm tra lỗi thực tế', notCoveredReasonCode: 'expired', evidenceRefs: ['existing-ref'] }, ['existing-ref'])).toMatchObject({ result: 'not_covered', evidenceRefs: ['existing-ref'] });
-  expect(() => warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi', evidenceRefs: [], faultyInvoiceItemIds: ['11111111-1111-4111-8111-111111111111'] }, [])).toThrow();
-  expect(warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi', evidenceRefs: ['existing-ref'], faultyInvoiceItemIds: ['11111111-1111-4111-8111-111111111111', '11111111-1111-4111-8111-111111111111'] }, ['existing-ref'])).toMatchObject({ result: 'covered_part', evidenceRefs: ['existing-ref'], faultyInvoiceItemIds: ['11111111-1111-4111-8111-111111111111'] });
-  // A part fault must name the faulty lines.
-  for (const bad of [undefined, [], ['not-a-uuid']]) {
-    expect(() => warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi', evidenceRefs: ['existing-ref'], faultyInvoiceItemIds: bad }, ['existing-ref'])).toThrow('Chọn ít nhất một linh kiện bị hỏng.');
-  }
-  expect(warrantyCommandPayload('propose', { result: 'covered_workmanship', findings: 'Mối nối bị lỏng do lắp' }, [])).not.toHaveProperty('faultyInvoiceItemIds');
-  const L = '11111111-1111-4111-8111-111111111111', counted = (n: unknown) => ({ result: 'covered_part', findings: 'Linh kiện hỏng do lỗi', evidenceRefs: ['existing-ref'], faultyInvoiceItemIds: [L], faultyQuantities: { [L]: n } });
-  expect(warrantyCommandPayload('propose', counted(1), ['existing-ref'])).toMatchObject({ faultyQuantities: { [L]: 1 } });
-  for (const bad of [0, 1.5, 'x']) expect(() => warrantyCommandPayload('propose', counted(bad), ['existing-ref'])).toThrow();
+  // A part fault names the faulty parts (installed part records of the original job); a not-covered conclusion never does.
+  const PART = '11111111-1111-4111-8111-111111111111';
+  expect(warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi', faultyPartIds: [PART] }, [])).toMatchObject({ result: 'covered_part', faultyPartIds: [PART] });
+  expect(() => warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi' }, [])).toThrow('Hãy chọn linh kiện bị lỗi.');
+  expect(() => warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi', faultyPartIds: [PART, PART] }, [])).toThrow();
+  expect(() => warrantyCommandPayload('propose', { result: 'not_covered', findings: 'Kiểm tra lỗi thực tế', notCoveredReasonCode: 'part_defect', evidenceRefs: ['existing-ref'], faultyPartIds: [PART] }, ['existing-ref'])).toThrow();
+  expect(warrantyCommandPayload('propose', { result: 'covered_workmanship', findings: 'Mối nối bị lỏng do lắp', faultyPartIds: [PART] }, [])).toMatchObject({ faultyPartIds: [PART] });
+  // "Not covered" always needs a reason photo, also on a visit with field proof.
+  expect(() => warrantyCommandPayload('propose', { result: 'not_covered', findings: 'Kiểm tra lỗi thực tế', notCoveredReasonCode: 'expired' }, [], { proofRequired: true })).toThrow();
+  expect(() => warrantyCommandPayload('propose', { result: 'covered_workmanship', findings: 'Mối nối bị lỏng do lắp', faultyInvoiceItemIds: [] }, [])).toThrow();
   expect(warrantyCommandPayload('propose', { result: 'not_covered', findings: 'Kiểm tra lỗi thực tế', notCoveredReasonCode: 'force_majeure', evidenceRefs: ['existing-ref'] }, ['existing-ref'])).toMatchObject({ notCoveredReasonCode: 'force_majeure' });
   expect(() => warrantyCommandPayload('decline', { reasonCode: 'other' }, [])).toThrow();
 });
@@ -70,7 +70,7 @@ it('reads a claim assigned to a seeded technician whose id is not a v4 UUID (cus
 it('handles proofRequired DTO options and customer proof normalization without leaking unknown fields', () => {
   expect(() => warrantyCommandPayload('check-in', {}, [], { proofRequired: true })).toThrow();
   expect(warrantyCommandPayload('check-in', { lat: 10.77, lng: 106.7, accuracyMeters: 12 }, [], { proofRequired: true })).toEqual({ lat: 10.77, lng: 106.7, accuracyMeters: 12 });
-  expect(warrantyCommandPayload('propose', { result: 'not_covered', findings: 'Kiểm tra lỗi thực tế', notCoveredReasonCode: 'expired' }, [], { proofRequired: true })).toMatchObject({ result: 'not_covered', notCoveredReasonCode: 'expired' });
+  expect(warrantyCommandPayload('propose', { result: 'not_covered', findings: 'Kiểm tra lỗi thực tế', notCoveredReasonCode: 'expired', evidenceRefs: ['existing-ref'] }, ['existing-ref'], { proofRequired: true })).toMatchObject({ result: 'not_covered', notCoveredReasonCode: 'expired' });
   expect(warrantyCommandPayload('complete', { notes: 'Đã khắc phục xong toàn bộ', lat: 10.77, lng: 106.7, accuracyMeters: 15 }, [], { proofRequired: true })).toEqual({ notes: 'Đã khắc phục xong toàn bộ', lat: 10.77, lng: 106.7, accuracyMeters: 15 });
 
   const row = {
@@ -88,9 +88,8 @@ it('handles proofRequired DTO options and customer proof normalization without l
 });
 
 it('propose carries the warranty lines the technician ticked, for a covered result only, and refuses a malformed id', () => {
-  const part = '11111111-1111-4111-8111-111111111111', line = '22222222-2222-4222-8222-222222222222';
+  const line = '22222222-2222-4222-8222-222222222222';
   expect(warrantyCommandPayload('propose', { result: 'covered_workmanship', findings: 'Mối nối bị lỏng do lắp chưa chặt', coveredCoverageIds: [line, line] }, [], { proofRequired: true })).toMatchObject({ coveredCoverageIds: [line] });
-  expect(warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi', coveredCoverageIds: [line], faultyInvoiceItemIds: [part] }, [], { proofRequired: true })).toMatchObject({ coveredCoverageIds: [line], faultyInvoiceItemIds: [part] });
-  expect(warrantyCommandPayload('propose', { result: 'not_covered', findings: 'Khách tự tháo lắp van', notCoveredReasonCode: 'customer_misuse', coveredCoverageIds: [line] }, [], { proofRequired: true })).not.toHaveProperty('coveredCoverageIds');
+  expect(warrantyCommandPayload('propose', { result: 'not_covered', findings: 'Khách tự tháo lắp van', notCoveredReasonCode: 'customer_misuse', evidenceRefs: ['existing-ref'], coveredCoverageIds: [line] }, ['existing-ref'], { proofRequired: true })).not.toHaveProperty('coveredCoverageIds');
   expect(() => warrantyCommandPayload('propose', { result: 'covered_workmanship', findings: 'Mối nối bị lỏng do lắp chưa chặt', coveredCoverageIds: ['not-a-uuid'] }, [], { proofRequired: true })).toThrow('Hạng mục bảo hành chưa hợp lệ');
 });

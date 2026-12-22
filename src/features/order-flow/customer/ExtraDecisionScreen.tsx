@@ -10,6 +10,7 @@ import { isCostDecisionBlocked } from '../../../screens/customer/customer-additi
 import { getRestoredExtraRecovery } from '../domain/extra-and-parts-recovery';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
+import { extraGrandTotal } from '../shared/cost-totals';
 import { quoteMoneyText } from '../shared/DecisionSummary';
 import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
@@ -26,10 +27,7 @@ interface FrozenConfirmSheet {
   signature: string;
 }
 
-function costTotal(c: CostRequest | null | undefined): number | null {
-  if (!c || !Number.isFinite(c.totalLaborDelta) || false) return null;
-  return c.totalLaborDelta;
-}
+const costTotal = (c: CostRequest | null | undefined): number | null => extraGrandTotal(c);
 
 export default function ExtraDecisionScreen() {
   const { key, snapshot, refresh, loadResource, journal } = useOrderSession();
@@ -390,7 +388,7 @@ export default function ExtraDecisionScreen() {
               <View style={styles.partsFootnoteBox}>
                 <Info size={14} strokeWidth={iconStroke} color={colors.tone.info.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
                 <Text style={styles.partsFootnote}>
-                  Trả trực tiếp cho kỹ thuật viên, không qua FixHome. Không tính vào tổng thanh toán.
+                  Tiền linh kiện đã nằm trong tổng thanh toán, bạn trả một lần cho FixHome. Linh kiện không khai báo thì FixHome chỉ chịu trách nhiệm tiền công.
                 </Text>
               </View>
             </View>

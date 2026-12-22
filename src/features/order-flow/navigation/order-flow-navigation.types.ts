@@ -19,14 +19,13 @@ export type CustomerOrderFlowParamList = {
   CustomerReview: undefined;
   CustomerWarranty: { returnTab?: string } | undefined;
   WarrantyClaimCreate: { returnTab?: string } | undefined;
-  CustomerWarrantyClaim: { claimId: string };
   SupportCases: undefined;
   SupportCreate: undefined;
   SupportCaseDetail: { caseId: string };
   OrderException: undefined;
 };
 
-export type TechnicianOrderFlowParamList = Omit<CustomerOrderFlowParamList, 'OrderTask' | 'CustomerReview' | 'CustomerWarranty' | 'WarrantyClaimCreate' | 'CustomerWarrantyClaim'> & {
+export type TechnicianOrderFlowParamList = Omit<CustomerOrderFlowParamList, 'OrderTask' | 'CustomerReview' | 'CustomerWarranty' | 'WarrantyClaimCreate'> & {
   OrderTask: { taskId?: TechnicianTaskId } | undefined;
   /** Manual T04 arrival verification. Distinct route, never an automatic OrderTask taskId. */
   ArrivalCheckIn: undefined;
@@ -57,5 +56,7 @@ export type TechnicianOrderFlowParamList = Omit<CustomerOrderFlowParamList, 'Ord
   CashDeclaration: undefined;
   TechnicianWarrantyInbox: undefined;
   TechnicianWarrantyTask: { claimId: string };
+  TechnicianWarrantyStep: { claimId: string };
+  TechnicianWarrantyDetail: { claimId: string };
   TechnicianOrderWarranty: { serviceOrderId: string };
 };

@@ -68,6 +68,7 @@ const STATUS_META: Record<PartDeclarationView['status'], { label: string; tone: 
   approved: { label: 'Cần bổ sung', tone: 'warning' },
   installed: { label: 'Đã lắp đặt', tone: 'success' },
   not_used: { label: 'Không dùng', tone: 'neutral' },
+  replaced: { label: 'Đã thay', tone: 'neutral' },
 };
 
 interface LocalPartDraft {
@@ -129,7 +130,7 @@ export function PartMetaBox({ decl, includeNote, extra }: { decl: PartDeclaratio
     ...(decl.brandModel ? [{ label: 'Hãng / model', value: decl.brandModel }] : []),
     { label: 'Số lượng', value: String(decl.quantity) },
     { label: 'Nguồn linh kiện', value: partSourceLabel(decl.source) },
-    ...(bought ? [{ label: 'Giá tham khảo', value: formatVnd(decl.referencePriceVnd), bold: true }] : []),
+    ...(bought ? [{ label: 'Giá linh kiện', value: formatVnd(decl.referencePriceVnd), bold: true }] : []),
     ...(extra ?? []),
     ...(includeNote && decl.note?.trim() ? [{ label: 'Ghi chú', value: decl.note.trim() }] : []),
   ];

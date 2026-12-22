@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { UNKNOWN_RESULT } from '../shared/notice-copy';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { ArrowLeft, Camera, FileText, RotateCcw, X } from 'lucide-react-native';
+import { AlertCircle, ArrowLeft, Camera, CheckCircle2, FileText, RotateCcw, X } from 'lucide-react-native';
 import { useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
@@ -256,54 +256,57 @@ export default function AfterEvidenceScreen() {
             <Text style={styles.caption}>Mã đơn</Text>
             <Text selectable style={styles.code}>{order?.code || 'Chưa có thông tin'}</Text>
           </View>
-          {evidenceShown ? (
-            <View style={[styles.chip, { backgroundColor: colors.tone[knownInsufficient ? 'warning' : ownAfter.length ? 'success' : 'neutral'].bg }]}>
-              <PillText style={[styles.chipText, { color: colors.tone[knownInsufficient ? 'warning' : ownAfter.length ? 'success' : 'neutral'].text }]}>
-                {knownInsufficient ? 'Cần thêm ảnh' : ownAfter.length ? 'Đã có ảnh' : 'Chưa có ảnh'}
-              </PillText>
-            </View>
-          ) : null}
+          {evidenceShown ? (() => {
+            const chipTone = colors.tone[knownInsufficient ? 'warning' : ownAfter.length ? 'success' : 'neutral'];
+            const ChipIcon = knownInsufficient ? AlertCircle : ownAfter.length ? CheckCircle2 : Camera;
+            return (
+              <View style={[styles.chip, { backgroundColor: chipTone.bg }]}>
+                <ChipIcon size={13} strokeWidth={iconStroke} color={chipTone.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                <PillText style={[styles.chipText, { color: chipTone.text }]}>
+                  {knownInsufficient ? 'Cần thêm ảnh' : ownAfter.length ? 'Đã đủ ảnh' : 'Chưa có ảnh'}
+                </PillText>
+              </View>
+            );
+          })() : null}
         </View>
-        <View style={styles.countRow}>
-          <View
-            style={[
-              styles.countBadge,
-              {
-                backgroundColor: colors.tone[evidenceShown && knownInsufficient ? 'warning' : evidenceShown && ownAfter.length ? 'success' : 'info'].bg,
-              },
-            ]}
-          >
+        <View style={styles.progressSection}>
+          <View style={styles.progressHeader}>
+            <Text style={styles.progressLabel}>Ảnh đã xác nhận</Text>
             <Text
               style={[
-                styles.count,
+                styles.progressValue,
                 {
                   color: colors.tone[evidenceShown && knownInsufficient ? 'warning' : evidenceShown && ownAfter.length ? 'success' : 'info'].text,
                 },
               ]}
               accessibilityLabel={evidenceShown ? `${ownAfter.length} ảnh đã xác nhận` : 'Đang tải số ảnh'}
             >
-              {evidenceShown ? String(ownAfter.length) : '…'}
+              {evidenceShown
+                ? knownMinimum !== null ? `${ownAfter.length}/${knownMinimum} ảnh` : `${ownAfter.length} ảnh`
+                : '…'}
             </Text>
           </View>
-          <View style={styles.countText}>
-            <Text style={styles.countTitle}>Ảnh sau sửa chữa đã xác nhận</Text>
-            {knownMinimum !== null ? (
-              <View style={styles.progressWrap}>
-                <View style={styles.progressTrack} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                  <View
-                    style={[
-                      styles.progressFill,
-                      {
-                        width: `${Math.min(100, Math.round((ownAfter.length / knownMinimum) * 100))}%`,
-                        backgroundColor: colors.tone[knownInsufficient ? 'warning' : 'success'].fg,
-                      },
-                    ]}
-                  />
-                </View>
-                <Text style={styles.caption}>Cần tối thiểu {knownMinimum} ảnh</Text>
-              </View>
-            ) : null}
-          </View>
+          {knownMinimum !== null ? (
+            <View style={styles.progressTrack} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <View
+                style={[
+                  styles.progressFill,
+                  {
+                    width: `${Math.min(100, Math.round((ownAfter.length / knownMinimum) * 100))}%`,
+                    backgroundColor: colors.tone[knownInsufficient ? 'warning' : 'success'].fg,
+                  },
+                ]}
+              />
+            </View>
+          ) : null}
+          {knownInsufficient ? (
+            <View style={styles.inlineWarnRow}>
+              <AlertCircle size={14} strokeWidth={iconStroke} color={colors.tone.warning.fg} style={styles.inlineWarnIcon} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+              <Text style={styles.inlineWarnText}>
+                Số ảnh chưa đạt yêu cầu đã biết ({ownAfter.length}/{knownMinimum}). Chụp thêm để sang bàn giao.
+              </Text>
+            </View>
+          ) : null}
         </View>
       </View>
       {revoked ? (
@@ -313,19 +316,22 @@ export default function AfterEvidenceScreen() {
       ) : !evidenceShown ? (
         <ReadOnlyNotice>Đang tải ảnh…</ReadOnlyNotice>
       ) : null}
-      {knownInsufficient ? (
-        <ReadOnlyNotice tone="warning">Số ảnh sau sửa chữa chưa đạt yêu cầu đã biết của đợt kiểm tra. Hãy chụp và gửi thêm trước khi sang bàn giao.</ReadOnlyNotice>
-      ) : null}
       {!revoked && evidenceShown && assets.length === 0 && ownAfter.length === 0 ? (
-        <View style={styles.emptyCard}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Chụp ảnh sau sửa chữa"
+          disabled={!canCapture}
+          onPress={() => { if (canCapture) void capture(); }}
+          style={({ pressed }) => [styles.emptyCard, !canCapture && styles.dim, pressed && styles.pressed]}
+        >
           <View style={styles.emptyIconPlate} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            <Camera size={26} strokeWidth={iconStroke} color={colors.primaryStrong} />
+            <Camera size={24} strokeWidth={iconStroke} color={colors.primaryStrong} />
           </View>
           <Text style={styles.emptyTitle}>Chưa có ảnh sau sửa chữa</Text>
           <Text style={styles.emptyDesc}>
-            Chụp rõ tình trạng thiết bị sau khi sửa chữa hoàn tất để gửi khách hàng nghiệm thu và mở bước bàn giao.
+            Chụp rõ thiết bị sau khi sửa xong để gửi khách nghiệm thu.
           </Text>
-        </View>
+        </Pressable>
       ) : null}
       {assets.length ? (
         <Section title={assets.length > 1 ? `Ảnh vừa chụp (${assets.length}/${MAX_AFTER_DRAFTS})` : 'Ảnh vừa chụp'} >
@@ -401,24 +407,25 @@ export default function AfterEvidenceScreen() {
 
 const styles = StyleSheet.create({
   summary: { backgroundColor: colors.surface, borderRadius: 14, borderWidth: 1, borderColor: colors.border, padding: spacing.md, gap: 12 },
-  summaryHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
+  summaryHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   codeBlock: { flex: 1, minWidth: 0, gap: 2 },
   caption: { color: colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: '500' },
   code: { color: colors.text, fontSize: 16, lineHeight: 22, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  countRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  countBadge: { width: 48, height: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  count: { fontSize: 22, lineHeight: 28, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  countText: { flex: 1, minWidth: 0, gap: 6 },
-  countTitle: { color: colors.text, fontSize: 15, lineHeight: 21, fontWeight: '600' },
-  progressWrap: { gap: 4 },
+  progressSection: { gap: 8, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  progressHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 },
+  progressLabel: { color: colors.textSecondary, fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  progressValue: { fontSize: 15, lineHeight: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
   progressTrack: { height: 6, borderRadius: 999, backgroundColor: colors.divider, overflow: 'hidden' },
   progressFill: { height: '100%', borderRadius: 999 },
-  chip: { flexShrink: 0, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, minHeight: 26, justifyContent: 'center' },
+  inlineWarnRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, backgroundColor: colors.tone.warning.bg, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8 },
+  inlineWarnIcon: { marginTop: 2 },
+  inlineWarnText: { flex: 1, color: colors.tone.warning.text, fontSize: 12, lineHeight: 17, fontWeight: '500' },
+  chip: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, minHeight: 26 },
   chipText: { fontSize: 12, lineHeight: 16, fontWeight: '600' },
-  emptyCard: { backgroundColor: colors.surface, borderRadius: 14, borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing.lg, paddingVertical: 24, alignItems: 'center', gap: 8 },
-  emptyIconPlate: { width: 56, height: 56, borderRadius: 16, backgroundColor: colors.primarySoft, borderWidth: 1, borderColor: colors.primaryTint, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
-  emptyTitle: { color: colors.text, fontSize: 16, lineHeight: 22, fontWeight: '700', textAlign: 'center' },
-  emptyDesc: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, textAlign: 'center', maxWidth: 280 },
+  emptyCard: { backgroundColor: colors.surface, borderRadius: 14, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.primaryTint, paddingHorizontal: spacing.lg, paddingVertical: 28, alignItems: 'center', gap: 8 },
+  emptyIconPlate: { width: 52, height: 52, borderRadius: 14, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center', marginBottom: 2 },
+  emptyTitle: { color: colors.text, fontSize: 15, lineHeight: 21, fontWeight: '700', textAlign: 'center' },
+  emptyDesc: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, textAlign: 'center', maxWidth: 260 },
   previewWrap: { padding: spacing.md, gap: 12 },
   actions: { flexDirection: 'row', gap: 8 },
   action: { flex: 1, minHeight: 48, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: spacing.sm },

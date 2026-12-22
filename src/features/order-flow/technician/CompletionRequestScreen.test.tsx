@@ -104,6 +104,22 @@ it('approved part blocks handover with part name; afterMinimum shows after-photo
   await act(async () => renderer.unmount());
 });
 
+it('lists the installed parts with their prices and the total the customer will pay', async () => {
+  const part = (id: string, name: string, price: number, status: string, extra: object = {}) => ({
+    id, serviceOrderId: 'order-1', quotationId: 'q1', additionalCostRequestId: null, name, brandModel: null, quantity: 1, source: 'technician_bought',
+    referencePriceVnd: price, note: null, status, billed: true, serial: null, noSerial: false, noOldPart: false, noOldPartReason: null, oldPartDisposition: null,
+    receiptRequired: false, receiptAmountVnd: null, notUsedReason: null, installedAt: null, photos: { partOld: [], partNew: [], partInstalled: [], partReceipt: [] }, missing: [], ...extra,
+  });
+  mockSnapshot.order = readyResource({ ...(mockSnapshot.order as any).data, laborTotal: 150000 } as any, 1, 1);
+  mockSnapshot.resources.parts = readyResource([part('p1', 'Tụ 1A', 400000, 'installed'), part('p2', 'Dây điện', 90000, 'not_used')] as any, 1, 1);
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<CompletionRequestScreen />); });
+  const text = JSON.stringify(renderer.toJSON());
+  expect(text).toContain('Tụ 1A');
+  expect(text).not.toContain('Dây điện');
+  expect(text).toContain('550.000');
+  await act(async () => renderer.unmount());
+});
 it('manual after next never requests; explicit confirm sends once', async () => {
   let renderer!: ReturnType<typeof create>;
   await act(async () => { renderer = create(<CompletionRequestScreen />); });

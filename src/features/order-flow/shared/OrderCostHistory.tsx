@@ -10,6 +10,7 @@ import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import { iconStroke, lightTheme as colors, spacing, type ToneName } from '../../../constants/theme';
 import PillText from '../../../components/PillText';
+import { extraGrandTotal, quotationGrandTotal } from './cost-totals';
 
 export const QUOTE_STATUS: Record<string, { label: string; tone: ToneName }> = {
   DRAFT: { label: 'Bản nháp', tone: 'neutral' },
@@ -108,7 +109,7 @@ function PartsGroup({ parts }: { parts?: PartDeclarationView[] }) {
       })}
       <View style={styles.partsFootnoteBox}>
         <Info size={14} strokeWidth={iconStroke} color={colors.tone.info.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-        <Text style={styles.partsFootnote}>Trả trực tiếp cho kỹ thuật viên, không tính vào tổng thanh toán.</Text>
+        <Text style={styles.partsFootnote}>Tiền linh kiện đã nằm trong tổng thanh toán, bạn trả một lần cho FixHome. Linh kiện không khai báo thì FixHome chỉ chịu trách nhiệm tiền công.</Text>
       </View>
     </View>
   );
@@ -170,9 +171,9 @@ export default function OrderCostHistory({ onlyId }: { onlyId?: string } = {}) {
               </View>
               <Groups lines={quote.items} labor={money(quote.laborTotal)} />
               <PartsGroup parts={quote.partDeclarations} />
-              {num(quote.laborTotal) !== undefined ? (
+              {quotationGrandTotal(quote) !== null ? (
                 <View style={styles.summarySection}>
-                  <Total strong label="Tổng báo giá" value={formatVnd(num(quote.laborTotal)!)} />
+                  <Total strong label="Tổng báo giá" value={formatVnd(quotationGrandTotal(quote)!)} />
                 </View>
               ) : null}
               {quote.note?.trim() ? (
@@ -206,9 +207,9 @@ export default function OrderCostHistory({ onlyId }: { onlyId?: string } = {}) {
                 {cost.reason ? <Text style={styles.reason}>{cost.reason}</Text> : null}
                 <Groups lines={cost.items} labor={formatVnd(labor)} />
                 <PartsGroup parts={cost.partDeclarations} />
-                {labor !== undefined ? (
+                {extraGrandTotal(cost) !== null ? (
                   <View style={styles.summarySection}>
-                    <Total strong label="Tổng phát sinh" value={formatVnd(labor)} />
+                    <Total strong label="Tổng phát sinh" value={formatVnd(extraGrandTotal(cost)!)} />
                   </View>
                 ) : null}
               </View>

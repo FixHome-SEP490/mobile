@@ -109,6 +109,7 @@ export function normalizeOrderResource<K extends OrderResourceKind>(kind: K, pay
       return {
         ...row, status,
         totalLaborDelta: money(row.totalLaborDelta),
+        totalPartsDelta: money(row.totalPartsDelta),
         ...(Array.isArray(row.items) ? { items: row.items.map(item => {
           const i = record(item);
           return { ...i, unitPrice: money(i.unitPrice), lineTotal: money(i.lineTotal) };
@@ -118,7 +119,7 @@ export function normalizeOrderResource<K extends OrderResourceKind>(kind: K, pay
   }
   if (kind === 'parts') {
     // Part records (approved, installed, not_used): server-computed views, passed through after a shape check.
-    const statuses = ['declared', 'approved', 'installed', 'not_used'];
+    const statuses = ['declared', 'approved', 'installed', 'not_used', 'replaced'];
     return rows.map(row => {
       if (typeof row.name !== 'string' || !statuses.includes(String(row.status))) throw new Error('Invalid part declaration');
       return row;
@@ -181,13 +182,14 @@ function isSafeIntegerMoney(value: unknown): boolean {
         version: row.version,
         supersedesId: typeof row.supersedesId === 'string' ? row.supersedesId : null,
         laborTotal: row.laborTotal,
+        ...(row.partsTotal !== undefined ? { partsTotal: row.partsTotal } : {}),
         note: typeof row.note === 'string' ? row.note : null,
         sentAt: typeof row.sentAt === 'string' ? row.sentAt : null,
         decidedAt: typeof row.decidedAt === 'string' ? row.decidedAt : null,
         createdAt: typeof row.createdAt === 'string' ? row.createdAt : undefined,
         updatedAt: typeof row.updatedAt === 'string' ? row.updatedAt : undefined,
         items,
-        // Declared next to the labor lines; reference prices only, never part of laborTotal.
+        // Declared next to the labor lines; their prices are in partsTotal (PO 21/12/2026), never in laborTotal.
         partDeclarations: Array.isArray(row.partDeclarations) ? row.partDeclarations : [],
       };
     }) as unknown as OrderResourceData[K];

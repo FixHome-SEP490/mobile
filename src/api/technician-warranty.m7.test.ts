@@ -26,3 +26,28 @@ it.each(['accept', 'decline', 'check-in', 'propose', 'complete'] as const)('disp
   await technicianWarrantyApi.command(ids.claim, operation, dto); expect(client.post).toHaveBeenCalledWith(`/warranty-claims/${ids.claim}/${operation}`, dto);
   await expect(technicianWarrantyApi.command(ids.claim, operation, { ...dto, approvedByManager: true })).rejects.toThrow(); expect(client.post).toHaveBeenCalledTimes(1);
 });
+it('reports being unable to come on its own route and refuses a missing note, missing proof or too many photos', async () => {
+  client.post.mockResolvedValue({ data: { data: assignedClaim() } });
+  const photo = 'https://img.test/giay-kham.jpg';
+  await technicianWarrantyApi.reportUnavailable(ids.claim, 'sick', ' Ốm sốt cao, có giấy khám ', [photo]);
+  expect(client.post).toHaveBeenCalledWith(`/warranty-claims/${ids.claim}/report-unavailable`, { reason: 'sick', note: 'Ốm sốt cao, có giấy khám', evidenceRefs: [photo] });
+  await expect(technicianWarrantyApi.reportUnavailable(ids.claim, 'lazy' as never, 'Ốm sốt cao, có giấy khám', [photo])).rejects.toThrow();
+  await expect(technicianWarrantyApi.reportUnavailable(ids.claim, 'busy', 'Bận', [photo])).rejects.toThrow();
+  await expect(technicianWarrantyApi.reportUnavailable(ids.claim, 'busy', 'Đang làm đơn khác cùng giờ', [])).rejects.toThrow();
+  await expect(technicianWarrantyApi.reportUnavailable(ids.claim, 'busy', 'Đang làm đơn khác cùng giờ', [photo, photo, photo, photo])).rejects.toThrow();
+  expect(client.post).toHaveBeenCalledTimes(1);
+});
+it('reports the item cannot be fixed on its own route and needs a note and a photo', async () => {
+  client.post.mockResolvedValue({ data: { data: assignedClaim() } });
+  const photo = 'https://img.test/hong.jpg';
+  await technicianWarrantyApi.reportUnfixable(ids.claim, ' Mạch chính cháy, không thay được ', [photo]);
+  expect(client.post).toHaveBeenCalledWith(`/warranty-claims/${ids.claim}/report-unfixable`, { note: 'Mạch chính cháy, không thay được', evidenceRefs: [photo] });
+  await expect(technicianWarrantyApi.reportUnfixable(ids.claim, 'Hỏng', [photo])).rejects.toThrow();
+  await expect(technicianWarrantyApi.reportUnfixable(ids.claim, 'Mạch chính cháy, không thay được', [])).rejects.toThrow();
+  expect(client.post).toHaveBeenCalledTimes(1);
+});
+it('keeps the flags that tell the technician a report is under review or the customer must choose again', async () => {
+  client.get.mockResolvedValue({ data: { data: [{ ...assignedClaim(), unavailableReview: true, customerSlotRequired: true }], meta: { page: 1, pageSize: 100, total: 1 } } });
+  const [claim] = (await technicianWarrantyApi.listMine()).data;
+  expect(claim).toMatchObject({ unavailableReview: true, customerSlotRequired: true });
+});

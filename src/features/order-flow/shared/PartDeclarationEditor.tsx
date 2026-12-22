@@ -82,7 +82,7 @@ export function validatePartDeclarationRows(rows: PartDeclarationRow[]): Record<
     const pStr = row.referencePriceVnd.trim();
     const p = DIGITS.test(pStr) ? Number(pStr) : NaN;
     if (row.source !== 'customer_supplied' && (!Number.isSafeInteger(p) || p < 0 || p > PART_PRICE_MAX)) {
-      e.referencePriceVnd = 'Nhập giá tham khảo (đ) từ 0 trở lên.';
+      e.referencePriceVnd = 'Nhập giá linh kiện (đ) từ 0 trở lên.';
     }
 
     if (row.note.trim().length > PART_NOTE_MAX) {
@@ -104,6 +104,10 @@ export function partRowsToInputs(rows: PartDeclarationRow[]): PartDeclarationInp
     ...(row.note.trim() ? { note: row.note.trim() } : {}),
   }));
 }
+
+/** What the declared parts add to the customer's total: customer-supplied parts are free, a blank price counts as 0. */
+export const partRowsTotal = (rows: PartDeclarationRow[]): number =>
+  rows.reduce((sum, row) => sum + (row.source === 'customer_supplied' ? 0 : Number(row.referencePriceVnd.trim()) || 0), 0);
 
 export const partSourceLabel = (source: PartDeclarationSource): string =>
   source === 'customer_supplied' ? 'Khách có sẵn' : 'Kỹ thuật viên mua';
@@ -230,11 +234,11 @@ export default function PartDeclarationEditor({
               {row.source !== 'customer_supplied' && <View style={styles.col}>
                 <View style={styles.field}>
                   <Text style={styles.fieldLabel}>
-                    Giá tham khảo (đ) <Text style={styles.required}>*</Text>
+                    Giá linh kiện (đ) <Text style={styles.required}>*</Text>
                   </Text>
                   <TextInput
                     testID={id('price')}
-                    accessibilityLabel={`Giá tham khảo linh kiện ${index + 1}`}
+                    accessibilityLabel={`Giá linh kiện ${index + 1}`}
                     editable={!disabled}
                     value={row.referencePriceVnd}
                     keyboardType="number-pad"

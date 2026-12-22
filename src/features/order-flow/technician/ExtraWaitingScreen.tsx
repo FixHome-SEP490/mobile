@@ -16,6 +16,7 @@ import PillText from '../../../components/PillText';
 import VisitTechnicianPanel from './VisitTechnicianPanel';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import { formatVnd } from '../../../utils/format';
+import { extraGrandTotal } from '../shared/cost-totals';
 import { quoteMoneyText } from '../shared/DecisionSummary';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
@@ -98,7 +99,7 @@ export default function ExtraWaitingScreen() {
   }
 
   const customerName = order.customerName || 'Khách hàng';
-  const totalAmount = latestCost ? (latestCost.totalLaborDelta ?? 0) : 0;
+  const totalAmount = latestCost ? (extraGrandTotal(latestCost) ?? 0) : 0;
 
   return (
     <TaskScreenShell
@@ -171,6 +172,7 @@ export default function ExtraWaitingScreen() {
           </View>
           <View style={styles.totals}>
             <View style={styles.row}><Text style={styles.label}>Tiền công</Text><Text style={styles.value}>{quoteMoneyText(latestCost.totalLaborDelta ?? 0)}</Text></View>
+            {Number(latestCost.totalPartsDelta) > 0 ? <View style={styles.row}><Text style={styles.label}>Linh kiện</Text><Text style={styles.value}>{quoteMoneyText(latestCost.totalPartsDelta)}</Text></View> : null}
             <View style={styles.row}><Text style={styles.totalLabel}>Tổng đề xuất</Text><Text style={styles.totalValue}>{formatVnd(totalAmount)}</Text></View>
           </View>
         </View>

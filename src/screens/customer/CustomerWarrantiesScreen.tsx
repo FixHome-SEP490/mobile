@@ -46,7 +46,6 @@ import {
   sortWarrantyClaimsByPriority,
   warrantyClaimDisplayMeta,
   warrantyCoverageKindLabel,
-  claimLineName,
   warrantyCoverageShortName,
   warrantyCoverageUiStatus,
   warrantyToneColors,
@@ -673,7 +672,6 @@ export default function CustomerWarrantiesScreen() {
                       <WarrantyClaimLinkCard
                         key={claim.id}
                         claim={claim}
-                        coverageLabel={claimLineName(claim, historyGroup.coverages)}
                         onPress={() => {
                           setHistoryOrderId(null);
                           navigation.navigate('CustomerWarrantyClaimDetail', { claimId: claim.id });

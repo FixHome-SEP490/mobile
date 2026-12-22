@@ -107,6 +107,11 @@ export type RootStackParamList = {
   TechnicianWarrantyDevPreview: { claimId?: string };
   TechnicianWarrantyInbox: undefined;
   TechnicianWarrantyTask: { claimId: string };
+  TechnicianWarrantyStep: { claimId: string };
+  TechnicianWarrantyDetail: { claimId: string };
+  WarrantyPartRecords: { claimId: string; role: 'customer' | 'technician' };
+  CustomerWarrantyDetail: { claimId: string };
+  WarrantyProof: { claimId: string };
   TechnicianOrderWarranty: { serviceOrderId: string };
   /** `fromOnboarding`: opened from step 2 of the registration wizard, so the header shows the step. */
   TechnicianKyc: { fromOnboarding?: boolean } | undefined;

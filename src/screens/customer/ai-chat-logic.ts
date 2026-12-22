@@ -251,7 +251,7 @@ export function priceBreakdown(reply: Pick<AiReply, 'priceEstimate'>): string | 
   const labour = price.labourMax && price.labourMax > price.labourMin
     ? `${money(price.labourMin)} – ${money(price.labourMax)}`
     : money(price.labourMin);
-  return `Gồm tiền công dịch vụ ${labour}. Linh kiện/vật tư (nếu có) bạn thỏa thuận trực tiếp với thợ, ngoài FixHome.`;
+  return `Gồm tiền công dịch vụ ${labour}. Linh kiện/vật tư (nếu có) thợ khai trong báo giá và tính vào tổng thanh toán.`;
 }
 
 /**

@@ -46,10 +46,15 @@ export default function InvoiceDetailScreen() {
         const items = state.invoice.items!;
         const isLabor = (type?: string) => String(type ?? '').toLowerCase() === 'labor';
         const labor = items.filter(item => isLabor(item.type));
+        const parts = items.filter(item => !isLabor(item.type));
         return <>
           {labor.length > 0 && <Section title="Tiền công">
             {labor.map((item, i) => <LineRow key={item.id} name={item.description} detail={`Số lượng ${item.quantity}`} value={money(item.lineTotal)} last={i === labor.length - 1} />)}
             {state.invoice.laborTotal !== undefined && <DetailRow label="Tổng tiền công" value={money(state.invoice.laborTotal)} />}
+          </Section>}
+          {parts.length > 0 && <Section title="Linh kiện">
+            {parts.map((item, i) => <LineRow key={item.id} name={item.description} detail={`Số lượng ${item.quantity}`} value={money(item.lineTotal)} last={i === parts.length - 1} />)}
+            {state.invoice.partsTotal !== undefined && <DetailRow label="Tổng linh kiện" value={money(state.invoice.partsTotal)} />}
           </Section>}
         </>;
       })()}

@@ -171,7 +171,7 @@ export default function CompletedOrderScreen({ role }: { role: 'customer' | 'tec
           />
         ) : null}
       </View>
-      {role === 'customer' ? null : <ReadOnlyNotice>Tiền công đã được ghi nhận vào ví của bạn.</ReadOnlyNotice>}
+      {role === 'customer' ? null : <ReadOnlyNotice>Tiền bạn nhận (công và linh kiện, sau phí nền tảng) đã được ghi nhận vào ví của bạn.</ReadOnlyNotice>}
       {role === 'technician' && <VisitTechnicianPanel section="devices" />}
       <HubSection title="Chi tiết đơn" items={installedParts.length > 0 ? [DETAILS[0], DETAILS[1], PARTS_RECORD, ...DETAILS.slice(2)] : DETAILS} onOpen={open} />
       <HubSection title={role === 'customer' ? 'Sau dịch vụ' : 'Bảo hành và hỗ trợ'} items={role === 'customer' ? AFTER_CUSTOMER.map(l => l.screen === 'CustomerWarranty' && warrantySub ? { ...l, sub: warrantySub } : l) : AFTER_TECHNICIAN} onOpen={open} />

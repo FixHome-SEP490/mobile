@@ -25,6 +25,7 @@ import {
 import { ConfirmSummary } from '../shared/ConfirmSummary';
 import PartDeclarationEditor, {
   partRowsToInputs,
+  partRowsTotal,
   partSourceLabel,
   partViewToRow,
   validatePartDeclarationRows,
@@ -37,6 +38,7 @@ import { ExtraLaborPicker } from './ExtraLaborPicker';
 import { captureCameraPhoto } from './camera-capture';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
+import { extraGrandTotal } from '../shared/cost-totals';
 import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import PillText from '../../../components/PillText';
@@ -118,12 +120,14 @@ export default function ExtraProposalScreen() {
   const shown = confirming ? confirmation : submitted && !(state.phase === 'denied' && state !== submitted.from) ? submitted : null;
   const canEdit = current && isUnderRepair && canRevise && extrasResource?.status === 'ready' && !frozen && state.phase !== 'resolved' && !confirming;
   const refreshing = snapshot?.order.status === 'loading' || extrasResource?.status === 'loading';
+  // With parts declared, blank labour rows are dropped so an extra may be parts only.
+  const usedRows = partRows.length > 0 ? rows.filter(r => !isBlankCostItemRow(r)) : rows;
   const buildPayload = (): CreateAdditionalCostPayload => {
     const trimmedReason = reason.trim();
     if (!trimmedReason || trimmedReason.length > EXTRA_REASON_MAX) throw new Error('Vui lòng nhập lý do phát sinh, tối đa 2000 ký tự.');
     const parts = partRowsToInputs(partRows);
     const valid = validateQuotationPayload({
-      items: rows.map(costItemRowToPayloadItem),
+      items: usedRows.map(costItemRowToPayloadItem),
       note,
       ...(parts.length > 0 ? { partDeclarations: parts } : {}),
     });
@@ -132,10 +136,10 @@ export default function ExtraProposalScreen() {
     if (evidenceUrls.length > 10) throw new Error('Chọn tối đa 10 ảnh bằng chứng.');
     return { reason: trimmedReason, ...valid, ...(evidenceUrls.length ? { evidenceUrls } : {}) };
   };
-  const rowSubtotals = rows.map(costItemRowSubtotal);
+  const rowSubtotals = usedRows.map(costItemRowSubtotal);
   const estimatedTotal: number | null = rowSubtotals.some(v => v === null)
     ? null
-    : (rowSubtotals as number[]).reduce((sum, v) => sum + v, 0);
+    : (rowSubtotals as number[]).reduce((sum, v) => sum + v, 0) + partRowsTotal(partRows);
   const missingForTotal = rowSubtotals.filter(v => v === null).length;
   // Explicit return from AFTER capture: reload owned evidence once so a newly
   // confirmed image can be attached. Draft rows/reason/note stay untouched;
@@ -236,7 +240,7 @@ export default function ExtraProposalScreen() {
   };
   const onStartSubmit = () => {
     if (!canEdit || !key || !latest.current.canEdit || !sameOrderSession(latest.current.key, key)) return;
-    const errors = validateCostItemRows(rows);
+    const errors = validateCostItemRows(usedRows);
     const pErrors = validatePartDeclarationRows(partRows);
     const missingReason = !reason.trim();
     setRowErrors(errors);
@@ -336,7 +340,8 @@ export default function ExtraProposalScreen() {
             <Text accessibilityRole="header" style={styles.sectionTitle}>Hạng mục chi phí</Text>
             <View style={styles.card}>
               {t.items.map(item => <DetailRow key={item.id} label={item.description} value={`${item.quantity} × ${formatVnd(item.unitPrice)} = ${formatVnd(item.lineTotal)}`} />)}
-              <DetailRow label="Tổng" value={formatVnd(t.totalLaborDelta ?? 0)} />
+              {Number(t.totalPartsDelta) > 0 ? <DetailRow label="Linh kiện" value={formatVnd(Number(t.totalPartsDelta))} /> : null}
+              <DetailRow label="Tổng" value={formatVnd(extraGrandTotal(t) ?? 0)} />
             </View>
             {st === 'PENDING_APPROVAL' ? <ReadOnlyNotice>Đề xuất đã hết hạn duyệt, không sửa được. Hãy tạo đề xuất mới nếu cần.</ReadOnlyNotice> : null}
           </View>
@@ -426,7 +431,7 @@ export default function ExtraProposalScreen() {
           {history.map(cost => {
             const status = replacedIds.has(cost.id) ? 'SUPERSEDED' : String(cost.status).toUpperCase();
             const tone = colors.tone[status === 'PENDING_APPROVAL' ? 'warning' : status === 'APPROVED' ? 'success' : status === 'REJECTED' ? 'danger' : 'neutral'];
-            const total = (cost.totalLaborDelta ?? 0);
+            const total = extraGrandTotal(cost) ?? 0;
             return (
               <Pressable key={cost.id} testID={`proposal-history-${cost.id}`} accessibilityRole="button" accessibilityLabel={`Xem đề xuất ${cost.reason ?? ''}`}
                 onPress={() => navigation.push('ExtraProposal', { proposalId: cost.id })} style={({ pressed }) => [styles.historyCard, pressed && { backgroundColor: colors.divider }]}>
@@ -525,7 +530,7 @@ export default function ExtraProposalScreen() {
 
               <Section
                 title="Linh kiện và vật tư"
-                hint="Linh kiện và vật tư khách trả trực tiếp cho kỹ thuật viên, không qua FixHome. Khai báo để làm hồ sơ bảo hành."
+                hint="Linh kiện và vật tư bạn mua được tính vào tổng khách thanh toán qua FixHome; FixHome giữ phí vận hành bảo hành trên tiền linh kiện (trừ vào tiền bạn nhận). Linh kiện không khai báo thì FixHome chỉ chịu trách nhiệm tiền công."
               >
                 <PartDeclarationEditor
                   rows={partRows}

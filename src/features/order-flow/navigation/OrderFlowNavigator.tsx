@@ -34,9 +34,9 @@ import PartRecordsScreen, { PartRecordDetailScreen } from '../technician/PartRec
 import CompletionRequestScreen from '../technician/CompletionRequestScreen';
 import CashDeclarationScreen from '../technician/CashDeclarationScreen';
 import OrderExceptionScreen from '../shared/OrderExceptionScreen';
-import { CustomerReviewScreen, CustomerWarrantyScreen, CustomerWarrantyClaimScreen, WarrantyClaimCreateScreen } from '../aftercare/CustomerAftercareScreens';
+import { CustomerReviewScreen, CustomerWarrantyScreen, WarrantyClaimCreateScreen } from '../aftercare/CustomerAftercareScreens';
 import { SupportCaseListScreen, SupportCaseCreateScreen, SupportCaseDetailScreen } from '../aftercare/SupportCaseScreens';
-import { TechnicianWarrantyInboxScreen, TechnicianWarrantyTaskScreen } from '../technician/TechnicianWarrantyScreens';
+import { TechnicianWarrantyInboxScreen, TechnicianWarrantyDetailScreen, TechnicianWarrantyStepScreen, TechnicianWarrantyTaskScreen } from '../technician/TechnicianWarrantyScreens';
 import TechnicianOrderWarrantyScreen from '../technician/TechnicianOrderWarrantyScreen';
 
 const CustomerStack = createNativeStackNavigator<CustomerOrderFlowParamList>();
@@ -80,9 +80,10 @@ function Screens({ Stack, role, reduceMotion }: { Stack: { Navigator: React.Comp
     {role === 'customer' && <Stack.Screen name="CustomerReview" component={CustomerReviewScreen} />}
     {role === 'customer' && <Stack.Screen name="CustomerWarranty" component={CustomerWarrantyScreen} />}
     {role === 'customer' && <Stack.Screen name="WarrantyClaimCreate" component={WarrantyClaimCreateScreen} />}
-    {role === 'customer' && <Stack.Screen name="CustomerWarrantyClaim" component={CustomerWarrantyClaimScreen} />}
     {role === 'technician' && <Stack.Screen name="TechnicianWarrantyInbox" component={TechnicianWarrantyInboxScreen} />}
     {role === 'technician' && <Stack.Screen name="TechnicianWarrantyTask" component={TechnicianWarrantyTaskScreen} />}
+    {role === 'technician' && <Stack.Screen name="TechnicianWarrantyStep" component={TechnicianWarrantyStepScreen} />}
+    {role === 'technician' && <Stack.Screen name="TechnicianWarrantyDetail" component={TechnicianWarrantyDetailScreen} />}
     {role === 'technician' && <Stack.Screen name="TechnicianOrderWarranty" component={TechnicianOrderWarrantyScreen} />}
   </Stack.Navigator>;
 }

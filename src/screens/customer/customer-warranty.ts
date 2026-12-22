@@ -201,9 +201,9 @@ export function orderWarrantyRoute(orderId: string) {
     : ({ name: 'CustomerWarranties', params: { orderId } } as const);
 }
 
-export const inspectionResultLabel: Record<string, string> = { covered_workmanship: 'Được bảo hành: lỗi do công sửa chữa', covered_part: 'Được bảo hành: lỗi do linh kiện đã thay', not_covered: 'Không được bảo hành' };
+export const inspectionResultLabel: Record<string, string> = { covered_workmanship: 'Được bảo hành: lỗi do công sửa chữa', covered_part: 'Được bảo hành: lỗi do linh kiện', not_covered: 'Không được bảo hành' };
 /** The inspection result in the customer's words (the labels above are the technician's and the manager's). */
-export const customerInspectionLabel: Record<string, string> = { covered_workmanship: 'Được bảo hành miễn phí: lỗi do công sửa chữa', covered_part: 'Được bảo hành miễn phí: lỗi do linh kiện', not_covered: 'Không thuộc phạm vi bảo hành' };
+export const customerInspectionLabel: Record<string, string> = { covered_workmanship: 'Được bảo hành miễn phí: lỗi do công sửa chữa', covered_part: 'Được bảo hành: lỗi do linh kiện', not_covered: 'Không thuộc phạm vi bảo hành' };
 export const notCoveredReasonLabel: Record<string, string> = { customer_misuse: 'Khách sử dụng sai cách', normal_wear: 'Hao mòn thông thường', other_component: 'Lỗi ở bộ phận khác, không phải linh kiện đã thay', not_workmanship_related: 'Không liên quan phần việc đã làm', expired: 'Đã hết hạn bảo hành', cannot_reproduce: 'Không tái hiện được lỗi', customer_unavailable: 'Khách vắng mặt hoặc không cho kiểm tra', third_party_repair: 'Người khác đã sửa hoặc vệ sinh sau đó', force_majeure: 'Thiên tai, cháy nổ, sét đánh', transport_damage: 'Hỏng khi vận chuyển', part_defect: 'Linh kiện lỗi do nhà sản xuất', other: 'Lý do khác' };
 export const outcomeLabel: Record<string, string> = { fixed: 'Đã khắc phục', unfixed: 'Không khắc phục được, đã hoàn tiền', rejected: 'Không được bảo hành' };
 
@@ -246,14 +246,21 @@ export function customerNextStep(claim: {
   customerResponse?: 'agreed' | 'disputed' | null;
   awaitingPrompt?: 'conclusion' | 'completion' | null;
   inspectionScheduledAt?: string | null;
+  visitCheckedInAt?: string | null;
   outcomeCode?: string | null;
   refundAmount?: number | null;
+  customerSlotRequired?: boolean;
+  unavailableReview?: boolean;
 }): WarrantyNextStep {
   const step = (title: string, text: string, tone: WarrantyClaimTone, urgent = false): WarrantyNextStep => ({ title, text, tone, urgent });
+  // A manager accepted the technician's reason: the customer chooses a session again, outside the reschedule limit.
+  if (claim.customerSlotRequired) return step('Hãy chọn buổi hẹn mới', 'Kỹ thuật viên chưa thể đến buổi đã hẹn. Bạn chọn buổi mới với cùng kỹ thuật viên, không tính vào lượt đổi lịch.', 'warning', true);
+  if (claim.unavailableReview) return step('Đang xem xét lịch của kỹ thuật viên', 'Kỹ thuật viên báo chưa thể đến. Quản lý dịch vụ đang xem xét và sẽ báo bạn ngay khi có hướng xử lý.', 'warning');
   switch (String(claim.status).toLowerCase()) {
     case 'submitted':
       return step('Chờ kỹ thuật viên nhận', 'Kỹ thuật viên sẽ nhận yêu cầu và xác nhận lịch kiểm tra với bạn.', 'info');
     case 'accepted':
+      if (claim.visitCheckedInAt) return step('Kỹ thuật viên đã đến nơi', 'Kỹ thuật viên đang kiểm tra. Bạn sẽ nhận kết luận ngay khi kiểm tra xong.', 'info');
       return step(
         'Chờ kỹ thuật viên đến kiểm tra',
         claim.inspectionScheduledAt ? `Lịch kiểm tra: ${vnDateTimeString(claim.inspectionScheduledAt)}.` : 'Hãy giữ liên lạc và có mặt theo buổi hẹn đã chọn.',

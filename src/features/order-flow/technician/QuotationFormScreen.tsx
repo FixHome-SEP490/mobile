@@ -21,6 +21,7 @@ import VisitTechnicianPanel from './VisitTechnicianPanel';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import PartDeclarationEditor, {
   partRowsToInputs,
+  partRowsTotal,
   partSourceLabel,
   validatePartDeclarationRows,
   type PartDeclarationFieldErrors,
@@ -97,7 +98,8 @@ export default function QuotationFormScreen() {
   const refreshing = snapshot?.order.status === 'loading' || quotationsStatus === 'loading';
 
   const laborRows = rows;
-  const liveTotal = sum(rows);
+  const partsTotal = partRowsTotal(partRows);
+  const liveTotal = sum(rows) + partsTotal;
   const reviewGroups = [
     { key: 'labor', title: 'Tiền công', Icon: Wrench, rows: laborRows, subtotal: sum(laborRows) },
   ].filter(group => group.rows.length > 0);
@@ -149,7 +151,7 @@ export default function QuotationFormScreen() {
     }
     try {
       const validated = validateQuotationPayload(payload);
-      setEstimate(validated.items.reduce((total, item) => total + item.quantity * item.unitPrice, 0));
+      setEstimate(validated.items.reduce((total, item) => total + item.quantity * item.unitPrice, 0) + partsTotal);
     } catch {
       setEstimate(null);
     }
@@ -228,7 +230,7 @@ export default function QuotationFormScreen() {
       scrollToTopKey={reviewing}
       summary={showForm ? (
         <View testID="quote-total" style={styles.total}>
-          <Text style={styles.totalLabel}>Tạm tính ({rows.length} hạng mục)</Text>
+          <Text style={styles.totalLabel}>Tạm tính ({rows.length} hạng mục{partRows.length ? `, ${partRows.length} linh kiện` : ''})</Text>
           <Text style={styles.totalValue}>{formatVnd(reviewing && estimate !== null ? estimate : liveTotal)}</Text>
         </View>
       ) : undefined}
@@ -312,7 +314,7 @@ export default function QuotationFormScreen() {
                         accessibilityElementsHidden
                         importantForAccessibility="no-hide-descendants"
                       />
-                      <Text accessibilityRole="header" style={styles.reviewGroupTitle}>Linh kiện (trả trực tiếp cho kỹ thuật viên)</Text>
+                      <Text accessibilityRole="header" style={styles.reviewGroupTitle}>Linh kiện (tính vào tổng thanh toán)</Text>
                     </View>
                     <Text style={styles.reviewGroupCount}>{partRows.length} mục</Text>
                   </View>
@@ -355,7 +357,7 @@ export default function QuotationFormScreen() {
                   </View>
                 ))}
                 <View style={styles.estimateBox}>
-                  <Text style={styles.estimateLabel}>Ước tính ({rows.length} hạng mục)</Text>
+                  <Text style={styles.estimateLabel}>Ước tính ({rows.length} hạng mục{partRows.length ? `, ${partRows.length} linh kiện` : ''})</Text>
                   <Text style={styles.estimateValue}>{estimate !== null ? formatVnd(estimate) : 'Chưa tính được'}</Text>
                 </View>
               </View>
@@ -419,7 +421,7 @@ export default function QuotationFormScreen() {
 
           <Section
             title="Linh kiện và vật tư"
-            hint="Linh kiện và vật tư khách trả trực tiếp cho kỹ thuật viên, không qua FixHome. Khai báo để làm hồ sơ bảo hành."
+            hint="Linh kiện và vật tư bạn mua được tính vào tổng khách thanh toán qua FixHome; FixHome giữ phí vận hành bảo hành trên tiền linh kiện (trừ vào tiền bạn nhận). Linh kiện không khai báo thì FixHome chỉ chịu trách nhiệm tiền công."
           >
             <PartDeclarationEditor
               rows={partRows}

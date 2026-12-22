@@ -64,11 +64,11 @@ export default function StatusStepScreen({ title, stage, message, repairSummary,
               ? 'Kỹ thuật viên đã báo hoàn thành. Hãy kiểm tra kết quả rồi thanh toán.'
               : 'Kỹ thuật viên đang sửa. Bạn sẽ được báo khi có khoản phát sinh cần duyệt hoặc khi sửa xong.'}
           </ReadOnlyNotice>
-          {(order.grandTotal > 0 || !!order.laborWarrantyDays) && (
+          {order.grandTotal > 0 && (
             <Section title="Chi phí đã duyệt">
               {order.grandTotal > 0 && <DetailRow label="Tiền công" value={formatVnd(order.laborTotal)} />}
+              {order.partsTotal > 0 && <DetailRow label="Linh kiện" value={formatVnd(order.partsTotal)} />}
               {order.grandTotal > 0 && <DetailRow label="Tạm tính" value={formatVnd(order.grandTotal)} />}
-              {!!order.laborWarrantyDays && <DetailRow label="Bảo hành tiền công" value={`${order.laborWarrantyDays} ngày`} />}
             </Section>
           )}
         </>

@@ -135,6 +135,8 @@ describe('customer warranty helpers', () => {
       urgent: true,
       tone: 'warning',
     });
+    expect(customerNextStep({ ...claim({ status: 'submitted' }), customerSlotRequired: true })).toMatchObject({ title: 'Hãy chọn buổi hẹn mới', urgent: true });
+    expect(customerNextStep({ ...claim({ status: 'accepted' }), unavailableReview: true })).toMatchObject({ title: 'Đang xem xét lịch của kỹ thuật viên' });
     expect(customerNextStep(claim({ status: 'resolved' }))).toMatchObject({
       done: true,
       tone: 'success',

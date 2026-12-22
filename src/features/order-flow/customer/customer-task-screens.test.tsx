@@ -119,7 +119,7 @@ it('repair status says what is happening and shows the approved cost and warrant
   const text = JSON.stringify(renderer.toJSON());
   expect(text).toContain('Kỹ thuật viên đang sửa');
   expect(text).toContain('Chi phí đã duyệt');
-  expect(text).toContain('30 ngày');
+  expect(text).not.toContain('30 ngày'); // the warranty days are on each quotation line, not in this summary
   await act(async () => renderer.unmount());
 });
 

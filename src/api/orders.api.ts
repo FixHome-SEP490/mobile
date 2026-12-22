@@ -169,6 +169,11 @@ export interface ServiceOrderItem {
   /** Photos/videos the customer attached when booking; read per item through /bookings/:bookingId/media. */
   bookingMedia?: { id: string; url: string | null; isPrivate: boolean; mimeType: string }[];
   completionRequestedAt?: string;
+  /** The customer asked the technician to update the declared parts; the handover is reopened until it is sent again (PO 21/12/2026). */
+  handoverUpdateRequestedAt?: string | null;
+  handoverUpdateNote?: string | null;
+  /** Technician only: what they would receive if the invoice were issued now. */
+  technicianNetPreview?: { commissionAmount: number; partsWarrantyOpsFee: number; net: number } | null;
   customerConfirmed?: boolean;
   arrivalVerified?: boolean;
   /** PO 14/12/2026: where the technician is (while EN_ROUTE), where they are going, and the ETA/road Backend worked out from MapTiler. */
@@ -275,7 +280,7 @@ export interface ExtraLaborOption {
 }
 
 export type PartDeclarationSource = 'technician_bought' | 'customer_supplied';
-export type PartDeclarationStatus = 'declared' | 'approved' | 'installed' | 'not_used';
+export type PartDeclarationStatus = 'declared' | 'approved' | 'installed' | 'not_used' | 'replaced';
 export type OldPartDisposition = 'customer_kept' | 'technician_took';
 export type PartSealStatus = 'intact' | 'broken' | 'missing';
 export type PartEvidenceKind = 'part_old' | 'part_new' | 'part_installed' | 'part_receipt';
@@ -315,9 +320,16 @@ export interface PartDeclarationView {
   noOldPartReason: string | null;
   oldPartDisposition: OldPartDisposition | null;
   receiptRequired: boolean;
+  /** The price is in the invoice total; absent from an older server, which never billed parts. */
+  billed?: boolean;
   receiptAmountVnd: number | null;
   notUsedReason: string | null;
   installedAt: string | null;
+  /** Set on a part recorded during a warranty visit; `replacesId` is the part it replaced, `replacedById` the part that replaced this one. */
+  warrantyClaimId?: string | null;
+  replacesId?: string | null;
+  replacedById?: string | null;
+  replacedAt?: string | null;
   photos: {
     partOld: EvidenceResponse[];
     partNew: EvidenceResponse[];
@@ -441,6 +453,8 @@ export interface CostRequest {
   supersedesId?: string | null;
   reason: string;
   totalLaborDelta: number;
+  /** Declared parts of this request; part of what the customer pays. Absent on an older server. */
+  totalPartsDelta?: number;
   createdAt: string;
   expiresAt?: string;
   decidedAt?: string | null;
@@ -543,9 +557,15 @@ export interface WarrantyClaimView {
   visitCheckedInAt?: string | null;
   /** The customer may still move the visit. */
   canReschedule?: boolean;
+  /** A manager accepted the technician's reason: the customer picks a new session (not counted as a reschedule). */
+  customerSlotRequired?: boolean;
+  /** The technician reported they cannot come and a manager has not judged it yet. */
+  unavailableReview?: boolean;
   /** Only on the single-claim read. */
   order?: { id: string; code: string; serviceName?: string } | null;
   originalPartRecords?: PartDeclarationView[];
+  /** Parts swapped during warranty visits: kept as history, each linked to the part that replaced it. */
+  replacedPartRecords?: PartDeclarationView[];
   partChecks?: PartCheck[] | null;
   partSuggestion?: { result: 'not_covered'; reasonCode: 'third_party_repair' } | null;
 }
@@ -557,6 +577,7 @@ export interface WarrantyInspectionResult {
   evidenceRefs: string[] | null;
   reServiceNotes: string | null;
   reServiceEvidenceRefs: string[] | null;
+  faultyPartIds?: string[] | null;
   completedAt: string | null;
 }
 
@@ -825,6 +846,11 @@ export const ordersApi = {
 
   async reopenPartDeclaration(orderId: string, declId: string): Promise<PartDeclarationView> {
     return unwrap<PartDeclarationView>((await apiClient.post(`/service-orders/${orderId}/part-declarations/${declId}/reopen`, {})).data);
+  },
+
+  /** Customer reports missing or wrong parts at handover; only while the invoice is unpaid. */
+  async requestHandoverUpdate(orderId: string, note: string): Promise<void> {
+    await apiClient.post(`/service-orders/${orderId}/handover/request-update`, { note });
   },
 
   async reportCustomerPartsPaid(orderId: string, amountVnd: number): Promise<{ customerReportedPaidVnd: number }> {

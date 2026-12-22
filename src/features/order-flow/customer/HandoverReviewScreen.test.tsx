@@ -81,7 +81,7 @@ it('missing invoice keeps handover inspectable and continue returns to the live 
   await act(async () => renderer.unmount());
 });
 
-it('shows installed parts with thumbnails, old part disposition, and pre-filled customer paid input', async () => {
+it('shows installed parts with thumbnails, old part disposition, the parts total and the complaint action', async () => {
   mockSnapshot = snapshotWith(invoice);
   mockSnapshot.resources.parts = readyResource([
     {
@@ -124,6 +124,8 @@ it('shows installed parts with thumbnails, old part disposition, and pre-filled 
   expect(renderer.root.findAllByProps({ testID: 'evidence-photo-thumb' })).toHaveLength(0);
   await act(async () => { renderer.root.findAllByProps({ testID: 'installed-part-decl-1' })[0].props.onPress(); });
   expect(mockNavigate).toHaveBeenCalledWith('InstalledPartDetail', { declarationId: 'decl-1' });
-  expect(renderer.root.findByProps({ testID: 'handover-parts-paid-input' }).props.value).toBe('800000');
+  expect(text).toContain('Tổng tiền linh kiện');
+  expect(renderer.root.findAllByProps({ testID: 'handover-update-open' }).length).toBeGreaterThan(0);
+  expect(renderer.root.findAllByProps({ testID: 'handover-parts-paid-input' })).toHaveLength(0);
   await act(async () => renderer.unmount());
 });

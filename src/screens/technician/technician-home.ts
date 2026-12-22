@@ -71,7 +71,7 @@ export function startOfWeekVn(now: number): number {
 
 export const completedAt = (o: ServiceOrderItem) => o.completionRequestedAt || o.scheduledAt;
 
-export const orderIncome = (o: ServiceOrderItem) => o.laborTotal || o.grandTotal || 0;
+export const orderIncome = (o: ServiceOrderItem) => o.grandTotal || o.laborTotal || 0;
 
 /** Completed orders whose completion time falls in the current Mon–Sun week (VN time). */
 export function weeklyStats(orders: TechnicianOrderItem[], now: number) {
