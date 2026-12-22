@@ -74,6 +74,13 @@ export function SupportCaseDetailScreen() {
   const item = ready ?? (kept && kept.id === id ? kept : null);
   const stale = !ready && !!item;
   const followUpTypes = allowedTypes.filter(type => type !== 'technician_replacement');
+  // The panel's own reload says whether a fresh copy of this case arrived, so a failed read ends "checking" as stale.
+  const panelReload = useCallback(async () => {
+    if (!id) return false;
+    await controller.loadDetail(id);
+    const now = controller.getState();
+    return now.detail.status === 'ready' && now.detail.data.id === id;
+  }, [controller, id]);
   return <TaskScreenShell title="Chi tiết yêu cầu hỗ trợ" onBack={() => navigation.goBack()} secondary={{ label: 'Làm mới', disabled: !id || state.phase === 'verifying', onPress: reload }}>
     {!item && (state.detail.status === 'loading' || state.detail.status === 'unloaded') ? <ReadOnlyNotice>Đang xác minh yêu cầu hỗ trợ…</ReadOnlyNotice> : null}
     {!item && state.detail.status === 'error' ? <ReadOnlyNotice>Không thể xác minh yêu cầu này. Hãy mở từ danh sách của bạn và thử làm mới.</ReadOnlyNotice> : null}
@@ -82,7 +89,8 @@ export function SupportCaseDetailScreen() {
       <DetailRow label="Tình trạng" value={caseStatusLabel[item.status] || 'Chưa xác định'} /><DetailRow label="Đang chờ" value={supportCaseWaitingText(item)} /><DetailRow label="Loại hỗ trợ" value={caseTypeLabel[item.caseType] || 'Yêu cầu hỗ trợ'} /><DetailRow label="Lý do" value={item.reason} /><DetailRow label="Mô tả" value={item.description} /><DetailRow label="Hạn phản hồi" value={item.respondBy} /><DetailRow label="Lý do xử lý" value={item.resolutionReason} /><DetailRow label="Thời điểm xử lý" value={item.resolvedAt} />
       <SupportChatButton caseId={item.id} />
     </Section> : null}
-    {item && !stale ? <SupportCaseProgressPanel item={item} reader={reader} reload={reload} followUpTypes={followUpTypes} /> : null}
+    {/* V5 P0: mounted for every copy of this case (fresh or kept), so an action in flight keeps its phase and command. */}
+    {item ? <SupportCaseProgressPanel item={item} reader={reader} reload={panelReload} followUpTypes={followUpTypes} current={!stale} /> : null}
   </TaskScreenShell>;
 }
 

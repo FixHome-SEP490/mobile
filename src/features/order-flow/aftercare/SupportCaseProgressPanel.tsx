@@ -21,26 +21,31 @@ const PROPOSAL_STATUS_TEXT: Record<string, string> = {
  * follow-up case when the server allows one. A technician never sees the customer's actions. Every write reads the case
  * again through `reload`; nothing here changes the order on its own.
  */
-export default function SupportCaseProgressPanel({ item, reader, reload, followUpTypes }: {
+export default function SupportCaseProgressPanel({ item, reader, reload, followUpTypes, current = true }: {
   item: MySupportCase;
   reader: SupportCaseReader;
   /** Reads the case again; may resolve false when that read failed. */
   reload: ProposalReload;
   /** Case types a follow-up may use here; the server re-checks them. Empty hides the follow-up form. */
   followUpTypes: readonly SupportCaseType[];
+  /**
+   * V5 P0: false while the case is being read again or the last read failed. The panel stays mounted (the phase and the
+   * commandId of an action in flight survive) but offers no new action from this copy until a fresh one arrives.
+   */
+  current?: boolean;
 }) {
   const navigation = useNavigation<any>();
   const customer = reader === 'customer';
   const proposal = customer ? item.rebookProposal ?? null : null;
   // The case object itself is the freshness token: a fresh GET hands a new one.
-  const decision = useProposalDecision(item.id, proposal, reload, item);
+  const decision = useProposalDecision(item.id, proposal, reload, item, current);
   const [note, setNote] = useState('');
   const sending = decision.phase === 'sending';
   const checking = sending || decision.phase === 'reconciling';
-  const ready = decision.phase === 'idle' || decision.phase === 'unknown';
+  const ready = current && (decision.phase === 'idle' || decision.phase === 'unknown');
 
   // While the case is read again after an answer, its old next steps are not offered.
-  const settled = !checking && decision.phase !== 'stale';
+  const settled = current && !checking && decision.phase !== 'stale';
   const rebookBookingId = settled && customer && item.nextStep === 'CONFIRM_REBOOK' ? item.rebookBookingId ?? null : null;
   const newOrderId = settled && customer && item.nextStep === 'VIEW_NEW_ORDER' ? item.rebookServiceOrderId ?? null : null;
 
@@ -58,14 +63,14 @@ export default function SupportCaseProgressPanel({ item, reader, reload, followU
         {proposal.acceptUnavailableReason}
       </Text> : null}
 
-      {decision.phase === 'confirm-accept' ? <View style={styles.confirm}>
+      {current && decision.phase === 'confirm-accept' ? <View style={styles.confirm}>
         <Text style={styles.body}>Xác nhận đồng ý? Đơn hiện tại sẽ dừng. Đơn mới chỉ có khi kỹ thuật viên nhận lịch bạn chọn.</Text>
         <View style={styles.row}>
           <Button testID="support-proposal-confirm-accept" label="Xác nhận đồng ý" primary onPress={() => void decision.send('accept')} />
           <Button label="Quay lại" onPress={decision.cancel} />
         </View>
       </View> : null}
-      {decision.phase === 'confirm-decline' ? <View style={styles.confirm}>
+      {current && decision.phase === 'confirm-decline' ? <View style={styles.confirm}>
         <Text style={styles.body}>Xác nhận không đồng ý? Đơn hiện tại giữ nguyên. FixHome sẽ liên hệ lại với bạn.</Text>
         <TextInput accessibilityLabel="Ghi chú cho FixHome (không bắt buộc)" placeholder="Ghi chú cho FixHome (không bắt buộc)" value={note}
           onChangeText={setNote} maxLength={500} multiline style={styles.input} />
@@ -98,7 +103,7 @@ export default function SupportCaseProgressPanel({ item, reader, reload, followU
     {newOrderId ? <Button testID="support-open-new-order" label="Xem đơn mới" primary
       onPress={() => navigation.dispatch(StackActions.push('CustomerOrderDetail', { serviceOrderId: newOrderId }))} /> : null}
 
-    {item.canFollowUp && followUpTypes.length ? <FollowUp caseId={item.id} types={followUpTypes} onCreated={(id) => {
+    {current && item.canFollowUp && followUpTypes.length ? <FollowUp caseId={item.id} types={followUpTypes} onCreated={(id) => {
       navigation.dispatch(StackActions.push(navigationTargetForCase(navigation), { caseId: id }));
     }} /> : null}
   </View>;

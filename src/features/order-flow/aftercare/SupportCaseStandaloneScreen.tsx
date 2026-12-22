@@ -77,6 +77,7 @@ export default function SupportCaseStandaloneScreen() {
       </Pressable> : null}
     </Section> : null}
     {/* 'other' is open to both roles on every order phase; the server checks again. */}
-    {load.status === 'ready' ? <SupportCaseProgressPanel item={load.item} reader={reader} reload={reload} followUpTypes={['other']} /> : null}
+    {/* V5 P0: stays mounted on a failed read of the same case (kept copy, no new action), so the phase and command survive. */}
+    {item ? <SupportCaseProgressPanel item={item} reader={reader} reload={reload} followUpTypes={['other']} current={load.status === 'ready'} /> : null}
   </TaskScreenShell>;
 }

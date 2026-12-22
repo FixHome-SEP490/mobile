@@ -35,13 +35,17 @@ const statusOf = (error: unknown) => Number((error as { response?: { status?: nu
  * case or proposal is dropped.
  */
 export function useProposalDecision(caseId: string, proposal: MyRebookProposal | null | undefined, reload: ProposalReload,
-  readToken?: unknown) {
+  readToken?: unknown, current = true) {
   const [phase, setPhase] = useState<ProposalDecisionPhase>('idle');
   const [message, setMessage] = useState<string | null>(null);
   // The read the result waits for: the copy of the case seen when the command settled, and where to land after.
   const [waiting, setWaiting] = useState<{ token: unknown; then: 'idle' | 'unknown' } | null>(null);
   const commands = useRef(new Map<string, string>());
   const busy = useRef(false);
+  // V5 P0: the copy on screen is not the latest (reloading, or the last read failed). The panel stays mounted so the phase
+  // and the commandId of an action in flight survive, but nothing new is sent from that copy.
+  const live = useRef(current);
+  useEffect(() => { live.current = current; }, [current]);
   // The copy of the case on screen right now: a read that lands while the command is in flight must not count as fresh.
   const latestToken = useRef(readToken);
   useEffect(() => { latestToken.current = readToken; }, [readToken]);
@@ -53,6 +57,9 @@ export function useProposalDecision(caseId: string, proposal: MyRebookProposal |
     setWaiting(null);
     setPhase(waiting.then);
   }
+
+  // The copy went out of date while a confirmation was open: close it; the choice is made again on a fresh copy.
+  if (!current && (phase === 'confirm-accept' || phase === 'confirm-decline')) setPhase('idle');
 
   // A new case or a new proposal version: drop the confirmation and any note from the previous one.
   useEffect(() => {
@@ -73,7 +80,7 @@ export function useProposalDecision(caseId: string, proposal: MyRebookProposal |
   }, [reload]);
 
   const ask = useCallback((kind: ProposalDecisionKind) => {
-    if (busy.current) return;
+    if (busy.current || !live.current) return;
     setMessage(null); setPhase(kind === 'accept' ? 'confirm-accept' : 'confirm-decline');
   }, []);
   const cancel = useCallback(() => setPhase('idle'), []);
@@ -83,7 +90,7 @@ export function useProposalDecision(caseId: string, proposal: MyRebookProposal |
   }, [reconcile, waiting]);
 
   const send = useCallback(async (kind: ProposalDecisionKind, note?: string) => {
-    if (busy.current) return;
+    if (busy.current || !live.current) return;
     if (!proposal || proposal.status !== 'PENDING') return;
     if (kind === 'accept' ? !proposal.canAccept : !proposal.canDecline) return;
     busy.current = true;

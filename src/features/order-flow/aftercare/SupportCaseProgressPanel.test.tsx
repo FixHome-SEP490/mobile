@@ -210,3 +210,46 @@ it('follow-up: only when the server allows it, reason ≥ 10, then opens the new
   expect(api.createFollowUp).toHaveBeenCalledWith('case-1', { commandId: 'cmd-1', caseType: 'other', reason: 'Máy lại kêu sau khi sửa' });
   expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ payload: { name: 'SupportCaseDetail', params: { caseId: 'case-2' } } }));
 });
+
+describe('V5 P0: a copy that is not current keeps the panel, its phase and command, but offers nothing new', () => {
+  const with_ = async (r: ReactTestRenderer, item: MySupportCase, current: boolean) => {
+    await act(async () => { r.update(<SupportCaseProgressPanel item={item} reader="customer" reload={reload} followUpTypes={['other'] as never} current={current} />); });
+  };
+
+  it('no buttons, no confirmation and no follow-up from a kept copy; they come back with a fresh one', async () => {
+    const item = kase({ canFollowUp: true });
+    const r = await render(item, 'customer', ['other']);
+    await press(r, 'support-proposal-accept');
+    expect(has(r, 'support-proposal-confirm-accept')).toBe(true);
+    await with_(r, item, false);
+    expect(has(r, 'support-proposal-confirm-accept')).toBe(false);
+    expect(has(r, 'support-proposal-accept')).toBe(false);
+    expect(has(r, 'support-follow-up-open')).toBe(false);
+    expect(has(r, 'support-case-progress')).toBe(true);
+    expect(api.acceptProposal).not.toHaveBeenCalled();
+    await with_(r, kase({ canFollowUp: true }), true);
+    expect(has(r, 'support-proposal-accept')).toBe(true);
+  });
+
+  it('an unclear answer survives a failed reload of the same case; the manual retry reuses the same command', async () => {
+    api.acceptProposal.mockRejectedValueOnce(new Error('timeout'));
+    reload.mockResolvedValue(false);
+    const item = kase();
+    const r = await render(item);
+    await press(r, 'support-proposal-accept');
+    await press(r, 'support-proposal-confirm-accept');
+    expect(api.acceptProposal).toHaveBeenLastCalledWith('case-1', 'p1', { commandId: 'cmd-1', expectedVersion: 0 });
+    // The screen keeps the old copy, marked not current: the panel and its state stay.
+    await with_(r, item, false);
+    expect(has(r, 'support-proposal-stale')).toBe(true);
+    expect(texts(r)).toContain(DECISION_TEXT.unknown);
+    // A fresh copy arrives: the unclear result offers the buttons again, and a retry sends the same command.
+    api.acceptProposal.mockResolvedValueOnce({ replayed: true, outcome: 'ACCEPTED', rebookBookingId: 'b2' });
+    reload.mockResolvedValue(true);
+    await with_(r, kase(), true);
+    await press(r, 'support-proposal-accept');
+    await press(r, 'support-proposal-confirm-accept');
+    expect(api.acceptProposal).toHaveBeenCalledTimes(2);
+    expect(api.acceptProposal).toHaveBeenLastCalledWith('case-1', 'p1', { commandId: 'cmd-1', expectedVersion: 0 });
+  });
+});
