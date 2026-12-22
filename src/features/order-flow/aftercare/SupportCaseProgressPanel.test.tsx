@@ -253,3 +253,23 @@ describe('V5 P0: a copy that is not current keeps the panel, its phase and comma
     expect(api.acceptProposal).toHaveBeenLastCalledWith('case-1', 'p1', { commandId: 'cmd-1', expectedVersion: 0 });
   });
 });
+
+describe('V6 MOB-02: the follow-up draft survives a check', () => {
+  it('locks sending while the copy is not current, keeps the text, and sends once it is current again', async () => {
+    api.createFollowUp.mockResolvedValue({ id: 'case-2' });
+    const item = kase({ canFollowUp: true, rebookProposal: null });
+    let r!: ReactTestRenderer;
+    await act(async () => { r = create(<SupportCaseProgressPanel item={item} reader="customer" reload={reload} followUpTypes={['other'] as never} />); });
+    await press(r, 'support-follow-up-open');
+    await act(async () => { r.root.findByProps({ accessibilityLabel: 'Nội dung yêu cầu tiếp nối' }).props.onChangeText('Máy vẫn còn kêu to sau khi sửa'); });
+    await act(async () => { r.update(<SupportCaseProgressPanel item={item} reader="customer" reload={reload} followUpTypes={['other'] as never} current={false} />); });
+    expect(has(r, 'support-follow-up-locked')).toBe(true);
+    expect(r.root.findByProps({ testID: 'support-follow-up-submit' }).props.disabled).toBe(true);
+    await press(r, 'support-follow-up-submit');
+    expect(api.createFollowUp).not.toHaveBeenCalled();
+    expect(r.root.findByProps({ accessibilityLabel: 'Nội dung yêu cầu tiếp nối' }).props.value).toBe('Máy vẫn còn kêu to sau khi sửa');
+    await act(async () => { r.update(<SupportCaseProgressPanel item={kase({ canFollowUp: true, rebookProposal: null })} reader="customer" reload={reload} followUpTypes={['other'] as never} current />); });
+    await press(r, 'support-follow-up-submit');
+    expect(api.createFollowUp).toHaveBeenCalledTimes(1);
+  });
+});

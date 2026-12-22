@@ -103,7 +103,8 @@ export default function SupportCaseProgressPanel({ item, reader, reload, followU
     {newOrderId ? <Button testID="support-open-new-order" label="Xem đơn mới" primary
       onPress={() => navigation.dispatch(StackActions.push('CustomerOrderDetail', { serviceOrderId: newOrderId }))} /> : null}
 
-    {current && item.canFollowUp && followUpTypes.length ? <FollowUp caseId={item.id} types={followUpTypes} onCreated={(id) => {
+    {/* Kept mounted while the copy is not current (its draft stays); sending waits for a fresh copy. */}
+    {item.canFollowUp && followUpTypes.length ? <FollowUp caseId={item.id} types={followUpTypes} locked={!current} onCreated={(id) => {
       navigation.dispatch(StackActions.push(navigationTargetForCase(navigation), { caseId: id }));
     }} /> : null}
   </View>;
@@ -114,7 +115,7 @@ function navigationTargetForCase(navigation: { getState?: () => { routeNames?: s
   return navigation.getState?.()?.routeNames?.includes('SupportCaseDetail') ? 'SupportCaseDetail' : 'SupportCaseStandalone';
 }
 
-function FollowUp({ caseId, types, onCreated }: { caseId: string; types: readonly SupportCaseType[]; onCreated: (id: string) => void }) {
+function FollowUp({ caseId, types, onCreated, locked = false }: { caseId: string; types: readonly SupportCaseType[]; onCreated: (id: string) => void; locked?: boolean }) {
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<SupportCaseType | null>(types.length === 1 ? types[0] : null);
   const [reason, setReason] = useState('');
@@ -124,7 +125,7 @@ function FollowUp({ caseId, types, onCreated }: { caseId: string; types: readonl
   const valid = !!type && reason.trim().length >= 10;
 
   const submit = async () => {
-    if (!valid || busy) return;
+    if (!valid || busy || locked) return;
     command.current ??= newCommandId();
     setBusy(true); setMessage(null);
     try {
@@ -139,7 +140,7 @@ function FollowUp({ caseId, types, onCreated }: { caseId: string; types: readonl
     } finally { setBusy(false); }
   };
 
-  if (!open) return <Button testID="support-follow-up-open" label="Gửi yêu cầu tiếp nối" onPress={() => setOpen(true)} />;
+  if (!open) return locked ? null : <Button testID="support-follow-up-open" label="Gửi yêu cầu tiếp nối" onPress={() => setOpen(true)} />;
   return <View testID="support-follow-up" style={styles.card}>
     <Text accessibilityRole="header" style={styles.title}>Yêu cầu tiếp nối</Text>
     <Text style={styles.muted}>Tạo một yêu cầu mới liên kết với yêu cầu này. Yêu cầu cũ giữ nguyên kết quả.</Text>
@@ -150,9 +151,10 @@ function FollowUp({ caseId, types, onCreated }: { caseId: string; types: readonl
     <TextInput accessibilityLabel="Nội dung yêu cầu tiếp nối" placeholder="Nội dung (ít nhất 10 ký tự)" value={reason} onChangeText={setReason}
       maxLength={2000} multiline editable={!busy} style={styles.input} />
     <View style={styles.row}>
-      <Button testID="support-follow-up-submit" label={busy ? 'Đang gửi…' : 'Gửi yêu cầu tiếp nối'} primary disabled={!valid || busy} onPress={() => void submit()} />
+      <Button testID="support-follow-up-submit" label={busy ? 'Đang gửi…' : 'Gửi yêu cầu tiếp nối'} primary disabled={!valid || busy || locked} onPress={() => void submit()} />
       <Button label="Đóng" disabled={busy} onPress={() => setOpen(false)} />
     </View>
+    {locked ? <Text testID="support-follow-up-locked" style={styles.muted}>Đang kiểm tra trạng thái mới. Nội dung bạn nhập vẫn được giữ.</Text> : null}
     {message ? <Text style={styles.notice}>{message}</Text> : null}
   </View>;
 }
