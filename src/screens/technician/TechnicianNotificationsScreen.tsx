@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { useAuthStore } from '../../store/auth.store';
 import { openOrResume } from '../../features/order-flow/navigation/resume-order';
 import {
   View,
@@ -50,7 +51,9 @@ import {
   mergeNotificationPage,
   technicianNotificationOrderId,
   technicianNotificationOpensInvitations,
+  technicianNotificationSupportCaseId,
 } from './technician-notifications';
+import { supportCasesApi } from '../../api/support-cases.api';
 import BackButton from '../../components/BackButton';
 
 const PAGE_SIZE = 20;
@@ -80,6 +83,8 @@ const TYPE_VIEW: Record<string, { tone: ToneName; Icon: typeof Bell }> = {
   // Quản lý dịch vụ xác nhận hoặc từ chối khuôn mặt check-in: chạm để mở đơn.
   CHECKIN_FACE_APPROVED: { tone: 'success', Icon: Bell },
   CHECKIN_FACE_REJECTED: { tone: 'danger', Icon: AlertTriangle },
+  // V3 C: quản lý dịch vụ trả lời yêu cầu quay lại: chạm để mở màn Hợp tác với FixHome.
+  TECHNICIAN_RETURN_DECIDED: { tone: 'info', Icon: Bell },
 };
 
 /** Thông báo onboarding -> màn xử lý tiếp. */
@@ -139,6 +144,11 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
   const firstPagePendingRef = useRef(false);
   const moreRequestRef = useRef<object | null>(null);
   const markingAllRef = useRef(false);
+  // V4b M3: a support case tap is bound to its generation and account; a later tap or another account drops its answer.
+  const tapRef = useRef(0);
+  const accountId = useAuthStore((state) => state.user?.id ?? null);
+  const accountRef = useRef(accountId);
+  useEffect(() => { accountRef.current = accountId; tapRef.current += 1; }, [accountId]);
 
   const syncUnreadCount = useCallback(() => {
     const request = ++countRequestRef.current;
@@ -282,9 +292,31 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
       navigation.navigate('TechnicianSkills');
       return;
     }
+    // V3 C: a manager decided the technician's return request; the cooperation screen reads the outcome fresh.
+    if (item.type === 'TECHNICIAN_RETURN_DECIDED' || item.referenceType === 'TECHNICIAN_COOPERATION') {
+      navigation.navigate('TechnicianCooperation');
+      return;
+    }
     const onboardingTarget = ONBOARDING_TARGET[String(item.type ?? '')];
     if (onboardingTarget) {
       navigation.navigate(onboardingTarget);
+      return;
+    }
+    // A support case notice opens that very case by its id (V3 S13). The order may no longer be the technician's (replaced
+    // after the customer's consent), so the case screen reads only GET /support/cases/mine/:id and links to the order itself.
+    const supportCaseId = technicianNotificationSupportCaseId(item);
+    if (supportCaseId) {
+      const tap = ++tapRef.current;
+      const account = accountRef.current;
+      const current = () => tap === tapRef.current && account === accountRef.current;
+      void supportCasesApi.getMine(supportCaseId, { fresh: true })
+        .then((supportCase) => {
+          if (!current()) return;
+          if (supportCase.id !== supportCaseId) { setLoadError('Không mở được yêu cầu hỗ trợ này. Vui lòng thử lại.'); return; }
+          navigation.navigate('SupportCaseStandalone', { caseId: supportCaseId });
+        })
+        .catch((error: unknown) => current() && setLoadError([403, 404].includes(Number((error as { response?: { status?: number } })?.response?.status))
+          ? 'Bạn không có quyền xem nội dung này.' : 'Không mở được yêu cầu hỗ trợ này. Vui lòng thử lại.'));
       return;
     }
     // A new invitation (booking or new warranty claim) lives on the Invitations tab (web bell: /tech/invitations).

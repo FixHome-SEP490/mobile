@@ -17,6 +17,12 @@ jest.mock('react-native-safe-area-context', () => {
 jest.mock('../../../hooks/useKeyboardInset', () => ({ useKeyboardInset: () => 0 }));
 jest.mock('../../../components/AcceptedRescheduleSheet', () => ({ __esModule: true, default: () => null }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => {}) }));
+// The support card reads its own data; here only its place on the screen matters (OrderSupportCard.test covers it).
+jest.mock('../aftercare/OrderSupportCard', () => {
+  const Native = jest.requireActual('react-native');
+  const ReactLib = jest.requireActual('react');
+  return { __esModule: true, default: () => ReactLib.createElement(Native.View, { testID: 'order-support-card' }) };
+});
 
 function renderTree(role: 'customer' | 'technician', status: CanonicalOrderStatus = 'UNDER_REPAIR', pricingMode = 'INSPECTION_REQUIRED'): ReactTestRenderer {
   const key = { userId: 'u1', role, sessionGeneration: 1, serviceOrderId: 'order-1' };
@@ -58,7 +64,8 @@ describe('OrderInformationScreen content', () => {
     expect(render('customer', 'ACCEPTED')).toContain('order-cancel-entry');
     expect(render('customer', 'COMPLETED')).not.toContain('order-cancel-entry');
     expect(render('customer', 'CANCELLED')).not.toContain('order-cancel-entry');
-    expect(render('customer', 'COMPLETED')).toContain('order-support-entry');
+    expect(render('customer', 'COMPLETED')).toContain('order-support-card');
+    expect(render('technician', 'UNDER_REPAIR')).toContain('order-support-card');
   });
   it('offers rescheduling only to the customer once the technician accepted and before the repair starts', () => {
     expect(render('customer', 'ACCEPTED')).toContain('order-reschedule-entry');

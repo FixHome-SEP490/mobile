@@ -84,7 +84,7 @@ export type RootStackParamList = {
    */
   CustomerBookingDetail: { bookingId: string; rebooked?: 'invited'; released?: true };
   /** `screen` opens a Customer OrderFlow child directly (e.g. the warranty list from the Warranties tab). */
-  CustomerOrderDetail: { serviceOrderId: string; screen?: 'CustomerWarranty' };
+  CustomerOrderDetail: { serviceOrderId: string; screen?: 'CustomerWarranty' | 'SupportCaseDetail'; params?: { caseId: string } };
   CustomerRepairHistory: undefined;
   CustomerWarranties: { orderId?: string } | undefined;
   /** One warranty claim on its own screen, not inside the order. */
@@ -98,7 +98,7 @@ export type RootStackParamList = {
   /** Customer-only bank account, withdrawal confirmation, and paged history. */
   CustomerWithdraw: undefined;
   /** `screen` opens a Technician OrderFlow child directly (e.g. the parts screen from a warranty). */
-  TechnicianOrderDetail: { serviceOrderId: string; params?: { from?: 'warranty' } };
+  TechnicianOrderDetail: { serviceOrderId: string; screen?: 'SupportCaseDetail'; params?: { from?: 'warranty' } | { caseId: string } };
   /** Internal M2 reader preview, registered only in __DEV__; role comes from authenticated state. */
   OrderFlowDevPreview: { serviceOrderId: string; screen?: 'CustomerWarranty' };
   /** Internal M7 entry points, registered only in __DEV__; IDs still pass through production ownership checks. */
@@ -117,6 +117,8 @@ export type RootStackParamList = {
   TechnicianKyc: { fromOnboarding?: boolean } | undefined;
   TechnicianOnboarding: undefined;
   TechnicianOfficeVisit: undefined;
+  /** V3 C: dừng hợp tác, biên nhận và xin quay lại. */
+  TechnicianCooperation: undefined;
   TechnicianWallet: undefined;
   TechnicianReviews: undefined;
   TechnicianSchedule: undefined;
@@ -125,6 +127,10 @@ export type RootStackParamList = {
   TechnicianEvidence: undefined;
   TechnicianEarnings: undefined;
   TechnicianNotifications: undefined;
+  /** One support case opened by id alone (notification, follow-up); reads only GET /support/cases/mine/:id (V3 S13). */
+  SupportCaseStandalone: { caseId: string };
+  /** The reader's support chat of one case, reachable outside the order stack (same screen as inside it). */
+  SupportCaseChat: { caseId: string };
   ChatList: undefined;
   ChatThread: {
     conversationId: string;

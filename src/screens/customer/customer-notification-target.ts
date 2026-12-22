@@ -6,9 +6,10 @@ const UUID =
 
 export type CustomerNotificationTarget =
   | { name: 'CustomerBookingDetail'; params: { bookingId: string; released?: true } }
-  | { name: 'CustomerOrderDetail'; params: { serviceOrderId: string } }
+  | { name: 'CustomerOrderDetail'; params: { serviceOrderId: string } | { serviceOrderId: string; screen: 'SupportCaseDetail'; params: { caseId: string } } }
   | { name: 'CustomerVisit'; params: { visitGroupId: string } }
-  | { name: 'CustomerWarranties'; params: { orderId: string } };
+  | { name: 'CustomerWarranties'; params: { orderId: string } }
+  | { name: 'SupportCaseStandalone'; params: { caseId: string } };
 
 export interface CustomerNotificationTargetDeps {
   getSupportCase: (id: string) => Promise<MySupportCase>;
@@ -55,21 +56,21 @@ export async function resolveCustomerNotificationTarget(
 
   if (type !== 'SUPPORT_CASE') return null;
 
+  // Case notices, chat messages included (SUPPORT_CHAT_MESSAGE), open that very case inside its order.
   const supportCase = await deps.getSupportCase(referenceId);
+  // V4b M3: only the exact case asked for; an answer for another case never opens anything.
+  if (validId(supportCase?.id) !== referenceId) return null;
   const serviceOrderId = validId(supportCase.serviceOrderId);
   if (serviceOrderId) {
     return {
       name: 'CustomerOrderDetail',
-      params: { serviceOrderId },
+      params: { serviceOrderId, screen: 'SupportCaseDetail', params: { caseId: referenceId } },
     };
   }
 
-  const bookingId = validId(supportCase.bookingId);
-  if (bookingId) {
-    return {
-      name: 'CustomerBookingDetail',
-      params: { bookingId },
-    };
+  // A case without an order (a booking not yet turned into one) still opens that case, not the booking page (V3 S13).
+  if (supportCase.serviceOrderId == null && validId(supportCase.bookingId)) {
+    return { name: 'SupportCaseStandalone', params: { caseId: referenceId } };
   }
 
   return null;

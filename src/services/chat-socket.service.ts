@@ -56,6 +56,14 @@ export interface ChatSocketHandlers {
   onConversationUpdated?: (payload: { conversationId: string }) => void;
   onTyping?: (event: TypingEvent) => void;
   onStatusChange?: (connected: boolean) => void;
+  /** Support case chat (backend B7): arrives on the personal room, no join needed. Raw payload; screens normalize. */
+  onSupportChatMessage?: (payload: { caseId?: unknown; channel?: unknown; message?: unknown }) => void;
+  onSupportChatRead?: (payload: unknown) => void;
+  /**
+   * A support case changed after commit (backend F07: `{caseId, version, at}` only, on the personal room). A signal to read
+   * that case again with a fresh GET; the payload is never merged into what the screen shows.
+   */
+  onSupportCaseUpdated?: (payload: { caseId: string; version: number | null }) => void;
   /**
    * Fired after the socket comes back. Nothing was pushed while it was down, so
    * a screen showing a thread must refetch instead of trusting what it holds.
@@ -208,6 +216,19 @@ class ChatSocketService {
           this.emitToHandlers('onConversationUpdated', p);
         });
         socket.on('typing', (e: TypingEvent) => this.emitToHandlers('onTyping', e));
+        // Support case chat (backend B7): the server sends these to this user's own room, so nothing is joined here.
+        socket.on('support-chat:message', (p: { caseId?: unknown; channel?: unknown; message?: unknown }) => {
+          clearApiCache(); // the thread and its unread count come from cached GETs
+          this.emitToHandlers('onSupportChatMessage', p && typeof p === 'object' ? p : {});
+        });
+        socket.on('support-chat:read', (p: unknown) => this.emitToHandlers('onSupportChatRead', p));
+        // Not a reason to clear the whole GET cache: the screen showing this case asks for it fresh.
+        socket.on('support-case:updated', (p: unknown) => {
+          const raw = p && typeof p === 'object' ? (p as Record<string, unknown>) : {};
+          if (typeof raw.caseId !== 'string' || !raw.caseId) return;
+          const version = typeof raw.version === 'number' && Number.isSafeInteger(raw.version) ? raw.version : null;
+          this.emitToHandlers('onSupportCaseUpdated', { caseId: raw.caseId, version });
+        });
         for (const name of LIVE_EVENT_NAMES) {
           socket.on(name, (payload: unknown) => {
             clearApiCache(); // server data changed: cached reads are stale

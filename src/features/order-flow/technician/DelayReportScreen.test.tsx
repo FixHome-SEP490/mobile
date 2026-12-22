@@ -73,10 +73,23 @@ beforeEach(() => {
 
 it('offers only the upcoming orders Backend ties to this job, and no way to release one', async () => {
   const r = await render();
-  expect(mockJobs).toHaveBeenCalledWith({ excludeVisitGroups: true, statuses: ['accepted', 'en_route'] });
+  expect(mockJobs).toHaveBeenCalledWith({ statuses: ['accepted', 'en_route'] });
   expect(byId(r, 'delay-order-o-2')).toBeDefined();
   expect(find(r, (n) => n.props.testID === 'delay-order-o-3')).toHaveLength(0);
   expect(text(r)).not.toMatch(/Nhả đơn/);
+});
+
+it('shows a visit of several devices as one row, reports its device and never releases it alone', async () => {
+  mockJobs.mockResolvedValue([{ ...next, visitGroupId: 'g-1' }, { ...next, id: 'o-4', code: 'SO-4', visitGroupId: 'g-1' }]);
+  mockStatus.mockImplementation(async () => ({ ...statusFor('cur'), canRelease: false }));
+  const r = await render();
+  expect(byId(r, 'delay-order-o-2')).toBeDefined();
+  expect(find(r, (n) => n.props.testID === 'delay-order-o-4')).toHaveLength(0);
+  expect(text(r)).toContain('Lượt sửa nhiều thiết bị');
+  expect(find(r, (n) => n.props.testID === 'delay-release')).toHaveLength(0);
+  await fill(r);
+  await press(r, 'delay-send-notice');
+  expect(mockNotice).toHaveBeenCalledWith('o-2', expect.objectContaining({ delayMinutes: 60 }));
 });
 
 it('says so when there is nothing to report, and when the job is not under repair any more', async () => {

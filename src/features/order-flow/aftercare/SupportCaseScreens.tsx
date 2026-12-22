@@ -1,18 +1,22 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, Text, TextInput } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { SupportDraft } from './support-controller';
 import { useOrderSupport } from './useOrderSupport';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/TaskScreenShell';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
+import { caseStatusLabel, caseTypeLabel, supportCaseWaitingText } from './support-case-copy';
+import SupportChatButton from './SupportChatButton';
+import SupportCaseProgressPanel from './SupportCaseProgressPanel';
+import { useSupportCaseLive } from './useSupportCaseLive';
+import { useAuthStore } from '../../../store/auth.store';
+import type { MySupportCase } from '../../../api/support-cases.api';
 
 const input = { minHeight: 52, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: spacing.md, color: colors.text, backgroundColor: colors.surface, textAlignVertical: 'top' as const };
 const row = { minHeight: 48, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: spacing.md, justifyContent: 'center' as const, backgroundColor: colors.surface };
 const rowText = { color: colors.primaryStrong, fontSize: 15, fontWeight: '600' as const };
 const phaseBusy = (phase: string) => ['verifying', 'submitting'].includes(phase);
 const phaseLocked = (phase: string) => ['verifying', 'confirming', 'submitting', 'unknown'].includes(phase);
-const caseTypeLabel: Record<string, string> = { matching_exhausted: 'Chưa tìm được kỹ thuật viên', arrival_abnormal: 'Vấn đề khi kỹ thuật viên đến', cash_non_response: 'Chưa xác nhận tiền mặt', cash_mismatch: 'Sai lệch tiền mặt', cancellation_review: 'Xem xét hủy đơn', parts_dispute: 'Tranh chấp linh kiện', warranty_dispute: 'Vấn đề bảo hành', mid_job_interruption: 'Gián đoạn công việc', property_damage: 'Tài sản bị ảnh hưởng', quality: 'Chất lượng sửa chữa', pricing_dispute: 'Tranh chấp chi phí', conduct: 'Ứng xử', other: 'Nội dung khác', technician_replacement: 'Đổi kỹ thuật viên' };
-const caseStatusLabel: Record<string, string> = { open: 'Đang mở', in_review: 'Đang được xem xét', resolved: 'Đã xử lý', rejected: 'Không được chấp nhận' };
 
 export function SupportCaseListScreen() {
   const navigation = useNavigation<any>(); const { controller, state, allowedTypes } = useOrderSupport();
@@ -26,6 +30,12 @@ export function SupportCaseListScreen() {
     {rows.map(item => <Pressable key={item.id} testID={`support-case-${item.id}`} accessibilityRole="button" accessibilityLabel={`Mở yêu cầu hỗ trợ, trạng thái ${caseStatusLabel[item.status] || 'chưa xác định'}`} onPress={() => navigation.navigate('SupportCaseDetail', { caseId: item.id })} style={row}>
       <Text style={rowText}>{caseTypeLabel[item.caseType] || 'Yêu cầu hỗ trợ'} · {caseStatusLabel[item.status] || 'Chưa xác định'} ›</Text>
     </Pressable>)}
+    {/* V4b M3: further pages are merged by id; a failed page keeps what is shown. */}
+    {state.list.status === 'ready' && state.listTotal !== null && state.listPage * 100 < state.listTotal ? <Pressable testID="support-cases-more"
+      accessibilityRole="button" disabled={state.listMore === 'loading'} accessibilityState={{ disabled: state.listMore === 'loading', busy: state.listMore === 'loading' }}
+      onPress={() => void controller.loadMore()} style={row}>
+      <Text style={rowText}>{state.listMore === 'loading' ? 'Đang tải thêm…' : state.listMore === 'error' ? 'Chưa tải được. Thử lại' : `Tải thêm (${rows.length}/${state.listTotal})`}</Text>
+    </Pressable> : null}
     {state.message ? <ReadOnlyNotice>{state.message}</ReadOnlyNotice> : null}
   </TaskScreenShell>;
 }
@@ -49,15 +59,30 @@ export function SupportCaseCreateScreen() {
 }
 
 export function SupportCaseDetailScreen() {
-  const navigation = useNavigation<any>(); const route = useRoute<any>(); const { controller, state } = useOrderSupport(); const id = route.params?.caseId as string | undefined;
-  useEffect(() => { if (id) void controller.loadDetail(id); return () => controller.invalidatePresentation(); }, [controller, id]);
-  const item = state.detail.status === 'ready' ? state.detail.data : null;
-  return <TaskScreenShell title="Chi tiết yêu cầu hỗ trợ" onBack={() => navigation.goBack()} secondary={{ label: 'Làm mới', disabled: !id || state.phase === 'verifying', onPress: () => id && void controller.loadDetail(id) }}>
-    {state.detail.status === 'loading' || state.detail.status === 'unloaded' ? <ReadOnlyNotice>Đang xác minh yêu cầu hỗ trợ…</ReadOnlyNotice> : null}
-    {state.detail.status === 'error' ? <ReadOnlyNotice>Không thể xác minh yêu cầu này. Hãy mở từ danh sách của bạn và thử làm mới.</ReadOnlyNotice> : null}
+  const navigation = useNavigation<any>(); const route = useRoute<any>(); const { controller, state, allowedTypes } = useOrderSupport(); const id = route.params?.caseId as string | undefined;
+  // Opened straight from a notification the order context may not be ready yet, and loadDetail drops the read; ask again once it is.
+  useEffect(() => { if (id && state.detail.status === 'unloaded') void controller.loadDetail(id); }, [controller, id, state.detail.status, state.phase, allowedTypes.length]);
+  useEffect(() => () => controller.invalidatePresentation(), [controller, id]);
+  const reader = useAuthStore(s => s.user?.role) === 'technician' ? 'technician' as const : 'customer' as const;
+  // V3 B04: a live update, the app returning or a reconnect reads this case again (fresh GET of this case only).
+  const reload = useCallback(() => { if (id) void controller.loadDetail(id); }, [controller, id]);
+  useSupportCaseLive(id, reload);
+  // While a reload runs or after it fails, keep the last verified copy of this same case on screen, marked as not current.
+  const [kept, setKept] = useState<MySupportCase | null>(null);
+  const ready = state.detail.status === 'ready' && state.detail.data.id === id ? state.detail.data : null;
+  if (ready && ready !== kept) setKept(ready);
+  const item = ready ?? (kept && kept.id === id ? kept : null);
+  const stale = !ready && !!item;
+  const followUpTypes = allowedTypes.filter(type => type !== 'technician_replacement');
+  return <TaskScreenShell title="Chi tiết yêu cầu hỗ trợ" onBack={() => navigation.goBack()} secondary={{ label: 'Làm mới', disabled: !id || state.phase === 'verifying', onPress: reload }}>
+    {!item && (state.detail.status === 'loading' || state.detail.status === 'unloaded') ? <ReadOnlyNotice>Đang xác minh yêu cầu hỗ trợ…</ReadOnlyNotice> : null}
+    {!item && state.detail.status === 'error' ? <ReadOnlyNotice>Không thể xác minh yêu cầu này. Hãy mở từ danh sách của bạn và thử làm mới.</ReadOnlyNotice> : null}
+    {stale && state.detail.status === 'error' ? <ReadOnlyNotice>Chưa cập nhật được. Đang hiển thị nội dung lần đọc trước; hãy làm mới để thử lại.</ReadOnlyNotice> : null}
     {item ? <Section title="Yêu cầu hỗ trợ">
-      <DetailRow label="Tình trạng" value={caseStatusLabel[item.status] || 'Chưa xác định'} /><DetailRow label="Loại hỗ trợ" value={caseTypeLabel[item.caseType] || 'Yêu cầu hỗ trợ'} /><DetailRow label="Lý do" value={item.reason} /><DetailRow label="Mô tả" value={item.description} /><DetailRow label="Hạn phản hồi" value={item.respondBy} /><DetailRow label="Lý do xử lý" value={item.resolutionReason} /><DetailRow label="Thời điểm xử lý" value={item.resolvedAt} />
+      <DetailRow label="Tình trạng" value={caseStatusLabel[item.status] || 'Chưa xác định'} /><DetailRow label="Đang chờ" value={supportCaseWaitingText(item)} /><DetailRow label="Loại hỗ trợ" value={caseTypeLabel[item.caseType] || 'Yêu cầu hỗ trợ'} /><DetailRow label="Lý do" value={item.reason} /><DetailRow label="Mô tả" value={item.description} /><DetailRow label="Hạn phản hồi" value={item.respondBy} /><DetailRow label="Lý do xử lý" value={item.resolutionReason} /><DetailRow label="Thời điểm xử lý" value={item.resolvedAt} />
+      <SupportChatButton caseId={item.id} />
     </Section> : null}
+    {item && !stale ? <SupportCaseProgressPanel item={item} reader={reader} reload={reload} followUpTypes={followUpTypes} /> : null}
   </TaskScreenShell>;
 }
 

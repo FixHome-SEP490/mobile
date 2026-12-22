@@ -4,6 +4,7 @@ import { customerOrderCancelTarget } from '../../../screens/customer/customer-or
 import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { AWAITING_REPLACEMENT_MESSAGE, AWAITING_REPLACEMENT_TITLE, isAwaitingReplacement, isOldFinanceReview, isOrderWorkStopped, STOPPED_WORK_MESSAGE, STOPPED_WORK_TITLE } from '../../../api/order-work-stopped';
+import { delayNoticeState } from './delay-notice';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/TaskScreenShell';
 import { formatVnd } from '../../../utils/format';
@@ -31,8 +32,9 @@ export default function StatusStepScreen({ title, stage, message, repairSummary,
     ? (bookingId ? { label: 'Xem tiến trình tìm thợ', testID: 'task-find-technician', onPress: () => navigation.navigate('CustomerBookingDetail', { bookingId, released: true }) } : undefined)
     : phone ? { label: 'Gọi kỹ thuật viên', testID: 'task-call', onPress: () => void Linking.openURL(`tel:${phone}`) } : undefined;
   // Next to "call the technician" in the footer. The cancel screen asks for a reason, warns about points and confirms;
-  // a visit is cancelled as a whole from its own screen.
-  const cancel = order && !revoked && !stopped && !replacing && !order.visitGroupId && customerOrderCancelTarget(order)
+  // a visit is cancelled as a whole from its own screen. While a late notice waits for an answer, its card holds the
+  // cancellation that costs no points, so this one is not offered next to it.
+  const cancel = order && !revoked && !stopped && !replacing && !order.visitGroupId && delayNoticeState(order)?.kind !== 'ask' && customerOrderCancelTarget(order)
     ? { label: 'Hủy đơn', testID: 'task-cancel-order', destructive: true, accessibilityHint: 'Mở màn hủy đơn; hủy sau khi thợ đã nhận có thể bị trừ điểm uy tín', onPress: () => navigation.navigate('OrderException') }
     : undefined;
   return (
