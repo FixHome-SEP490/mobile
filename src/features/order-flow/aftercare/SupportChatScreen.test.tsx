@@ -281,3 +281,48 @@ describe('V4b M2', () => {
     expect(texts(r)).not.toContain('Chào bạn');
   });
 });
+
+describe('V6 CHAT-02: reconnect', () => {
+  const reconnect = async () => { await act(async () => { mockHandlers.forEach(h => h.onReconnected?.()); }); };
+
+  it('shows "đang kiểm tra" at once, locks sending, keeps the draft and sends exactly one message after the check', async () => {
+    const r = await render();
+    await act(async () => { r.root.findByProps({ testID: 'support-chat-input' }).props.onChangeText('Bản nháp'); });
+    let release!: (v: unknown) => void;
+    chat.listMessages.mockImplementationOnce(() => new Promise(res => { release = res; }));
+    await reconnect();
+    expect(r.root.findByProps({ testID: 'support-chat-checking' })).toBeTruthy();
+    expect(r.root.findByProps({ testID: 'support-chat-input' }).props.value).toBe('Bản nháp');
+    await act(async () => { r.root.findByProps({ testID: 'support-chat-send' }).props.onPress(); });
+    expect(chat.send).not.toHaveBeenCalled();
+    await act(async () => { release({ data: [msg({})], nextBefore: null }); await Promise.resolve(); });
+    expect(r.root.findAllByProps({ testID: 'support-chat-checking' })).toHaveLength(0);
+    chat.send.mockResolvedValueOnce({ message: msg({ id: 'm9', mine: true, senderRole: 'customer', content: 'Bản nháp', clientMessageId: 'client-1', createdAt: '2026-12-18T06:00:00.000Z' }), duplicate: false });
+    await act(async () => {
+      const send = r.root.findByProps({ testID: 'support-chat-send' }).props.onPress;
+      send(); send();
+    });
+    expect(chat.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry a failed message while the check runs, then retries it once', async () => {
+    chat.send.mockRejectedValueOnce({ response: { status: 503 } });
+    const r = await render();
+    await act(async () => { r.root.findByProps({ testID: 'support-chat-input' }).props.onChangeText('Lần một'); });
+    await act(async () => { r.root.findByProps({ testID: 'support-chat-send' }).props.onPress(); });
+    let release!: (v: unknown) => void;
+    chat.listMessages.mockImplementationOnce(() => new Promise(res => { release = res; }));
+    await reconnect();
+    await act(async () => { r.root.findByProps({ testID: 'support-chat-retry-client-1' }).props.onPress(); });
+    expect(chat.send).toHaveBeenCalledTimes(1);
+    await act(async () => { release({ data: [msg({})], nextBefore: null }); await Promise.resolve(); });
+    let settle!: (v: unknown) => void;
+    chat.send.mockImplementationOnce(() => new Promise(res => { settle = res; }));
+    await act(async () => {
+      const retry = r.root.findByProps({ testID: 'support-chat-retry-client-1' }).props.onPress;
+      retry(); retry();
+    });
+    expect(chat.send).toHaveBeenCalledTimes(2);
+    await act(async () => { settle({ message: msg({ id: 'm8', mine: true, senderRole: 'customer', content: 'Lần một', clientMessageId: 'client-1', createdAt: '2026-12-18T06:00:00.000Z' }), duplicate: false }); });
+  });
+});

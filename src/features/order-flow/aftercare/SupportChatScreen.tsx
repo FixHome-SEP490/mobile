@@ -101,12 +101,15 @@ export default function SupportChatScreen() {
   const phaseRef = useRef(phase);
   useEffect(() => { messagesRef.current = messages; nextBeforeRef.current = nextBefore; phaseRef.current = phase; },
     [messages, nextBefore, phase]);
-  const canWrite = supportChatCanWrite(phase, channel, checking);
+  // V6 CHAT-02: a full re-read (reconnect, foreground retry) is running: shown at once, writing waits for its answer.
+  const [reloading, setReloading] = useState(false);
+  const canWrite = supportChatCanWrite(phase, channel, checking || reloading);
   const canWriteRef = useRef(canWrite);
   useEffect(() => { canWriteRef.current = canWrite; }, [canWrite]);
 
   const load = useCallback(async () => {
     const mine = ++generation.current;
+    if (phaseRef.current === 'ready') setReloading(true);
     try {
       const [view, page] = await Promise.all([supportChatApi.getChannel(caseId, { fresh: true }),
         supportChatApi.listMessages(caseId, {}, { fresh: true })]);
@@ -129,6 +132,8 @@ export default function SupportChatScreen() {
         setStale(true);
         setChannel(current => (current ? { ...current, canSend: false } : current));
       } else setPhase('error');
+    } finally {
+      if (mine === generation.current) setReloading(false);
     }
   }, [caseId]);
 
@@ -212,7 +217,11 @@ export default function SupportChatScreen() {
     });
   }, [caseId, load]);
 
+  // One request per message at a time: a second tap or a retry while it is in flight sends nothing.
+  const inFlight = useRef(new Set<string>());
   const deliver = useCallback(async (item: Pending) => {
+    if (inFlight.current.has(item.clientMessageId)) return;
+    inFlight.current.add(item.clientMessageId);
     setPending(current => current.map(p => (p.clientMessageId === item.clientMessageId ? { ...p, status: 'sending', note: null } : p)));
     try {
       const { message } = await supportChatApi.send(caseId, { content: item.content, clientMessageId: item.clientMessageId });
@@ -227,6 +236,8 @@ export default function SupportChatScreen() {
         return;
       }
       setPending(current => current.map(p => (p.clientMessageId === item.clientMessageId ? { ...p, status: 'failed', note: failedSendNote(error) } : p)));
+    } finally {
+      inFlight.current.delete(item.clientMessageId);
     }
   }, [caseId, load]);
 
@@ -274,7 +285,7 @@ export default function SupportChatScreen() {
         {p.status === 'sending'
           ? <Text style={styles.mineMeta}>Đang gửi…</Text>
           : <Pressable testID={`support-chat-retry-${p.clientMessageId}`} accessibilityRole="button" disabled={!canWrite}
-            accessibilityState={{ disabled: !canWrite, busy: checking }} hitSlop={8} style={styles.retry} onPress={() => retry(p)}>
+            accessibilityState={{ disabled: !canWrite, busy: checking || reloading }} hitSlop={8} style={styles.retry} onPress={() => retry(p)}>
             <Text style={styles.failed}>{p.note ?? 'Chưa gửi được. Bấm để gửi lại.'}</Text>
           </Pressable>}
       </View>;
@@ -320,6 +331,9 @@ export default function SupportChatScreen() {
         viewabilityConfig={viewabilityConfig}
         keyboardShouldPersistTaps="handled"
       />
+      {reloading && !stale ? <View testID="support-chat-checking" style={styles.staleRow} accessibilityLiveRegion="polite">
+        <Text style={[styles.muted, { flex: 1 }]}>Đang kiểm tra tin mới… Tạm khóa gửi, nội dung bạn đang soạn vẫn được giữ.</Text>
+      </View> : null}
       {stale ? <View testID="support-chat-stale" style={styles.staleRow}>
         <Text style={[styles.muted, { flex: 1 }]}>Dữ liệu có thể đã cũ. Tạm khóa gửi tin.</Text>
         <Pressable testID="support-chat-stale-retry" accessibilityRole="button" onPress={() => void load()} style={styles.link}>
@@ -341,7 +355,7 @@ export default function SupportChatScreen() {
             style={styles.input}
           />
           <Pressable testID="support-chat-send" accessibilityRole="button" disabled={!draft.trim() || !canWrite}
-            accessibilityState={{ disabled: !draft.trim() || !canWrite, busy: checking }}
+            accessibilityState={{ disabled: !draft.trim() || !canWrite, busy: checking || reloading }}
             onPress={send} style={[styles.send, (!draft.trim() || !canWrite) && styles.disabled]}>
             <Text style={styles.sendText}>Gửi</Text>
           </Pressable>

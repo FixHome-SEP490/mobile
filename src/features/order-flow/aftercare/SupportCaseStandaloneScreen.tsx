@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, Text } from 'react-native';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import { supportCasesApi, type MySupportCase } from '../../../api/support-cases.api';
 import { useAuthStore } from '../../../store/auth.store';
 import { lightTheme as colors } from '../../../constants/theme';
@@ -10,7 +10,10 @@ import SupportChatButton from './SupportChatButton';
 import SupportCaseProgressPanel from './SupportCaseProgressPanel';
 import { useSupportCaseLive } from './useSupportCaseLive';
 
-type Load = { status: 'loading' } | { status: 'ready'; item: MySupportCase } | { status: 'denied' } | { status: 'error'; item: MySupportCase | null };
+/** V6 MOB-02: `checking` = a read of the same case is running; the last copy stays on screen but no new action is offered. */
+type Load = { status: 'loading' } | { status: 'ready'; item: MySupportCase } | { status: 'checking'; item: MySupportCase }
+  | { status: 'denied' } | { status: 'error'; item: MySupportCase | null };
+const kept = (load: Load) => (load.status === 'ready' || load.status === 'checking' || load.status === 'error' ? load.item : null);
 
 /**
  * One support case opened by its id alone (V3 B04, S13): a notification or a follow-up for a case without an order the
@@ -30,6 +33,8 @@ export default function SupportCaseStandaloneScreen() {
   const reload = useCallback((): Promise<boolean> => {
     if (!caseId) return Promise.resolve(false);
     const mine = ++asked.current;
+    // Locked from the moment the check starts (manual refresh, live update, foreground, coming back to the screen).
+    setLoad((current) => { const item = kept(current); return item && item.id === caseId ? { status: 'checking', item } : current; });
     return supportCasesApi.getMine(caseId, { fresh: true }).then(
       (item) => {
         if (mine !== asked.current || item.id !== caseId) return false;
@@ -41,7 +46,7 @@ export default function SupportCaseStandaloneScreen() {
         const status = Number((error as { response?: { status?: number } })?.response?.status) || 0;
         if ([401, 403, 404].includes(status)) setLoad({ status: 'denied' });
         // Keep the last copy of this case on screen, marked as not current.
-        else setLoad((current) => ({ status: 'error', item: current.status === 'ready' || current.status === 'error' ? current.item : null }));
+        else setLoad((current) => ({ status: 'error', item: kept(current) }));
         return false;
       },
     );
@@ -50,8 +55,15 @@ export default function SupportCaseStandaloneScreen() {
   // eslint-disable-next-line react-hooks/set-state-in-effect -- first read of the case named by the route
   useEffect(() => { setLoad({ status: 'loading' }); void reload(); return () => { asked.current += 1; }; }, [reload]);
   useSupportCaseLive(caseId, reload, load.status !== 'denied');
+  // Coming back to this screen (another screen was on top) reads the case again.
+  const focused = useIsFocused();
+  const wasFocused = useRef(focused);
+  useEffect(() => {
+    if (focused && !wasFocused.current && load.status !== 'denied') void reload();
+    wasFocused.current = focused;
+  }, [focused, load.status, reload]);
 
-  const item = load.status === 'ready' ? load.item : load.status === 'error' ? load.item : null;
+  const item = kept(load);
   const openOrder = item?.serviceOrderId
     ? () => navigation.navigate(reader === 'technician' ? 'TechnicianOrderDetail' : 'CustomerOrderDetail',
       { serviceOrderId: item.serviceOrderId, screen: 'SupportCaseDetail', params: { caseId: item.id } })
@@ -61,6 +73,7 @@ export default function SupportCaseStandaloneScreen() {
     secondary={{ label: 'Làm mới', disabled: !caseId, onPress: reload }}>
     {load.status === 'loading' ? <ReadOnlyNotice>Đang tải yêu cầu hỗ trợ…</ReadOnlyNotice> : null}
     {load.status === 'denied' ? <ReadOnlyNotice>Bạn không có quyền xem nội dung này.</ReadOnlyNotice> : null}
+    {load.status === 'checking' ? <ReadOnlyNotice>Đang kiểm tra trạng thái mới… Thao tác mới tạm khóa.</ReadOnlyNotice> : null}
     {load.status === 'error' ? <ReadOnlyNotice>{item ? 'Chưa cập nhật được. Đang hiển thị nội dung lần đọc trước; hãy làm mới để thử lại.'
       : 'Không thể tải yêu cầu hỗ trợ. Vui lòng thử lại.'}</ReadOnlyNotice> : null}
     {item ? <Section title="Yêu cầu hỗ trợ">

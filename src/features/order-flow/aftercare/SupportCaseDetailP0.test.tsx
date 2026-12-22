@@ -13,8 +13,10 @@ jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ goBack: j
 jest.mock('../shared/TaskScreenShell', () => {
   const R = jest.requireActual('react');
   const Pass = ({ children }: { children?: React.ReactNode }) => R.createElement(R.Fragment, null, children);
-  return { TaskScreenShell: Pass, Section: Pass, ReadOnlyNotice: () => null, DetailRow: () => null };
+  const { Text } = jest.requireActual('react-native');
+  return { TaskScreenShell: Pass, Section: Pass, ReadOnlyNotice: ({ children }: { children?: React.ReactNode }) => R.createElement(Text, { testID: 'notice' }, children), DetailRow: () => null };
 });
+jest.mock('./support-controller', () => ({ SUPPORT_ACCESS_DENIED_MESSAGE: 'Bạn không còn quyền xem nội dung hỗ trợ này.' }));
 const item = { id: 'case-1', status: 'in_review', caseType: 'other', reason: 'r', description: null, respondBy: null, resolutionReason: null, resolvedAt: null };
 let mockState: any = { phase: 'idle', detail: { status: 'ready', data: item } };
 const mockController = { loadDetail: jest.fn(async () => undefined), invalidatePresentation: jest.fn(), getState: () => mockState };
@@ -39,5 +41,22 @@ it('keeps the panel for a kept copy (loading, then error) with current=false; a 
   await expect((last().reload as () => Promise<boolean>)()).resolves.toBe(true);
   await act(async () => { r.update(<SupportCaseDetailScreen />); });
   expect(last()).toMatchObject({ item: next, current: true });
+  act(() => r.unmount());
+});
+
+it('V6 MOB-01: an official denial drops the kept copy, the panel and the chat entry, and does not read again on its own', async () => {
+  mockPanel.mockClear();
+  mockState = { phase: 'idle', message: null, detail: { status: 'ready', data: item } };
+  let r!: ReactTestRenderer;
+  await act(async () => { r = create(<SupportCaseDetailScreen />); });
+  expect(mockPanel).toHaveBeenCalled();
+  mockController.loadDetail.mockClear();
+  mockPanel.mockClear();
+  // What the controller publishes after a 403/404 (purge).
+  mockState = { phase: 'denied', message: 'Bạn không còn quyền xem nội dung hỗ trợ này.', detail: { status: 'unloaded' } };
+  await act(async () => { r.update(<SupportCaseDetailScreen />); });
+  expect(mockPanel).not.toHaveBeenCalled();
+  expect(r.root.findAllByProps({ testID: 'support-detail-denied-list' }).length).toBeGreaterThan(0);
+  expect(mockController.loadDetail).not.toHaveBeenCalled();
   act(() => r.unmount());
 });
