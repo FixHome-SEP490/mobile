@@ -1,7 +1,7 @@
 // V3 C: "Hợp tác với FixHome". Kỹ thuật viên dừng hợp tác qua hai bước (xem trước → xác nhận, máy chủ cấp biên nhận),
 // xem lại biên nhận và xin quay lại. Mọi điều kiện do Backend quyết; mất phản hồi thì đọc lại trạng thái, không tự gửi lại.
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { AlertTriangle, Info } from 'lucide-react-native';
@@ -11,11 +11,11 @@ import ToneNote from '../../components/ToneNote';
 import { useKeyboardInset } from '../../hooks/useKeyboardInset';
 import {
   COOPERATION_ERROR_TEXT, EXIT_REASONS, cooperationErrorCode, technicianCooperationApi,
-  type CooperationMine, type ExitPreview, type ExitReasonCode, type ExitReceipt,
+  type CooperationMine, type CooperationTerms, type ExitPreview, type ExitReasonCode, type ExitReceipt,
 } from '../../api/technician-cooperation.api';
 import { newCommandId } from '../../utils/command-id';
 import {
-  EXIT_REASON_LABEL, cooperationTermSource, formatCooperationTime, obligationLines, obligationsDone, previewReserveText, receiptReserveText, returnStatusText,
+  EXIT_REASON_LABEL, formatCooperationTime, obligationLines, obligationsDone, previewReserveText, receiptReserveText, returnStatusText, termsFor,
 } from './cooperation-view';
 
 type Step = 'overview' | 'reason' | 'confirm';
@@ -94,7 +94,7 @@ export default function TechnicianCooperationScreen() {
   };
 
   const confirm = async () => {
-    if (!preview || !accepted || busy || !cooperationTermSource(preview.policyVersion)) return;
+    if (!preview || !accepted || busy || !termsFor(preview.terms, preview.policyVersion)) return;
     if (confirmRequest.current?.previewId !== preview.previewId) confirmRequest.current = { previewId: preview.previewId, requestId: newCommandId() };
     setBusy(true); setMessage(null);
     let receipt: ExitReceipt;
@@ -156,6 +156,9 @@ export default function TechnicianCooperationScreen() {
       <Text style={s.text}>Mã: {r.receiptNo} · {formatCooperationTime(r.confirmedAt)}</Text>
       {r.reasonCode ? <Text style={s.text}>Lý do: {EXIT_REASON_LABEL[r.reasonCode]}{r.reasonText ? ` (${r.reasonText})` : ''}</Text> : null}
       {r.policyVersion ? <Text style={s.text}>Điều khoản: phiên bản {r.policyVersion}</Text> : null}
+      <Text testID="cooperation-receipt-intake" style={s.text}>
+        Nhận đơn mới: {r.endedAt ? 'đã mở lại sau khi được duyệt quay lại' : 'đã dừng từ lúc xác nhận'}
+      </Text>
       <Text style={s.text}>Khoản bảo đảm: {receiptReserveText(r.reserve)}</Text>
       {r.obligationsAtConfirm ? <Text style={s.muted}>Lúc xác nhận: {r.obligationsAtConfirm.activeOrders} đơn đang làm, {r.obligationsAtConfirm.activeWarranties} bảo hành, {r.obligationsAtConfirm.openClaims} yêu cầu bảo hành</Text> : null}
       {current ? <>
@@ -165,6 +168,10 @@ export default function TechnicianCooperationScreen() {
           : obligationLines(mine?.currentObligations ?? null).map((line) => <Text key={line} style={s.text}>• {line}</Text>)}
       </> : null}
       {r.endedAt ? <Text style={s.muted}>Đã quay lại hợp tác lúc {formatCooperationTime(r.endedAt)}</Text> : null}
+      {current ? <>
+        <CoopButton s={s} testID="cooperation-receipt-orders" label="Xem đơn đã nhận" onPress={() => navigation.navigate('TechnicianMain', { screen: 'Jobs' })} />
+        <Text style={s.muted}>Cần hỗ trợ một đơn: mở đơn đó trong Công việc rồi chọn Hỗ trợ. Muốn hợp tác lại: dùng mục Xin quay lại bên dưới.</Text>
+      </> : null}
     </View>
   );
 
@@ -212,6 +219,20 @@ export default function TechnicianCooperationScreen() {
     </View>
   );
 
+  const termsBlock = (t: CooperationTerms) => (
+    <View testID="cooperation-terms" style={s.card}>
+      {t.environmentLabel ? <Text testID="cooperation-terms-env" style={s.envLabel}>{t.environmentLabel}</Text> : null}
+      <Text style={s.title} accessibilityRole="header">{t.title}</Text>
+      {t.sections.map((section, i) => (
+        <View key={section.title} style={s.termSection}>
+          <Text style={s.strong}>{i + 1}. {section.title}</Text>
+          <Text style={s.text}>{section.body}</Text>
+        </View>
+      ))}
+      <Text style={s.muted}>Phiên bản {t.version}</Text>
+    </View>
+  );
+
   const reasonStep = () => (
     <View testID="cooperation-step-1" style={s.stack}>
       <View style={s.card}>
@@ -236,9 +257,15 @@ export default function TechnicianCooperationScreen() {
           {obligationLines(preview.obligations).map((line) => <Text key={line} style={s.text}>• {line}</Text>)}
           <Text testID="cooperation-preview-reserve" style={s.text}>• {previewReserveText(preview.reserve)}</Text>
           <Text style={s.text}>• Không mất phí, không tự trừ tiền.</Text>
-          <Text style={s.muted}>Điều khoản phiên bản {preview.policyVersion}</Text>
         </View>
       ) : null}
+      {preview ? (termsFor(preview.terms, preview.policyVersion) ? termsBlock(preview.terms!) : (
+        <View testID="cooperation-term-blocked">
+          <ToneNote tone="warning" icon={AlertTriangle}>
+            Chưa tải được điều khoản phiên bản {preview.policyVersion}, nên chưa thể xác nhận dừng hợp tác. Vui lòng xem trước lại sau.
+          </ToneNote>
+        </View>
+      )) : null}
       <View style={s.row}>
         <CoopButton s={s} label="Quay lại" onPress={resetExit} disabled={busy} />
         <CoopButton s={s} testID="cooperation-next" primary label="Tiếp tục" disabled={busy || !preview} onPress={() => { setMessage(null); setStep('confirm'); }} />
@@ -246,27 +273,24 @@ export default function TechnicianCooperationScreen() {
     </View>
   );
 
-  const termSource = cooperationTermSource(preview?.policyVersion);
+  const terms = termsFor(preview?.terms, preview?.policyVersion);
   const confirmStep = () => (
     <View testID="cooperation-step-2" style={s.card}>
       <Text style={s.title} accessibilityRole="header">Xác nhận dừng hợp tác · Bước 2/2</Text>
-      <Text style={s.text}>Bạn chắc chắn dừng hợp tác với FixHome?</Text>
-      {termSource ? <Pressable testID="cooperation-terms-link" accessibilityRole="link" onPress={() => void Linking.openURL(termSource.url)} style={s.pastRow}>
-        <Text style={s.link}>Đọc điều khoản phiên bản {preview?.policyVersion} ›</Text>
-      </Pressable> : <View testID="cooperation-term-blocked">
+      {terms ? <Text style={s.muted}>Điều khoản phiên bản {terms.version}{terms.environmentLabel ? ` · ${terms.environmentLabel}` : ''}</Text> : <View testID="cooperation-term-blocked">
         <ToneNote tone="warning" icon={AlertTriangle}>
-          Chưa có văn bản điều khoản chính thức cho phiên bản {preview?.policyVersion}, nên chưa thể xác nhận dừng hợp tác. Bạn vẫn xem được trạng thái và biên nhận.
+          Chưa tải được điều khoản phiên bản {preview?.policyVersion}, nên chưa thể xác nhận dừng hợp tác. Bạn vẫn xem được trạng thái và biên nhận.
         </ToneNote>
       </View>}
-      <Pressable testID="cooperation-accept-policy" accessibilityRole="checkbox" disabled={!termSource}
-        accessibilityState={{ checked: accepted, disabled: !termSource }} onPress={() => { if (termSource) setAccepted((v) => !v); }}
-        style={[s.checkRow, !termSource && s.disabled]}>
+      <Pressable testID="cooperation-accept-policy" accessibilityRole="checkbox" disabled={!terms}
+        accessibilityState={{ checked: accepted, disabled: !terms }} onPress={() => { if (terms) setAccepted((v) => !v); }}
+        style={[s.checkRow, !terms && s.disabled]}>
         <View style={[s.checkbox, accepted && s.checkboxOn]}>{accepted ? <Text style={s.checkMark}>✓</Text> : null}</View>
-        <Text style={s.text}>Tôi đã đọc điều khoản phiên bản {preview?.policyVersion}</Text>
+        <Text style={s.text}>{terms?.confirmStatement ?? 'Tôi đã đọc điều khoản và hiểu rằng tôi sẽ ngừng nhận đơn mới. Các đơn đã nhận vẫn cần hoàn thành.'}</Text>
       </Pressable>
       <View style={s.row}>
-        <CoopButton s={s} label="Giữ hợp tác" onPress={resetExit} disabled={busy} />
-        <CoopButton s={s} testID="cooperation-confirm" primary label={busy ? 'Đang gửi…' : 'Xác nhận dừng'} disabled={busy || !accepted || !termSource} onPress={() => void confirm()} />
+        <CoopButton s={s} testID="cooperation-back" label="Quay lại" onPress={() => { setAccepted(false); setStep('reason'); }} disabled={busy} />
+        <CoopButton s={s} testID="cooperation-confirm" primary label={busy ? 'Đang gửi…' : 'Xác nhận dừng hợp tác'} disabled={busy || !accepted || !terms} onPress={() => void confirm()} />
       </View>
     </View>
   );
@@ -331,7 +355,9 @@ const makeStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleSh
   chipText: { fontSize: 14, fontWeight: '600', color: colors.text },
   chipTextActive: { color: '#FFFFFF' },
   input: { minHeight: 72, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.text, backgroundColor: colors.surface, textAlignVertical: 'top' },
-  checkRow: { flexDirection: 'row', gap: 10, alignItems: 'center', minHeight: 44 },
+  checkRow: { flexDirection: 'row', gap: 10, alignItems: 'center', minHeight: 44, paddingVertical: 6 },
+  termSection: { gap: 4 },
+  envLabel: { alignSelf: 'flex-start', fontSize: 13, fontWeight: '700', color: colors.tone.warning.text, backgroundColor: colors.tone.warning.bg, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, overflow: 'hidden' },
   checkbox: { width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   checkboxOn: { backgroundColor: colors.primaryStrong, borderColor: colors.primaryStrong },
   checkMark: { color: '#FFFFFF', fontWeight: '700' },

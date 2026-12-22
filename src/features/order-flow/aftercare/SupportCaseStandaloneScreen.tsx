@@ -72,11 +72,13 @@ export default function SupportCaseStandaloneScreen() {
       <DetailRow label="Lý do xử lý" value={item.resolutionReason} />
       <DetailRow label="Thời điểm xử lý" value={item.resolvedAt} />
       <SupportChatButton caseId={item.id} />
-      {openOrder ? <Pressable testID="support-standalone-open-order" accessibilityRole="button" onPress={openOrder}>
-        <Text style={{ color: colors.primaryStrong, fontSize: 15, fontWeight: '600', paddingVertical: 8 }}>Mở đơn sửa chữa ›</Text>
+      {openOrder ? <Pressable testID="support-standalone-open-order" accessibilityRole="button" onPress={openOrder}
+        style={{ minHeight: 44, justifyContent: 'center' }}>
+        <Text style={{ color: colors.primaryStrong, fontSize: 15, fontWeight: '600' }}>Mở đơn sửa chữa ›</Text>
       </Pressable> : null}
     </Section> : null}
     {/* 'other' is open to both roles on every order phase; the server checks again. */}
-    {load.status === 'ready' ? <SupportCaseProgressPanel item={load.item} reader={reader} reload={reload} followUpTypes={['other']} /> : null}
+    {/* V5 P0: stays mounted on a failed read of the same case (kept copy, no new action), so the phase and command survive. */}
+    {item ? <SupportCaseProgressPanel item={item} reader={reader} reload={reload} followUpTypes={['other']} current={load.status === 'ready'} /> : null}
   </TaskScreenShell>;
 }

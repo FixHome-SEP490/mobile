@@ -1,5 +1,5 @@
 import apiClient from './client';
-import { cooperationErrorCode, normalizeMine, normalizeReceipt, technicianCooperationApi } from './technician-cooperation.api';
+import { cooperationErrorCode, normalizeMine, normalizeReceipt, normalizeTerms, technicianCooperationApi } from './technician-cooperation.api';
 
 jest.mock('./client', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
 const api = apiClient as unknown as { get: jest.Mock; post: jest.Mock };
@@ -51,4 +51,16 @@ it('sends preview, confirm (requestId + policy) and return requests as the contr
 it('reads the error code from the backend envelope', () => {
   expect(cooperationErrorCode({ response: { data: { success: false, error: { code: 'COOPERATION_PREVIEW_STALE' } } } })).toBe('COOPERATION_PREVIEW_STALE');
   expect(cooperationErrorCode(new Error('Network Error'))).toBeNull();
+});
+
+it('V5: keeps server terms only when complete; a broken section drops them (confirmation stays locked)', () => {
+  const t = { version: 'cooperation-exit-dev-v1', environmentLabel: 'Môi trường kiểm thử', title: 'Điều khoản',
+    sections: [{ title: 'Ngừng nhận đơn mới', body: 'Nội dung' }], confirmStatement: 'Tôi đã đọc điều khoản' };
+  expect(normalizeTerms(t)).toEqual(t);
+  expect(normalizeTerms({ ...t, environmentLabel: null })?.environmentLabel).toBeNull();
+  expect(normalizeTerms({ ...t, sections: [...t.sections, { title: 'Thiếu nội dung' }] })).toBeNull();
+  expect(normalizeTerms({ ...t, sections: [] })).toBeNull();
+  expect(normalizeTerms({ ...t, confirmStatement: ' ' })).toBeNull();
+  expect(normalizeMine({ data: { state: 'ACTIVE', terms: t } }).terms).toEqual(t);
+  expect(normalizeMine({ data: { state: 'ACTIVE' } }).terms).toBeNull();
 });

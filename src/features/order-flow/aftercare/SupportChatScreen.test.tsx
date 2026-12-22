@@ -78,7 +78,7 @@ it('shows FixHome messages and marks the thread read once the newest one is on s
   // Rendered but not reported visible yet: no ACK.
   expect(chat.markRead).not.toHaveBeenCalled();
   await view(r, ['m1']);
-  expect(chat.markRead).toHaveBeenCalledWith('case-1');
+  expect(chat.markRead).toHaveBeenCalledWith('case-1', 'm1');
   await view(r, ['m1']);
   expect(chat.markRead).toHaveBeenCalledTimes(1);
 });
@@ -197,6 +197,31 @@ describe('V4b M2', () => {
     expect(chat.markRead).toHaveBeenCalledTimes(1);
     await view(r, ['m9']);
     expect(chat.markRead).toHaveBeenCalledTimes(2);
+    expect(chat.markRead).toHaveBeenLastCalledWith('case-1', 'm9');
+  });
+
+  it('V5: marks only up to the newest message on screen, never an older one again', async () => {
+    chat.listMessages.mockResolvedValue({ data: [
+      msg({ id: 'm3', content: 'Ba', createdAt: '2026-12-18T04:00:00.000Z' }),
+      msg({ id: 'm2', content: 'Hai', createdAt: '2026-12-18T03:00:00.000Z' }),
+      msg({ id: 'm1' }),
+    ], nextBefore: null });
+    const r = await render();
+    // Opened scrolled back: only the two older ones on screen.
+    await view(r, ['m2', 'm1']);
+    expect(chat.markRead).toHaveBeenLastCalledWith('case-1', 'm2');
+    await view(r, ['m1']);
+    expect(chat.markRead).toHaveBeenCalledTimes(1);
+    await view(r, ['m3', 'm2']);
+    expect(chat.markRead).toHaveBeenLastCalledWith('case-1', 'm3');
+    expect(chat.markRead).toHaveBeenCalledTimes(2);
+  });
+
+  it('V5: my own newest message alone sends nothing', async () => {
+    chat.listMessages.mockResolvedValue({ data: [msg({ id: 'mine', mine: true, senderRole: 'customer', content: 'Của tôi' })], nextBefore: null });
+    const r = await render();
+    await view(r, ['mine']);
+    expect(chat.markRead).not.toHaveBeenCalled();
   });
 
   it('no ACK while the app is in the background', async () => {

@@ -169,7 +169,8 @@ export const supportChatApi = {
     return { message: normalizeSupportChatMessage(body), duplicate: meta.duplicate === true };
   },
 
-  async markRead(caseId: string): Promise<void> {
-    await apiClient.post(`${base(caseId)}/read`);
+  /** V5: the read mark moves up to `throughMessageId` (the newest message seen), not to the server's "now". */
+  async markRead(caseId: string, throughMessageId?: string): Promise<void> {
+    await apiClient.post(`${base(caseId)}/read`, throughMessageId ? { throughMessageId } : undefined);
   },
 };

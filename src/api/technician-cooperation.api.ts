@@ -27,9 +27,20 @@ export interface ReturnRequest {
   id: string; episodeId: string; status: ReturnStatus; reason: string; publicNote: string | null;
   createdAt: string; decidedAt: string | null; version: number;
 }
+/** V5: điều khoản dừng hợp tác có phiên bản, máy chủ trả nguyên văn; app chỉ hiển thị. */
+export interface CooperationTerms {
+  version: string;
+  /** Có giá trị khi là bản thử nghiệm, ví dụ "Môi trường kiểm thử". */
+  environmentLabel: string | null;
+  title: string;
+  sections: { title: string; body: string }[];
+  confirmStatement: string;
+}
 export interface CooperationMine {
   state: CooperationState;
   policyVersion: string;
+  /** null: máy chủ chưa gửi điều khoản dùng được, nên chưa cho xác nhận. */
+  terms: CooperationTerms | null;
   exitEnabled: boolean;
   canStartExit: boolean;
   canRequestReturn: boolean;
@@ -43,6 +54,7 @@ export interface ExitPreview {
   previewId: string;
   expiresAt: string;
   policyVersion: string;
+  terms: CooperationTerms | null;
   reasonCode: ExitReasonCode;
   reasonText: string | null;
   obligations: Obligations;
@@ -67,6 +79,19 @@ function obligations(v: unknown): Obligations | null {
   if (!isRec(v)) return null;
   const o = count(v.activeOrders); const w = count(v.activeWarranties); const c = count(v.openClaims);
   return o === null || w === null || c === null ? null : { activeOrders: o, activeWarranties: w, openClaims: c, observedAt: date(v.observedAt) };
+}
+
+/** Điều khoản đủ phần mới dùng: thiếu phiên bản, mục hay câu xác nhận thì coi như chưa có (không cho xác nhận). */
+export function normalizeTerms(v: unknown): CooperationTerms | null {
+  if (!isRec(v)) return null;
+  const version = str(v.version); const title = str(v.title); const confirmStatement = str(v.confirmStatement);
+  const sections = Array.isArray(v.sections) ? v.sections.flatMap((x) => {
+    if (!isRec(x)) return [];
+    const t = str(x.title); const b = str(x.body);
+    return t && b ? [{ title: t, body: b }] : [];
+  }) : [];
+  if (!version || !title || !confirmStatement || !sections.length || sections.length !== (v.sections as unknown[]).length) return null;
+  return { version, environmentLabel: str(v.environmentLabel), title, sections, confirmStatement };
 }
 
 export function normalizeReceipt(v: unknown): ExitReceipt | null {
@@ -103,6 +128,7 @@ export function normalizeMine(body: unknown): CooperationMine {
   return {
     state,
     policyVersion: str(v.policyVersion) ?? '',
+    terms: normalizeTerms(v.terms),
     exitEnabled: v.exitEnabled === true,
     // Chỉ mở thao tác khi máy chủ nói rõ, và đúng trạng thái.
     canStartExit: v.canStartExit === true && state === 'ACTIVE',
@@ -129,7 +155,8 @@ function normalizePreview(body: unknown): ExitPreview {
   if (!isRec(v) || !previewId || !reasonCode || !ob || !date(v.expiresAt) || !str(v.policyVersion) || !status || amountVnd === null) {
     throw new Error('Backend trả về bản xem trước không hợp lệ.');
   }
-  return { previewId, expiresAt: v.expiresAt as string, policyVersion: v.policyVersion as string, reasonCode, reasonText: str(v.reasonText),
+  return { previewId, expiresAt: v.expiresAt as string, policyVersion: v.policyVersion as string,
+    terms: normalizeTerms(v.terms), reasonCode, reasonText: str(v.reasonText),
     obligations: ob, reserve: { status, amountVnd, live: r!.live === true, sufficient: typeof r!.sufficient === 'boolean' ? r!.sufficient : null } };
 }
 
