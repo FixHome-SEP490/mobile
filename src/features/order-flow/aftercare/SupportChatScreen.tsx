@@ -168,25 +168,29 @@ export default function SupportChatScreen() {
     return () => sub.remove();
   }, []);
 
-  // V4b M2: read only while the reader is actually looking: this screen focused, the app in the foreground, and the newest
-  // incoming message rendered inside the visible part of the list (not while scrolled back into history). The server keeps
-  // a time watermark per thread; this sends no ACK for a message the reader has not had on screen.
-  const lastIncoming = messages.find(m => !m.mine)?.id ?? null;
+  // V4b M2 / V5: read only while the reader is actually looking: this screen focused, the app in the foreground, and only up
+  // to the newest message rendered inside the visible part of the list. The read mark goes to that message
+  // (throughMessageId), never to "now": what arrived after it, or sits above the scroll position, stays unread.
   const [visibleIds, setVisibleIds] = useState<ReadonlySet<string>>(() => new Set());
   const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: { key: string; isViewable: boolean }[] }) => {
     setVisibleIds(new Set(viewableItems.filter(v => v.isViewable).map(v => String(v.key))));
   }).current;
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 60, minimumViewTime: 250 }).current;
-  const newestSeen = !!lastIncoming && visibleIds.has(lastIncoming);
+  // Newest first: the first visible one is the newest seen. Only worth sending when an incoming message is at or below it.
+  const seenIndex = messages.findIndex(m => visibleIds.has(m.id));
+  const throughId = seenIndex >= 0 && messages.slice(seenIndex).some(m => !m.mine) ? messages[seenIndex].id : null;
   const acked = useRef<string | null>(null);
   useEffect(() => {
-    if (!focused || !appActive || phase !== 'ready' || !lastIncoming || !newestSeen || acked.current === lastIncoming) return;
-    acked.current = lastIncoming;
-    void supportChatApi.markRead(caseId).catch(() => {
+    if (!focused || !appActive || phase !== 'ready' || !throughId || acked.current === throughId) return;
+    // The server mark only moves forward; an older message than the last one sent adds nothing.
+    const previous = acked.current ? messages.findIndex(m => m.id === acked.current) : -1;
+    if (previous >= 0 && previous <= messages.findIndex(m => m.id === throughId)) return;
+    acked.current = throughId;
+    void supportChatApi.markRead(caseId, throughId).catch(() => {
       // Not recorded: the next time it is on screen asks again.
-      if (acked.current === lastIncoming) acked.current = null;
+      if (acked.current === throughId) acked.current = null;
     });
-  }, [caseId, focused, appActive, phase, lastIncoming, newestSeen]);
+  }, [caseId, focused, appActive, phase, throughId, messages]);
 
   useEffect(() => {
     void chatSocketService.connect();

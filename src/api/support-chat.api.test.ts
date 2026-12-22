@@ -62,3 +62,11 @@ it('recognises read-only and rate-limit errors and reads Retry-After', () => {
   expect(supportChatRetryAfter(limited)).toBe(12);
   expect(supportChatRetryAfter({ response: { status: 429, headers: {} } })).toBeNull();
 });
+
+it('V5: markRead sends throughMessageId when given, no body otherwise (old behaviour)', async () => {
+  api.post.mockResolvedValue({ data: { data: null } });
+  await supportChatApi.markRead(CASE_ID, 'm-9');
+  expect(api.post).toHaveBeenLastCalledWith(`/support/cases/mine/${CASE_ID}/chat/read`, { throughMessageId: 'm-9' });
+  await supportChatApi.markRead(CASE_ID);
+  expect(api.post).toHaveBeenLastCalledWith(`/support/cases/mine/${CASE_ID}/chat/read`, undefined);
+});

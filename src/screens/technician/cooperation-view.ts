@@ -1,5 +1,5 @@
 // Câu chữ màn "Hợp tác với FixHome" (V3 C). Tách khỏi màn để test được và dùng lại.
-import type { ExitPreview, ExitReasonCode, ExitReceipt, Obligations, ReturnRequest } from '../../api/technician-cooperation.api';
+import type { CooperationTerms, ExitPreview, ExitReasonCode, ExitReceipt, Obligations, ReturnRequest } from '../../api/technician-cooperation.api';
 
 export const EXIT_REASON_LABEL: Record<ExitReasonCode, string> = {
   TEMPORARY_BREAK: 'Nghỉ tạm',
@@ -55,14 +55,9 @@ export function returnStatusText(r: ReturnRequest): string {
 }
 
 /**
- * V4b M4: where the technician reads the official exit terms of one policy version, before ticking "Tôi đã đọc". Only a
- * source the owner approved for that exact version goes here; the app never writes terms of its own. While a version has
- * no entry, the confirmation stays locked (BLOCKED_TERM_SOURCE); status and receipts stay readable.
+ * V5: the terms the technician may accept for this preview: sent by the server, complete, and of the same version the
+ * preview carries. Anything else keeps the confirmation locked; status and receipts stay readable.
  */
-export const COOPERATION_TERM_SOURCES: Readonly<Record<string, { url: string }>> = {};
-
-export function cooperationTermSource(policyVersion: string | null | undefined): { url: string } | null {
-  if (!policyVersion) return null;
-  const source = COOPERATION_TERM_SOURCES[policyVersion];
-  return source && /^https:\/\//.test(source.url) ? source : null;
+export function termsFor(terms: CooperationTerms | null | undefined, policyVersion: string | null | undefined): CooperationTerms | null {
+  return terms && policyVersion && terms.version === policyVersion ? terms : null;
 }

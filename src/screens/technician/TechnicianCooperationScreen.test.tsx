@@ -20,24 +20,22 @@ jest.mock('@react-navigation/native', () => {
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: (p: { children: React.ReactNode }) => p.children }));
 jest.mock('../../components/BackButton', () => ({ __esModule: true, default: () => null }));
 jest.mock('../../hooks/useKeyboardInset', () => ({ useKeyboardInset: () => 0 }));
-// No official term source exists in the app (BLOCKED_TERM_SOURCE). The confirm-flow tests stand in an approved one for
-// the test version; the V4b M4 tests remove it.
-let mockTermUrl: string | null = 'https://terms.example.invalid/2026-12';
-jest.mock('./cooperation-view', () => ({
-  ...jest.requireActual('./cooperation-view'),
-  cooperationTermSource: (version: string | null | undefined) => (version === '2026-12' && mockTermUrl ? { url: mockTermUrl } : null),
-}));
+// V5: the terms come from the server with the preview (same version as the preview).
+const V = 'cooperation-exit-dev-v1';
+const terms = { version: V, environmentLabel: 'Môi trường kiểm thử', title: 'Điều khoản dừng hợp tác với FixHome',
+  sections: [{ title: 'Ngừng nhận đơn mới', body: 'Sau khi bạn xác nhận, FixHome sẽ dừng gửi đơn mới.' }, { title: 'Giữ các đơn đã nhận', body: 'Các đơn bạn đã nhận vẫn còn hiệu lực.' }],
+  confirmStatement: 'Tôi đã đọc điều khoản và hiểu rằng tôi sẽ ngừng nhận đơn mới. Các đơn đã nhận vẫn cần hoàn thành.' };
 
 const api = technicianCooperationApi as unknown as Record<'getMine' | 'preview' | 'confirm' | 'receipt' | 'requestReturn', jest.Mock>;
 const EP = '11111111-1111-4111-8111-111111111111';
-const active: CooperationMine = { state: 'ACTIVE', policyVersion: '2026-12', exitEnabled: true, canStartExit: true, canRequestReturn: false,
+const active: CooperationMine = { state: 'ACTIVE', policyVersion: V, terms, exitEnabled: true, canStartExit: true, canRequestReturn: false,
   currentReceipt: null, currentObligations: null, returnRequest: null, pastReceipts: [] };
 const receipt = { episodeId: EP, receiptNo: 'EXIT-2026-000123', confirmedAt: '2026-12-21T03:30:00.000Z', reasonCode: 'TEMPORARY_BREAK' as const,
-  reasonText: null, policyVersion: '2026-12', obligationsAtConfirm: { activeOrders: 2, activeWarranties: 5, openClaims: 1, observedAt: null },
+  reasonText: null, policyVersion: V, obligationsAtConfirm: { activeOrders: 2, activeWarranties: 5, openClaims: 1, observedAt: null },
   obligationsClearedAt: null, endedAt: null, reserve: { state: 'NONE' as const, amountVnd: 0, live: false, quoteStatus: 'NOT_APPLIED' as const, heldAt: null, releasedAt: null } };
 const exited: CooperationMine = { ...active, state: 'EXITED', canStartExit: false, canRequestReturn: true, currentReceipt: receipt,
   currentObligations: { activeOrders: 1, activeWarranties: 5, openClaims: 0, observedAt: null } };
-const preview = { previewId: '22222222-2222-4222-8222-222222222222', expiresAt: '2026-12-21T03:45:00.000Z', policyVersion: '2026-12',
+const preview = { previewId: '22222222-2222-4222-8222-222222222222', expiresAt: '2026-12-21T03:45:00.000Z', policyVersion: V, terms,
   reasonCode: 'TEMPORARY_BREAK' as const, reasonText: null, obligations: { activeOrders: 2, activeWarranties: 5, openClaims: 1, observedAt: null },
   reserve: { status: 'NOT_APPLIED' as const, amountVnd: 0, live: false, sufficient: null } };
 
@@ -60,7 +58,7 @@ async function toConfirmStep(r: ReactTestRenderer) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks(); mockSeq = 0; mockTermUrl = 'https://terms.example.invalid/2026-12';
+  jest.clearAllMocks(); mockSeq = 0;
   api.getMine.mockResolvedValue(active);
   api.preview.mockResolvedValue(preview);
 });
@@ -86,7 +84,7 @@ it('stops in two steps: preview shows the consequences, confirm sends the previe
   api.confirm.mockResolvedValue({ receipt, replayed: false });
   api.getMine.mockResolvedValue(exited);
   await press(r, 'cooperation-confirm');
-  expect(api.confirm).toHaveBeenCalledWith(preview.previewId, '2026-12', 'req-1');
+  expect(api.confirm).toHaveBeenCalledWith(preview.previewId, V, 'req-1');
   expect(has(r, 'cooperation-receipt')).toBe(true);
   expect(texts(r)).toContain('EXIT-2026-000123');
 });
@@ -154,16 +152,16 @@ it('V4 C2: shows the receipt from the confirmation at once and never offers a se
   expect(texts(r)).toContain('Việc còn lại hiện tại');
 });
 
-describe('V4b M4: terms and receipts', () => {
-  it('BLOCKED_TERM_SOURCE: without the official text of this version the tick and the confirmation stay locked', async () => {
-    mockTermUrl = null;
+describe('V4b M4 / V5: terms and receipts', () => {
+  it.each([['no terms', null], ['terms of another version', { ...terms, version: '2026-12' }]])('%s: the tick and the confirmation stay locked', async (_, sent) => {
+    api.preview.mockResolvedValue({ ...preview, terms: sent });
     const r = await render();
     await press(r, 'cooperation-start-exit');
     await press(r, 'cooperation-reason-TEMPORARY_BREAK');
     await press(r, 'cooperation-preview');
     await press(r, 'cooperation-next');
     expect(has(r, 'cooperation-term-blocked')).toBe(true);
-    expect(has(r, 'cooperation-terms-link')).toBe(false);
+    expect(has(r, 'cooperation-terms')).toBe(false);
     await press(r, 'cooperation-accept-policy');
     expect(r.root.findAllByProps({ testID: 'cooperation-accept-policy' })[0].props.accessibilityState).toEqual({ checked: false, disabled: true });
     expect(r.root.findAllByProps({ testID: 'cooperation-confirm' })[0].props.disabled).toBe(true);
@@ -171,11 +169,34 @@ describe('V4b M4: terms and receipts', () => {
     expect(api.confirm).not.toHaveBeenCalled();
   });
 
-  it('with an approved source of this version the terms link is shown and the tick works', async () => {
+  it('V5: step 1 shows the terms text in the app with its test label; step 2 uses the server wording and buttons', async () => {
     const r = await render();
-    await toConfirmStep(r);
-    expect(has(r, 'cooperation-terms-link')).toBe(true);
+    await press(r, 'cooperation-start-exit');
+    await press(r, 'cooperation-reason-TEMPORARY_BREAK');
+    await press(r, 'cooperation-preview');
+    expect(has(r, 'cooperation-terms')).toBe(true);
+    expect(texts(r)).toContain('Môi trường kiểm thử');
+    expect(texts(r)).toContain('1. Ngừng nhận đơn mới');
+    expect(texts(r)).toContain('Các đơn bạn đã nhận vẫn còn hiệu lực.');
+    await press(r, 'cooperation-next');
+    expect(texts(r)).toContain(terms.confirmStatement);
+    expect(texts(r)).toContain('Xác nhận dừng hợp tác');
+    await press(r, 'cooperation-accept-policy');
     expect(r.root.findAllByProps({ testID: 'cooperation-accept-policy' })[0].props.accessibilityState.checked).toBe(true);
+    // "Quay lại" goes back to step 1 and drops the tick.
+    await press(r, 'cooperation-back');
+    expect(has(r, 'cooperation-step-1')).toBe(true);
+    await press(r, 'cooperation-next');
+    expect(r.root.findAllByProps({ testID: 'cooperation-accept-policy' })[0].props.accessibilityState.checked).toBe(false);
+  });
+
+  it('V5: the current receipt shows the intake status and a way to the old orders', async () => {
+    api.getMine.mockResolvedValue(exited);
+    const r = await render();
+    expect(r.root.findByProps({ testID: 'cooperation-receipt-intake' })).toBeTruthy();
+    expect(texts(r)).toContain('đã dừng từ lúc xác nhận');
+    expect(has(r, 'cooperation-receipt-orders')).toBe(true);
+    expect(texts(r)).toContain('Điều khoản: phiên bản cooperation-exit-dev-v1');
   });
 
   it('a past receipt opens by its episode id, fresh; another episode in the answer is not shown', async () => {
