@@ -72,8 +72,9 @@ export default function SupportCaseStandaloneScreen() {
       <DetailRow label="Lý do xử lý" value={item.resolutionReason} />
       <DetailRow label="Thời điểm xử lý" value={item.resolvedAt} />
       <SupportChatButton caseId={item.id} />
-      {openOrder ? <Pressable testID="support-standalone-open-order" accessibilityRole="button" onPress={openOrder}>
-        <Text style={{ color: colors.primaryStrong, fontSize: 15, fontWeight: '600', paddingVertical: 8 }}>Mở đơn sửa chữa ›</Text>
+      {openOrder ? <Pressable testID="support-standalone-open-order" accessibilityRole="button" onPress={openOrder}
+        style={{ minHeight: 44, justifyContent: 'center' }}>
+        <Text style={{ color: colors.primaryStrong, fontSize: 15, fontWeight: '600' }}>Mở đơn sửa chữa ›</Text>
       </Pressable> : null}
     </Section> : null}
     {/* 'other' is open to both roles on every order phase; the server checks again. */}
