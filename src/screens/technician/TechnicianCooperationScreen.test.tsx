@@ -213,3 +213,54 @@ describe('V4b M4 / V5: terms and receipts', () => {
     expect(texts(r)).toContain('EXIT-2026-000123');
   });
 });
+
+describe('V6 COOP-01: preview, reason and confirmation are one session', () => {
+  it('changing the reason while the preview is pending drops the late answer; only the new preview can be confirmed', async () => {
+    const r = await render();
+    await press(r, 'cooperation-start-exit');
+    await press(r, 'cooperation-reason-TEMPORARY_BREAK');
+    let answerOld!: (v: unknown) => void;
+    api.preview.mockImplementationOnce(() => new Promise((res) => { answerOld = res; }));
+    await press(r, 'cooperation-preview');
+    // The technician picks another reason before the answer arrives.
+    await press(r, 'cooperation-reason-CHANGE_JOB');
+    await act(async () => { answerOld(preview); });
+    expect(has(r, 'cooperation-preview-result')).toBe(false);
+    expect(r.root.findByProps({ testID: 'cooperation-next' }).props.disabled).toBe(true);
+    const fresh = { ...preview, previewId: '33333333-3333-4333-8333-333333333333', reasonCode: 'CHANGE_JOB' as const };
+    api.preview.mockResolvedValueOnce(fresh);
+    await press(r, 'cooperation-preview');
+    expect(api.preview).toHaveBeenLastCalledWith('CHANGE_JOB', undefined);
+    await press(r, 'cooperation-next');
+    expect(texts(r)).toContain('Lý do: ');
+    await press(r, 'cooperation-accept-policy');
+    api.confirm.mockResolvedValue({ receipt, replayed: false });
+    api.getMine.mockResolvedValue(exited);
+    await press(r, 'cooperation-confirm');
+    expect(api.confirm).toHaveBeenCalledTimes(1);
+    expect(api.confirm).toHaveBeenCalledWith(fresh.previewId, V, expect.any(String));
+  });
+
+  it('an answer for another reason than the one asked is not used', async () => {
+    api.preview.mockResolvedValueOnce({ ...preview, reasonCode: 'OTHER' as const });
+    const r = await render();
+    await press(r, 'cooperation-start-exit');
+    await press(r, 'cooperation-reason-TEMPORARY_BREAK');
+    await press(r, 'cooperation-preview');
+    expect(has(r, 'cooperation-preview-result')).toBe(false);
+    expect(texts(r)).toContain('Bản xem trước không khớp lý do đã chọn');
+  });
+
+  it('editing "Lý do khác" after the preview ends that session', async () => {
+    api.preview.mockResolvedValueOnce({ ...preview, reasonCode: 'OTHER' as const, reasonText: 'Về quê chăm con' });
+    const r = await render();
+    await press(r, 'cooperation-start-exit');
+    await press(r, 'cooperation-reason-OTHER');
+    await act(async () => { r.root.findByProps({ accessibilityLabel: 'Lý do khác' }).props.onChangeText('Về quê chăm con'); });
+    await press(r, 'cooperation-preview');
+    expect(r.root.findByProps({ testID: 'cooperation-next' }).props.disabled).toBe(false);
+    await act(async () => { r.root.findByProps({ accessibilityLabel: 'Lý do khác' }).props.onChangeText('Về quê chăm mẹ'); });
+    expect(has(r, 'cooperation-preview-result')).toBe(false);
+    expect(r.root.findByProps({ testID: 'cooperation-next' }).props.disabled).toBe(true);
+  });
+});
