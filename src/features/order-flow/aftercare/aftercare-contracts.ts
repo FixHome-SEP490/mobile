@@ -200,6 +200,7 @@ function validCoords(r: Record<string, unknown>) {
     ...(r.accuracyMeters === undefined ? {} : { accuracyMeters: r.accuracyMeters as number }),
   };
 }
+const LINE_FINDINGS_MISSING = 'Kết luận bảo hành cần lý do theo từng hạng mục. Hãy cập nhật ứng dụng FixHome lên bản mới nhất.';
 export function warrantyCommandPayload(op: WarrantyCommand, value: unknown, refs: readonly string[], options: { proofRequired?: boolean } = {}): WarrantyCommandDto {
   const proof = !!options.proofRequired;
   const fields = {
@@ -253,12 +254,24 @@ export function warrantyCommandPayload(op: WarrantyCommand, value: unknown, refs
     if (r.result === 'not_covered' || !Array.isArray(r.lineFindings) || r.lineFindings.length > 50) throw Error('Lý do theo từng hạng mục chưa hợp lệ.');
     lineFindings = r.lineFindings.map((raw) => {
       const f = record(raw, ['kind', 'id', 'reason', 'evidenceRefs']);
-      const photos = existingRefs(f.evidenceRefs, refs);
-      if (!['labor', 'part'].includes(String(f.kind)) || !uuid4(f.id) || !photos?.length || photos.length > 3) throw Error('Mỗi hạng mục lỗi cần lý do và từ 1 đến 3 ảnh bằng chứng.');
+      if (!['labor', 'part'].includes(String(f.kind)) || !uuid4(f.id)) throw Error('Lý do theo từng hạng mục chưa hợp lệ.');
+      // A labour line may have no photo (0 to 3); a part always needs 1 to 3. Every photo sent must be one already uploaded.
+      const photos = existingRefs(f.evidenceRefs, refs) ?? [];
+      if (photos.length > 3 || (f.kind === 'part' && !photos.length)) throw Error(f.kind === 'part' ? 'Mỗi linh kiện lỗi cần lý do và từ 1 đến 3 ảnh bằng chứng.' : 'Mỗi hạng mục công lỗi cần lý do, ảnh bằng chứng tối đa 3 ảnh.');
       return { kind: f.kind as 'labor' | 'part', id: f.id as string, reason: warrantyText(f.reason), evidenceRefs: photos };
     });
     const keys = lineFindings.map((f) => `${f.kind}:${f.id}`);
     if (new Set(keys).size !== keys.length) throw Error('Hạng mục lỗi bị trùng.');
+  }
+  // The lines named faulty and the lines given a reason must be the very same set: none missing, none extra (the server checks it too).
+  if (r.result !== 'not_covered') {
+    const need = [
+      ...(Array.isArray(covered) ? [...new Set(covered as string[])].map((id) => `labor:${id}`) : []),
+      ...(Array.isArray(faulty) ? (faulty as string[]).map((id) => `part:${id}`) : []),
+    ];
+    const given = (lineFindings ?? []).map((f) => `${f.kind}:${f.id}`);
+    if (need.length && !lineFindings) throw Error(LINE_FINDINGS_MISSING);
+    if (given.length !== need.length || given.some((key) => !need.includes(key))) throw Error('Mỗi hạng mục công và linh kiện lỗi cần có lý do riêng, không thừa và không thiếu.');
   }
   let partChecks: WarrantyPartCheckDto[] | undefined;
   if (r.partChecks !== undefined) {

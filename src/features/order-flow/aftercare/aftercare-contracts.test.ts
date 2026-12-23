@@ -33,11 +33,12 @@ it('technician commands match actual phases DTO; check-in requires neither GPS n
   expect(warrantyCommandPayload('propose', { result: 'not_covered', findings: 'Kiểm tra lỗi thực tế', notCoveredReasonCode: 'expired', evidenceRefs: ['existing-ref'] }, ['existing-ref'])).toMatchObject({ result: 'not_covered', evidenceRefs: ['existing-ref'] });
   // A part fault names the faulty parts (installed part records of the original job); a not-covered conclusion never does.
   const PART = '11111111-1111-4111-8111-111111111111';
-  expect(warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi', faultyPartIds: [PART] }, [])).toMatchObject({ result: 'covered_part', faultyPartIds: [PART] });
+  const partLine = { kind: 'part', id: PART, reason: 'Tụ bị phồng rõ rệt', evidenceRefs: ['ref-1'] };
+  expect(warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi', faultyPartIds: [PART], lineFindings: [partLine] }, ['ref-1'])).toMatchObject({ result: 'covered_part', faultyPartIds: [PART] });
   expect(() => warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi' }, [])).toThrow('Hãy chọn linh kiện bị lỗi.');
   expect(() => warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi', faultyPartIds: [PART, PART] }, [])).toThrow();
   expect(() => warrantyCommandPayload('propose', { result: 'not_covered', findings: 'Kiểm tra lỗi thực tế', notCoveredReasonCode: 'part_defect', evidenceRefs: ['existing-ref'], faultyPartIds: [PART] }, ['existing-ref'])).toThrow();
-  expect(warrantyCommandPayload('propose', { result: 'covered_workmanship', findings: 'Mối nối bị lỏng do lắp', faultyPartIds: [PART] }, [])).toMatchObject({ faultyPartIds: [PART] });
+  expect(warrantyCommandPayload('propose', { result: 'covered_workmanship', findings: 'Mối nối bị lỏng do lắp', faultyPartIds: [PART], lineFindings: [partLine] }, ['ref-1'])).toMatchObject({ faultyPartIds: [PART] });
   expect(() => warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi', faultyPartIds: [PART], lineFindings: [{ kind: 'part', id: PART, reason: 'Tụ bị phồng rõ rệt', evidenceRefs: ['https://cdn.test/new.jpg'] }] }, [])).toThrow(); // photo not registered as uploaded
   const lc = { id: PART, notes: 'Siết lại mối nối', evidenceRefs: ['ref-1'] };
   expect(warrantyCommandPayload('complete', { lineCompletions: [lc] }, ['ref-1'])).toEqual({ lineCompletions: [lc] });
@@ -49,6 +50,30 @@ it('technician commands match actual phases DTO; check-in requires neither GPS n
   expect(warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi', faultyPartIds: [PART], lineFindings: [lf] }, ['ref-1'])).toMatchObject({ lineFindings: [lf] });
   expect(() => warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi', faultyPartIds: [PART], lineFindings: [{ ...lf, evidenceRefs: [] }] }, [])).toThrow();
   expect(() => warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi', faultyPartIds: [PART], lineFindings: [lf, lf] }, ['ref-1'])).toThrow();
+  // PO 23/12/2026: a labour line needs its reason only (photos 0-3, optional); a part keeps 1-3 photos.
+  const labor = { kind: 'labor', id: coverage, reason: 'Mối nối bị lỏng do lắp chưa chặt' };
+  const laborOnly = (lines: unknown, refs: string[] = [], extra: object = {}) => warrantyCommandPayload('propose', { result: 'covered_workmanship', coveredCoverageIds: [coverage], lineFindings: lines, ...extra }, refs);
+  expect(laborOnly([labor])).toMatchObject({ lineFindings: [{ ...labor, evidenceRefs: [] }] });
+  expect(laborOnly([{ ...labor, evidenceRefs: [] }])).toMatchObject({ lineFindings: [{ ...labor, evidenceRefs: [] }] });
+  expect(laborOnly([{ ...labor, evidenceRefs: ['ref-1', 'ref-2'] }], ['ref-1', 'ref-2'])).toMatchObject({ lineFindings: [{ ...labor, evidenceRefs: ['ref-1', 'ref-2'] }] });
+  expect(() => laborOnly([{ ...labor, evidenceRefs: ['ref-1', 'ref-2', 'ref-3', 'ref-4'] }], ['ref-1', 'ref-2', 'ref-3', 'ref-4'])).toThrow(); // more than 3
+  expect(() => laborOnly([{ ...labor, evidenceRefs: ['not-uploaded'] }], ['ref-1'])).toThrow(); // any photo sent must be an uploaded one
+  expect(() => laborOnly([{ ...labor, evidenceRefs: ['file://a.jpg'] }], ['file://a.jpg'])).toThrow(); // never a device-only link
+  expect(() => laborOnly([{ ...labor, evidenceRefs: ['ref-1', 'ref-1'] }], ['ref-1'])).toThrow();
+  expect(() => laborOnly([{ ...labor, reason: 'ngắn' }])).toThrow();
+  expect(() => laborOnly([{ ...partLine, evidenceRefs: [] }], [], { faultyPartIds: [PART], coveredCoverageIds: undefined })).toThrow(); // a part never goes without a photo
+  // The lines named faulty and the lines given a reason are the same set: not fewer, not more, not another kind or another id.
+  expect(() => laborOnly(undefined)).toThrow('cập nhật ứng dụng'); // an older client sends no per-line reasons: tell it to upgrade
+  expect(() => laborOnly([])).toThrow();
+  expect(() => laborOnly([labor, labor])).toThrow();
+  expect(() => laborOnly([{ ...labor, id: order }])).toThrow(); // another id
+  expect(() => laborOnly([{ ...labor, kind: 'part' }])).toThrow(); // the labour id given as a part
+  expect(() => laborOnly([labor, partLine], ['ref-1'])).toThrow(); // a part nobody named faulty
+  expect(laborOnly([labor, partLine], ['ref-1'], { faultyPartIds: [PART] })).toMatchObject({ coveredCoverageIds: [coverage], faultyPartIds: [PART] }); // mixed
+  expect(() => laborOnly([labor], [], { faultyPartIds: [PART] })).toThrow(); // mixed missing the part's line
+  expect(() => warrantyCommandPayload('propose', { result: 'not_covered', findings: 'Kiểm tra lỗi thực tế', notCoveredReasonCode: 'expired', evidenceRefs: ['ref-1'], lineFindings: [labor] }, ['ref-1'])).toThrow(); // not-covered carries none
+  // A conclusion naming no line (older claim without warranty lines) keeps the single general finding.
+  expect(warrantyCommandPayload('propose', { result: 'covered_workmanship', findings: 'Mối nối bị lỏng do lắp' }, [])).toMatchObject({ result: 'covered_workmanship' });
   // "Not covered" always needs a reason photo, also on a visit with field proof.
   expect(() => warrantyCommandPayload('propose', { result: 'not_covered', findings: 'Kiểm tra lỗi thực tế', notCoveredReasonCode: 'expired' }, [], { proofRequired: true })).toThrow();
   expect(() => warrantyCommandPayload('propose', { result: 'covered_workmanship', findings: 'Mối nối bị lỏng do lắp', faultyInvoiceItemIds: [] }, [])).toThrow();
@@ -100,7 +125,7 @@ it('handles proofRequired DTO options and customer proof normalization without l
 
 it('propose carries the warranty lines the technician ticked, for a covered result only, and refuses a malformed id', () => {
   const line = '22222222-2222-4222-8222-222222222222';
-  expect(warrantyCommandPayload('propose', { result: 'covered_workmanship', findings: 'Mối nối bị lỏng do lắp chưa chặt', coveredCoverageIds: [line, line] }, [], { proofRequired: true })).toMatchObject({ coveredCoverageIds: [line] });
+  expect(warrantyCommandPayload('propose', { result: 'covered_workmanship', findings: 'Mối nối bị lỏng do lắp chưa chặt', coveredCoverageIds: [line, line], lineFindings: [{ kind: 'labor', id: line, reason: 'Mối nối bị lỏng do lắp chưa chặt' }] }, [], { proofRequired: true })).toMatchObject({ coveredCoverageIds: [line] });
   expect(warrantyCommandPayload('propose', { result: 'not_covered', findings: 'Khách tự tháo lắp van', notCoveredReasonCode: 'customer_misuse', evidenceRefs: ['existing-ref'], coveredCoverageIds: [line] }, ['existing-ref'], { proofRequired: true })).not.toHaveProperty('coveredCoverageIds');
   expect(() => warrantyCommandPayload('propose', { result: 'covered_workmanship', findings: 'Mối nối bị lỏng do lắp chưa chặt', coveredCoverageIds: ['not-a-uuid'] }, [], { proofRequired: true })).toThrow('Hạng mục bảo hành chưa hợp lệ');
 });

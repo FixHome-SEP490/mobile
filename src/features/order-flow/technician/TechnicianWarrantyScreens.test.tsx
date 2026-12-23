@@ -578,6 +578,9 @@ it('covers a part fault when only a part is ticked: the result follows from what
     await act(async () => { renderer.root.findByProps({ testID: `line-reason-${key}` }).props.onChangeText('Linh kiện phồng, rò điện'); });
     await act(async () => { renderer.root.findByProps({ testID: `line-finding-${key}` }).findByProps({ testID: 'mock-add-reason-photo' }).props.onPress(); });
   };
+  // A part needs its photo as well as its reason (PO 23/12/2026): the reason alone does not open the button.
+  await act(async () => { renderer.root.findByProps({ testID: `line-reason-part:${PART_ID}` }).props.onChangeText('Linh kiện phồng, rò điện'); });
+  expect(renderer.root.findByProps({ testID: 'technician-warranty-primary-action' }).props.disabled).toBe(true);
   await fillLine(`part:${PART_ID}`);
   expect(renderer.root.findByProps({ testID: 'technician-warranty-primary-action' }).props.disabled).toBe(false);
   await act(async () => { await renderer.root.findByProps({ testID: 'technician-warranty-primary-action' }).props.onPress(); });
@@ -589,9 +592,14 @@ it('covers a part fault when only a part is ticked: the result follows from what
   // Ticking a labour line too makes it a workmanship fault that still names the part.
   await act(async () => { tick('faulty-labor'); });
   expect(renderer.root.findByProps({ testID: 'technician-warranty-primary-action' }).props.disabled).toBe(true); // the labour line has no reason yet
-  await fillLine(`labor:${LABOR}`);
+  // A labour line needs only its reason: no photo is sent, and the part (mixed conclusion) keeps its own photo.
+  await act(async () => { renderer.root.findByProps({ testID: `line-reason-labor:${LABOR}` }).props.onChangeText('Mối nối lỏng, rò nước'); });
+  expect(renderer.root.findByProps({ testID: 'technician-warranty-primary-action' }).props.disabled).toBe(false);
   await act(async () => { await renderer.root.findByProps({ testID: 'technician-warranty-primary-action' }).props.onPress(); });
-  expect(mockController.prepare).toHaveBeenLastCalledWith('propose', expect.objectContaining({ result: 'covered_workmanship', coveredCoverageIds: [LABOR], faultyPartIds: [PART_ID], lineFindings: expect.arrayContaining([expect.objectContaining({ kind: 'labor', id: LABOR })]) }));
+  expect(mockController.prepare).toHaveBeenLastCalledWith('propose', expect.objectContaining({ result: 'covered_workmanship', coveredCoverageIds: [LABOR], faultyPartIds: [PART_ID], lineFindings: expect.arrayContaining([
+    { kind: 'labor', id: LABOR, reason: 'Mối nối lỏng, rò nước', evidenceRefs: [] },
+    { kind: 'part', id: PART_ID, reason: 'Linh kiện phồng, rò điện', evidenceRefs: ['https://cdn.test/reason.jpg'] },
+  ]) }));
 
   delete mockState.claim.data.originalPartRecords; mockState.claim.data.order.warrantyLines = undefined;
   mockState.claim.data.status = 'resolved'; mockState.claim.data.visit = null; mockState.task = 'TW06';
