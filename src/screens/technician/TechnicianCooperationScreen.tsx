@@ -15,7 +15,8 @@ import {
 } from '../../api/technician-cooperation.api';
 import { newCommandId } from '../../utils/command-id';
 import {
-  EXIT_REASON_LABEL, formatCooperationTime, obligationLines, obligationsDone, previewReserveText, receiptReserveText, returnStatusText, termsFor,
+  EXIT_REASON_LABEL, formatCooperationTime, jobThresholdText, obligationLines, obligationsDone, previewReserveText, receiptReserveText,
+  returnStatusText, securityHoldLines, termsFor,
 } from './cooperation-view';
 
 type Step = 'overview' | 'reason' | 'confirm';
@@ -76,25 +77,42 @@ export default function TechnicianCooperationScreen() {
   }, []);
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
-  const resetExit = () => { setStep('overview'); setReason(null); setReasonText(''); setPreview(null); setAccepted(false); confirmRequest.current = null; };
+  // V6 COOP-01: one preview session = the reason and text it was asked for. Any change ends it: a late answer for the old
+  // form is dropped, and the confirmation can only use the preview of the form on screen.
+  const previewAsk = useRef(0);
+  const dropPreview = () => { previewAsk.current += 1; setPreview(null); setAccepted(false); confirmRequest.current = null; setBusy(false); };
+  const resetExit = () => { setStep('overview'); setReason(null); setReasonText(''); dropPreview(); };
+  const samePreview = (p: ExitPreview | null): p is ExitPreview => !!p && p.reasonCode === reason
+    && (reason !== 'OTHER' || (p.reasonText ?? '') === reasonText.trim());
   const otherValid = reason !== 'OTHER' || reasonText.trim().length >= 5;
 
   const loadPreview = async () => {
     if (!reason || !otherValid || busy) return;
+    const ask = ++previewAsk.current;
+    const sentReason = reason; const sentText = reason === 'OTHER' ? reasonText.trim() : null;
     setBusy(true); setMessage(null);
     try {
-      setPreview(await technicianCooperationApi.preview(reason, reason === 'OTHER' ? reasonText : undefined));
+      const next = await technicianCooperationApi.preview(sentReason, sentText ?? undefined);
+      // The form changed while this was in flight, or the answer is for another reason: not this session's preview.
+      if (ask !== previewAsk.current) return;
+      if (next.reasonCode !== sentReason || (sentReason === 'OTHER' && (next.reasonText ?? '') !== sentText)) {
+        setMessage('Bản xem trước không khớp lý do đã chọn. Vui lòng xem trước lại.');
+        return;
+      }
+      setPreview(next);
       // A new preview may carry another policy version: the tick never carries over.
       setAccepted(false);
+      confirmRequest.current = null;
     } catch (error) {
+      if (ask !== previewAsk.current) return;
       const code = cooperationErrorCode(error);
       setMessage((code && COOPERATION_ERROR_TEXT[code]) || 'Chưa tạo được bản xem trước. Vui lòng thử lại.');
       if (code === 'COOPERATION_ALREADY_EXITED' || code === 'COOPERATION_EXIT_DISABLED') { resetExit(); void load(); }
-    } finally { setBusy(false); }
+    } finally { if (ask === previewAsk.current) setBusy(false); }
   };
 
   const confirm = async () => {
-    if (!preview || !accepted || busy || !termsFor(preview.terms, preview.policyVersion)) return;
+    if (!samePreview(preview) || !accepted || busy || !termsFor(preview.terms, preview.policyVersion)) return;
     if (confirmRequest.current?.previewId !== preview.previewId) confirmRequest.current = { previewId: preview.previewId, requestId: newCommandId() };
     setBusy(true); setMessage(null);
     let receipt: ExitReceipt;
@@ -183,6 +201,15 @@ export default function TechnicianCooperationScreen() {
         {m.state === 'EXITED' ? <Text style={s.muted}>Bạn không nhận đơn hoặc lời mời mới. Việc cũ và bảo hành của đơn cũ vẫn tiếp tục.</Text> : null}
         {m.canStartExit ? <CoopButton s={s} testID="cooperation-start-exit" label="Dừng hợp tác" onPress={() => { setMessage(null); setStep('reason'); }} /> : null}
       </View>
+      {/* FINAL F11: two different amounts, shown apart so neither is read as the other. */}
+      <View testID="cooperation-amounts" style={s.card}>
+        <Text style={s.title} accessibilityRole="header">Số tiền liên quan</Text>
+        <Text testID="cooperation-job-threshold" style={s.text}>{jobThresholdText(m.jobMinimumBalanceVnd)}</Text>
+        <Text style={s.muted}>Số dư cần có để nhận đơn mới. Không phải khoản bảo đảm và không bị giữ lại.</Text>
+        <View testID="cooperation-security-hold" style={s.stack}>
+          {securityHoldLines(m.securityHold).map((line, i) => <Text key={line} style={i === 0 ? s.text : s.muted}>{line}</Text>)}
+        </View>
+      </View>
       {m.state === 'EXITED' && m.currentReceipt ? receiptCard(m.currentReceipt, !stale) : null}
       {m.state === 'EXITED' ? (
         <View testID="cooperation-return" style={s.card}>
@@ -241,13 +268,13 @@ export default function TechnicianCooperationScreen() {
         <View style={s.chipRow}>
           {EXIT_REASONS.map((code) => (
             <Pressable key={code} testID={`cooperation-reason-${code}`} accessibilityRole="radio" accessibilityState={{ checked: reason === code }}
-              onPress={() => { setReason(code); setPreview(null); setAccepted(false); }} style={[s.chip, reason === code && s.chipActive]}>
+              onPress={() => { if (code !== reason) dropPreview(); setReason(code); }} style={[s.chip, reason === code && s.chipActive]}>
               <Text style={[s.chipText, reason === code && s.chipTextActive]}>{EXIT_REASON_LABEL[code]}</Text>
             </Pressable>
           ))}
         </View>
         {reason === 'OTHER' ? <TextInput accessibilityLabel="Lý do khác" placeholder="Lý do (ít nhất 5 ký tự)" value={reasonText}
-          onChangeText={(t) => { setReasonText(t); setPreview(null); }} maxLength={500} multiline style={s.input} /> : null}
+          onChangeText={(t) => { setReasonText(t); if (preview || busy) dropPreview(); }} maxLength={500} multiline style={s.input} /> : null}
         {!preview ? <CoopButton s={s} testID="cooperation-preview" primary label={busy ? 'Đang kiểm tra…' : 'Xem trước'} disabled={busy || !reason || !otherValid} onPress={() => void loadPreview()} /> : null}
       </View>
       {preview ? (
@@ -268,7 +295,7 @@ export default function TechnicianCooperationScreen() {
       )) : null}
       <View style={s.row}>
         <CoopButton s={s} label="Quay lại" onPress={resetExit} disabled={busy} />
-        <CoopButton s={s} testID="cooperation-next" primary label="Tiếp tục" disabled={busy || !preview} onPress={() => { setMessage(null); setStep('confirm'); }} />
+        <CoopButton s={s} testID="cooperation-next" primary label="Tiếp tục" disabled={busy || !samePreview(preview)} onPress={() => { setMessage(null); setStep('confirm'); }} />
       </View>
     </View>
   );
@@ -277,6 +304,9 @@ export default function TechnicianCooperationScreen() {
   const confirmStep = () => (
     <View testID="cooperation-step-2" style={s.card}>
       <Text style={s.title} accessibilityRole="header">Xác nhận dừng hợp tác · Bước 2/2</Text>
+      {preview ? <Text testID="cooperation-confirm-reason" style={s.text}>
+        Lý do: {EXIT_REASON_LABEL[preview.reasonCode]}{preview.reasonText ? ` (${preview.reasonText})` : ''}
+      </Text> : null}
       {terms ? <Text style={s.muted}>Điều khoản phiên bản {terms.version}{terms.environmentLabel ? ` · ${terms.environmentLabel}` : ''}</Text> : <View testID="cooperation-term-blocked">
         <ToneNote tone="warning" icon={AlertTriangle}>
           Chưa tải được điều khoản phiên bản {preview?.policyVersion}, nên chưa thể xác nhận dừng hợp tác. Bạn vẫn xem được trạng thái và biên nhận.
@@ -290,7 +320,7 @@ export default function TechnicianCooperationScreen() {
       </Pressable>
       <View style={s.row}>
         <CoopButton s={s} testID="cooperation-back" label="Quay lại" onPress={() => { setAccepted(false); setStep('reason'); }} disabled={busy} />
-        <CoopButton s={s} testID="cooperation-confirm" primary label={busy ? 'Đang gửi…' : 'Xác nhận dừng hợp tác'} disabled={busy || !accepted || !terms} onPress={() => void confirm()} />
+        <CoopButton s={s} testID="cooperation-confirm" primary label={busy ? 'Đang gửi…' : 'Xác nhận dừng hợp tác'} disabled={busy || !accepted || !terms || !samePreview(preview)} onPress={() => void confirm()} />
       </View>
     </View>
   );

@@ -182,3 +182,33 @@ describe('inspection fee consent', () => {
     expect(byId(tree, 'visit-review-send').props.disabled).toBe(false);
   });
 });
+
+it('FINAL F05: a paused area keeps every device, marks the address and lets the customer send from another one', async () => {
+  mockAddresses.mockResolvedValue([
+    { id: 'a1', userId: 'u', label: 'Nhà', line1: '1', ward: '', district: 'Q1', province: 'HCM', lat: 10, lng: 106, isDefault: true },
+    { id: 'a2', userId: 'u', label: 'Văn phòng', line1: '2', ward: '', district: 'Q3', province: 'HCM', lat: 10, lng: 106 },
+  ]);
+  mockVisit.create.mockRejectedValueOnce({ response: { status: 422, data: { error: { code: 'SERVICE_AREA_PAUSED',
+    message: 'Khu vực của địa chỉ này đang tạm dừng nhận đơn sửa chữa mới. Vui lòng chọn địa chỉ khác.' } } } });
+  mockVisit.create.mockResolvedValueOnce({ id: 'v7' });
+  const tree = await mount();
+  await addDevice(tree, 's1', 'không lạnh');
+  await addDevice(tree, 's2', 'đóng tuyết');
+  await act(async () => { byId(tree, 'pick-session').props.onPress(); });
+  await act(async () => { byId(tree, 'visit-submit').props.onPress(); });
+  await act(async () => { byId(tree, 'visit-review-send').props.onPress(); });
+  expect(tree.root.findAllByProps({ testID: 'service-area-paused-banner' }).length).toBeGreaterThan(0);
+  expect(texts(tree).some((t) => t.startsWith('Khu vực của địa chỉ này đang tạm dừng'))).toBe(true);
+  expect(tree.root.findAllByProps({ testID: 'visit-address-paused-a1' }).length).toBeGreaterThan(0);
+  expect(texts(tree).some((t) => t.includes('chưa xác nhận'))).toBe(false);
+  // Another address: the banner goes, the two devices are still there and the next send uses it.
+  await act(async () => { tree.root.findAll((n) => n.props.accessibilityRole === 'radio' && typeof n.props.onPress === 'function')
+    .find((n) => [n.props.children].flat().some((c: { props?: { children?: unknown } }) => c?.props?.children === 'Văn phòng'))!.props.onPress(); });
+  expect(tree.root.findAllByProps({ testID: 'service-area-paused-banner' })).toHaveLength(0);
+  await act(async () => { byId(tree, 'visit-submit').props.onPress(); });
+  await act(async () => { byId(tree, 'visit-review-send').props.onPress(); });
+  expect(mockVisit.create).toHaveBeenCalledTimes(2);
+  expect(mockVisit.create.mock.calls[1][0]).toMatchObject({ addressId: 'a2', items: [{ serviceId: 's1' }, { serviceId: 's2' }] });
+  expect(mockReplace).toHaveBeenCalledWith('CustomerVisit', { visitGroupId: 'v7' });
+});
+

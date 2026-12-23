@@ -17,6 +17,8 @@ export interface SupportState { phase: M6Phase; confirmation: SupportConfirmatio
   /** V4b M3: the server's total for this order or booking, the last page read and the state of "Tải thêm". */
   listTotal: number | null; listPage: number; listMore: 'idle' | 'loading' | 'error' }
 type SupportMarker = Extract<EntryAttempt, { kind: 'support-create' }>;
+/** The official "no longer allowed" answer (403/404): screens drop what they kept of the case and its chat entry. */
+export const SUPPORT_ACCESS_DENIED_MESSAGE = 'Bạn không còn quyền xem nội dung hỗ trợ này.';
 export function createSupportController(deps: SupportDependencies) {
   let busy = false, epoch = 0, seq = 0, presentation: { owner: AftercareOwner; context: SupportContext } | null = null;
   const empty = (): SupportState => ({ phase: 'idle', confirmation: null, list: { status: 'unloaded', requestSeq: seq }, detail: { status: 'unloaded', requestSeq: seq }, message: null, knownActorOpenCount: null, openCountSemantics: 'known-actor-created-lower-bound', listTotal: null, listPage: 0, listMore: 'idle' });
@@ -24,7 +26,7 @@ export function createSupportController(deps: SupportDependencies) {
   const publish = (p: Partial<SupportState>) => { state = { ...state, ...p }; listeners.forEach(f => f()); };
   const sameOwner = (o: AftercareOwner) => { const current = deps.getOwner(); return deps.isActive() && !!current && current.userId === o.userId && current.role === o.role && current.sessionGeneration === o.sessionGeneration; };
   const same = (o: AftercareOwner, c: SupportContext) => { const current = deps.getContext(); return sameOwner(o) && current?.kind === c.kind && current.id === c.id; };
-  const DENIED_MESSAGE = 'Bạn không còn quyền xem nội dung hỗ trợ này.';
+  const DENIED_MESSAGE = SUPPORT_ACCESS_DENIED_MESSAGE;
   function purge() { epoch++; seq++; presentation = null; state = empty(); publish({ phase: 'denied', message: DENIED_MESSAGE }); }
   const pending = (o: AftercareOwner, c: SupportContext) => deps.journal.list(o.userId).filter((m): m is SupportMarker => m.kind === 'support-create' && m.role === o.role && m.contextKind === c.kind && m.contextId === c.id && !m.resolved);
   const matchesCase = (r: MySupportCase, c: SupportContext) => c.kind === 'order' ? r.serviceOrderId === c.id : r.bookingId === c.id;

@@ -21,6 +21,22 @@ export function pendingVisitLimitMessage(error: unknown): string {
   return typeof message === 'string' && message.trim() ? message.trim() : PENDING_VISIT_LIMIT_FALLBACK;
 }
 
+/** FINAL F05: the backend contract (code + message only; `details` is not sent). */
+export const SERVICE_AREA_PAUSED_FALLBACK =
+  'Khu vực của địa chỉ này đang tạm dừng nhận đơn sửa chữa mới. Vui lòng chọn địa chỉ khác.';
+
+/** 422 `SERVICE_AREA_PAUSED`: refused inside the create transaction (rolled back), so nothing was saved. */
+export function isServiceAreaPausedError(error: unknown): boolean {
+  const response = (error as ApiErrorBody | null)?.response;
+  return response?.status === 422 && (response.data?.error?.code ?? response.data?.code) === 'SERVICE_AREA_PAUSED';
+}
+
+export function serviceAreaPausedMessage(error: unknown): string {
+  const data = (error as ApiErrorBody | null)?.response?.data;
+  const message = data?.error?.message ?? data?.message;
+  return typeof message === 'string' && message.trim() ? message.trim() : SERVICE_AREA_PAUSED_FALLBACK;
+}
+
 const DEFINITIVE_PRECOMMIT_STATUSES = new Set([400, 401, 403, 404, 422]);
 
 function statusOf(error: unknown): number | undefined {

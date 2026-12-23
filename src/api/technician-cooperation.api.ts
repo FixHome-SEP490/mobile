@@ -21,7 +21,23 @@ export interface ExitReceipt {
   obligationsAtConfirm: Obligations | null;
   obligationsClearedAt: string | null;
   endedAt: string | null;
-  reserve: { state: ReserveState; amountVnd: number; live: boolean; quoteStatus: ReserveQuoteStatus; heldAt: string | null; releasedAt: string | null } | null;
+  reserve: { state: ReserveState; amountVnd: number; live: boolean; quoteStatus: ReserveQuoteStatus; heldAt: string | null; releasedAt: string | null;
+    /** FINAL F11: khoản giữ dùng chung của lần dừng này (sổ thử nghiệm), null nếu không có. */
+    holdId: string | null; sandbox: boolean } | null;
+}
+/** FINAL F11: lý do khoản bảo đảm chưa được trả, theo lần kiểm tra gần nhất của máy chủ. */
+export type HoldPendingReason = 'ACTIVE_ORDERS' | 'ACTIVE_WARRANTIES' | 'OPEN_CLAIMS' | 'READ_FAILED';
+/** FINAL F11: một khoản bảo đảm của kỹ thuật viên, dùng chung cho các lần dừng hợp tác. */
+export interface SecurityHold {
+  id: string;
+  ledger: 'SANDBOX' | 'LIVE';
+  state: 'HELD' | 'RELEASED';
+  amountVnd: number;
+  heldAt: string | null;
+  releasedAt: string | null;
+  pendingReason: HoldPendingReason | null;
+  lastCheckedAt: string | null;
+  reviewRequired: boolean;
 }
 export interface ReturnRequest {
   id: string; episodeId: string; status: ReturnStatus; reason: string; publicNote: string | null;
@@ -48,6 +64,10 @@ export interface CooperationMine {
   /** null: chưa đọc được (KHÔNG có nghĩa là đã xong). */
   currentObligations: Obligations | null;
   returnRequest: ReturnRequest | null;
+  /** FINAL F11: số dư cần giữ trong ví để nhận việc (khác khoản bảo đảm). null: máy chủ chưa gửi. */
+  jobMinimumBalanceVnd: number | null;
+  /** FINAL F11: khoản bảo đảm đang giữ, hoặc khoản gần nhất; null nếu chưa có. */
+  securityHold: SecurityHold | null;
   pastReceipts: { episodeId: string; receiptNo: string; confirmedAt: string; endedAt: string | null }[];
 }
 export interface ExitPreview {
@@ -58,7 +78,7 @@ export interface ExitPreview {
   reasonCode: ExitReasonCode;
   reasonText: string | null;
   obligations: Obligations;
-  reserve: { status: ReserveQuoteStatus; amountVnd: number; live: boolean; sufficient: boolean | null };
+  reserve: { status: ReserveQuoteStatus; amountVnd: number; live: boolean; sufficient: boolean | null; sandbox: boolean };
 }
 
 type Rec = Record<string, unknown>;
@@ -74,6 +94,18 @@ const oneOf = <T extends string>(v: unknown, values: readonly T[]): T | null => 
 const RESERVE_STATES = ['NONE', 'HELD', 'RELEASED', 'OWNER_REVIEW'] as const;
 const QUOTE_STATUSES = ['NOT_APPLIED', 'QUOTED', 'UNKNOWN'] as const;
 const RETURN_STATUSES = ['REQUESTED', 'NEEDS_INFO', 'APPROVED', 'REJECTED'] as const;
+const PENDING_REASONS = ['ACTIVE_ORDERS', 'ACTIVE_WARRANTIES', 'OPEN_CLAIMS', 'READ_FAILED'] as const;
+
+/** FINAL F11: khoản bảo đảm; thiếu mã, trạng thái hay số tiền thì bỏ (không đoán). */
+export function normalizeSecurityHold(v: unknown): SecurityHold | null {
+  if (!isRec(v)) return null;
+  const hid = id(v.id); const ledger = oneOf(v.ledger, ['SANDBOX', 'LIVE'] as const);
+  const state = oneOf(v.state, ['HELD', 'RELEASED'] as const); const amountVnd = money(v.amountVnd);
+  if (!hid || !ledger || !state || amountVnd === null) return null;
+  return { id: hid, ledger, state, amountVnd, heldAt: date(v.heldAt), releasedAt: date(v.releasedAt),
+    pendingReason: state === 'HELD' ? oneOf(v.pendingReason, PENDING_REASONS) : null, lastCheckedAt: date(v.lastCheckedAt),
+    reviewRequired: v.reviewRequired === true };
+}
 
 function obligations(v: unknown): Obligations | null {
   if (!isRec(v)) return null;
@@ -103,7 +135,7 @@ export function normalizeReceipt(v: unknown): ExitReceipt | null {
     const state = oneOf(v.reserve.state, RESERVE_STATES); const amountVnd = money(v.reserve.amountVnd);
     if (state && amountVnd !== null) {
       reserve = { state, amountVnd, live: v.reserve.live === true, quoteStatus: oneOf(v.reserve.quoteStatus, QUOTE_STATUSES) ?? 'UNKNOWN',
-        heldAt: date(v.reserve.heldAt), releasedAt: date(v.reserve.releasedAt) };
+        heldAt: date(v.reserve.heldAt), releasedAt: date(v.reserve.releasedAt), holdId: id(v.reserve.holdId), sandbox: v.reserve.sandbox === true };
     }
   }
   return { episodeId, receiptNo, confirmedAt, reasonCode: oneOf(v.reasonCode, EXIT_REASONS), reasonText: str(v.reasonText),
@@ -136,6 +168,8 @@ export function normalizeMine(body: unknown): CooperationMine {
     currentReceipt: normalizeReceipt(v.currentReceipt),
     currentObligations: obligations(v.currentObligations),
     returnRequest: normalizeReturnRequest(v.returnRequest),
+    jobMinimumBalanceVnd: money(v.jobMinimumBalanceVnd),
+    securityHold: normalizeSecurityHold(v.securityHold),
     pastReceipts: Array.isArray(v.pastReceipts) ? v.pastReceipts.flatMap((r) => {
       if (!isRec(r)) return [];
       const episodeId = id(r.episodeId); const receiptNo = str(r.receiptNo); const confirmedAt = date(r.confirmedAt);
@@ -157,7 +191,7 @@ function normalizePreview(body: unknown): ExitPreview {
   }
   return { previewId, expiresAt: v.expiresAt as string, policyVersion: v.policyVersion as string,
     terms: normalizeTerms(v.terms), reasonCode, reasonText: str(v.reasonText),
-    obligations: ob, reserve: { status, amountVnd, live: r!.live === true, sufficient: typeof r!.sufficient === 'boolean' ? r!.sufficient : null } };
+    obligations: ob, reserve: { status, amountVnd, live: r!.live === true, sufficient: typeof r!.sufficient === 'boolean' ? r!.sufficient : null, sandbox: r!.sandbox === true } };
 }
 
 const replayedOf = (body: unknown) => isRec(body) && isRec(body.meta) && body.meta.replayed === true;

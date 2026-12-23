@@ -1,5 +1,5 @@
 // Câu chữ màn "Hợp tác với FixHome" (V3 C). Tách khỏi màn để test được và dùng lại.
-import type { CooperationTerms, ExitPreview, ExitReasonCode, ExitReceipt, Obligations, ReturnRequest } from '../../api/technician-cooperation.api';
+import type { CooperationTerms, ExitPreview, ExitReasonCode, ExitReceipt, HoldPendingReason, Obligations, ReturnRequest, SecurityHold } from '../../api/technician-cooperation.api';
 
 export const EXIT_REASON_LABEL: Record<ExitReasonCode, string> = {
   TEMPORARY_BREAK: 'Nghỉ tạm',
@@ -28,6 +28,9 @@ export const obligationsDone = (o: Obligations | null) => !!o && !o.activeOrders
 export function previewReserveText(r: ExitPreview['reserve']): string {
   if (r.status === 'NOT_APPLIED') return r.amountVnd > 0 ? `Khoản bảo đảm: ${vnd(r.amountVnd)} · Chưa áp dụng` : 'Khoản bảo đảm: Chưa áp dụng';
   if (r.status === 'UNKNOWN') return `Khoản bảo đảm: ${vnd(r.amountVnd)} · Chưa xác minh`;
+  if (r.sufficient && r.sandbox) {
+    return `Khoản bảo đảm: ${vnd(r.amountVnd)} (mức hiện hành), ghi giữ trên sổ thử nghiệm tới khi các việc trên kết thúc. Ví của bạn không bị trừ.`;
+  }
   return r.sufficient
     ? `Khoản bảo đảm: ${vnd(r.amountVnd)} (mức hiện hành), giữ trong ví tới khi các việc trên kết thúc.`
     : `Khoản bảo đảm: ${vnd(r.amountVnd)}. Số dư chưa đủ; FixHome sẽ xem xét, bạn không bị trừ hay ghi nợ.`;
@@ -43,6 +46,32 @@ export function receiptReserveText(reserve: ExitReceipt['reserve']): string {
     case 'OWNER_REVIEW': return `${amount}FixHome đang xem xét`;
     default: return reserve.quoteStatus === 'UNKNOWN' ? `${amount}Chưa xác minh` : 'Chưa áp dụng';
   }
+}
+
+/** FINAL F11: số dư cần có để nhận việc mới. Không phải khoản bảo đảm, không bị giữ lại. */
+export function jobThresholdText(n: number | null): string {
+  return n === null ? 'Ngưỡng nhận việc: chưa đọc được' : `Ngưỡng nhận việc: ${vnd(n)} trong ví`;
+}
+
+const PENDING_TEXT: Record<HoldPendingReason, string> = {
+  ACTIVE_ORDERS: 'còn đơn đang làm',
+  ACTIVE_WARRANTIES: 'còn đơn trong thời hạn bảo hành',
+  OPEN_CLAIMS: 'còn yêu cầu bảo hành đang mở trên đơn cũ',
+  READ_FAILED: 'chưa kiểm tra được, FixHome sẽ kiểm tra lại',
+};
+
+/** FINAL F11: các dòng của khoản bảo đảm: số tiền và trạng thái, vì sao chưa trả, lần kiểm tra gần nhất. */
+export function securityHoldLines(h: SecurityHold | null): string[] {
+  if (!h) return ['Khoản bảo đảm: chưa giữ khoản nào'];
+  const where = h.ledger === 'SANDBOX' ? ' (sổ thử nghiệm, ví không bị trừ)' : '';
+  if (h.state === 'RELEASED') {
+    return [`Khoản bảo đảm: ${vnd(h.amountVnd)} · Đã trả lại${h.releasedAt ? ` lúc ${formatCooperationTime(h.releasedAt)}` : ''}${where}`];
+  }
+  const lines = [`Khoản bảo đảm: ${vnd(h.amountVnd)} · Đang giữ${where}`];
+  if (h.pendingReason) lines.push(`Chưa trả vì ${PENDING_TEXT[h.pendingReason]}.`);
+  if (h.lastCheckedAt) lines.push(`Kiểm tra gần nhất: ${formatCooperationTime(h.lastCheckedAt)}`);
+  if (h.reviewRequired) lines.push('FixHome đang xem lại mức bảo đảm. Bạn không bị thu thêm.');
+  return lines;
 }
 
 export function returnStatusText(r: ReturnRequest): string {

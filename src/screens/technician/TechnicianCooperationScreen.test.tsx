@@ -29,15 +29,15 @@ const terms = { version: V, environmentLabel: 'Môi trường kiểm thử', tit
 const api = technicianCooperationApi as unknown as Record<'getMine' | 'preview' | 'confirm' | 'receipt' | 'requestReturn', jest.Mock>;
 const EP = '11111111-1111-4111-8111-111111111111';
 const active: CooperationMine = { state: 'ACTIVE', policyVersion: V, terms, exitEnabled: true, canStartExit: true, canRequestReturn: false,
-  currentReceipt: null, currentObligations: null, returnRequest: null, pastReceipts: [] };
+  currentReceipt: null, currentObligations: null, returnRequest: null, pastReceipts: [], jobMinimumBalanceVnd: 200000, securityHold: null };
 const receipt = { episodeId: EP, receiptNo: 'EXIT-2026-000123', confirmedAt: '2026-12-21T03:30:00.000Z', reasonCode: 'TEMPORARY_BREAK' as const,
   reasonText: null, policyVersion: V, obligationsAtConfirm: { activeOrders: 2, activeWarranties: 5, openClaims: 1, observedAt: null },
-  obligationsClearedAt: null, endedAt: null, reserve: { state: 'NONE' as const, amountVnd: 0, live: false, quoteStatus: 'NOT_APPLIED' as const, heldAt: null, releasedAt: null } };
+  obligationsClearedAt: null, endedAt: null, reserve: { state: 'NONE' as const, amountVnd: 0, live: false, quoteStatus: 'NOT_APPLIED' as const, heldAt: null, releasedAt: null, holdId: null, sandbox: false } };
 const exited: CooperationMine = { ...active, state: 'EXITED', canStartExit: false, canRequestReturn: true, currentReceipt: receipt,
   currentObligations: { activeOrders: 1, activeWarranties: 5, openClaims: 0, observedAt: null } };
 const preview = { previewId: '22222222-2222-4222-8222-222222222222', expiresAt: '2026-12-21T03:45:00.000Z', policyVersion: V, terms,
   reasonCode: 'TEMPORARY_BREAK' as const, reasonText: null, obligations: { activeOrders: 2, activeWarranties: 5, openClaims: 1, observedAt: null },
-  reserve: { status: 'NOT_APPLIED' as const, amountVnd: 0, live: false, sufficient: null } };
+  reserve: { status: 'NOT_APPLIED' as const, amountVnd: 0, live: false, sufficient: null, sandbox: false } };
 
 async function render() {
   let r!: ReactTestRenderer;
@@ -212,4 +212,77 @@ describe('V4b M4 / V5: terms and receipts', () => {
     expect(has(r, 'cooperation-receipt')).toBe(true);
     expect(texts(r)).toContain('EXIT-2026-000123');
   });
+});
+
+describe('V6 COOP-01: preview, reason and confirmation are one session', () => {
+  it('changing the reason while the preview is pending drops the late answer; only the new preview can be confirmed', async () => {
+    const r = await render();
+    await press(r, 'cooperation-start-exit');
+    await press(r, 'cooperation-reason-TEMPORARY_BREAK');
+    let answerOld!: (v: unknown) => void;
+    api.preview.mockImplementationOnce(() => new Promise((res) => { answerOld = res; }));
+    await press(r, 'cooperation-preview');
+    // The technician picks another reason before the answer arrives.
+    await press(r, 'cooperation-reason-CHANGE_JOB');
+    await act(async () => { answerOld(preview); });
+    expect(has(r, 'cooperation-preview-result')).toBe(false);
+    expect(r.root.findByProps({ testID: 'cooperation-next' }).props.disabled).toBe(true);
+    const fresh = { ...preview, previewId: '33333333-3333-4333-8333-333333333333', reasonCode: 'CHANGE_JOB' as const };
+    api.preview.mockResolvedValueOnce(fresh);
+    await press(r, 'cooperation-preview');
+    expect(api.preview).toHaveBeenLastCalledWith('CHANGE_JOB', undefined);
+    await press(r, 'cooperation-next');
+    expect(texts(r)).toContain('Lý do: ');
+    await press(r, 'cooperation-accept-policy');
+    api.confirm.mockResolvedValue({ receipt, replayed: false });
+    api.getMine.mockResolvedValue(exited);
+    await press(r, 'cooperation-confirm');
+    expect(api.confirm).toHaveBeenCalledTimes(1);
+    expect(api.confirm).toHaveBeenCalledWith(fresh.previewId, V, expect.any(String));
+  });
+
+  it('an answer for another reason than the one asked is not used', async () => {
+    api.preview.mockResolvedValueOnce({ ...preview, reasonCode: 'OTHER' as const });
+    const r = await render();
+    await press(r, 'cooperation-start-exit');
+    await press(r, 'cooperation-reason-TEMPORARY_BREAK');
+    await press(r, 'cooperation-preview');
+    expect(has(r, 'cooperation-preview-result')).toBe(false);
+    expect(texts(r)).toContain('Bản xem trước không khớp lý do đã chọn');
+  });
+
+  it('editing "Lý do khác" after the preview ends that session', async () => {
+    api.preview.mockResolvedValueOnce({ ...preview, reasonCode: 'OTHER' as const, reasonText: 'Về quê chăm con' });
+    const r = await render();
+    await press(r, 'cooperation-start-exit');
+    await press(r, 'cooperation-reason-OTHER');
+    await act(async () => { r.root.findByProps({ accessibilityLabel: 'Lý do khác' }).props.onChangeText('Về quê chăm con'); });
+    await press(r, 'cooperation-preview');
+    expect(r.root.findByProps({ testID: 'cooperation-next' }).props.disabled).toBe(false);
+    await act(async () => { r.root.findByProps({ accessibilityLabel: 'Lý do khác' }).props.onChangeText('Về quê chăm mẹ'); });
+    expect(has(r, 'cooperation-preview-result')).toBe(false);
+    expect(r.root.findByProps({ testID: 'cooperation-next' }).props.disabled).toBe(true);
+  });
+});
+
+it('FINAL F11: shows the job threshold and the security hold apart, with why it is still held and when it was checked', async () => {
+  api.getMine.mockResolvedValue({ ...exited, securityHold: { id: '33333333-3333-4333-8333-333333333333', ledger: 'SANDBOX', state: 'HELD',
+    amountVnd: 300000, heldAt: '2026-12-21T03:30:00.000Z', releasedAt: null, pendingReason: 'OPEN_CLAIMS',
+    lastCheckedAt: '2026-12-22T02:00:00.000Z', reviewRequired: true } });
+  const r = await render();
+  const threshold = [].concat(r.root.findByProps({ testID: 'cooperation-job-threshold' }).props.children).join('');
+  expect(threshold).toBe('Ngưỡng nhận việc: 200.000 đ trong ví');
+  const hold = r.root.findByProps({ testID: 'cooperation-security-hold' }).findAllByType(Text).map((t) => [].concat(t.props.children).join(''));
+  expect(hold[0]).toBe('Khoản bảo đảm: 300.000 đ · Đang giữ (sổ thử nghiệm, ví không bị trừ)');
+  expect(hold).toContain('Chưa trả vì còn yêu cầu bảo hành đang mở trên đơn cũ.');
+  expect(hold.some((line) => line.startsWith('Kiểm tra gần nhất: '))).toBe(true);
+  expect(hold).toContain('FixHome đang xem lại mức bảo đảm. Bạn không bị thu thêm.');
+  expect(threshold).not.toContain('bảo đảm');
+});
+
+it('FINAL F11: no hold yet and an unread threshold are said plainly, never shown as zero', async () => {
+  api.getMine.mockResolvedValue({ ...active, jobMinimumBalanceVnd: null, securityHold: null });
+  const r = await render();
+  expect(texts(r)).toContain('Ngưỡng nhận việc: chưa đọc được');
+  expect(texts(r)).toContain('Khoản bảo đảm: chưa giữ khoản nào');
 });

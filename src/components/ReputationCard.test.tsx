@@ -62,7 +62,7 @@ describe.each([
   },
 ])('ReputationCard $role', ({ role, warning, violation, otherViolation, restriction }) => {
   it('renders the compact score and keeps the server suspension outside the info sheet', async () => {
-    api.mine.mockResolvedValue({ points: 60, resetsAt: null, suspendedUntil: '2030-10-21T03:00:00.000Z', locked: false, events: [] });
+    api.mine.mockResolvedValue({ points: 60, resetsAt: null, suspendedUntil: '2030-10-21T03:00:00.000Z', locked: false, rules: null, events: [] });
     const r = await mount(role);
     const score = r.root.findByProps({ testID: 'reputation-points' });
     expect(score.props.children[0]).toBe(60);
@@ -90,7 +90,7 @@ describe.each([
 
   it('shows the correct default policy and actual server events only inside the accessible sheet', async () => {
     api.mine.mockResolvedValue({
-      points: 81, resetsAt: '2031-02-03T00:00:00.000Z', suspendedUntil: null, locked: false,
+      points: 81, resetsAt: '2031-02-03T00:00:00.000Z', suspendedUntil: null, locked: false, rules: null,
       events: [
         { id: 'e1', kind: 'violation', delta: -19, pointsAfter: 81, reason: 'Lý do từ máy chủ', penalty: 'Tạm khóa theo quyết định đã lưu.', createdAt: '2030-10-01T00:00:00.000Z' },
         { id: 'e2', kind: 'adjustment', delta: 7, pointsAfter: 100, reason: 'Điều chỉnh từ máy chủ', penalty: null, createdAt: '2030-09-30T00:00:00.000Z' },
@@ -125,8 +125,24 @@ describe.each([
     expect(text(r)).not.toContain('Lý do từ máy chủ');
   });
 
+  it('states the rules the admin set instead of the defaults (PO 23/12/2026)', async () => {
+    api.mine.mockResolvedValue({
+      points: 90, resetsAt: null, suspendedUntil: null, locked: false, events: [],
+      rules: { violationPoints: 15, resetMonths: 3, steps: [{ below: 80, hours: 24, label: '24 giờ' }, { below: 50, hours: 96, label: '4 ngày' }, { atMost: 10, hours: 2160, label: '90 ngày' }] },
+    });
+    const r = await mount('technician');
+    act(() => r.root.findByProps({ testID: 'reputation-info-open' }).props.onPress());
+    const details = text(r);
+    expect(details).toContain('Quy định đang áp dụng');
+    expect(details).toContain('trừ 15 điểm.');
+    expect(details).toContain('Dưới 80 điểm: tạm khóa nhận việc 24 giờ. Dưới 50 điểm: 4 ngày. Từ 10 điểm trở xuống: 90 ngày. Hết điểm: khóa tài khoản.');
+    expect(details).toContain('Chu kỳ là 3 tháng');
+    expect(details).not.toContain('72 giờ');
+    expect(details).not.toContain('mặc định');
+  });
+
   it('keeps the server lock alert visible before and after dismissing details, even if points are positive', async () => {
-    api.mine.mockResolvedValue({ points: 81, resetsAt: null, suspendedUntil: '2030-10-21T03:00:00.000Z', locked: true, events: [] });
+    api.mine.mockResolvedValue({ points: 81, resetsAt: null, suspendedUntil: '2030-10-21T03:00:00.000Z', locked: true, rules: null, events: [] });
     const r = await mount(role);
     const lockWarning = 'Tài khoản đã bị khoá vì hết điểm uy tín. Vui lòng liên hệ bộ phận hỗ trợ.';
     expect(text(r)).toContain(lockWarning);
@@ -140,7 +156,7 @@ describe.each([
   });
 
   it('does not infer a suspension, reset date or history from points', async () => {
-    api.mine.mockResolvedValue({ points: 0, resetsAt: null, suspendedUntil: null, locked: false, events: [] });
+    api.mine.mockResolvedValue({ points: 0, resetsAt: null, suspendedUntil: null, locked: false, rules: null, events: [] });
     const r = await mount(role);
     expect(r.root.findAllByProps({ testID: 'reputation-ban' })).toHaveLength(0);
     act(() => r.root.findByProps({ testID: 'reputation-info-open' }).props.onPress());
@@ -160,7 +176,7 @@ describe.each([
   });
 
   it('recovers the actual score after a failed load and explicit retry', async () => {
-    api.mine.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ points: 90, resetsAt: null, suspendedUntil: null, locked: false, events: [] });
+    api.mine.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ points: 90, resetsAt: null, suspendedUntil: null, locked: false, rules: null, events: [] });
     const r = await mount(role);
     expect(text(r)).toContain('Chưa tải được điểm uy tín.');
     expect(r.root.findAllByProps({ testID: 'reputation-points' })).toHaveLength(0);
