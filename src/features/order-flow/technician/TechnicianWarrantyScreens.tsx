@@ -1162,8 +1162,8 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
             </View>
           );
         })}
-        {proofRequired ? <>
-          <ProofEvidenceGallery items={evidences.filter(e => e.type === 'after')} label="Ảnh sau bảo hành" disabled={locked} onDelete={id => void removeProofEvidence(id)} onPressPhoto={openZoom} />
+        {proofRequired ? <View testID="proof-after-block" style={{ gap: 6, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: spacing.md, backgroundColor: colors.surface }}>
+          <Text style={{ ...choiceText, fontWeight: '700' }}>Ảnh hiện trường sau bảo hành</Text>          <ProofEvidenceGallery items={evidences.filter(e => e.type === 'after')} label="Ảnh sau bảo hành" disabled={locked} onDelete={id => void removeProofEvidence(id)} onPressPhoto={openZoom} />
           {renderProofDraft('after', 'Ảnh sau bảo hành vừa chụp')}
           {!drafts.after.assets.length ? (
             <Pressable accessibilityRole="button" accessibilityLabel="Chụp ảnh sau bảo hành" disabled={locked} onPress={() => void takeProofPhoto('after')} style={[ui.primaryOutlineBtn, { opacity: locked ? 0.5 : 1 }]}>
@@ -1171,7 +1171,7 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
               <PillText style={ui.primaryOutlineBtnText}>{proofBusy ? 'Đang mở camera…' : afterPhotoCount >= 1 ? 'Chụp thêm ảnh sau bảo hành' : 'Chụp ảnh sau bảo hành'}</PillText>
             </Pressable>
           ) : null}
-        </> : <>
+        </View> : <>
           <ReadOnlyNotice>Ảnh sau sửa (không bắt buộc).</ReadOnlyNotice>
           <WarrantyPhotos urls={photos} onChange={setPhotos} onUploaded={urls => controller.registerUploadedPhotos(urls)} disabled={locked} />
         </>}
@@ -1209,6 +1209,13 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
         </View>
       ) : null}
 
+      {!isDetail && originalParts.length > 0 ? (
+        <View style={panelStyles.wrap}>
+          <View style={panelStyles.card}>
+            <PanelRow testID="warranty-step-part-records-link" Icon={Package} label="Hồ sơ linh kiện" sub={`${originalParts.length} linh kiện đã lắp ở đơn gốc`} chevron onPress={() => navigation.navigate('WarrantyPartRecords', { claimId, role: 'technician' })} />
+          </View>
+        </View>
+      ) : null}
       {!isDetail ? <WarrantyDetailsLink claim={claim} onOpen={() => navigation.navigate('TechnicianWarrantyDetail', { claimId })} /> : null}
 
       {isDetail ? <>
@@ -1483,7 +1490,7 @@ export const WARRANTY_CONFIRM_LABEL: Record<string, string> = {
   propose: 'Xác nhận gửi kết quả kiểm tra',
   complete: 'Xác nhận hoàn tất bảo hành',
 };
-function ProofEvidenceGallery({ items, label, disabled, onDelete, onPressPhoto }: { items: WarrantyEvidenceItem[]; label: string; disabled: boolean; onDelete: (id: string) => void; onPressPhoto?: (url: string, label: string) => void }) {
+function ProofEvidenceGallery({ items, label, disabled, onDelete, onPressPhoto }: { items: WarrantyEvidenceItem[]; label: string; disabled: boolean; onDelete?: (id: string) => void; onPressPhoto?: (url: string, label: string) => void }) {
   const { colors } = useAppTheme();
   const ui = useMemo(() => getUi(colors), [colors]);
   if (!items.length) return null;
@@ -1503,7 +1510,7 @@ function ProofEvidenceGallery({ items, label, disabled, onDelete, onPressPhoto }
               <ZoomIn size={12} strokeWidth={1.75} color="#FFFFFF" />
             </View>
           </Pressable>
-          {!disabled ? <Pressable accessibilityRole="button" accessibilityLabel={`Xóa ${itemLabel}`} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} onPress={() => onDelete(item.id)} style={{ position: 'absolute', top: -6, right: -6, width: 24, height: 24, borderRadius: 12, backgroundColor: colors.error, alignItems: 'center', justifyContent: 'center' }}><X size={14} strokeWidth={2.2} color="#fff" /></Pressable> : null}
+          {!disabled && onDelete ? <Pressable accessibilityRole="button" accessibilityLabel={`Xóa ${itemLabel}`} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} onPress={() => onDelete(item.id)} style={{ position: 'absolute', top: -6, right: -6, width: 24, height: 24, borderRadius: 12, backgroundColor: colors.error, alignItems: 'center', justifyContent: 'center' }}><X size={14} strokeWidth={2.2} color="#fff" /></Pressable> : null}
         </View>
       );
     })}

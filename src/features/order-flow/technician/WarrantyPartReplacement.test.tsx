@@ -10,6 +10,7 @@ jest.mock('../../../api/technician-warranty.api', () => ({
     uploadPartReplacementPhoto: jest.fn(),
     deletePartReplacementPhoto: jest.fn(),
     installPartReplacement: jest.fn(),
+    savePartReplacement: jest.fn().mockResolvedValue({}),
     discardPartReplacement: jest.fn(),
   },
 }));
@@ -60,12 +61,16 @@ it('records the new part: a photo is only a draft until accepted, and the record
   await act(async () => { r.root.findByProps({ testID: 'replace-begin' }).props.onPress(); });
   expect(api.startPartReplacement).toHaveBeenCalledWith(CLAIM, expect.objectContaining({ replacesId: 'old', name: 'Tụ' }));
 
-  // Taking a photo keeps it local: nothing is sent until "Dùng ảnh này".
+  // A photo is sent as soon as it is taken; only a failed upload stays as a draft with "Gửi lại ảnh" to retry.
+  api.uploadPartReplacementPhoto.mockRejectedValueOnce(new Error('offline'));
   await act(async () => { await r.root.findByProps({ testID: 'replace-capture-part_old' }).props.onPress(); });
-  expect(api.uploadPartReplacementPhoto).not.toHaveBeenCalled();
-  expect(texts(r)).toContain('Dùng ảnh này');
+  expect(api.uploadPartReplacementPhoto).toHaveBeenCalledTimes(1);
+  expect(texts(r)).toContain('Gửi lại ảnh');
+  expect(texts(r)).not.toContain('Chụp lại');
+  expect(texts(r)).not.toContain('Hủy ảnh');
   await act(async () => { await r.root.findByProps({ testID: 'replace-send-part_old' }).props.onPress(); });
-  expect(api.uploadPartReplacementPhoto).toHaveBeenCalledWith(CLAIM, 'new', 'part_old', expect.objectContaining({ uri: 'file:///cam.jpg' }));
+  expect(api.uploadPartReplacementPhoto).toHaveBeenCalledTimes(2);
+  expect(api.uploadPartReplacementPhoto).toHaveBeenLastCalledWith(CLAIM, 'new', 'part_old', expect.objectContaining({ uri: 'file:///cam.jpg' }));
 
   // Holder and serial still missing: the finish button is off and says why.
   expect(r.root.findByProps({ testID: 'replace-finish' }).props.disabled).toBe(true);
@@ -73,7 +78,11 @@ it('records the new part: a photo is only a draft until accepted, and the record
   expect(api.installPartReplacement).not.toHaveBeenCalled();
 
   await act(async () => { r.root.findAll(n => n.props.accessibilityRole === 'radio')[0].props.onPress(); });
+  // The holder is saved at once, the serial when the field is left (typed text also saves a moment after the last key).
+  expect(api.savePartReplacement).toHaveBeenCalledWith(CLAIM, 'new', { oldPartDisposition: 'customer_kept', noOldPart: false });
   await act(async () => { r.root.findByProps({ accessibilityLabel: 'Số serial linh kiện mới' }).props.onChangeText('SN-NEW'); });
+  await act(async () => { r.root.findByProps({ accessibilityLabel: 'Số serial linh kiện mới' }).props.onBlur(); });
+  expect(api.savePartReplacement).toHaveBeenLastCalledWith(CLAIM, 'new', { noSerial: false, serial: 'SN-NEW' });
   expect(r.root.findByProps({ testID: 'replace-finish' }).props.disabled).toBe(false);
   await act(async () => { await r.root.findByProps({ testID: 'replace-finish' }).props.onPress(); });
   expect(api.installPartReplacement).toHaveBeenCalledWith(CLAIM, 'new', expect.objectContaining({ serial: 'SN-NEW', noSerial: false, noOldPart: false }));

@@ -435,6 +435,11 @@ export const technicianWarrantyApi = {
     return body((await apiClient.delete(`/warranty-claims/${claimId}/part-replacements/${declId}/evidence/${evidenceId}`)).data).data as PartDeclarationView;
   },
   /** Finishes the record; the old part turns "replaced" on the server. */
+  /** Autosave of the fields typed so far; the record stays unfinished. */
+  async savePartReplacement(claimId: string, declId: string, patch: PartDeclarationPatch): Promise<PartDeclarationView> {
+    if (!uuid4(claimId) || !uuid4(declId)) throw Error('Yêu cầu bảo hành chưa hợp lệ.');
+    return body((await apiClient.patch(`/warranty-claims/${claimId}/part-replacements/${declId}`, patch)).data).data as PartDeclarationView;
+  },
   async installPartReplacement(claimId: string, declId: string, patch: PartDeclarationPatch): Promise<PartDeclarationView> {
     if (!uuid4(claimId) || !uuid4(declId)) throw Error('Yêu cầu bảo hành chưa hợp lệ.');
     return body((await apiClient.post(`/warranty-claims/${claimId}/part-replacements/${declId}/install`, patch)).data).data as PartDeclarationView;
