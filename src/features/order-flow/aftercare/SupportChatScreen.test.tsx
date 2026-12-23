@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { AppState, Text } from 'react-native';
-import SupportChatScreen, { failedSendNote, mergeSupportMessages } from './SupportChatScreen';
+import SupportChatScreen, { failedSendNote, mergeSupportMessages, supportChatSeen } from './SupportChatScreen';
 import { supportChatApi, type SupportChatMessage } from '../../../api/support-chat.api';
 import type { ChatSocketHandlers } from '../../../services/chat-socket.service';
 
@@ -326,3 +326,46 @@ describe('V6 CHAT-02: reconnect', () => {
     await act(async () => { settle({ message: msg({ id: 'm8', mine: true, senderRole: 'customer', content: 'Lần một', clientMessageId: 'client-1', createdAt: '2026-12-18T06:00:00.000Z' }), duplicate: false }); });
   });
 });
+
+describe('FINAL F06: "FixHome đã xem" follows the message the read mark names', () => {
+  const at = '2026-12-18T06:00:00.123Z';
+  // Two own messages in the same millisecond, newest first as the server orders them.
+  const twin = [msg({ id: 'b2', mine: true, senderRole: 'customer', createdAt: at }), msg({ id: 'a1', mine: true, senderRole: 'customer', createdAt: at })];
+
+  it('is not seen when FixHome read only the older twin of the same millisecond, and is once it read the newer', () => {
+    expect(supportChatSeen(twin, twin[0], { at, messageId: 'a1' })).toBe(false);
+    expect(supportChatSeen(twin, twin[1], { at, messageId: 'a1' })).toBe(true);
+    expect(supportChatSeen(twin, twin[0], { at, messageId: 'b2' })).toBe(true);
+  });
+
+  it('counts a mark on a message that is not loaded only when strictly later, and keeps the time rule for a time-only mark', () => {
+    expect(supportChatSeen(twin, twin[0], { at, messageId: 'not-loaded' })).toBe(false);
+    expect(supportChatSeen(twin, twin[0], { at: '2026-12-18T06:00:01.000Z', messageId: 'not-loaded' })).toBe(true);
+    expect(supportChatSeen(twin, twin[0], { at, messageId: null })).toBe(true);
+    expect(supportChatSeen(twin, undefined, { at, messageId: 'b2' })).toBe(false);
+    expect(supportChatSeen(twin, twin[0], { at: null, messageId: null })).toBe(false);
+  });
+
+  it('reads the mark from REST on open and from the read event, by message id', async () => {
+    chat.listMessages.mockResolvedValue({ data: twin, nextBefore: null });
+    chat.getChannel.mockResolvedValue(channel({ counterpartLastReadAt: at, counterpartLastReadMessageId: 'a1' }));
+    const r = await render();
+    expect(r.root.findAllByProps({ testID: 'support-chat-seen' })).toHaveLength(0);
+    const handler = mockHandlers.find(h => h.onSupportChatRead)!;
+    await act(async () => { handler.onSupportChatRead!({ caseId: 'case-1', channel: 'customer', side: 'manager', lastReadAt: at, lastReadMessageId: 'b2' } as never); });
+    expect(r.root.findAllByProps({ testID: 'support-chat-seen' }).length).toBeGreaterThan(0);
+  });
+
+  it('never marks read before the timeline is ready, so the badge does not drop early', async () => {
+    let release!: (v: unknown) => void;
+    chat.listMessages.mockImplementationOnce(() => new Promise(res => { release = res; }));
+    const r = await render();
+    expect(r.root.findAllByProps({ testID: 'support-chat-list' })).toHaveLength(0);
+    expect(chat.markRead).not.toHaveBeenCalled();
+    await act(async () => { release({ data: [msg({})], nextBefore: null }); await Promise.resolve(); });
+    expect(chat.markRead).not.toHaveBeenCalled();
+    await view(r, ['m1']);
+    expect(chat.markRead).toHaveBeenCalledWith('case-1', 'm1');
+  });
+});
+
