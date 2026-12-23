@@ -11,7 +11,6 @@ function setup() {
       if (op === 'check-in') { row.visit!.status = 'checked_in'; row.visit!.checkedInAt = '2026-10-14T01:00:00Z'; }
       if (op === 'propose') { row.status = 'inspected'; row.visit!.status = 'inspected'; row.visit!.proposedResult = 'covered_workmanship'; }
       if (op === 'complete') { row.status = 'awaiting_customer'; row.awaitingPrompt = 'completion'; row.visit!.status = 'completed'; row.visit!.completedAt = '2026-10-14T02:00:00Z'; }
-      if (op === 'decline') { const result = { ...row, technician: null }; row = null; return result; }
       return row;
     }) };
   const deps = { journal: f.entry, getOwner: () => owner, isActive: () => true, transport, newIntentId: f.runtime.newIntentId };
@@ -32,10 +31,9 @@ it('proposal requires checked-in visit, not_covered existing evidence; completio
   await f.c.prepare('complete', { notes: 'Đã xử lý lỗi thực tế' }); await f.c.submitConfirmation(); expect(f.transport.command).toHaveBeenCalledTimes(3);
   f.row()!.status = 'in_progress'; await f.c.prepare('complete', { notes: 'Đã xử lý lỗi thực tế' }); await f.c.submitConfirmation(); expect(f.c.getState()).toMatchObject({ phase: 'resolved', task: 'TW06' }); expect(f.row()!.status).toBe('awaiting_customer');
 });
-it('known decline acknowledgement plus authorized mine absence resolves; lost response absence cannot prove outcome', async () => {
-  const f = setup(); await f.c.prepare('decline', { reasonCode: 'busy' }); await f.c.submitConfirmation(); expect(f.c.getState()).toMatchObject({ phase: 'resolved', access: 'not-assigned' }); const claim = f.c.getState().claim; expect(claim.status === 'ready' && claim.data).toBeNull();
+it('a lost response whose claim then disappears from mine cannot prove the outcome', async () => {
   const other = setup(); other.transport.command.mockImplementation(async () => { other.remove(); throw Error('timeout'); });
-  await other.c.prepare('decline', { reasonCode: 'busy' }); await other.c.submitConfirmation();
+  await other.c.prepare('accept', { scheduledAt: '2099-01-01T02:00:00.000Z' }); await other.c.submitConfirmation();
   const c = createTechnicianWarrantyController({ ...other.deps, journal: createEntryAttemptJournal(other.storage) }); c.selectClaim(ids.claim); await c.verify();
   expect(c.getState().phase).toBe('unknown'); await c.prepare('accept', { scheduledAt: '2099-01-01T02:00:00.000Z' }); await c.submitConfirmation(); expect(other.transport.command).toHaveBeenCalledTimes(1);
 });
@@ -179,4 +177,10 @@ it('queues concurrent refreshClaim reads and reports stale confirmation instead 
   await f.c.submitConfirmation();
   expect(f.c.getState().phase).toBe('failed-known');
   expect(f.c.getState().message).toContain('Thông tin bảo hành vừa thay đổi');
+});
+it('a command the server refuses with 409 shows the reason and does not lock the claim', async () => {
+  const f = setup(); f.transport.command.mockRejectedValueOnce({ response: { status: 409, data: { message: 'Yêu cầu bảo hành đã được xử lý.' } } });
+  await f.c.prepare('accept', { scheduledAt: '2099-01-01T02:00:00.000Z' }); await f.c.submitConfirmation();
+  expect(f.c.getState().phase).toBe('failed-known'); expect(f.c.getState().message).toContain('đã được xử lý');
+  await f.c.prepare('accept', { scheduledAt: '2099-01-01T02:00:00.000Z' }); expect(f.c.getState().phase).toBe('confirming');
 });

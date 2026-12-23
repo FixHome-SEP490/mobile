@@ -478,7 +478,7 @@ export default function ExtraProposalScreen({ partsUpdate = false }: { partsUpda
               label: `Linh kiện ${idx + 1}: ${p.name}`,
               value: p.source === 'customer_supplied'
                 ? `SL ${p.quantity} · ${partSourceLabel(p.source)}`
-                : `SL ${p.quantity} · ${formatVnd(p.referencePriceVnd)} (${partSourceLabel(p.source)})`,
+                : `SL ${p.quantity} · ${formatVnd(p.referencePriceVnd)} (${partSourceLabel(p.source)}) · Bảo hành ${p.warrantyDays ?? 0} ngày`,
             })),
             ...(partsUpdate ? [] : [{ label: 'Ảnh bằng chứng', value: `${shown.payload.evidenceUrls?.length ?? 0} ảnh` }]),
           ]}

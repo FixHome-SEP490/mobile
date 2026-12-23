@@ -1,12 +1,15 @@
 import React, { useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Camera, Circle, CircleDot, RotateCcw, Square, SquareCheck, X } from 'lucide-react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import BackButton from '../../../components/BackButton';
 import { technicianWarrantyApi } from '../../../api/technician-warranty.api';
 import type { EvidenceUploadImage, OldPartDisposition, PartDeclarationView } from '../../../api/orders.api';
 import PhotoDraftGallery from '../../../components/technician/PhotoDraftGallery';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { extractApiErrorMessage } from '../../../utils/input-validation';
 import { ReadOnlyNotice } from '../shared/TaskScreenShell';
+import { partWarrantyText } from '../shared/PartDeclarationEditor';
 import { captureCameraPhoto } from './camera-capture';
 import { normalizeShot } from './evidence-image';
 
@@ -42,7 +45,7 @@ export function WarrantyPartReplacementList({ claimId, parts, locked, onChanged,
         <View key={part.id} style={styles.row}>
           <View style={styles.rowCopy}>
             <Text style={styles.rowName} numberOfLines={2}>{part.name}</Text>
-            <Text style={styles.rowMeta}>{part.noSerial ? 'Không có serial' : part.serial || 'Chưa có serial'}</Text>
+            <Text style={styles.rowMeta}>{[part.noSerial ? 'Không có serial' : part.serial || 'Chưa có serial', partWarrantyText(part)].filter(Boolean).join(' · ')}</Text>
           </View>
           <Pressable
             testID={`warranty-replace-${part.id}`}
@@ -63,6 +66,9 @@ export function WarrantyPartReplacementList({ claimId, parts, locked, onChanged,
 
 function ReplacementForm({ claimId, old, onClose, onDone, paid }: { claimId: string; old: PartDeclarationView; onClose: () => void; onDone: () => void; paid: boolean }) {
   const [price, setPrice] = useState('');
+  const [warrantyDays, setWarrantyDays] = useState('');
+  const bought = old.source !== 'customer_supplied';
+  const daysOk = !bought || (/^\d+$/.test(warrantyDays) && Number(warrantyDays) <= 3650);
   const [receiptAmount, setReceiptAmount] = useState('');
   const [decl, setDecl] = useState<PartDeclarationView | null>(null);
   const [name, setName] = useState(old.name);
@@ -81,7 +87,7 @@ function ReplacementForm({ claimId, old, onClose, onDone, paid }: { claimId: str
     try { await work(); } catch (err) { setError(extractApiErrorMessage(err, fallback)); } finally { setBusy(false); }
   };
   const begin = () => run(async () => {
-    const view = await technicianWarrantyApi.startPartReplacement(claimId, { replacesId: old.id, name: name.trim() || undefined, brandModel: brandModel.trim() || null, ...(paid ? { referencePriceVnd: Number(price) } : {}) });
+    const view = await technicianWarrantyApi.startPartReplacement(claimId, { replacesId: old.id, name: name.trim() || undefined, brandModel: brandModel.trim() || null, ...(paid ? { referencePriceVnd: Number(price) } : {}), ...(bought ? { warrantyDays: Number(warrantyDays) } : {}) });
     setDecl(view);
     // A record left unfinished comes back with what was already typed.
     setSerial(view.serial ?? ''); setNoSerial(view.noSerial); setNoOldPart(view.noOldPart);
@@ -181,10 +187,11 @@ function ReplacementForm({ claimId, old, onClose, onDone, paid }: { claimId: str
 
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
-      <View style={styles.screen}>
+      <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
         <View style={styles.header}>
+          <BackButton onPress={busy ? () => undefined : onClose} />
           <Text accessibilityRole="header" style={styles.title}>Thay linh kiện</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Đóng" onPress={onClose} disabled={busy} style={styles.close}><X size={20} color={colors.text} /></Pressable>
+          <View style={{ width: 44 }} />
         </View>
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           <ReadOnlyNotice>{`Bạn đang thay linh kiện ${old.name}. Hồ sơ linh kiện cũ vẫn được lưu lại để đối chiếu.`}</ReadOnlyNotice>
@@ -200,10 +207,17 @@ function ReplacementForm({ claimId, old, onClose, onDone, paid }: { claimId: str
                 <>
                   <Text style={styles.label}>Giá linh kiện bạn đã mua (đ)</Text>
                   <Text style={styles.hint}>Yêu cầu này được giao cho bạn nên FixHome trả tiền linh kiện theo giá thật, cần ảnh hóa đơn ở bước sau.</Text>
-                  <TextInput testID="replace-price" accessibilityLabel="Giá linh kiện thay thế" value={price} onChangeText={t => setPrice(t.replace(/D/g, ''))} keyboardType="number-pad" maxLength={9} placeholder="Giá linh kiện (đ)" placeholderTextColor={colors.muted} style={styles.input} />
+                  <TextInput testID="replace-price" accessibilityLabel="Giá linh kiện thay thế" value={price} onChangeText={t => setPrice(t.replace(/\D/g, ''))} keyboardType="number-pad" maxLength={9} placeholder="Giá linh kiện (đ)" placeholderTextColor={colors.muted} style={styles.input} />
                 </>
               ) : null}
-              <Pressable testID="replace-begin" accessibilityRole="button" disabled={busy || !name.trim() || (paid && !(Number(price) > 0))} onPress={() => void begin()} style={[styles.primaryBtn, (busy || !name.trim() || (paid && !(Number(price) > 0))) && styles.dim]}>
+              {bought ? (
+                <>
+                  <Text style={styles.label}>Bạn bảo hành linh kiện mới (ngày)</Text>
+                  <Text style={styles.hint}>Nhập 0 nếu không bảo hành. FixHome chỉ bảo hành tiền công, số ngày này là cam kết của bạn để đối chiếu khi có tranh chấp.</Text>
+                  <TextInput testID="replace-warranty-days" accessibilityLabel="Số ngày bảo hành linh kiện thay thế" value={warrantyDays} onChangeText={t => setWarrantyDays(t.replace(/\D/g, ''))} keyboardType="number-pad" maxLength={4} placeholder="Ví dụ: 90 (0 nếu không bảo hành)" placeholderTextColor={colors.muted} style={styles.input} />
+                </>
+              ) : null}
+              <Pressable testID="replace-begin" accessibilityRole="button" disabled={busy || !name.trim() || !daysOk || (paid && !(Number(price) > 0))} onPress={() => void begin()} style={[styles.primaryBtn, (busy || !name.trim() || !daysOk || (paid && !(Number(price) > 0))) && styles.dim]}>
                 <Text style={styles.primaryBtnText}>{busy ? 'Đang mở hồ sơ…' : 'Tiếp tục'}</Text>
               </Pressable>
               <Text style={styles.hint}>Bước tiếp theo: chụp ảnh linh kiện cũ, linh kiện mới và nhập số serial.</Text>
@@ -236,7 +250,7 @@ function ReplacementForm({ claimId, old, onClose, onDone, paid }: { claimId: str
               {paid ? (
                 <View style={styles.block}>
                   {photoBlock('part_receipt', 'Ảnh hóa đơn mua linh kiện', 'Hóa đơn thể hiện đúng giá bạn đã nhập.')}
-                  <TextInput testID="replace-receipt-amount" accessibilityLabel="Số tiền trên hóa đơn" value={receiptAmount} onChangeText={t => setReceiptAmount(t.replace(/D/g, ''))} keyboardType="number-pad" maxLength={9} placeholder="Số tiền trên hóa đơn (đ)" placeholderTextColor={colors.muted} style={styles.input} />
+                  <TextInput testID="replace-receipt-amount" accessibilityLabel="Số tiền trên hóa đơn" value={receiptAmount} onChangeText={t => setReceiptAmount(t.replace(/\D/g, ''))} keyboardType="number-pad" maxLength={9} placeholder="Số tiền trên hóa đơn (đ)" placeholderTextColor={colors.muted} style={styles.input} />
                 </View>
               ) : null}
               {missing.length ? <Text style={styles.hint} testID="replace-missing">{`Còn thiếu: ${missing.join(', ')}.`}</Text> : null}
@@ -250,7 +264,7 @@ function ReplacementForm({ claimId, old, onClose, onDone, paid }: { claimId: str
           )}
           {error ? <ReadOnlyNotice tone="error">{error}</ReadOnlyNotice> : null}
         </ScrollView>
-      </View>
+      </SafeAreaView>
     </Modal>
   );
 }
@@ -268,8 +282,8 @@ const styles = StyleSheet.create({
   primaryBtnText: { fontSize: 15, fontWeight: '700', color: '#FFFFFF' },
   dim: { opacity: 0.5 },
   screen: { flex: 1, backgroundColor: colors.background },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.md, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, backgroundColor: colors.surface },
-  title: { color: colors.text, fontSize: 17, lineHeight: 24, fontWeight: '700' },
+  header: { minHeight: 56, paddingHorizontal: spacing.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  title: { flex: 1, textAlign: 'center', color: colors.text, fontSize: 18, fontWeight: '700' },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   body: { padding: spacing.md, gap: spacing.md, paddingBottom: 48 },
   block: { gap: 10, backgroundColor: colors.surface, borderRadius: 14, borderWidth: 1, borderColor: colors.border, padding: spacing.md },

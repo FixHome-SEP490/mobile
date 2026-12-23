@@ -24,6 +24,7 @@ jest.mock('lucide-react-native', () => {
   const Icon = () => null;
   return {
     CalendarClock: Icon,
+    LifeBuoy: Icon,
     Camera: Icon,
     Check: Icon,
     CheckCircle2: Icon,

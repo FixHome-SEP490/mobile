@@ -32,11 +32,12 @@ import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import WarrantyClaimLinkCard from '../../components/customer/WarrantyClaimLinkCard';
 import { iconStroke, useAppTheme } from '../../constants/theme';
 import { useReduceMotion } from '../../hooks/useReduceMotion';
+import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import type { RootStackParamList } from '../../types';
 import { extractApiErrorMessage } from '../../utils/input-validation';
 import {
   orderHasOpenWarrantyClaim,
-  claimNeedsCustomerResponse,
+  claimNeedsCustomerAction,
   customerNextStep,
   formatWarrantyDate,
   historyToWarrantyGroupSeed,
@@ -62,8 +63,8 @@ const sortGroups = (list: CustomerWarrantyGroup[], focusOrderId?: string) =>
       if (a.orderId === focusOrderId && b.orderId !== focusOrderId) return -1;
       if (b.orderId === focusOrderId && a.orderId !== focusOrderId) return 1;
     }
-    const aNeeds = a.claims.some(claimNeedsCustomerResponse);
-    const bNeeds = b.claims.some(claimNeedsCustomerResponse);
+    const aNeeds = a.claims.some(claimNeedsCustomerAction);
+    const bNeeds = b.claims.some(claimNeedsCustomerAction);
     if (aNeeds !== bNeeds) return Number(bNeeds) - Number(aNeeds);
     const at = a.completedAt ? new Date(a.completedAt).getTime() : 0;
     const bt = b.completedAt ? new Date(b.completedAt).getTime() : 0;
@@ -100,13 +101,15 @@ export default function CustomerWarrantiesScreen() {
     });
   }, [focusOrderId]);
 
-  const loadGroupFromHistory = useCallback(async (row: RepairHistoryItem): Promise<CustomerWarrantyGroup | null> => {
-    const [coverages, claims] = await Promise.all([
-      ordersApi.getOrderWarranties(row.orderId),
-      ordersApi.getOrderWarrantyClaims(row.orderId),
-    ]);
-    if (!coverages.length) return null;
-    return { ...historyToWarrantyGroupSeed(row), coverages, claims };
+  /** One read for the whole page (it used to be two per order). */
+  const loadGroupsFromHistory = useCallback(async (rows: RepairHistoryItem[]): Promise<CustomerWarrantyGroup[]> => {
+    const byId = new Map<string, RepairHistoryItem>();
+    rows.forEach((row) => byId.set(String(row.orderId).toLowerCase(), row));
+    const loaded = await ordersApi.getWarrantiesOfOrders([...byId.values()].map((row) => row.orderId));
+    return loaded.flatMap((entry) => {
+      const row = byId.get(String(entry.orderId).toLowerCase());
+      return row && entry.coverages.length ? [{ ...historyToWarrantyGroupSeed(row), coverages: entry.coverages, claims: entry.claims ?? [] }] : [];
+    });
   }, []);
 
   const loadFocusedOrder = useCallback(async (): Promise<CustomerWarrantyGroup | null> => {
@@ -132,14 +135,10 @@ export default function CustomerWarrantiesScreen() {
       ]);
       if (generation !== generationRef.current) return;
 
-      const settled = await Promise.allSettled(historyResult.data.map(loadGroupFromHistory));
+      let loadedGroups: CustomerWarrantyGroup[] = [];
+      let failedCount = 0;
+      try { loadedGroups = await loadGroupsFromHistory(historyResult.data); } catch { failedCount = 1; }
       if (generation !== generationRef.current) return;
-      const loadedGroups = settled
-        .filter((result): result is PromiseFulfilledResult<CustomerWarrantyGroup | null> => result.status === 'fulfilled')
-        .map((result) => result.value)
-        .filter((group): group is CustomerWarrantyGroup => group !== null);
-
-      const failedCount = settled.filter((result) => result.status === 'rejected').length;
       if (focusedResult) loadedGroups.unshift(focusedResult);
       if (reset) setGroups(sortGroups(loadedGroups, focusOrderId));
       else mergeGroups(loadedGroups);
@@ -153,7 +152,7 @@ export default function CustomerWarrantiesScreen() {
       if (generation !== generationRef.current) return;
       setError(extractApiErrorMessage(reason, 'Không thể tải danh sách bảo hành. Vui lòng thử lại.'));
     }
-  }, [focusOrderId, loadFocusedOrder, loadGroupFromHistory, mergeGroups]);
+  }, [focusOrderId, loadFocusedOrder, loadGroupsFromHistory, mergeGroups]);
 
   const loadFirst = useCallback(async (refresh = false) => {
     if (refresh) setRefreshing(true);
@@ -173,6 +172,8 @@ export default function CustomerWarrantiesScreen() {
     return () => { generationRef.current += 1; };
   }, [loadFirst, loadPage]));
 
+  useLiveRefresh(['order:updated', 'realtime:resync'], () => { if (loadedOnce.current) void loadPage(1, true); }, undefined, { pollMs: 60_000 });
+
   const onLoadMore = async () => {
     if (loadingMore || sourceLoaded >= sourceTotal) return;
     setLoadingMore(true);
@@ -183,7 +184,7 @@ export default function CustomerWarrantiesScreen() {
     }
   };
 
-  const groupNeedsReply = (group: CustomerWarrantyGroup) => group.claims.some(claimNeedsCustomerResponse);
+  const groupNeedsReply = (group: CustomerWarrantyGroup) => group.claims.some(claimNeedsCustomerAction);
   const groupHasOpenClaim = (group: CustomerWarrantyGroup) => group.claims.some((c) => isOpenWarrantyClaim(c.status));
   const groupHasActiveCoverage = (group: CustomerWarrantyGroup) =>
     group.coverages.some((c) => warrantyCoverageUiStatus(c) === 'ACTIVE');
@@ -243,7 +244,7 @@ export default function CustomerWarrantiesScreen() {
    */
   const openClaimsOrHistory = (group: CustomerWarrantyGroup) => {
     const ordered = sortWarrantyClaimsByPriority(group.claims);
-    const target = ordered.find(claimNeedsCustomerResponse)
+    const target = ordered.find(claimNeedsCustomerAction)
       ?? ordered.find((c) => isOpenWarrantyClaim(c.status))
       ?? (ordered.length === 1 ? ordered[0] : null);
     if (target) {
@@ -275,7 +276,7 @@ export default function CustomerWarrantiesScreen() {
     const orderedClaims = sortWarrantyClaimsByPriority(group.claims);
     const primaryClaim = orderedClaims[0];
     const primaryMeta = primaryClaim ? warrantyClaimDisplayMeta(primaryClaim) : null;
-    const needsAction = primaryClaim ? group.claims.some(claimNeedsCustomerResponse) : false;
+    const needsAction = primaryClaim ? group.claims.some(claimNeedsCustomerAction) : false;
     const openCount = group.claims.filter((c) => isOpenWarrantyClaim(c.status)).length;
     const primaryStep = primaryClaim ? customerNextStep(primaryClaim) : null;
 

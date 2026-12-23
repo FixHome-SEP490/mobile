@@ -12,8 +12,8 @@ import VisitDevicesSummary from '../shared/VisitDevicesSummary';
 import { visitDeviceStateLabel } from '../../../screens/customer/customer-visit';
 import { HubSection, type HubLink } from '../shared/TechnicianOrderHub';
 import { InstalledPartsList } from '../shared/InstalledPartsList';
-import { Camera, Info, ReceiptText } from 'lucide-react-native';
-import { lightTheme as colors, spacing } from '../../../constants/theme';
+import { AlertCircle, Camera, Info, ReceiptText } from 'lucide-react-native';
+import { iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
 import { formatVnd } from '../../../utils/format';
 import { extractApiErrorMessage } from '../../../utils/input-validation';
 import { vnDateTimeString } from '../../../utils/vn-time';
@@ -138,15 +138,32 @@ export default function HandoverReviewScreen() {
           <View testID="handover-installed-parts" style={styles.partsWrap}>
             {installedParts.length > 0 ? (
               <>
-                <InstalledPartsList parts={installedParts} />
-                <Text style={styles.paidLabel}>Tổng tiền linh kiện: {formatVnd(partsTotal)} (đã nằm trong hóa đơn, bạn trả một lần cho FixHome)</Text>
+                <View style={styles.partsList}>
+                  <InstalledPartsList parts={installedParts} />
+                </View>
+                <View style={styles.totalBox}>
+                  <Text style={styles.totalLabel}>Tổng tiền linh kiện</Text>
+                  <Text style={styles.totalValue}>{formatVnd(partsTotal)}</Text>
+                </View>
               </>
             ) : (
-              <Text testID="handover-no-parts" style={styles.paidLabel}>Kỹ thuật viên không khai linh kiện nào cho đơn này. Hóa đơn chỉ gồm tiền công.</Text>
+              <View testID="handover-no-parts" style={styles.infoBox}>
+                <Info size={14} strokeWidth={iconStroke} color={colors.tone.info.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                <Text style={styles.infoText}>Kỹ thuật viên không khai linh kiện nào cho đơn này. Hóa đơn chỉ gồm tiền công.</Text>
+              </View>
             )}
-            <Text style={styles.partMeta}>Linh kiện không có trong danh sách này thì FixHome chỉ chịu trách nhiệm tiền công. Nếu thợ có thay linh kiện mà chưa khai, hãy báo trước khi thanh toán.</Text>
+            <View style={styles.infoBox}>
+              <Info size={14} strokeWidth={iconStroke} color={colors.tone.info.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+              <Text style={styles.infoText}>
+                {installedParts.length > 0 ? 'Tiền linh kiện đã nằm trong hóa đơn, bạn trả một lần cho FixHome. ' : ''}
+                Linh kiện không có trong danh sách này thì FixHome chỉ chịu trách nhiệm tiền công. Nếu thợ có thay linh kiện mà chưa khai, hãy báo trước khi thanh toán.
+              </Text>
+            </View>
             {order.handoverUpdateExhausted ? (
-              <Text testID="handover-update-exhausted" style={styles.partMeta}>Thợ chưa cập nhật trong 24 giờ nên hóa đơn được giữ như trên. Cần hỗ trợ thêm, vui lòng liên hệ FixHome.</Text>
+              <View testID="handover-update-exhausted" style={styles.warnBox}>
+                <AlertCircle size={14} strokeWidth={iconStroke} color={colors.tone.warning.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                <Text style={styles.warnText}>Thợ chưa cập nhật trong 24 giờ nên hóa đơn được giữ như trên. Cần hỗ trợ thêm, vui lòng liên hệ FixHome.</Text>
+              </View>
             ) : null}
             {order.paymentStatus === 'UNPAID' && !visitGroupId && !order.handoverUpdateExhausted && snapshot?.resources.cash.status === 'ready' && snapshot.resources.cash.data === null ? (
               <View style={styles.paidBox}>
@@ -166,19 +183,21 @@ export default function HandoverReviewScreen() {
                       style={[styles.paidInput, { minHeight: 80, paddingTop: 10, textAlignVertical: 'top' }]}
                     />
                     {complaintError ? <Text accessibilityRole="alert" style={styles.paidError}>{complaintError}</Text> : null}
-                    <Pressable
-                      testID="handover-update-submit"
-                      accessibilityRole="button"
-                      accessibilityLabel="Gửi yêu cầu cập nhật linh kiện"
-                      disabled={complaintSending}
-                      onPress={() => void submitComplaint()}
-                      style={({ pressed }) => [styles.paidBtn, pressed && !complaintSending && styles.pressed, complaintSending && styles.disabled]}
-                    >
-                      <Text style={styles.paidBtnText}>{complaintSending ? 'Đang gửi…' : 'Gửi yêu cầu'}</Text>
-                    </Pressable>
-                    <Pressable testID="handover-update-cancel" accessibilityRole="button" accessibilityLabel="Đóng" disabled={complaintSending} onPress={() => { setComplaintOpen(false); setComplaintError(null); }} style={styles.paidBtn}>
-                      <Text style={styles.paidBtnText}>Đóng</Text>
-                    </Pressable>
+                    <View style={styles.actionRow}>
+                      <Pressable testID="handover-update-cancel" accessibilityRole="button" accessibilityLabel="Đóng" disabled={complaintSending} onPress={() => { setComplaintOpen(false); setComplaintError(null); }} style={({ pressed }) => [styles.secondaryBtn, styles.actionFlex, pressed && styles.pressed]}>
+                        <Text style={styles.secondaryBtnText}>Đóng</Text>
+                      </Pressable>
+                      <Pressable
+                        testID="handover-update-submit"
+                        accessibilityRole="button"
+                        accessibilityLabel="Gửi yêu cầu cập nhật linh kiện"
+                        disabled={complaintSending}
+                        onPress={() => void submitComplaint()}
+                        style={({ pressed }) => [styles.paidBtn, styles.actionFlex, pressed && !complaintSending && styles.pressed, complaintSending && styles.disabled]}
+                      >
+                        <Text style={styles.paidBtnText}>{complaintSending ? 'Đang gửi…' : 'Gửi yêu cầu'}</Text>
+                      </Pressable>
+                    </View>
                   </>
                 ) : (
                   <Pressable
@@ -186,9 +205,10 @@ export default function HandoverReviewScreen() {
                     accessibilityRole="button"
                     accessibilityLabel="Báo thiếu hoặc sai linh kiện"
                     onPress={() => setComplaintOpen(true)}
-                    style={({ pressed }) => [styles.paidBtn, pressed && styles.pressed]}
+                    style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
                   >
-                    <Text style={styles.paidBtnText}>Báo thiếu hoặc sai linh kiện</Text>
+                    <AlertCircle size={16} strokeWidth={iconStroke} color={colors.textSecondary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                    <Text style={styles.secondaryBtnText}>Báo thiếu hoặc sai linh kiện</Text>
                   </Pressable>
                 )}
               </View>
@@ -211,33 +231,72 @@ export default function HandoverReviewScreen() {
 }
 
 const styles = StyleSheet.create({
-  partsWrap: { paddingVertical: spacing.sm, gap: 10 },
-  partItem: { paddingVertical: 8, gap: 4 },
-  partDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 12 },
-  partHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
-  partName: { flex: 1, color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '600' },
-  partPrice: { color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  partsWrap: { paddingVertical: spacing.xs, gap: 10 },
+  partsList: { marginTop: -2 },
   partMeta: { color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
-  thumbRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
-  paidBox: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 12, gap: 8 },
-  paidLabel: { color: colors.text, fontSize: 13, lineHeight: 19, fontWeight: '600' },
-  paidRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  totalBox: {
+    backgroundColor: colors.primarySoft,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  totalLabel: { flex: 1, color: colors.primaryStrong, fontSize: 14, lineHeight: 20, fontWeight: '700' },
+  totalValue: { color: colors.primaryStrong, fontSize: 17, lineHeight: 24, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  infoBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: colors.tone.info.bg,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  infoText: { flex: 1, color: colors.tone.info.text, fontSize: 12, lineHeight: 17 },
+  warnBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: colors.tone.warning.bg,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  warnText: { flex: 1, color: colors.tone.warning.text, fontSize: 12, lineHeight: 17 },
+  paidBox: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 12, gap: 10 },
+  actionRow: { flexDirection: 'row', gap: 10 },
+  actionFlex: { flex: 1 },
   paidInput: {
-    flex: 1,
     minHeight: 46,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 10,
+    borderRadius: 12,
     paddingHorizontal: 12,
     color: colors.text,
-    fontSize: 16,
+    fontSize: 15,
     backgroundColor: colors.background,
     fontVariant: ['tabular-nums'],
   },
+  secondaryBtn: {
+    minHeight: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: spacing.md,
+  },
+  secondaryBtnText: { color: colors.text, fontSize: 14, fontWeight: '600' },
   paidBtn: {
     minHeight: 46,
     minWidth: 76,
-    borderRadius: 10,
+    borderRadius: 12,
     backgroundColor: colors.primaryStrong,
     alignItems: 'center',
     justifyContent: 'center',

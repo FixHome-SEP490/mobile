@@ -306,6 +306,8 @@ export interface PartDeclarationInput {
   quantity: number;
   source: PartDeclarationSource;
   referencePriceVnd: number;
+  /** Days the technician promises for the part (0 = none). Required for technician_bought; FixHome warrants labour only. */
+  warrantyDays?: number;
   note?: string;
 }
 
@@ -320,6 +322,8 @@ export interface PartDeclarationView {
   source: PartDeclarationSource;
   referencePriceVnd: number;
   note: string | null;
+  /** Days the technician promises for this part; FixHome does not warrant parts. Null when not recorded. */
+  warrantyDays?: number | null;
   status: PartDeclarationStatus;
   serial: string | null;
   noSerial: boolean;
@@ -568,6 +572,10 @@ export interface WarrantyClaimView {
   customerSlotRequired?: boolean;
   /** The technician reported they cannot come and a manager has not judged it yet. */
   unavailableReview?: boolean;
+  /** The technician reported the fault cannot be fixed; a manager will reassign or close it. */
+  unfixableReview?: boolean;
+  /** When the customer must answer by (the claim closes itself after the silence window); only while awaiting the customer. */
+  customerResponseDeadline?: string | null;
   /** Only on the single-claim read. */
   order?: { id: string; code: string; serviceName?: string } | null;
   originalPartRecords?: PartDeclarationView[];
@@ -585,6 +593,10 @@ export interface WarrantyInspectionResult {
   reServiceNotes: string | null;
   reServiceEvidenceRefs: string[] | null;
   faultyPartIds?: string[] | null;
+  /** Reason and photos for each faulty labour line and part; absent on older claims. */
+  lineFindings?: { kind: 'labor' | 'part'; id: string; reason: string; evidenceRefs: string[] }[];
+  /** What was redone for each faulty labour line, with its photos; absent on older claims. */
+  lineCompletions?: { id: string; notes: string; evidenceRefs: string[] }[];
   completedAt: string | null;
 }
 
@@ -1043,6 +1055,13 @@ export const ordersApi = {
     return get<WarrantyCoverageItem[]>(`/service-orders/${id}/warranties`);
   },
 
+  /** Coverages and claims of several of the customer's orders in one read. */
+  async getWarrantiesOfOrders(orderIds: string[]): Promise<{ orderId: string; coverages: WarrantyCoverageItem[]; claims: WarrantyClaimView[] }[]> {
+    if (!orderIds.length) return [];
+    const res = await get<{ orderId: string; coverages: WarrantyCoverageItem[]; claims: WarrantyClaimView[] }[]>('/warranties/mine', { params: { orderIds: orderIds.join(',') } });
+    return Array.isArray(res) ? res : [];
+  },
+
   async getOrderWarrantyClaims(id: string): Promise<WarrantyClaimView[]> {
     return get<WarrantyClaimView[]>(`/service-orders/${id}/warranty-claims`);
   },
@@ -1071,6 +1090,10 @@ export const ordersApi = {
     return unwrap<WarrantyClaimView>(
       (await apiClient.post(`/service-orders/${id}/warranty-claims`, payload)).data,
     );
+  },
+
+  async cancelWarrantyClaim(id: string, claimId: string): Promise<WarrantyClaimView> {
+    return unwrap<WarrantyClaimView>((await apiClient.post(`/service-orders/${id}/warranty-claims/${claimId}/cancel`)).data);
   },
 
   async respondWarrantyClaim(

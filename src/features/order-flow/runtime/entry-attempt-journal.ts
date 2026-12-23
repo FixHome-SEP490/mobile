@@ -6,7 +6,7 @@ export type EntryAttempt = {
   | { kind: 'invitation'; invitationId: string; bookingId: string; action: 'ACCEPT' | 'DECLINE' }
   | { kind: 'support-create'; role: 'customer' | 'technician'; contextKind: 'booking' | 'order'; contextId: string }
   | { kind: 'booking-cancel'; bookingId: string }
-  | { kind: 'warranty-command'; claimId: string; expectedVisitId?: string; operation: 'accept' | 'decline' | 'check-in' | 'propose' | 'complete' });
+  | { kind: 'warranty-command'; claimId: string; expectedVisitId?: string; operation: 'accept' | 'check-in' | 'propose' | 'complete' });
 const STORE_KEY = 'fixhome.entry-command-intents.v1';
 const id = (v: unknown): v is string => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(v);
 function sanitize(value: unknown): EntryAttempt {

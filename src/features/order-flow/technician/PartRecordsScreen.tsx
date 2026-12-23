@@ -37,7 +37,7 @@ import { extractApiErrorMessage } from '../../../utils/input-validation';
 import { backFromFlow } from '../navigation/resume-order';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { NOT_OPENABLE } from '../shared/notice-copy';
-import { partSourceLabel } from '../shared/PartDeclarationEditor';
+import { partSourceLabel, partWarrantyValue } from '../shared/PartDeclarationEditor';
 import { ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import { captureCameraPhoto } from './camera-capture';
@@ -131,6 +131,7 @@ export function PartMetaBox({ decl, includeNote, extra }: { decl: PartDeclaratio
     { label: 'Số lượng', value: String(decl.quantity) },
     { label: 'Nguồn linh kiện', value: partSourceLabel(decl.source) },
     ...(bought ? [{ label: 'Giá linh kiện', value: formatVnd(decl.referencePriceVnd), bold: true }] : []),
+    ...(partWarrantyValue(decl) ? [{ label: 'Bảo hành của thợ', value: partWarrantyValue(decl)! }] : []),
     ...(extra ?? []),
     ...(includeNote && decl.note?.trim() ? [{ label: 'Ghi chú', value: decl.note.trim() }] : []),
   ];

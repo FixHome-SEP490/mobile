@@ -27,7 +27,7 @@ export default function ReportUnavailableSheet({ visible, busy, error, unfixable
         <Pressable accessibilityRole="button" accessibilityLabel="Đóng" style={styles.backdrop} onPress={onClose} />
         <ScrollView style={[styles.panel, { backgroundColor: colors.surface }]} contentContainerStyle={{ gap: 10 }} keyboardShouldPersistTaps="handled">
           <Text style={[styles.title, { color: colors.text }]}>{unfixable ? 'Báo không khắc phục được' : 'Báo không đến được'}</Text>
-          {unfixable ? <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 18 }}>Quản lý dịch vụ sẽ giao yêu cầu cho kỹ thuật viên khác. Chỉ khi cả hai đều không sửa được thì khách mới được hoàn tiền.</Text> : <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 18 }}>
+          {unfixable ? <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 18 }}>Quản lý dịch vụ sẽ giao yêu cầu cho kỹ thuật viên khác. Chỉ khi cả hai đều không sửa được thì khách mới được hoàn tiền. Nếu yêu cầu được giao lại, phần tiền công ứng trước cho kỹ thuật viên mới (tối đa theo mức quy định) sẽ trừ vào ví của bạn.</Text> : <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 18 }}>
             Quản lý dịch vụ sẽ xem lý do. Nếu hợp lệ, khách chọn lại buổi hẹn với bạn và bạn không bị trừ điểm. Nếu không, yêu cầu có thể giao cho kỹ thuật viên khác.
           </Text>}
           {unfixable ? null : REASONS.map(([value, label]) => (
@@ -54,7 +54,7 @@ export default function ReportUnavailableSheet({ visible, busy, error, unfixable
             style={[styles.input, { borderColor: colors.border, color: colors.text }]}
           />
           <Text style={{ color: colors.textSecondary, fontSize: 13 }}>{unfixable ? 'Đính kèm ít nhất một ảnh làm bằng chứng: ảnh hỏng hóc, linh kiện không thay được...' : 'Đính kèm ít nhất một ảnh làm bằng chứng: giấy khám, đơn nghỉ phép, ảnh chụp công việc đang làm...'}</Text>
-          <WarrantyPhotos urls={photos} onChange={setPhotos} onUploaded={() => undefined} disabled={busy} />
+          <WarrantyPhotos urls={photos} onChange={setPhotos} onUploaded={() => undefined} disabled={busy} max={3} />
           {error ? <Text accessibilityRole="alert" style={{ color: colors.tone.danger.text, fontSize: 13 }}>{error}</Text> : null}
           <Pressable
             testID="unavailable-send"

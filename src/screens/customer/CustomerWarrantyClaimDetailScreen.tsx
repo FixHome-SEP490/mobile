@@ -21,6 +21,7 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  LifeBuoy,
   Package,
   RefreshCw,
   ShieldCheck,
@@ -47,6 +48,7 @@ import { confirmAction } from '../../utils/confirm-action';
 import { vnDateTimeString } from '../../utils/vn-time';
 import PublicOrderTrackingMap from '../guest/PublicOrderTrackingMap';
 import { chosenSessionLabel, customerWarrantyStepBar } from './warranty-timeline';
+import { partWarrantyText } from '../../features/order-flow/shared/PartDeclarationEditor';
 import {
   claimNeedsCustomerResponse,
   customerNextStep,
@@ -170,6 +172,24 @@ function CustomerWarrantyClaimView({ mode }: { mode: ClaimScreenMode }) {
   const copy = useMemo(() => warrantyCustomerPromptCopy(claim ?? ({} as never)), [claim]);
   const waiting = claim ? claimNeedsCustomerResponse(claim) : false;
 
+  // The customer may withdraw until the technician sets out.
+  const canCancel = !!claim && (claim.status === 'submitted' || (claim.status === 'accepted' && !claim.proof?.enRouteAt && !claim.visitCheckedInAt));
+  const cancelClaim = () => {
+    if (!claim || sending) return;
+    confirmAction({
+      title: 'Hủy yêu cầu bảo hành',
+      message: 'Bạn muốn hủy yêu cầu này? Kỹ thuật viên sẽ được báo và buổi hẹn được nhả.',
+      confirmLabel: 'Hủy yêu cầu',
+      onConfirm: () => {
+        setSending(true); setRespondError('');
+        ordersApi.cancelWarrantyClaim(claim.serviceOrderId, claim.id)
+          .then((next) => { if (alive.current) setClaim((prev) => (prev ? { ...prev, ...next, order: prev.order } : next)); })
+          .catch((error) => { if (alive.current) setRespondError(extractApiErrorMessage(error, 'Chưa hủy được yêu cầu. Vui lòng tải lại.')); })
+          .finally(() => { if (alive.current) setSending(false); });
+      },
+    });
+  };
+
   const submitDecision = (decision: 'agree' | 'dispute') => {
     if (!claim || sending) return;
     if (decision === 'dispute' && note.trim().length < MIN_NOTE) {
@@ -236,7 +256,17 @@ function CustomerWarrantyClaimView({ mode }: { mode: ClaimScreenMode }) {
         }))
     : [];
   const faultyRows = lineRows.filter((row) => row.faulty);
-  const faultyPartNames = (claim?.inspection?.faultyPartIds ?? []).map((id) => [...(claim?.originalPartRecords ?? []), ...(claim?.replacedPartRecords ?? [])].find((p) => p.id === id)?.name ?? 'Linh kiện');
+  const lineFindingRows = (claim?.inspection?.lineFindings ?? []).map((f) => ({
+    ...f,
+    name: f.kind === 'labor'
+      ? lineRows.find((row) => row.id === f.id)?.name ?? 'Hạng mục công'
+      : [...(claim?.originalPartRecords ?? []), ...(claim?.replacedPartRecords ?? [])].find((p) => p.id === f.id)?.name ?? 'Linh kiện',
+  }));
+  const faultyPartNames = (claim?.inspection?.faultyPartIds ?? []).map((id) => {
+    const part = [...(claim?.originalPartRecords ?? []), ...(claim?.replacedPartRecords ?? [])].find((p) => p.id === id);
+    const promise = part ? partWarrantyText(part) : null;
+    return `${part?.name ?? 'Linh kiện'}${promise ? ` (${promise})` : ''}`;
+  });
   const lineGroups = [
     { key: 'labor', title: 'Công sửa', rows: lineRows.filter((row) => row.kind === 'Công sửa') },
     { key: 'parts', title: 'Linh kiện', rows: lineRows.filter((row) => row.kind === 'Linh kiện') },
@@ -353,9 +383,9 @@ function CustomerWarrantyClaimView({ mode }: { mode: ClaimScreenMode }) {
                   <View style={{ flex: 1, gap: 1 }}>
                     <Text style={[styles.infoEyebrow, { color: colors.textSecondary }]}>Buổi hẹn kiểm tra</Text>
                     <Text style={[styles.infoValue, { color: colors.text }]}>{session}</Text>
-                    {claim.canReschedule && claim.rescheduleCount ? (
+                    {claim.rescheduleCount ? (
                       <Text style={{ color: colors.muted, fontSize: 11, lineHeight: 15 }}>
-                        Đã đổi lịch {claim.rescheduleCount} lần
+                        {claim.canReschedule ? `Đã đổi lịch ${claim.rescheduleCount} lần` : `Bạn đã dùng hết lượt đổi lịch (${claim.rescheduleCount} lần)`}
                       </Text>
                     ) : null}
                   </View>
@@ -400,6 +430,12 @@ function CustomerWarrantyClaimView({ mode }: { mode: ClaimScreenMode }) {
 
             {/* Next Step Guidance (compact single semantic callout) */}
             {mode === 'step' && nextStep ? <WarrantyNextStepBanner step={nextStep} compact /> : null}
+            {mode === 'step' && claim.resolutionNotes ? (
+              <View style={[styles.detailBlock, { backgroundColor: colors.background, borderColor: colors.divider }]} testID="warranty-step-manager-note">
+                <Text style={[styles.detailEyebrow, { color: colors.textSecondary }]}>Phản hồi từ FixHome</Text>
+                <Text style={[styles.bodyText, { color: colors.text }]}>{claim.resolutionNotes}</Text>
+              </View>
+            ) : null}
             {mode === 'step' && claim.customerSlotRequired && claim.canReschedule ? (
               <Pressable
                 testID="warranty-choose-slot"
@@ -410,6 +446,14 @@ function CustomerWarrantyClaimView({ mode }: { mode: ClaimScreenMode }) {
                 <Text style={{ color: colors.primaryStrong, fontWeight: '700', fontSize: 14 }}>Chọn buổi hẹn mới</Text>
               </Pressable>
             ) : null}
+
+            {mode === 'step' && canCancel ? (
+              <Pressable testID="warranty-cancel-claim" accessibilityRole="button" disabled={sending} onPress={cancelClaim}
+                style={({ pressed }) => [styles.rescheduleBtn, { alignSelf: 'stretch', alignItems: 'center', paddingVertical: 12, borderColor: colors.border, opacity: pressed || sending ? 0.7 : 1 }]}>
+                <Text style={{ color: colors.textSecondary, fontWeight: '700', fontSize: 14 }}>Hủy yêu cầu</Text>
+              </Pressable>
+            ) : null}
+            {respondError && canCancel ? <Text style={{ color: colors.error }}>{respondError}</Text> : null}
 
             {/* Kết luận kiểm tra: only once a manager decided. */}
             {claim.inspection ? (
@@ -449,7 +493,19 @@ function CustomerWarrantyClaimView({ mode }: { mode: ClaimScreenMode }) {
                     <View testID="claim-faulty-parts" style={[styles.detailBlock, { backgroundColor: colors.background, borderColor: colors.divider }]}>
                       <Text style={[styles.detailEyebrow, { color: colors.textSecondary }]}>Linh kiện bị lỗi</Text>
                       <Text style={[styles.bodyText, { color: colors.text }]}>{faultyPartNames.join(', ')}</Text>
-                      <Text style={{ color: colors.textSecondary, fontSize: 12, lineHeight: 17 }}>Linh kiện do kỹ thuật viên và bạn tự thỏa thuận. FixHome chỉ lưu hồ sơ để theo dõi minh bạch.</Text>
+                      <Text style={{ color: colors.textSecondary, fontSize: 12, lineHeight: 17 }}>Linh kiện thợ khai nằm trong hóa đơn bạn thanh toán qua FixHome. FixHome chỉ bảo hành tiền công; bạn không phải trả thêm khi thợ xử lý lại.</Text>
+                    </View>
+                  ) : null}
+                  {lineFindingRows.length ? (
+                    <View testID="claim-line-findings" style={{ gap: 8 }}>
+                      <Text style={[styles.sectionEyebrow, { color: colors.textSecondary }]}>Lý do từng hạng mục lỗi</Text>
+                      {lineFindingRows.map((f) => (
+                        <View key={`${f.kind}:${f.id}`} style={[styles.detailBlock, { backgroundColor: colors.background, borderColor: colors.divider }]}>
+                          <Text style={[styles.bodyText, { color: colors.text, fontWeight: '600' }]}>{f.kind === 'labor' ? 'Công' : 'Linh kiện'}: {f.name}</Text>
+                          <Text style={[styles.bodyText, { color: colors.text }]}>{f.reason}</Text>
+                          {f.evidenceRefs.length ? <PhotoStrip urls={f.evidenceRefs} labelPrefix={`Ảnh ${f.name}`} onPressPhoto={(url, label) => setZoomPhoto({ url, label })} /> : null}
+                        </View>
+                      ))}
                     </View>
                   ) : null}
                   {claim.inspection.findings ? (
@@ -492,6 +548,9 @@ function CustomerWarrantyClaimView({ mode }: { mode: ClaimScreenMode }) {
                             <Text style={[styles.metaText, { color: colors.textSecondary }]}>
                               {sealText} · {serialText}
                             </Text>
+                            {part && partWarrantyText(part) ? (
+                              <Text style={[styles.metaText, { color: colors.textSecondary }]}>{partWarrantyText(part)}</Text>
+                            ) : null}
                             {hasPhotoUrl ? (
                               <PhotoStrip
                                 urls={[check.photoRef]}
@@ -522,7 +581,13 @@ function CustomerWarrantyClaimView({ mode }: { mode: ClaimScreenMode }) {
                   ) : null}
                 </View>
                 <View testID="claim-after-service" style={[styles.card, cardStyle]}>
-                  {claim.inspection?.reServiceNotes ? (
+                  {claim.inspection?.lineCompletions?.length ? claim.inspection.lineCompletions.map((c) => (
+                    <View key={c.id} testID="claim-line-completion" style={{ gap: 6 }}>
+                      <Text style={[styles.bodyText, { color: colors.text, fontWeight: '600' }]}>Công: {lineRows.find((row) => row.id === c.id)?.name ?? 'Hạng mục công'}</Text>
+                      <Text style={[styles.bodyText, { color: colors.textSecondary }]}>{c.notes}</Text>
+                      {c.evidenceRefs.length ? <PhotoStrip urls={c.evidenceRefs} labelPrefix="Ảnh sau bảo hành" onPressPhoto={(url, label) => setZoomPhoto({ url, label })} /> : null}
+                    </View>
+                  )) : claim.inspection?.reServiceNotes ? (
                     <Text style={[styles.bodyText, { color: colors.textSecondary }]}>{claim.inspection.reServiceNotes}</Text>
                   ) : null}
                   {claim.inspection?.reServiceEvidenceRefs?.length ? (
@@ -659,6 +724,7 @@ function CustomerWarrantyClaimView({ mode }: { mode: ClaimScreenMode }) {
               const rows = [
                 hasProof && proof ? <PanelRow key="proof" testID="warranty-customer-proof" Icon={Camera} label="Minh chứng hiện trường" sub={proofPhotoCount > 0 ? `${proofPhotoCount} ảnh trước và sau khi xử lý` : 'Lịch trình của kỹ thuật viên'} chevron onPress={() => navigation.navigate('WarrantyProof', { claimId: claim.id })} /> : null,
                 hasParts ? <PanelRow key="parts" testID="claim-part-records-link" Icon={Package} label="Hồ sơ linh kiện" sub={replacedCount > 0 ? `${installed} đã lắp · ${replacedCount} đã thay` : `${installed} linh kiện đã lắp`} chevron onPress={() => navigation.navigate('WarrantyPartRecords', { claimId: claim.id, role: 'customer' })} /> : null,
+                mode === 'step' ? <PanelRow key="support" testID="warranty-open-support" Icon={LifeBuoy} label="Liên hệ hỗ trợ" sub="Cần giúp đỡ hoặc muốn khiếu nại" chevron onPress={() => navigation.navigate('SupportCases')} /> : null,
                 mode === 'step' ? <PanelRow key="details" testID="warranty-details-link" Icon={ShieldCheck} label="Chi tiết bảo hành" sub={claim.order?.code ? `#${claim.order.code}` : undefined} chevron onPress={() => navigation.navigate('CustomerWarrantyDetail', { claimId })} /> : null,
               ].filter(Boolean);
               return rows.length ? (

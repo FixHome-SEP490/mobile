@@ -38,11 +38,22 @@ it('technician commands match actual phases DTO; check-in requires neither GPS n
   expect(() => warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi', faultyPartIds: [PART, PART] }, [])).toThrow();
   expect(() => warrantyCommandPayload('propose', { result: 'not_covered', findings: 'Kiểm tra lỗi thực tế', notCoveredReasonCode: 'part_defect', evidenceRefs: ['existing-ref'], faultyPartIds: [PART] }, ['existing-ref'])).toThrow();
   expect(warrantyCommandPayload('propose', { result: 'covered_workmanship', findings: 'Mối nối bị lỏng do lắp', faultyPartIds: [PART] }, [])).toMatchObject({ faultyPartIds: [PART] });
+  expect(() => warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi', faultyPartIds: [PART], lineFindings: [{ kind: 'part', id: PART, reason: 'Tụ bị phồng rõ rệt', evidenceRefs: ['https://cdn.test/new.jpg'] }] }, [])).toThrow(); // photo not registered as uploaded
+  const lc = { id: PART, notes: 'Siết lại mối nối', evidenceRefs: ['ref-1'] };
+  expect(warrantyCommandPayload('complete', { lineCompletions: [lc] }, ['ref-1'])).toEqual({ lineCompletions: [lc] });
+  expect(warrantyCommandPayload('complete', { notes: 'Đã xong hết rồi nhé', lineCompletions: [lc] }, ['ref-1'])).toMatchObject({ notes: 'Đã xong hết rồi nhé' });
+  expect(() => warrantyCommandPayload('complete', { lineCompletions: [{ ...lc, evidenceRefs: [] }] }, [])).toThrow();
+  expect(() => warrantyCommandPayload('complete', { lineCompletions: [{ ...lc, notes: 'ngắn' }] }, ['ref-1'])).toThrow();
+  expect(() => warrantyCommandPayload('complete', {}, [])).toThrow();
+  const lf = { kind: 'part', id: PART, reason: 'Tụ bị phồng rõ rệt', evidenceRefs: ['ref-1'] };
+  expect(warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi', faultyPartIds: [PART], lineFindings: [lf] }, ['ref-1'])).toMatchObject({ lineFindings: [lf] });
+  expect(() => warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi', faultyPartIds: [PART], lineFindings: [{ ...lf, evidenceRefs: [] }] }, [])).toThrow();
+  expect(() => warrantyCommandPayload('propose', { result: 'covered_part', findings: 'Linh kiện hỏng do lỗi', faultyPartIds: [PART], lineFindings: [lf, lf] }, ['ref-1'])).toThrow();
   // "Not covered" always needs a reason photo, also on a visit with field proof.
   expect(() => warrantyCommandPayload('propose', { result: 'not_covered', findings: 'Kiểm tra lỗi thực tế', notCoveredReasonCode: 'expired' }, [], { proofRequired: true })).toThrow();
   expect(() => warrantyCommandPayload('propose', { result: 'covered_workmanship', findings: 'Mối nối bị lỏng do lắp', faultyInvoiceItemIds: [] }, [])).toThrow();
   expect(warrantyCommandPayload('propose', { result: 'not_covered', findings: 'Kiểm tra lỗi thực tế', notCoveredReasonCode: 'force_majeure', evidenceRefs: ['existing-ref'] }, ['existing-ref'])).toMatchObject({ notCoveredReasonCode: 'force_majeure' });
-  expect(() => warrantyCommandPayload('decline', { reasonCode: 'other' }, [])).toThrow();
+  expect(() => warrantyCommandPayload('decline' as never, { reasonCode: 'other' }, [])).toThrow();
 });
 it('review and claim readmodels reject foreign IDs and drop private backend/staff fields', () => {
   expect(() => normalizeReview({ id: 'review', serviceOrderId: 'foreign', rating: 5 }, order, 'customer')).toThrow();

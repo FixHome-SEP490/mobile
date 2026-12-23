@@ -67,6 +67,7 @@ jest.mock('../../api/orders.api', () => ({
   ordersApi: {
     getRepairHistory: (...args: unknown[]) => mockGetRepairHistory(...args),
     getOrderWarranties: (...args: unknown[]) => mockGetOrderWarranties(...args),
+    getWarrantiesOfOrders: (ids: string[]) => Promise.all(ids.map(async (id) => ({ orderId: id, coverages: await mockGetOrderWarranties(id), claims: await mockGetOrderWarrantyClaims(id) }))),
     getOrderWarrantyClaims: (...args: unknown[]) => mockGetOrderWarrantyClaims(...args),
     getOrder: (...args: unknown[]) => mockGetOrder(...args),
     createWarrantyClaim: (...args: unknown[]) => mockCreateWarrantyClaim(...args),

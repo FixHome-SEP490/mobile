@@ -6,6 +6,8 @@ export interface TechnicianAvailability {
   receiving: boolean;
   until: string | null;
   nextStartAt: string | null;
+  /** No new jobs until then (an unjustified warranty decline); warranty claims still arrive. */
+  newJobBannedUntil?: string | null;
 }
 
 const WEEKDAYS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -22,6 +24,9 @@ function when(at: string, now: Date): string {
 
 /** Same five states and wording as the web dashboard switch. */
 export function availabilityText(a: TechnicianAvailability, now: Date = new Date()): { title: string; detail: string; receiving: boolean } {
+  if (a.newJobBannedUntil && new Date(a.newJobBannedUntil) > now) {
+    return { title: 'Tạm ngưng nhận đơn mới', detail: `Đến ${when(a.newJobBannedUntil, now)} vì từ chối bảo hành không chính đáng. Bảo hành vẫn nhận bình thường.`, receiving: false };
+  }
   switch (a.state) {
     case 'receiving':
       return { title: 'Đang nhận việc', detail: a.until ? `Theo lịch tới ${vnTimeString(a.until, HHMM)}` : 'Theo lịch làm việc', receiving: true };

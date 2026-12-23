@@ -118,6 +118,21 @@ it('places only acceptance in the fixed footer for an assigned claim', async () 
   await act(async () => renderer.unmount());
 });
 
+it('says why the primary button is held when the claim is waiting on a manager or the customer', async () => {
+  mockState.task = 'TW02'; mockController.availableCommands.mockReturnValue(['accept']);
+  const saved = mockState.claim;
+  mockState.claim = { ...saved, data: { ...saved.data, customerSlotRequired: true } };
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><TechnicianWarrantyStepScreen /></SafeAreaProvider>); });
+  const texts = renderer.root.findAllByType(Text).map(text => String(text.props.children));
+  mockState.claim = saved;
+  expect(texts.some(text => text.includes('Chờ khách chọn buổi hẹn mới'))).toBe(true);
+  // The customer picks the new session: the technician is not offered a date.
+  expect(texts.some(text => text.includes('Khách sẽ chọn buổi hẹn mới'))).toBe(true);
+  expect(texts.some(text => text.includes('Chọn ngày và buổi kiểm tra đã hẹn'))).toBe(false);
+  await act(async () => renderer.unmount());
+});
+
 it('clears technician drafts when the assigned claim ID changes', async () => {
   mockState.task = 'TW05'; mockController.availableCommands.mockReturnValue(['complete']);
   let renderer!: ReturnType<typeof create>;
@@ -170,11 +185,6 @@ it('confirming acceptance says it accepts and does not show a decline reason as 
   expect(renderer.root.findAllByType(Text).some(text => String(text.props.children).includes('Nếu từ chối'))).toBe(false);
   const declineReasons = ['Đang bận', 'Đang nghỉ', 'Ngoài khu vực', 'Lý do khác'];
   expect(renderer.root.findAllByType(Text).filter(text => declineReasons.includes(String(text.props.children)))).toHaveLength(0);
-  await act(async () => renderer.unmount());
-
-  mockState.confirmation = { operation: 'decline' };
-  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><TechnicianWarrantyStepScreen /></SafeAreaProvider>); });
-  expect(renderer.root.findByProps({ testID: 'technician-warranty-primary-action' }).findAllByType(Text).map(text => text.props.children)).toContain('Xác nhận từ chối phân công');
   await act(async () => renderer.unmount());
 });
 
@@ -562,19 +572,53 @@ it('covers a part fault when only a part is ticked: the result follows from what
   await act(async () => { renderer.root.findByProps({ accessibilityLabel: 'Kết quả kiểm tra' }).props.onChangeText('Tụ đề phồng, không do khách'); });
   expect(renderer.root.findByProps({ testID: 'technician-warranty-primary-action' }).props.disabled).toBe(true); // nothing ticked yet
   await act(async () => { tick('faulty-parts'); });
+  // Each ticked line needs its own reason and photo before the button opens.
+  expect(renderer.root.findByProps({ testID: 'technician-warranty-primary-action' }).props.disabled).toBe(true);
+  const fillLine = async (key: string) => {
+    await act(async () => { renderer.root.findByProps({ testID: `line-reason-${key}` }).props.onChangeText('Linh kiện phồng, rò điện'); });
+    await act(async () => { renderer.root.findByProps({ testID: `line-finding-${key}` }).findByProps({ testID: 'mock-add-reason-photo' }).props.onPress(); });
+  };
+  await fillLine(`part:${PART_ID}`);
   expect(renderer.root.findByProps({ testID: 'technician-warranty-primary-action' }).props.disabled).toBe(false);
   await act(async () => { await renderer.root.findByProps({ testID: 'technician-warranty-primary-action' }).props.onPress(); });
   const dto = mockController.prepare.mock.calls.at(-1)![1] as Record<string, unknown>;
-  expect(mockController.prepare).toHaveBeenLastCalledWith('propose', expect.objectContaining({ result: 'covered_part', faultyPartIds: [PART_ID] }));
+  expect(mockController.prepare).toHaveBeenLastCalledWith('propose', expect.objectContaining({ result: 'covered_part', faultyPartIds: [PART_ID], lineFindings: [{ kind: 'part', id: PART_ID, reason: 'Linh kiện phồng, rò điện', evidenceRefs: ['https://cdn.test/reason.jpg'] }] }));
   expect(dto).not.toHaveProperty('coveredCoverageIds');
+  expect(dto).not.toHaveProperty('findings'); // the line reasons replace the general description
 
   // Ticking a labour line too makes it a workmanship fault that still names the part.
   await act(async () => { tick('faulty-labor'); });
+  expect(renderer.root.findByProps({ testID: 'technician-warranty-primary-action' }).props.disabled).toBe(true); // the labour line has no reason yet
+  await fillLine(`labor:${LABOR}`);
   await act(async () => { await renderer.root.findByProps({ testID: 'technician-warranty-primary-action' }).props.onPress(); });
-  expect(mockController.prepare).toHaveBeenLastCalledWith('propose', expect.objectContaining({ result: 'covered_workmanship', coveredCoverageIds: [LABOR], faultyPartIds: [PART_ID] }));
+  expect(mockController.prepare).toHaveBeenLastCalledWith('propose', expect.objectContaining({ result: 'covered_workmanship', coveredCoverageIds: [LABOR], faultyPartIds: [PART_ID], lineFindings: expect.arrayContaining([expect.objectContaining({ kind: 'labor', id: LABOR })]) }));
 
   delete mockState.claim.data.originalPartRecords; mockState.claim.data.order.warrantyLines = undefined;
   mockState.claim.data.status = 'resolved'; mockState.claim.data.visit = null; mockState.task = 'TW06';
+  await act(async () => renderer.unmount());
+});
+
+it('asks what was redone, with photos, for each faulty labour line instead of one general note', async () => {
+  const LABOR = '77777777-7777-4777-8777-777777777777';
+  mockState.claim.data.status = 'in_progress';
+  mockState.claim.data.visit = { id: 'visit-1', status: 'inspected', proof: null, lineFindings: [{ kind: 'labor', id: LABOR, reason: 'Mối nối lỏng rõ rệt', evidenceRefs: ['https://cdn.test/a.jpg'] }] };
+  mockState.claim.data.order.warrantyLines = [{ id: LABOR, kind: 'labor', name: 'Việc 1', invoiceItemId: null, quantity: 1, warrantyDays: 30, expiresAt: '2099-01-01T00:00:00.000Z', status: 'active', eligible: true }];
+  mockState.task = 'TW05'; mockState.phase = 'idle'; mockState.confirmation = null;
+  mockController.availableCommands.mockReturnValue(['complete']); mockController.prepare.mockClear();
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(frameOf(<TechnicianWarrantyStepScreen />)); });
+  expect(renderer.root.findAllByProps({ accessibilityLabel: 'Ghi chú hoàn tất bảo hành' }).length).toBe(0); // no general note
+  const primary = () => renderer.root.findByProps({ testID: 'technician-warranty-primary-action' });
+  expect(primary().props.disabled).toBe(true);
+  await act(async () => { renderer.root.findByProps({ testID: `line-done-notes-${LABOR}` }).props.onChangeText('Siết lại mối nối'); });
+  expect(primary().props.disabled).toBe(true); // still no photo
+  await act(async () => { renderer.root.findByProps({ testID: `line-done-${LABOR}` }).findByProps({ testID: 'mock-add-reason-photo' }).props.onPress(); });
+  expect(primary().props.disabled).toBe(false);
+  await act(async () => { await primary().props.onPress(); });
+  const dto = mockController.prepare.mock.calls.at(-1)![1] as Record<string, unknown>;
+  expect(dto).toMatchObject({ lineCompletions: [{ id: LABOR, notes: 'Siết lại mối nối', evidenceRefs: ['https://cdn.test/reason.jpg'] }] });
+  expect(dto).not.toHaveProperty('notes');
+  mockState.claim.data.order.warrantyLines = undefined; mockState.claim.data.status = 'resolved'; mockState.claim.data.visit = null; mockState.task = 'TW06';
   await act(async () => renderer.unmount());
 });
 

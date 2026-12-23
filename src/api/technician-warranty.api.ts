@@ -1,6 +1,6 @@
 import apiClient from './client';
 import { appendImage, EVIDENCE_UPLOAD_TIMEOUT, type CheckInFaceChallenge, type EvidenceUploadImage, type PartDeclarationPatch, type PartDeclarationSource, type PartDeclarationView, type WarrantyClaimView } from './orders.api';
-import { claimStatuses, existingRefs, normalizeClaim, record, uuid4, validTimestamp, warrantyCommandPayload, type WarrantyCommand } from '../features/order-flow/aftercare/aftercare-contracts';
+import { claimStatuses, existingRefs, lineCompletionsOf, lineFindingsOf, normalizeClaim, record, uuid4, validTimestamp, warrantyCommandPayload, type WarrantyCommand } from '../features/order-flow/aftercare/aftercare-contracts';
 
 export type TechnicianWarrantyClaimStatus =
   | 'submitted'
@@ -203,6 +203,8 @@ export interface WarrantyVisit {
   faultyQuantities?: Record<string, number> | null;
   /** Installed part records of the original job the technician found faulty; each must be replaced before the re-service is reported done. */
   faultyPartIds?: string[] | null;
+  lineFindings?: { kind: 'labor' | 'part'; id: string; reason: string; evidenceRefs: string[] }[];
+  lineCompletions?: { id: string; notes: string; evidenceRefs: string[] }[];
   proof?: WarrantyVisitProof | null;
 }
 export interface TechnicianWarrantyLine { id: string; kind: 'labor' | 'part'; name: string; invoiceItemId: string | null; quantity: number; warrantyDays: number; expiresAt: string; status: string; eligible: boolean }
@@ -220,6 +222,8 @@ export interface TechnicianWarrantyClaim extends WarrantyClaimView {
   handoverCount?: number;
   /** When this technician reported the item cannot be fixed; a manager then hands the claim to another technician. */
   unfixableReportedAt?: string | null;
+  /** The claim was handed to another technician: this one only reads it. */
+  reassignedAway?: boolean;
 }
 export interface WarrantyMinePage { data: TechnicianWarrantyClaim[]; meta: { page: number; pageSize: number; total: number } }
 export interface WarrantyMineQuery { status?: string; page?: number; pageSize?: number }
@@ -259,6 +263,8 @@ export function normalizeTechnicianWarrantyClaim(value: unknown): TechnicianWarr
       proposedResult: v.proposedResult as WarrantyVisit['proposedResult'], notCoveredReasonCode: v.notCoveredReasonCode as string | null, findings: v.findings as string | null,
       evidenceRefs: refs(v.evidenceRefs), reServiceNotes: v.reServiceNotes as string | null, reServiceEvidenceRefs: refs(v.reServiceEvidenceRefs), completedAt: v.completedAt as string | null,
       ...(Array.isArray(v.faultyPartIds) ? { faultyPartIds: v.faultyPartIds.filter(uuid4) as string[] } : {}),
+      ...(lineFindingsOf(v.lineFindings) ? { lineFindings: lineFindingsOf(v.lineFindings) } : {}),
+      ...(lineCompletionsOf(v.lineCompletions) ? { lineCompletions: lineCompletionsOf(v.lineCompletions) } : {}),
       ...(v.proof === undefined ? {} : { proof: normalizeVisitProof(v.proof) }) };
   }
   return { ...base, order: { id: base.serviceOrderId, code: order.code as string, serviceName: order.serviceName as string, addressSummary: order.addressSummary as string,
@@ -271,6 +277,7 @@ export function normalizeTechnicianWarrantyClaim(value: unknown): TechnicianWarr
     outcomeCode: ['fixed', 'unfixed', 'rejected'].includes(String(r.outcomeCode)) ? r.outcomeCode as TechnicianWarrantyClaim['outcomeCode'] : null,
     refundAmount: typeof r.refundAmount === 'number' && Number.isFinite(r.refundAmount) && r.refundAmount >= 0 ? r.refundAmount : null,
     unfixableReportedAt: typeof r.unfixableReportedAt === 'string' && validTimestamp(r.unfixableReportedAt) ? r.unfixableReportedAt : null,
+    ...(r.reassignedAway === true ? { reassignedAway: true } : {}),
     handoverCount: typeof r.handoverCount === 'number' && Number.isInteger(r.handoverCount) && r.handoverCount >= 0 ? r.handoverCount : 0,
     declineReview: ['pending', 'valid', 'invalid'].includes(String(r.declineReview)) ? r.declineReview as TechnicianWarrantyClaim['declineReview'] : null,
     noShowFlaggedAt: typeof r.noShowFlaggedAt === 'string' && validTimestamp(r.noShowFlaggedAt) ? r.noShowFlaggedAt : null,
@@ -319,17 +326,20 @@ export const technicianWarrantyApi = {
   async findMine(id: string, options: { pageSize?: number; isCurrent?: () => boolean } = {}): Promise<TechnicianWarrantyClaim | null> {
     if (!uuid4(id)) throw Error('Yêu cầu bảo hành chưa hợp lệ.');
     const current = options.isCurrent ?? (() => true);
-    for (let page = 1; page <= 1000000; page++) {
-      if (!current()) throw Error('Phiên bảo hành đã thay đổi.');
-      const result = await this.listMine({ page, pageSize: options.pageSize ?? 100 });
-      if (!current()) throw Error('Phiên bảo hành đã thay đổi.');
-      const match = result.data.find(r => r.id === id); if (match) return match;
-      if (page * result.meta.pageSize >= result.meta.total) return null;
+    if (!current()) throw Error('Phiên bảo hành đã thay đổi.');
+    // One read of the claim itself (the server answers 404 for a claim that is not mine, and a read-only copy for one handed away).
+    let response;
+    try { response = await apiClient.get(`/warranty-claims/${id}`); } catch (error) {
+      if ((error as { response?: { status?: number } })?.response?.status === 404) return null;
+      throw error;
     }
-    throw Error('Chưa tìm được yêu cầu bảo hành trong phạm vi được phép.');
+    if (!current()) throw Error('Phiên bảo hành đã thay đổi.');
+    const result = normalizeTechnicianWarrantyClaim(body(response.data).data);
+    if (result.id !== id) throw Error('Yêu cầu bảo hành không khớp.');
+    return result;
   },
   async command(id: string, operation: WarrantyCommand, input: unknown, authorizedRefs: readonly string[] = [], options: { proofRequired?: boolean } = {}): Promise<TechnicianWarrantyClaim> {
-    if (!uuid4(id) || !['accept', 'decline', 'en-route', 'check-in', 'propose', 'complete'].includes(operation)) throw Error('Thao tác bảo hành chưa hợp lệ.');
+    if (!uuid4(id) || !['accept', 'en-route', 'check-in', 'propose', 'complete'].includes(operation)) throw Error('Thao tác bảo hành chưa hợp lệ.');
     const dto = warrantyCommandPayload(operation, input, authorizedRefs, options), b = body((await apiClient.post(`/warranty-claims/${id}/${operation}`, dto)).data);
     const result = normalizeTechnicianWarrantyClaim(b.data);
     if (result.id !== id) throw Error('Yêu cầu bảo hành không khớp.');
@@ -405,7 +415,7 @@ export const technicianWarrantyApi = {
     await apiClient.delete(`/warranty-claims/${claimId}/evidence/${evidenceId}`);
   },
   /** A part swapped during the visit: start its record (name, brand and quantity default to the old part's). */
-  async startPartReplacement(claimId: string, input: { replacesId: string; name?: string; brandModel?: string | null; quantity?: number; source?: PartDeclarationSource; referencePriceVnd?: number }): Promise<PartDeclarationView> {
+  async startPartReplacement(claimId: string, input: { replacesId: string; name?: string; brandModel?: string | null; quantity?: number; source?: PartDeclarationSource; referencePriceVnd?: number; warrantyDays?: number }): Promise<PartDeclarationView> {
     if (!uuid4(claimId) || !uuid4(input.replacesId)) throw Error('Yêu cầu bảo hành chưa hợp lệ.');
     return body((await apiClient.post(`/warranty-claims/${claimId}/part-replacements`, input)).data).data as PartDeclarationView;
   },

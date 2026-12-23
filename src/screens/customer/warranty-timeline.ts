@@ -61,6 +61,7 @@ export function customerWarrantyStepBar(claim: Pick<WarrantyClaimView, 'status' 
     }
     case 'inspected': return { label: CUSTOMER_STEPS[3], total, reached: 4 };
     case 'in_progress': return { label: CUSTOMER_STEPS[4], total, reached: 5 };
+    case 'disputed': return { label: 'Đang xem xét phản đối', total, reached: total - 1 };
     case 'resolved': return { label: 'Đã hoàn tất', total, reached: total };
     case 'rejected': return { label: 'Không thuộc bảo hành', total, reached: total };
     default: return { label: CUSTOMER_STEPS[5], total, reached: total };

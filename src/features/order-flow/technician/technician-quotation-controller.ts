@@ -95,6 +95,15 @@ function validatePartDeclarations(rawParts: unknown): PartDeclarationInput[] | u
       throw new Error(`Giá linh kiện thứ ${index + 1} phải từ 0 đến ${PART_DECL_PRICE_MAX}đ.`);
     }
 
+    let warrantyDays: number | undefined;
+    if (p.source === 'technician_bought') {
+      const days = parseSafeInteger(p.warrantyDays);
+      if (days === null || days < 0 || days > 3650) {
+        throw new Error(`Hãy ghi số ngày bảo hành linh kiện thứ ${index + 1} (0 nếu không bảo hành, tối đa 3650).`);
+      }
+      warrantyDays = days;
+    }
+
     let note: string | undefined;
     if (p.note !== undefined && p.note !== null) {
       if (typeof p.note !== 'string') throw new Error(`Ghi chú linh kiện thứ ${index + 1} không hợp lệ.`);
@@ -111,6 +120,7 @@ function validatePartDeclarations(rawParts: unknown): PartDeclarationInput[] | u
       quantity,
       source: p.source,
       referencePriceVnd,
+      ...(warrantyDays !== undefined ? { warrantyDays } : {}),
       ...(note ? { note } : {}),
     };
   });

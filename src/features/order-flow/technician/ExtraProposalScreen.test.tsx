@@ -537,6 +537,7 @@ describe('ExtraProposalScreen UX', () => {
             quantity: 1,
             source: 'technician_bought',
             referencePriceVnd: 550000,
+            warrantyDays: 60,
             note: null,
             status: 'declared',
             serial: null,
@@ -566,7 +567,7 @@ describe('ExtraProposalScreen UX', () => {
       expect.objectContaining({
         reason: 'Thay tụ mới',
         partDeclarations: [
-          { name: 'Tụ đề 35uF', brandModel: 'Daikin', quantity: 1, source: 'technician_bought', referencePriceVnd: 550000 },
+          { name: 'Tụ đề 35uF', brandModel: 'Daikin', quantity: 1, source: 'technician_bought', referencePriceVnd: 550000, warrantyDays: 60 },
         ],
       }),
     );

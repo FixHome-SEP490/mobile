@@ -8,6 +8,7 @@ import CustomerSkeleton from '../../../components/customer/CustomerSkeleton';
 import { technicianWarrantyApi, type TechnicianWarrantyClaim } from '../../../api/technician-warranty.api';
 import { WarrantyClaimRow } from '../../../screens/technician/warranty/TechnicianWarrantyList';
 import { formatWarrantyDate } from '../../../screens/customer/customer-warranty';
+import { useLiveRefresh } from '../../../hooks/useLiveRefresh';
 import { iconSize, iconStroke, useAppTheme, type ThemeColors } from '../../../constants/theme';
 
 const closed = (c: TechnicianWarrantyClaim) => ['resolved', 'rejected'].includes(String(c.status).toLowerCase());
@@ -27,6 +28,7 @@ export default function TechnicianOrderWarrantyScreen() {
       .catch(() => setFailed(true));
   }, [serviceOrderId]);
   useFocusEffect(load);
+  useLiveRefresh(['order:updated', 'realtime:resync'], load, event => !event.payload?.serviceOrderId || event.payload.serviceOrderId === serviceOrderId, { pollMs: 30_000 });
   // ponytail: one page of 100 like the old shortcut; page through if a technician ever has more.
 
   const open = (c: TechnicianWarrantyClaim) => navigation.navigate('TechnicianWarrantyTask', { claimId: c.id });

@@ -78,7 +78,8 @@ export function isWarrantyCoverageClaimable(
   claims: WarrantyClaimView[],
 ): boolean {
   const status = warrantyCoverageUiStatus(coverage);
-  if (status === 'VOIDED' || status === 'UNKNOWN') return false;
+  // Past the warranty term there is nothing to claim (PO 22/12/2026): the button stays off instead of promising a late review.
+  if (status !== 'ACTIVE') return false;
   return !orderHasOpenWarrantyClaim(claims);
 }
 
@@ -110,6 +111,7 @@ export function warrantyClaimDisplayMeta(claim: WarrantyClaimView): {
   if (claim.status === 'awaiting_customer' && claim.customerResponse === 'agreed') {
     return { label: 'Đã đồng ý, chờ quản lý dịch vụ đóng', tone: 'info' };
   }
+  if (claim.status === 'submitted' && claim.customerSlotRequired) return { label: 'Cần bạn chọn buổi hẹn mới', tone: 'warning' };
   const table: Record<string, { label: string; tone: WarrantyClaimTone }> = {
     submitted: { label: 'Đã gửi yêu cầu', tone: 'info' },
     accepted: { label: 'Kỹ thuật viên đã nhận', tone: 'info' },
@@ -201,9 +203,9 @@ export function orderWarrantyRoute(orderId: string) {
     : ({ name: 'CustomerWarranties', params: { orderId } } as const);
 }
 
-export const inspectionResultLabel: Record<string, string> = { covered_workmanship: 'Được bảo hành: lỗi do công sửa chữa', covered_part: 'Được bảo hành: lỗi do linh kiện', not_covered: 'Không được bảo hành' };
+export const inspectionResultLabel: Record<string, string> = { covered_workmanship: 'Được bảo hành: lỗi do công sửa chữa', covered_part: 'Được xử lý miễn phí: lỗi do linh kiện', not_covered: 'Không được bảo hành' };
 /** The inspection result in the customer's words (the labels above are the technician's and the manager's). */
-export const customerInspectionLabel: Record<string, string> = { covered_workmanship: 'Được bảo hành miễn phí: lỗi do công sửa chữa', covered_part: 'Được bảo hành: lỗi do linh kiện', not_covered: 'Không thuộc phạm vi bảo hành' };
+export const customerInspectionLabel: Record<string, string> = { covered_workmanship: 'Được bảo hành miễn phí: lỗi do công sửa chữa', covered_part: 'Được xử lý miễn phí: lỗi do linh kiện', not_covered: 'Không thuộc phạm vi bảo hành' };
 export const notCoveredReasonLabel: Record<string, string> = { customer_misuse: 'Khách sử dụng sai cách', normal_wear: 'Hao mòn thông thường', other_component: 'Lỗi ở bộ phận khác, không phải linh kiện đã thay', not_workmanship_related: 'Không liên quan phần việc đã làm', expired: 'Đã hết hạn bảo hành', cannot_reproduce: 'Không tái hiện được lỗi', customer_unavailable: 'Khách vắng mặt hoặc không cho kiểm tra', third_party_repair: 'Người khác đã sửa hoặc vệ sinh sau đó', force_majeure: 'Thiên tai, cháy nổ, sét đánh', transport_damage: 'Hỏng khi vận chuyển', part_defect: 'Linh kiện lỗi do nhà sản xuất', other: 'Lý do khác' };
 export const outcomeLabel: Record<string, string> = { fixed: 'Đã khắc phục', unfixed: 'Không khắc phục được, đã hoàn tiền', rejected: 'Không được bảo hành' };
 
@@ -213,8 +215,13 @@ export function claimNeedsCustomerResponse(claim: Pick<WarrantyClaimView, 'statu
   return String(claim.status).toLowerCase() === 'awaiting_customer' && !claim.customerResponse;
 }
 
-export function sortWarrantyClaimsByPriority<T extends Pick<WarrantyClaimView, 'status' | 'customerResponse' | 'submittedAt'>>(claims: T[]): T[] {
-  const rank = (c: T) => (claimNeedsCustomerResponse(c) ? 0 : isOpenWarrantyClaim(c.status) ? 1 : 2);
+/** Anything the customer has to do next: answer the conclusion, or pick a new session. */
+export function claimNeedsCustomerAction(claim: Pick<WarrantyClaimView, 'status' | 'customerResponse' | 'customerSlotRequired'>): boolean {
+  return claimNeedsCustomerResponse(claim) || (!!claim.customerSlotRequired && isOpenWarrantyClaim(claim.status));
+}
+
+export function sortWarrantyClaimsByPriority<T extends Pick<WarrantyClaimView, 'status' | 'customerResponse' | 'customerSlotRequired' | 'submittedAt'>>(claims: T[]): T[] {
+  const rank = (c: T) => (claimNeedsCustomerAction(c) ? 0 : isOpenWarrantyClaim(c.status) ? 1 : 2);
   return [...claims].sort((a, b) => rank(a) - rank(b) || (Date.parse(b.submittedAt) || 0) - (Date.parse(a.submittedAt) || 0));
 }
 
@@ -251,10 +258,12 @@ export function customerNextStep(claim: {
   refundAmount?: number | null;
   customerSlotRequired?: boolean;
   unavailableReview?: boolean;
+  unfixableReview?: boolean;
+  customerResponseDeadline?: string | null;
 }): WarrantyNextStep {
   const step = (title: string, text: string, tone: WarrantyClaimTone, urgent = false): WarrantyNextStep => ({ title, text, tone, urgent });
   // A manager accepted the technician's reason: the customer chooses a session again, outside the reschedule limit.
-  if (claim.customerSlotRequired) return step('Hãy chọn buổi hẹn mới', 'Kỹ thuật viên chưa thể đến buổi đã hẹn. Bạn chọn buổi mới với cùng kỹ thuật viên, không tính vào lượt đổi lịch.', 'warning', true);
+  if (claim.customerSlotRequired) return step('Hãy chọn buổi hẹn mới', 'Buổi hẹn trước không còn phù hợp. Bạn chọn buổi mới theo lịch của kỹ thuật viên phụ trách, không tính vào lượt đổi lịch.', 'warning', true);
   if (claim.unavailableReview) return step('Đang xem xét lịch của kỹ thuật viên', 'Kỹ thuật viên báo chưa thể đến. Quản lý dịch vụ đang xem xét và sẽ báo bạn ngay khi có hướng xử lý.', 'warning');
   switch (String(claim.status).toLowerCase()) {
     case 'submitted':
@@ -269,14 +278,18 @@ export function customerNextStep(claim: {
     case 'inspected':
       return step('Chờ quản lý dịch vụ duyệt kết luận', 'Bạn sẽ được thông báo ngay khi có kết luận.', 'warning');
     case 'in_progress':
+      if (claim.unfixableReview) return step('Đang tìm kỹ thuật viên khác cho bạn', 'Kỹ thuật viên báo chưa khắc phục được. Quản lý dịch vụ sẽ giao cho kỹ thuật viên khác hoặc hoàn tiền, bạn không cần làm gì thêm.', 'warning');
       return step('Kỹ thuật viên đang bảo hành', 'Bạn sẽ được hỏi xác nhận khi kỹ thuật viên báo xử lý xong.', 'repair');
     case 'awaiting_customer':
       if (claim.customerResponse === 'agreed') {
         return step('Chờ quản lý dịch vụ đóng yêu cầu', 'Bạn đã xác nhận, không cần thực hiện thêm.', 'info');
       }
-      return claim.awaitingPrompt === 'completion'
-        ? step('Cần bạn xác nhận lỗi đã khắc phục chưa', 'Kỹ thuật viên báo đã xử lý xong. Hãy kiểm tra và phản hồi.', 'warning', true)
-        : step('Cần bạn phản hồi kết luận', 'Hãy xem kết luận kiểm tra bên dưới rồi đồng ý hoặc phản đối.', 'warning', true);
+      {
+        const by = claim.customerResponseDeadline ? ` Hạn phản hồi: ${vnDateTimeString(claim.customerResponseDeadline)}, quá hạn yêu cầu sẽ tự đóng.` : '';
+        return claim.awaitingPrompt === 'completion'
+          ? step('Cần bạn xác nhận lỗi đã khắc phục chưa', `Kỹ thuật viên báo đã xử lý xong. Hãy kiểm tra và phản hồi.${by}`, 'warning', true)
+          : step('Cần bạn phản hồi kết luận', `Hãy xem kết luận kiểm tra bên dưới rồi đồng ý hoặc phản đối.${by}`, 'warning', true);
+      }
     case 'disputed':
       return step('Đang xem xét phản đối của bạn', 'Quản lý dịch vụ sẽ liên hệ khi có hướng xử lý.', 'info');
     // A closed claim says how it ended, once: this banner is the result (there is no second "outcome" line).

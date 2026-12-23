@@ -97,7 +97,8 @@ it('drops the "no longer allowed" notice once a later read works again, so a pas
   const f = setup(); f.server.order.status = 'COMPLETED';
   await f.c.loadWarranty();
   f.c.invalidatePresentation();
-  expect(f.c.getState().message).toContain('không còn quyền');
+  // Only losing focus: the data is cleared without raising the "no longer allowed" notice.
+  expect(f.c.getState().message).toBeNull();
 
   await f.c.loadWarranty();
 

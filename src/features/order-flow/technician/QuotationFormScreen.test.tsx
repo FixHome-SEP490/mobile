@@ -205,6 +205,21 @@ it('back cancels the review with zero POST', async () => {
   await act(async () => r.unmount());
 });
 
+it('sends the warranty days of every one of several parts', async () => {
+  const r = await render();
+  await fillLabor(r);
+  for (const i of [0, 1]) {
+    await press(r, 'quote-part-add');
+    await act(async () => { r.root.findByProps({ testID: `quote-part-${i}-name` }).props.onChangeText(`Linh kiện ${i}`); });
+    await act(async () => { r.root.findByProps({ testID: `quote-part-${i}-price` }).props.onChangeText('200000'); });
+    await act(async () => { r.root.findByProps({ testID: `quote-part-${i}-warranty-days` }).props.onChangeText('30'); });
+  }
+  await press(r, 'quote-review');
+  const sent = mockConfirm.mock.calls[0][0] as { partDeclarations: { warrantyDays?: number }[] };
+  expect(sent.partDeclarations.map(p => p.warrantyDays)).toEqual([30, 30]);
+  await act(async () => r.unmount());
+});
+
 it('declares parts separately without adding to labor estimate, shows receipt hint >= 500k, and displays LABOR_BELOW_SERVICE_MINIMUM', async () => {
   const r = await render();
   await fillLabor(r);
@@ -215,11 +230,14 @@ it('declares parts separately without adding to labor estimate, shows receipt hi
   await act(async () => {
     r.root.findByProps({ testID: 'quote-part-0-price' }).props.onChangeText('500000');
   });
+  await act(async () => {
+    r.root.findByProps({ testID: 'quote-part-0-warranty-days' }).props.onChangeText('90');
+  });
   expect(r.root.findByProps({ testID: 'quote-part-0-receipt-hint' })).toBeTruthy();
   await press(r, 'quote-review');
   expect(mockConfirm).toHaveBeenCalledWith({
     items: [{ type: 'labor', description: 'Vệ sinh dàn lạnh', quantity: '1', unitPrice: '150000' }],
-    partDeclarations: [{ name: 'Tụ máy nén', quantity: 1, source: 'technician_bought', referencePriceVnd: 500000 }],
+    partDeclarations: [{ name: 'Tụ máy nén', quantity: 1, source: 'technician_bought', referencePriceVnd: 500000, warrantyDays: 90 }],
   });
   expect(r.root.findByProps({ testID: 'quote-review-parts' })).toBeTruthy();
   const reviewJson = JSON.stringify(r.toJSON());

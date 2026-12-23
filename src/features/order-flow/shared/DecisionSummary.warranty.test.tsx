@@ -78,6 +78,6 @@ it('opens the details of a labor line and of a part when tapped, one at a time',
   expect(text()).toContain('Đơn giá');
   act(() => { buttons()[1].props.onPress(); });
   expect(text()).not.toContain('Đơn giá');
-  expect(text()).toContain('Giá linh kiện');
+  expect(text()).toContain('Kỹ thuật viên mua');
   expect(text()).toContain('Hàng chính hãng');
 });

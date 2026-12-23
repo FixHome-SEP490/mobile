@@ -14,7 +14,7 @@ import { extraGrandTotal } from '../shared/cost-totals';
 import { quoteMoneyText } from '../shared/DecisionSummary';
 import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
-import { partSourceLabel } from '../shared/PartDeclarationEditor';
+import { partSourceLabel, partWarrantyText } from '../shared/PartDeclarationEditor';
 import { Info } from 'lucide-react-native';
 import { iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
 import PillText from '../../../components/PillText';
@@ -380,7 +380,7 @@ export default function ExtraDecisionScreen() {
                     <View style={styles.itemMain}>
                       <Text style={styles.itemDescription}>{part.name}</Text>
                       <Text style={styles.itemSubtext}>
-                        {`${part.brandModel ? `${part.brandModel} · ` : ''}SL ${part.quantity} · ${partSourceLabel(part.source)}`}
+                        {`${part.brandModel ? `${part.brandModel} · ` : ''}SL ${part.quantity} · ${partSourceLabel(part.source)}${partWarrantyText(part) ? ` · ${partWarrantyText(part)}` : ''}`}
                       </Text>
                     </View>
                     {supplied ? (

@@ -326,7 +326,7 @@ export default function QuotationFormScreen() {
                         <Text style={styles.reviewAmount}>{formatVnd(Number(p.referencePriceVnd.trim() || 0))}</Text>
                       </View>
                       <Text style={styles.reviewMeta}>
-                        {`${p.brandModel.trim() ? `${p.brandModel.trim()} · ` : ''}SL ${p.quantity.trim()} · ${partSourceLabel(p.source)}`}
+                        {`${p.brandModel.trim() ? `${p.brandModel.trim()} · ` : ''}SL ${p.quantity.trim()} · ${partSourceLabel(p.source)}${p.source === 'customer_supplied' ? '' : ` · Bảo hành ${p.warrantyDays.trim() || '0'} ngày`}`}
                       </Text>
                       {p.note.trim() ? <Text style={styles.reviewMeta}>{p.note.trim()}</Text> : null}
                     </View>

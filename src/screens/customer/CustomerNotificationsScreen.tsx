@@ -233,6 +233,8 @@ export default function CustomerNotificationsScreen() {
       } else if (target.name === 'CustomerWarranties') {
         const route = orderWarrantyRoute(target.params.orderId);
         navigation.navigate(route.name as any, route.params as any);
+      } else if (target.name === 'CustomerWarrantyClaimDetail') {
+        navigation.navigate('CustomerWarrantyClaimDetail', target.params);
       } else if (target.name === 'CustomerVisit') {
         navigation.navigate('CustomerVisit', target.params);
       } else if (target.name === 'SupportCaseStandalone') {

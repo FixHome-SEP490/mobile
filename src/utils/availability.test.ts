@@ -12,4 +12,11 @@ describe('availabilityText', () => {
       .toBe('Tự nhận việc lại lúc 17:30 hôm nay');
     expect(availabilityText({ state: 'no_schedule', receiving: false, until: null, nextStartAt: null }, now).title).toBe('Chưa đặt lịch làm');
   });
+
+  it('says new jobs are paused after an unjustified warranty decline, while warranty still arrives', () => {
+    const banned = availabilityText({ state: 'receiving', receiving: true, until: null, nextStartAt: null, newJobBannedUntil: '2026-10-16T03:00:00Z' }, now);
+    expect(banned).toMatchObject({ title: 'Tạm ngưng nhận đơn mới', receiving: false });
+    expect(banned.detail).toContain('Bảo hành vẫn nhận bình thường');
+    expect(availabilityText({ state: 'receiving', receiving: true, until: null, nextStartAt: null, newJobBannedUntil: '2026-10-01T03:00:00Z' }, now).title).toBe('Đang nhận việc');
+  });
 });

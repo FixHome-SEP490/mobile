@@ -4,9 +4,12 @@ import { Text, TextInput, TouchableOpacity } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { CustomerReviewScreen, CustomerWarrantyScreen, WarrantyClaimCreateScreen } from './CustomerAftercareScreens';
 
+import { ordersApi } from '../../../api/orders.api';
+
 jest.mock('../../../api/orders.api', () => ({
   ordersApi: {
     getWarrantyClaimTracking: jest.fn().mockResolvedValue({ technicianLocation: null, destination: null }),
+    getPartDeclarations: jest.fn().mockResolvedValue([]),
   },
 }));
 jest.mock('../../../screens/guest/PublicOrderTrackingMap', () => {
@@ -23,7 +26,7 @@ let mockState: any;
 const mockGoBack = jest.fn();
 const mockReplace = jest.fn(); const mockNavigate = jest.fn();
 const mockRoute: any = { params: {} };
-jest.mock('../runtime/OrderSessionProvider', () => ({ ...jest.requireActual('../runtime/OrderSessionProvider'), useOrderSession: () => ({ snapshot: { order: { status: 'ready', data: { code: 'FH-01', serviceName: 'Sửa máy giặt' } } } }) }));
+jest.mock('../runtime/OrderSessionProvider', () => ({ ...jest.requireActual('../runtime/OrderSessionProvider'), useOrderSession: () => ({ key: { serviceOrderId: 'order-1' }, snapshot: { order: { status: 'ready', data: { code: 'FH-01', serviceName: 'Sửa máy giặt' } } } }) }));
 jest.mock('../customer/useCustomerAftercare', () => ({ useCustomerAftercare: () => ({ controller: mockController, state: mockState }) }));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ goBack: mockGoBack, replace: mockReplace, navigate: mockNavigate }), useRoute: () => mockRoute }));
 
@@ -168,5 +171,20 @@ it('the claim form is three screens: incident, session, then review, and Back go
   await press('Quay lại');
   expect(texts()).toContain('Sự cố');
   expect(renderer.root.findByType(TextInput).props.value).toBe('Máy vẫn kêu to khi chạy');
+  await act(async () => renderer.unmount());
+});
+
+it('shows estimated warranty end date on replaced parts using installedAt and warrantyDays', async () => {
+  (ordersApi.getPartDeclarations as jest.Mock).mockResolvedValueOnce([
+    { id: 'p1', name: 'Dầu A', quantity: 1, source: 'technician', status: 'installed', warrantyDays: 30, installedAt: '2026-12-23T05:00:00.000Z' },
+  ]);
+  mockState.coverages = { status: 'ready', data: [{ id: 'c0', status: 'active', itemDescription: 'Công sửa' }] };
+  mockState.claims = { status: 'ready', data: [] };
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><CustomerWarrantyScreen /></SafeAreaProvider>); });
+  const joined = renderer.root.findAllByType(Text).map(t => String(t.props.children)).join('|');
+  expect(joined).toContain('Dầu A');
+  expect(joined).toContain('30 ngày');
+  expect(joined).toContain('Thợ cam kết · Đến 22/01/2027');
   await act(async () => renderer.unmount());
 });
