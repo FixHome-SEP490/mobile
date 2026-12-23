@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-23 09:58 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_r3
+> Cập nhật lần cuối: 2026-12-23 16:08 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: feat/reputation-rules-from-api
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -572,6 +572,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-23 16:08 (UTC+7) | ToanAltF4 | feat/reputation-rules-from-api | Thẻ điểm uy tín đọc luật phạt đang áp dụng (rules trong GET /reputation/me: điểm trừ, chu kỳ, ba mức khoá do admin chỉnh); server cũ không gửi thì giữ chữ mặc định
 ### Lịch sử giữ lại khi tích hợp
 40 mục mới nhất ở trên; các mục cũ dưới đây được giữ nguyên từ hai nhánh để không mất lịch sử.
 > - 2026-10-23 06:05 (UTC+7) | Hgnv11 | dev | Gộp màn Phạm vi và báo giá (ScopeDetail) vào Thông tin đơn cho cả khách và kỹ thuật viên: Thông tin đơn thêm Giá đã chốt và Số lượng cho đơn giá cố định, các lối vào cũ trỏ về Thông tin đơn, bỏ route ScopeDetail và danh sách vật tư riêng (kỹ thuật viên vẫn có Linh kiện); chỉ đổi điều hướng và giao diện; chưa kiểm chứng trên máy thật
@@ -636,4 +637,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-08 15:57 (UTC+7) | Hgnv11 | dev | Thợ: "Công việc bảo hành" trong đơn hoàn thành mở màn tổng quan bảo hành của đơn (TechnicianOrderWarranty: hạng mục còn hạn, yêu cầu đang xử lý, lịch sử), chạm một yêu cầu mới vào chi tiết; CHƯA KIỂM CHỨNG trên thiết bị.
 - 2026-12-08 04:10 (UTC+7) | Hgnv11 | dev | Thẻ nộp linh kiện hỏng bảo hành dùng chung ở chi tiết bảo hành, màn Quản lý linh kiện và màn Trả linh kiện, có ghi chú và ảnh; dòng đã khai Trả lại không còn bị đòi nộp; CHƯA KIỂM CHỨNG trên thiết bị
 - 2026-12-07 21:57 (UTC+7) | Hgnv11 | dev | Bảo hành theo đơn: tạo yêu cầu không còn chọn hạng mục (ClaimDto bỏ warrantyCoverageId, một yêu cầu mở mỗi đơn); màn chi tiết của khách sắp xếp lại (tên dịch vụ, một dải kết quả, kết luận kèm hạng mục lỗi, bảo hành của đơn này); thợ tick các dòng bảo hành lỗi ở TW04 (coveredCoverageIds); nút bỏ qua chụp mặt (dev) chỉ hiện khi server xác nhận tắt; CHƯA KIỂM CHỨNG trên thiết bị
-- 2026-12-07 21:12 (UTC+7) | ToanAltF4 | fix/vnpay-reentry-invoice-ready | Kiểm lại máy ảo: vào lại màn Kết quả thanh toán khi link VNPay còn hiệu lực, lần tự kiểm đầu chạy trước khi hoá đơn tải xong nên chưa đưa lại link; vòng đời màn thanh toán kiểm lại một lần nữa khi hoá đơn vừa tải xong và còn lệnh chưa rõ
