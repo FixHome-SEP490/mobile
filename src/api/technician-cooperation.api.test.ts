@@ -1,5 +1,5 @@
 import apiClient from './client';
-import { cooperationErrorCode, normalizeMine, normalizeReceipt, normalizeTerms, technicianCooperationApi } from './technician-cooperation.api';
+import { cooperationErrorCode, normalizeMine, normalizeReceipt, normalizeSecurityHold, normalizeTerms, technicianCooperationApi } from './technician-cooperation.api';
 
 jest.mock('./client', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
 const api = apiClient as unknown as { get: jest.Mock; post: jest.Mock };
@@ -63,4 +63,18 @@ it('V5: keeps server terms only when complete; a broken section drops them (conf
   expect(normalizeTerms({ ...t, confirmStatement: ' ' })).toBeNull();
   expect(normalizeMine({ data: { state: 'ACTIVE', terms: t } }).terms).toEqual(t);
   expect(normalizeMine({ data: { state: 'ACTIVE' } }).terms).toBeNull();
+});
+
+it('FINAL F11: reads the job threshold and the security hold; a malformed hold or amount is dropped, never guessed', () => {
+  const hold = { id: '33333333-3333-4333-8333-333333333333', ledger: 'SANDBOX', state: 'HELD', amountVnd: '300000',
+    heldAt: '2026-12-21T03:30:00.000Z', releasedAt: null, pendingReason: 'OPEN_CLAIMS', lastCheckedAt: '2026-12-22T02:00:00.000Z',
+    reviewRequired: true, episodeIds: [] };
+  const mine = normalizeMine({ data: { state: 'EXITED', jobMinimumBalanceVnd: 200000, securityHold: hold } });
+  expect(mine.jobMinimumBalanceVnd).toBe(200000);
+  expect(mine.securityHold).toEqual({ id: hold.id, ledger: 'SANDBOX', state: 'HELD', amountVnd: 300000, heldAt: hold.heldAt,
+    releasedAt: null, pendingReason: 'OPEN_CLAIMS', lastCheckedAt: hold.lastCheckedAt, reviewRequired: true });
+  expect(normalizeMine({ data: { state: 'ACTIVE', jobMinimumBalanceVnd: -1, securityHold: { ...hold, ledger: 'WALLET' } } }))
+    .toMatchObject({ jobMinimumBalanceVnd: null, securityHold: null });
+  expect(normalizeSecurityHold({ ...hold, state: 'RELEASED' })?.pendingReason).toBeNull();
+  expect(normalizeSecurityHold({ ...hold, pendingReason: 'SOMETHING' })?.pendingReason).toBeNull();
 });

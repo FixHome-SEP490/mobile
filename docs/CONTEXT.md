@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-23 09:42 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_r3
+> Cập nhật lần cuối: 2026-12-23 09:58 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_r3
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -143,6 +143,7 @@ Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức c
 - V6 (22/12/2026, BE `hoang_sm_r2` cfe6fb8): MOB-01 403/404 chính thức ("Bạn không còn quyền xem nội dung hỗ trợ này.") bỏ bản giữ lại và lối vào chat, chỉ còn nút về danh sách; lỗi mạng giữ bản chỉ đọc có nhãn, khóa ghi. MOB-02 màn hỗ trợ độc lập chuyển `checking` ngay khi tải lại (kể cả lúc quay lại màn), khóa thao tác, giữ nháp theo dõi. COOP-01 bản xem trước, điều khoản, lý do và lệnh xác nhận là một phiên: đổi lý do bỏ bản xem trước, câu trả lời trễ/không khớp bị bỏ. CHAT-02 sau reconnect hiện "Đang kiểm tra tin mới…" ngay, khóa Gửi/Gửi lại tới khi đọc lại xong, giữ nháp; mỗi `clientMessageId` chỉ một yêu cầu đang chạy.
 - FINAL F05 (23/12/2026, BE `hoang_sm_r3` 5e86e2d): Backend trả 422 `SERVICE_AREA_PAUSED` (chỉ code + message, không có details) khi địa chỉ thuộc khu vực đang tạm dừng; không có gì được lưu. Đặt lịch một máy (`booking-create-attempt` → `areaPaused`, đóng marker như giới hạn lượt chờ) và đặt nhiều thiết bị hiện `ServiceAreaPausedBanner` với nguyên văn server + "Chọn địa chỉ khác" (mở danh sách địa chỉ), giữ nguyên thiết bị, mô tả, ảnh, lịch; đổi địa chỉ thì banner tự ẩn; màn nhiều thiết bị đánh dấu địa chỉ bị từ chối trong phiên. Đơn cũ và bảo hành không đổi.
 - FINAL F06 (BE af4c727): kênh chat hỗ trợ có thêm `lastReadMessageId`/`counterpartLastReadMessageId` (REST) và sự kiện `support-chat:read` mang `lastReadMessageId`; "FixHome đã xem" (`supportChatSeen`) xét vị trí của tin được đánh dấu trong dòng thời gian (thứ tự server), không so giờ làm tròn mili giây; tin chưa tải thì chỉ tính khi mốc muộn hơn hẳn; mốc chỉ có giờ (bản cũ) giữ luật cũ. Đánh dấu đã đọc chỉ gửi sau khi dòng thời gian sẵn sàng và tin hiện trên màn (V5/V6 giữ nguyên).
+- FINAL F11 (BE 4c161fb): màn "Hợp tác với FixHome" có thẻ "Số tiền liên quan" tách "Ngưỡng nhận việc" (`jobMinimumBalanceVnd`, số dư cần để nhận đơn mới, không bị giữ) với "Khoản bảo đảm" (`securityHold`: một khoản mỗi thợ, dùng chung giữa các lần dừng; sổ thử nghiệm thì ghi rõ ví không bị trừ; kèm lý do chưa trả `pendingReason`, lần kiểm tra gần nhất `lastCheckedAt`, cờ FixHome xem lại mức `reviewRequired`, không thu thêm). Biên nhận có thêm `reserve.holdId`/`sandbox`; xem trước có `reserve.sandbox`. Dữ liệu sai dạng thì bỏ, chưa đọc được thì nói rõ, không hiện thành 0.
 - Thiết bị Android/iOS, large text, push: NOT VERIFIED.
 
 ### Theo dõi thợ trên đường đến, ETA, lộ trình, thợ gần bạn (14/12/2026, nhánh `feat/live-tracking`)
@@ -596,6 +597,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 > - 2026-10-07 22:05 (UTC+7) | ToanAltF4 | fix/technician-quote-status-label | Trạng thái báo giá hiện bằng chữ ở màn của kỹ thuật viên, dùng chung utils/quote-status.ts.
 > - 2026-10-07 19:31 (UTC+7) | ToanAltF4 | fix/no-fake-data-and-po-decisions | Ghi việc gỡ dữ liệu giả, ảnh đại diện kỹ thuật viên, BRX-064 và thông báo mới; bỏ rủi ro ảnh file:// đã sửa
 > - 2026-10-07 14:43 (UTC+7) | ToanAltF4 | docs/repo-context | Tạo file context theo bộ quy tắc chung của bốn repo, ghi hiện trạng sau đợt sửa lỗi ngày 07/10/2026
+- 2026-12-23 09:58 (UTC+7) | hoangtruong01 | hoang_sm_r3 | FINAL F11: màn hợp tác tách Ngưỡng nhận việc với Khoản bảo đảm (dùng chung, sổ thử nghiệm, lý do chưa trả, lần kiểm tra gần nhất).
 - 2026-12-23 09:42 (UTC+7) | hoangtruong01 | hoang_sm_r3 | FINAL F06: "FixHome đã xem" theo mã tin của mốc đọc (REST và sự kiện), không so giờ làm tròn; test badge không giảm trước khi dòng thời gian sẵn sàng.
 - 2026-12-23 09:35 (UTC+7) | hoangtruong01 | hoang_sm_r3 | FINAL F05: khu vực tạm dừng trả `SERVICE_AREA_PAUSED`, app hiện lý do, nút Chọn địa chỉ khác và giữ nháp ở đặt lịch một máy và nhiều thiết bị.
 - 2026-12-22 23:16 (UTC+7) | hoangtruong01 | hoang_sm_ux | V6: MOB-01 bỏ nội dung khi mất quyền, MOB-02 khóa thao tác ngay khi tải lại, COOP-01 xem trước/xác nhận cùng một phiên, CHAT-02 reconnect hiện đang kiểm tra, giữ nháp, gửi đúng một tin.
@@ -635,4 +637,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-08 04:10 (UTC+7) | Hgnv11 | dev | Thẻ nộp linh kiện hỏng bảo hành dùng chung ở chi tiết bảo hành, màn Quản lý linh kiện và màn Trả linh kiện, có ghi chú và ảnh; dòng đã khai Trả lại không còn bị đòi nộp; CHƯA KIỂM CHỨNG trên thiết bị
 - 2026-12-07 21:57 (UTC+7) | Hgnv11 | dev | Bảo hành theo đơn: tạo yêu cầu không còn chọn hạng mục (ClaimDto bỏ warrantyCoverageId, một yêu cầu mở mỗi đơn); màn chi tiết của khách sắp xếp lại (tên dịch vụ, một dải kết quả, kết luận kèm hạng mục lỗi, bảo hành của đơn này); thợ tick các dòng bảo hành lỗi ở TW04 (coveredCoverageIds); nút bỏ qua chụp mặt (dev) chỉ hiện khi server xác nhận tắt; CHƯA KIỂM CHỨNG trên thiết bị
 - 2026-12-07 21:12 (UTC+7) | ToanAltF4 | fix/vnpay-reentry-invoice-ready | Kiểm lại máy ảo: vào lại màn Kết quả thanh toán khi link VNPay còn hiệu lực, lần tự kiểm đầu chạy trước khi hoá đơn tải xong nên chưa đưa lại link; vòng đời màn thanh toán kiểm lại một lần nữa khi hoá đơn vừa tải xong và còn lệnh chưa rõ
-- 2026-12-07 21:01 (UTC+7) | ToanAltF4 | fix/vnpay-reopen-button-0712 | Kiểm lại máy ảo APK 57cfb02: quay về từ cổng VNPay khi link còn hiệu lực, nút chính màn Thanh toán là Mở cổng thanh toán (cùng link, không tạo lượt mới) thay vì Kiểm tra kết quả, và không hiện thêm câu chưa xác nhận khi đã có thông báo VNPay

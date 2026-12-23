@@ -15,7 +15,8 @@ import {
 } from '../../api/technician-cooperation.api';
 import { newCommandId } from '../../utils/command-id';
 import {
-  EXIT_REASON_LABEL, formatCooperationTime, obligationLines, obligationsDone, previewReserveText, receiptReserveText, returnStatusText, termsFor,
+  EXIT_REASON_LABEL, formatCooperationTime, jobThresholdText, obligationLines, obligationsDone, previewReserveText, receiptReserveText,
+  returnStatusText, securityHoldLines, termsFor,
 } from './cooperation-view';
 
 type Step = 'overview' | 'reason' | 'confirm';
@@ -199,6 +200,15 @@ export default function TechnicianCooperationScreen() {
         <Text style={s.strong}>{m.state === 'ACTIVE' ? 'Đang hợp tác' : 'Đã dừng hợp tác'}</Text>
         {m.state === 'EXITED' ? <Text style={s.muted}>Bạn không nhận đơn hoặc lời mời mới. Việc cũ và bảo hành của đơn cũ vẫn tiếp tục.</Text> : null}
         {m.canStartExit ? <CoopButton s={s} testID="cooperation-start-exit" label="Dừng hợp tác" onPress={() => { setMessage(null); setStep('reason'); }} /> : null}
+      </View>
+      {/* FINAL F11: two different amounts, shown apart so neither is read as the other. */}
+      <View testID="cooperation-amounts" style={s.card}>
+        <Text style={s.title} accessibilityRole="header">Số tiền liên quan</Text>
+        <Text testID="cooperation-job-threshold" style={s.text}>{jobThresholdText(m.jobMinimumBalanceVnd)}</Text>
+        <Text style={s.muted}>Số dư cần có để nhận đơn mới. Không phải khoản bảo đảm và không bị giữ lại.</Text>
+        <View testID="cooperation-security-hold" style={s.stack}>
+          {securityHoldLines(m.securityHold).map((line, i) => <Text key={line} style={i === 0 ? s.text : s.muted}>{line}</Text>)}
+        </View>
       </View>
       {m.state === 'EXITED' && m.currentReceipt ? receiptCard(m.currentReceipt, !stale) : null}
       {m.state === 'EXITED' ? (
