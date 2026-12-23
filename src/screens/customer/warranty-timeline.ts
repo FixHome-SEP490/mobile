@@ -31,7 +31,7 @@ export function warrantyTimelineSteps(claim: WarrantyClaimView): WarrantyTimelin
     { key: 'conclusion', label: 'Kết luận kiểm tra', done: !!claim.inspection || AFTER_CONCLUSION.has(claim.status) },
     // The conclusion waits for the service manager (status "inspected"); only after approval does the technician work.
     { key: 'approval', label: 'Quản lý dịch vụ duyệt kết luận', done: AFTER_CONCLUSION.has(claim.status) },
-    { key: 'after', label: 'Kỹ thuật viên đang bảo hành', note: 'Kèm ảnh sau khi bảo hành', done: (proof?.afterPhotos.length ?? 0) > 0 },
+    { key: 'after', label: 'Kỹ thuật viên xử lý lại', note: 'Kèm ảnh sau khi bảo hành', done: (proof?.afterPhotos.length ?? 0) > 0 },
     { key: 'done', label: 'Hoàn tất bảo hành', note: claim.resolvedAt ? vnDateTimeString(claim.resolvedAt) : undefined, done: claim.status === 'resolved' || claim.status === 'rejected' },
   ];
   // A visit without field proof has no on-the-way, photo or face steps; showing them would never complete.

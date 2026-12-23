@@ -1,6 +1,7 @@
 import type { WarrantyClaimView, WarrantyCoverageItem } from '../../api/orders.api';
 import {
   claimNeedsCustomerAction,
+  partWarrantyStanding,
   orderHasOpenWarrantyClaim,
   claimNeedsCustomerResponse,
   customerNextStep,
@@ -153,5 +154,21 @@ describe('customer warranty helpers', () => {
       done: true,
       tone: 'success',
     });
+  });
+});
+
+describe('partWarrantyStanding', () => {
+  const now = Date.parse('2026-12-23T00:00:00Z');
+  const part = (warrantyDays: number | null, installedAt: string | null = '2026-12-20T00:00:00Z') => ({ source: 'technician_bought', warrantyDays, installedAt });
+  it('tracks the technician warranty from the install day', () => {
+    expect(partWarrantyStanding(part(30), now).active).toBe(true);
+    expect(partWarrantyStanding(part(30), now).label).toContain('còn 27 ngày');
+    expect(partWarrantyStanding(part(2), now)).toMatchObject({ active: false });
+    expect(partWarrantyStanding(part(2), now).label).toContain('hết hạn');
+  });
+  it('says plainly when there is nothing to track', () => {
+    expect(partWarrantyStanding(part(0), now).label).toBe('Thợ không bảo hành linh kiện này');
+    expect(partWarrantyStanding(part(null), now).label).toBe('Thợ chưa ghi thời hạn bảo hành');
+    expect(partWarrantyStanding(part(30, null), now).label).toBe('Thợ bảo hành 30 ngày');
   });
 });

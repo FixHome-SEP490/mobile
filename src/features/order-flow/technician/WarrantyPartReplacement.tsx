@@ -243,7 +243,7 @@ function ReplacementForm({ claimId, old, onClose, onDone, paid }: { claimId: str
               {bought ? (
                 <>
                   <Text style={styles.label}>Bạn bảo hành linh kiện mới (ngày)</Text>
-                  <Text style={styles.hint}>Nhập 0 nếu không bảo hành. Đây là cam kết của bạn, FixHome chỉ bảo hành tiền công.</Text>
+                  <Text style={styles.hint}>Nhập 0 nếu không bảo hành. Bạn bảo hành riêng, FixHome ghi lại để theo dõi.</Text>
                   <TextInput testID="replace-warranty-days" accessibilityLabel="Số ngày bảo hành linh kiện thay thế" value={warrantyDays} onChangeText={t => setWarrantyDays(t.replace(/\D/g, ''))} keyboardType="number-pad" maxLength={4} placeholder="Ví dụ: 90 (0 nếu không bảo hành)" placeholderTextColor={colors.muted} style={styles.input} />
                 </>
               ) : null}

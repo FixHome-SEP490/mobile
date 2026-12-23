@@ -41,6 +41,7 @@ jest.mock('lucide-react-native', () => {
     Info: Icon,
     Wrench: Icon,
     X: Icon,
+    XCircle: Icon,
     ZoomIn: Icon,
   };
 });
@@ -329,6 +330,12 @@ describe('CustomerWarrantyClaimDetailScreen UI polish', () => {
     let tree!: ReactTestRenderer;
     await act(async () => { tree = create(renderScreen('step')); });
     await act(async () => {});
+    // The step only gives the verdict and a way to the details.
+    expect(tree.root.findAllByProps({ testID: 'claim-part-checks' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 'claim-inspection-details-link' }).length).toBeGreaterThan(0);
+    act(() => tree.unmount());
+    await act(async () => { tree = create(renderScreen('detail')); });
+    await act(async () => {});
 
     try {
       const allText = tree.root.findAllByType(Text).map((t) =>
@@ -337,7 +344,8 @@ describe('CustomerWarrantyClaimDetailScreen UI polish', () => {
       expect(allText.some((s) => s.includes('Linh kiện lỗi do nhà sản xuất'))).toBe(true);
       const checksBlock = tree.root.findByProps({ testID: 'claim-part-checks' });
       expect(checksBlock).toBeTruthy();
-      expect(allText.some((s) => s.includes('Tem còn nguyên') && s.includes('Serial khớp'))).toBe(true);
+      expect(allText.some((s) => s.includes('Tem còn nguyên'))).toBe(true);
+      expect(allText.some((s) => s.includes('Serial khớp'))).toBe(false);
     } finally {
       act(() => tree.unmount());
     }

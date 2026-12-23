@@ -8,7 +8,9 @@ import { vnDateTimeString } from '../../../utils/vn-time';
 import { backFromFlow } from '../navigation/resume-order';
 import { ReadOnlyNotice, Section, TaskScreenShell } from './TaskScreenShell';
 
-type Load = { status: 'loading' } | { status: 'error' } | { status: 'ready'; proof: WarrantyCustomerProof | null };
+type Seal = { url: string; name: string; status: string };
+type Load = { status: 'loading' } | { status: 'error' } | { status: 'ready'; proof: WarrantyCustomerProof | null; seals: Seal[] };
+const SEAL_TEXT: Record<string, string> = { intact: 'Tem còn nguyên', broken: 'Tem bị rách, bóc', missing: 'Không còn tem' };
 
 /** What each group of photos is, in words the customer understands. */
 const GROUPS = [
@@ -25,12 +27,19 @@ export default function WarrantyProofScreen() {
   useEffect(() => {
     let alive = true;
     (claimId ? ordersApi.getWarrantyClaim(claimId) : Promise.reject(new Error('missing claim')))
-      .then(claim => { if (alive) setLoad({ status: 'ready', proof: claim?.proof ?? null }); })
+      .then(claim => {
+        // Seal photos the technician took of each part are shown with the photos before the work.
+        const parts = [...(claim?.originalPartRecords ?? []), ...(claim?.replacedPartRecords ?? [])];
+        const seals = (claim?.partChecks ?? []).filter(c => /^https?:\/\//i.test(c.photoRef))
+          .map(c => ({ url: c.photoRef, name: parts.find(p => p.id === c.declarationId)?.name ?? 'Linh kiện', status: SEAL_TEXT[c.sealStatus] ?? '' }));
+        if (alive) setLoad({ status: 'ready', proof: claim?.proof ?? null, seals });
+      })
       .catch(() => { if (alive) setLoad({ status: 'error' }); });
     return () => { alive = false; };
   }, [claimId]);
   const proof = load.status === 'ready' ? load.proof : null;
-  const photoCount = proof ? proof.beforePhotos.length + proof.afterPhotos.length : 0;
+  const seals = load.status === 'ready' ? load.seals : [];
+  const photoCount = proof ? proof.beforePhotos.length + proof.afterPhotos.length + seals.length : 0;
   return (
     <TaskScreenShell title="Minh chứng hiện trường" onBack={() => backFromFlow(navigation)}>
       {load.status === 'loading' ? <ActivityIndicator size="small" color={colors.primaryStrong} /> : null}
@@ -59,15 +68,25 @@ export default function WarrantyProofScreen() {
           {photoCount === 0 ? <ReadOnlyNotice>Kỹ thuật viên chưa gửi ảnh hiện trường.</ReadOnlyNotice> : null}
           {GROUPS.map(({ key, title, hint }) => {
             const urls = proof[key];
-            if (!urls.length) return null;
+            const sealTiles = key === 'beforePhotos' ? seals : [];
+            if (!urls.length && !sealTiles.length) return null;
             return (
-              <Section key={key} title={`${title} (${urls.length})`}>
+              <Section key={key} title={`${title} (${urls.length + sealTiles.length})`}>
                 <Text style={styles.hint}>{hint}</Text>
                 <View style={styles.grid}>
                   {urls.map((url, index) => (
                     <Pressable key={url} accessibilityRole="button" accessibilityLabel={`Mở ${title.toLowerCase()} ${index + 1}`} onPress={() => setZoom({ url, label: `${title} ${index + 1}` })} style={styles.tile}>
                       <Image source={{ uri: url }} resizeMode="cover" style={styles.image} />
                     </Pressable>
+                  ))}
+                  {sealTiles.map(seal => (
+                    <View key={seal.url} style={styles.sealTile}>
+                      <Pressable accessibilityRole="button" accessibilityLabel={`Mở ảnh tem ${seal.name}`} onPress={() => setZoom({ url: seal.url, label: `Tem ${seal.name}` })} style={styles.tile2}>
+                        <Image source={{ uri: seal.url }} resizeMode="cover" style={styles.image} />
+                      </Pressable>
+                      <Text style={styles.sealName} numberOfLines={1}>{`Tem: ${seal.name}`}</Text>
+                      {seal.status ? <Text style={styles.sealStatus} numberOfLines={1}>{seal.status}</Text> : null}
+                    </View>
                   ))}
                 </View>
               </Section>
@@ -95,6 +114,10 @@ const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, paddingVertical: spacing.md },
   tile: { width: '48%', backgroundColor: colors.background, borderRadius: 12, overflow: 'hidden' },
   image: { height: 112, width: '100%' },
+  sealTile: { width: '48%', gap: 2 },
+  tile2: { backgroundColor: colors.background, borderRadius: 12, overflow: 'hidden' },
+  sealName: { color: colors.text, fontSize: 12, fontWeight: '600' },
+  sealStatus: { color: colors.textSecondary, fontSize: 12 },
   viewer: { flex: 1, backgroundColor: 'rgba(0,0,0,0.92)', justifyContent: 'center', padding: spacing.md, gap: spacing.md },
   viewerTitle: { color: '#FFFFFF', fontSize: 15, fontWeight: '600', textAlign: 'center' },
   viewerImage: { width: '100%', height: '80%' },

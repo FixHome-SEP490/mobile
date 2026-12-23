@@ -281,7 +281,7 @@ function PartsCommitments() {
         })}
         <View style={wStyles.cardFootnote}>
           <Info size={14} strokeWidth={iconStroke} color={colors.textSecondary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={wStyles.footnoteIcon} />
-          <Text style={wStyles.footnoteText}>FixHome chỉ bảo hành tiền công. Cam kết linh kiện là của kỹ thuật viên, dùng để đối chiếu khi có tranh chấp.</Text>
+          <Text style={wStyles.footnoteText}>Linh kiện do thợ bảo hành riêng. FixHome ghi lại để theo dõi.</Text>
         </View>
       </View>
     </View>

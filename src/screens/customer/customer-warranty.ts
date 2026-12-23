@@ -225,14 +225,26 @@ export function sortWarrantyClaimsByPriority<T extends Pick<WarrantyClaimView, '
   return [...claims].sort((a, b) => rank(a) - rank(b) || (Date.parse(b.submittedAt) || 0) - (Date.parse(a.submittedAt) || 0));
 }
 
-/** One warranty line's standing today: "Còn bảo hành đến 07/03/2027 (còn 90 ngày)", "Đã hết hạn", "Đã hủy bảo hành". */
+/** One warranty line's standing today: "Bảo hành đến 07/03/2027", "Đã hết hạn", "Đã hủy bảo hành". */
 export function warrantyCoverageStanding(coverage: WarrantyCoverageItem, nowMs = Date.now()): { label: string; active: boolean } {
   const status = warrantyCoverageUiStatus(coverage, nowMs);
   const until = formatWarrantyDate(coverage.expiresAt);
   if (status === 'VOIDED') return { label: 'Đã hủy bảo hành', active: false };
   if (status !== 'ACTIVE') return { label: until ? `Đã hết hạn (${until})` : 'Đã hết hạn', active: false };
-  const left = Math.max(1, Math.ceil((Date.parse(coverage.expiresAt) - nowMs) / 86_400_000));
-  return { label: `Còn bảo hành đến ${until} (còn ${left} ngày)`, active: true };
+  return { label: `Bảo hành đến ${until}`, active: true };
+}
+
+/** The technician's own warranty on a part, tracked from the day it was installed (FixHome warrants labour only). */
+export function partWarrantyStanding(part: { source: string; warrantyDays?: number | null; installedAt?: string | null }, nowMs = Date.now()): { label: string; active: boolean } {
+  const days = part.warrantyDays;
+  if (days == null) return { label: 'Thợ chưa ghi thời hạn bảo hành', active: false };
+  if (days <= 0) return { label: 'Thợ không bảo hành linh kiện này', active: false };
+  const from = part.installedAt ? Date.parse(part.installedAt) : NaN;
+  if (!Number.isFinite(from)) return { label: `Thợ bảo hành ${days} ngày`, active: false };
+  const end = from + days * 86_400_000;
+  const until = formatWarrantyDate(new Date(end).toISOString());
+  if (end <= nowMs) return { label: `Thợ đã hết hạn bảo hành (${until})`, active: false };
+  return { label: `Thợ bảo hành đến ${until} (còn ${Math.max(1, Math.ceil((end - nowMs) / 86_400_000))} ngày)`, active: true };
 }
 
 export function warrantyCoverageKindLabel(itemType?: WarrantyCoverageItem['itemType']): string {
@@ -279,7 +291,7 @@ export function customerNextStep(claim: {
       return step('Chờ quản lý dịch vụ duyệt kết luận', 'Bạn sẽ được thông báo ngay khi có kết luận.', 'warning');
     case 'in_progress':
       if (claim.unfixableReview) return step('Đang tìm kỹ thuật viên khác cho bạn', 'Kỹ thuật viên báo chưa khắc phục được. Quản lý dịch vụ sẽ giao cho kỹ thuật viên khác hoặc hoàn tiền, bạn không cần làm gì thêm.', 'warning');
-      return step('Kỹ thuật viên đang bảo hành', 'Bạn sẽ được hỏi xác nhận khi kỹ thuật viên báo xử lý xong.', 'repair');
+      return step('Đã duyệt bảo hành, kỹ thuật viên đang xử lý lại', 'Bạn không phải trả thêm. Bạn sẽ được hỏi xác nhận khi kỹ thuật viên báo xử lý xong.', 'repair');
     case 'awaiting_customer':
       if (claim.customerResponse === 'agreed') {
         return step('Chờ quản lý dịch vụ đóng yêu cầu', 'Bạn đã xác nhận, không cần thực hiện thêm.', 'info');

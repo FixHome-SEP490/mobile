@@ -319,7 +319,7 @@ export default function PartDeclarationEditor({
                   style={[styles.input, !!rowErr?.warrantyDays && styles.inputError]}
                 />
                 {rowErr?.warrantyDays ? <Text accessibilityRole="alert" style={styles.error}>{rowErr.warrantyDays}</Text> : (
-                  <Text style={styles.fieldHelp}>FixHome chỉ bảo hành tiền công. Số ngày này là cam kết của bạn với khách, dùng để đối chiếu khi có tranh chấp.</Text>
+                  <Text style={styles.fieldHelp}>Bạn bảo hành riêng; FixHome ghi lại để theo dõi.</Text>
                 )}
               </View>
             ) : null}
