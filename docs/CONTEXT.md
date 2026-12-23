@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-24 00:40 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_r4_warranty
+> Cập nhật lần cuối: 2026-12-24 00:18 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_r4_warranty
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -572,7 +572,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
-- 2026-12-24 00:40 (UTC+7) | hoangtruong01 | hoang_sm_r4_warranty | Thợ kết luận bảo hành: dòng công chỉ bắt buộc lý do (ảnh 0–3 tùy chọn), linh kiện giữ lý do và 1–3 ảnh; payload phải có đúng tập `lineFindings` khớp `coveredCoverageIds` và `faultyPartIds`, mọi ảnh phải là ảnh đã tải lên, thiếu `lineFindings` thì báo cập nhật ứng dụng. Cần backend mới (nhận `evidenceRefs: []` cho dòng công) nên merge sau backend.
+- 2026-12-24 00:18 (UTC+7) | hoangtruong01 | hoang_sm_r4_warranty | Thợ kết luận bảo hành: dòng công chỉ bắt buộc lý do (ảnh 0–3 tùy chọn), linh kiện giữ lý do và 1–3 ảnh; payload phải có đúng tập `lineFindings` khớp `coveredCoverageIds` và `faultyPartIds`, mọi ảnh phải là ảnh đã tải lên, thiếu `lineFindings` thì báo cập nhật ứng dụng. Cần backend mới (nhận `evidenceRefs: []` cho dòng công) nên merge sau backend.
 - 2026-12-23 16:08 (UTC+7) | ToanAltF4 | feat/reputation-rules-from-api | Thẻ điểm uy tín đọc luật phạt đang áp dụng (rules trong GET /reputation/me: điểm trừ, chu kỳ, ba mức khoá do admin chỉnh); server cũ không gửi thì giữ chữ mặc định
 ### Lịch sử giữ lại khi tích hợp
 40 mục mới nhất ở trên; các mục cũ dưới đây được giữ nguyên từ hai nhánh để không mất lịch sử.
