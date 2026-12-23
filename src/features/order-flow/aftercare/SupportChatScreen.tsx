@@ -33,6 +33,21 @@ type Row = { kind: 'message'; message: SupportChatMessage } | { kind: 'pending';
 
 const byNewest = (a: SupportChatMessage, b: SupportChatMessage) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || (b.id > a.id ? 1 : -1);
 
+/**
+ * FINAL F06: whether the other side has read up to `mine`. A mark that names a message is placed by that message in the
+ * timeline (the server's order), never by comparing clock times rounded to the millisecond; when that message is not loaded,
+ * only a mark strictly later than `mine` counts. A time-only mark (older server or app) keeps the old time rule.
+ */
+export function supportChatSeen(messages: readonly SupportChatMessage[], mine: SupportChatMessage | undefined,
+  mark: { at: string | null; messageId: string | null }): boolean {
+  if (!mine || !mark.at) return false;
+  if (!mark.messageId) return Date.parse(mark.at) >= Date.parse(mine.createdAt);
+  if (mark.messageId === mine.id) return true;
+  const readIndex = messages.findIndex(m => m.id === mark.messageId);
+  if (readIndex >= 0) return messages.findIndex(m => m.id === mine.id) >= readIndex;
+  return Date.parse(mark.at) > Date.parse(mine.createdAt);
+}
+
 /** Adds or replaces by id, newest first. */
 export function mergeSupportMessages(current: readonly SupportChatMessage[], incoming: readonly SupportChatMessage[]): SupportChatMessage[] {
   const map = new Map(current.map(m => [m.id, m]));
@@ -210,7 +225,7 @@ export default function SupportChatScreen() {
       onSupportChatRead: payload => {
         const event = normalizeSupportChatReadEvent(payload);
         if (!event || event.caseId !== caseId || event.side !== 'manager') return;
-        setChannel(current => (current ? { ...current, counterpartLastReadAt: event.lastReadAt } : current));
+        setChannel(current => (current ? { ...current, counterpartLastReadAt: event.lastReadAt, counterpartLastReadMessageId: event.lastReadMessageId } : current));
       },
       // Nothing was pushed while the socket was down.
       onReconnected: () => { void load(); },
@@ -275,7 +290,7 @@ export default function SupportChatScreen() {
   ], [pending, messages]);
 
   const lastMine = messages.find(m => m.mine);
-  const seen = !!lastMine && !!channel?.counterpartLastReadAt && Date.parse(channel.counterpartLastReadAt) >= Date.parse(lastMine.createdAt);
+  const seen = supportChatSeen(messages, lastMine, { at: channel?.counterpartLastReadAt ?? null, messageId: channel?.counterpartLastReadMessageId ?? null });
 
   const renderRow = ({ item }: { item: Row }) => {
     if (item.kind === 'pending') {

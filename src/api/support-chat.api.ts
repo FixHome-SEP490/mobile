@@ -21,6 +21,9 @@ export interface SupportChatChannelView {
   lastReadAt: string | null;
   /** When the manager holding the case last read this thread. */
   counterpartLastReadAt: string | null;
+  /** FINAL F06: the message each read mark stops at (server order); null from an older server or a time-only mark. */
+  lastReadMessageId: string | null;
+  counterpartLastReadMessageId: string | null;
 }
 
 export interface SupportChatMessage {
@@ -50,6 +53,8 @@ export interface SupportChatReadEvent {
   channel: SupportChatChannel;
   side: 'manager' | 'party';
   lastReadAt: string;
+  /** FINAL F06 (V6 backend): the message the mark stops at; null for a time-only mark. */
+  lastReadMessageId: string | null;
 }
 
 export const SUPPORT_CHAT_MAX_LENGTH = 2000;
@@ -104,13 +109,16 @@ export function normalizeSupportChatChannel(value: unknown): SupportChatChannelV
       : null,
     lastReadAt: optStr(raw.lastReadAt),
     counterpartLastReadAt: optStr(raw.counterpartLastReadAt),
+    lastReadMessageId: optStr(raw.lastReadMessageId),
+    counterpartLastReadMessageId: optStr(raw.counterpartLastReadMessageId),
   };
 }
 
 export function normalizeSupportChatReadEvent(value: unknown): SupportChatReadEvent | null {
   if (!isRecord(value) || typeof value.caseId !== 'string' || !CHANNELS.has(String(value.channel))) return null;
   if ((value.side !== 'manager' && value.side !== 'party') || typeof value.lastReadAt !== 'string') return null;
-  return { caseId: value.caseId, channel: value.channel as SupportChatChannel, side: value.side, lastReadAt: value.lastReadAt };
+  return { caseId: value.caseId, channel: value.channel as SupportChatChannel, side: value.side, lastReadAt: value.lastReadAt,
+    lastReadMessageId: typeof value.lastReadMessageId === 'string' && value.lastReadMessageId ? value.lastReadMessageId : null };
 }
 
 /** Same shape as the booking chat's ids; the server only asks for 1-64 letters, digits, dash or underscore. */

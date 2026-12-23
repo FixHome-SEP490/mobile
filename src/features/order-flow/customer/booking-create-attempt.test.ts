@@ -52,6 +52,13 @@ it('a 409 pending-visit-limit refusal is proven unsent: no uncertain state, no d
   expect(result).toMatchObject({ phase: 'denied', provenUnsent: true, limitReached: 'Bạn đang có hai lượt chờ.' });
   expect(f.deps.journal.blocked('owner', 'booking-create')).toBe(false);
 });
+it('FINAL F05: a 422 paused-area refusal is proven unsent, the server message kept, new bookings not blocked', async () => {
+  const f = fixture();
+  f.api.createBooking = async () => { throw { response: { status: 422, data: { error: { code: 'SERVICE_AREA_PAUSED', message: 'Khu vực của địa chỉ này đang tạm dừng nhận đơn sửa chữa mới. Vui lòng chọn địa chỉ khác.' } } } }; };
+  const result = await createBookingAttemptController(f.deps).create('owner', dto, []);
+  expect(result).toMatchObject({ phase: 'denied', provenUnsent: true, areaPaused: 'Khu vực của địa chỉ này đang tạm dừng nhận đơn sửa chữa mới. Vui lòng chọn địa chỉ khác.' });
+  expect(f.deps.journal.blocked('owner', 'booking-create')).toBe(false);
+});
 it('any other 409 stays unknown', async () => {
   const f = fixture();
   f.api.createBooking = async () => { throw { response: { status: 409, data: { error: { code: 'SOMETHING_ELSE' } } } }; };

@@ -7,6 +7,9 @@ import {
   getBookingDescriptionSuggestions,
   hasBookingDescriptionSuggestion,
   isPendingVisitLimitError,
+  isServiceAreaPausedError,
+  SERVICE_AREA_PAUSED_FALLBACK,
+  serviceAreaPausedMessage,
   PENDING_VISIT_LIMIT_FALLBACK,
   pendingVisitLimitMessage,
   toggleBookingDescriptionSuggestion,
@@ -196,5 +199,19 @@ describe('pending visit limit error', () => {
   it('keeps the server wording and falls back to the web one', () => {
     expect(pendingVisitLimitMessage(limit({ error: { message: ' Hai lượt đang chờ. ' } }))).toBe('Hai lượt đang chờ.');
     expect(pendingVisitLimitMessage(limit({}))).toBe(PENDING_VISIT_LIMIT_FALLBACK);
+  });
+});
+
+describe('FINAL F05 paused service area', () => {
+  const refusal = (status: number, code: string, message?: string) => ({ response: { status, data: { error: { code, message } } } });
+  it('recognises the refusal by status and code only, and is a definitive pre-commit refusal', () => {
+    expect(isServiceAreaPausedError(refusal(422, 'SERVICE_AREA_PAUSED'))).toBe(true);
+    expect(isServiceAreaPausedError(refusal(409, 'SERVICE_AREA_PAUSED'))).toBe(false);
+    expect(isServiceAreaPausedError(refusal(422, 'VALIDATION_FAILED'))).toBe(false);
+    expect(classifyBookingCreatePostError(refusal(422, 'SERVICE_AREA_PAUSED'))).toBe('definitive');
+  });
+  it("shows the server's wording, or the same sentence as web when none came", () => {
+    expect(serviceAreaPausedMessage(refusal(422, 'SERVICE_AREA_PAUSED', ' Vùng tạm dừng. '))).toBe('Vùng tạm dừng.');
+    expect(serviceAreaPausedMessage(refusal(422, 'SERVICE_AREA_PAUSED'))).toBe(SERVICE_AREA_PAUSED_FALLBACK);
   });
 });
