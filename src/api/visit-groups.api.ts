@@ -241,8 +241,8 @@ export const visitGroupsApi = {
     return data?.sessions ?? [];
   },
 
-  async cancel(id: string, reason: string): Promise<Visit> {
-    return normalizeVisit(unwrap<Visit>((await apiClient.post(`/visit-groups/${id}/cancel`, { reason })).data));
+  async cancel(id: string, reason: string, previewToken?: string): Promise<Visit> {
+    return normalizeVisit(unwrap<Visit>((await apiClient.post(`/visit-groups/${id}/cancel`, { reason, ...(previewToken ? { previewToken } : {}) })).data));
   },
 
   /** Technician leaves the whole visit; every order goes back to matching. */

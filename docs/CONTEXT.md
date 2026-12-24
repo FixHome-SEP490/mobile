@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-24 13:15 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_customer_risk_badge
+> Cập nhật lần cuối: 2026-12-24 20:45 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_cancel_preview_mobile
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -110,7 +110,7 @@ Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức c
 - Màn Tin nhắn (`ChatList`, nhận `{ tab: 'support' }`) có hai tab "Đơn hàng" và "Hỗ trợ FixHome". Tab hỗ trợ (`features/support/SupportThreadsPanel.tsx`) đọc `GET /support/cases/mine/threads` (không cache): nhãn theo `scope` (case chung "Hỗ trợ chung · <nhóm>", khiếu nại "Khiếu nại sau hủy" không kèm mã đơn, case theo đơn "Đơn #mã · loại"), tin mới nhất, số chưa đọc của server, mã #8 ký tự và trạng thái; "Xem thêm" theo trang 20; đọc lại khi focus, khi có tin hỗ trợ mới và khi socket nối lại. Danh sách không đánh dấu đã đọc; chạm dòng mở `SupportCaseStandalone`, chat vẫn chỉ đánh dấu tin đã hiện trên màn.
 - Nút "Liên hệ hỗ trợ" ở đầu tab và ở màn Tài khoản (khách) / Hồ sơ (thợ), cùng dòng "Yêu cầu hỗ trợ của tôi". Form `SupportGeneralCreate` gọi `POST /support/cases/general` với `requestId` (UUID, giữ nguyên khi cùng nội dung, đổi khi sửa), `category`, `message` 10–2000 ký tự; "Đặt dịch vụ" (`booking_help`) chỉ cho khách. 409 `SUPPORT_OPEN_CASE_LIMIT` báo đủ 3 yêu cầu chung; 409 `SUPPORT_COMMAND_REUSED` khoá gửi tới khi sửa nội dung; 429 và lỗi chưa rõ giữ `requestId` để gửi lại không tạo trùng. Thành công thay màn bằng `SupportCaseStandalone { caseId, notice }`. Rời form khi đã nhập thì hỏi "Bỏ nội dung đang soạn?". Không có ảnh: backend không nhận ảnh ở lệnh này và chat hỗ trợ chỉ nhận chữ.
 - `SupportCaseStandalone`: hiện mã yêu cầu, nhãn theo `scope`; case chung hoặc khiếu nại đã đóng thì chỉ đọc, case chung có "Mở yêu cầu mới ›" (điền sẵn nhóm), khiếu nại không có. Thông báo `SUPPORT_CASE` của khách cho case không có đơn và không có booking mở màn này (trước đây báo lỗi).
-- Thợ: thẻ đơn `CANCELLED` ở tab "Đã rút, hủy" có "Khiếu nại sau hủy ›" mở `TechnicianHistoricalAppeal` (`POST /support/cases/historical-appeals`); `reused: true` mở khiếu nại đang mở. 404 `OWNERSHIP_DENIED` và 409 `SUPPORT_ACTION_UNAVAILABLE` có câu riêng.
+- Thợ: thẻ đơn `CANCELLED` ở tab "Đã rút, hủy" có "Khiếu nại sau hủy ›" mở `TechnicianHistoricalAppeal` (`POST /support/cases/historical-appeals`); `reused: true` mở khiếu nại đang mở. Form có ảnh minh chứng không bắt buộc (0–3, `evidenceRefs`, chỉ gửi khi có ảnh nên chạy được với backend cũ); khi `reused` thì ảnh mới không được thêm. 404 `OWNERSHIP_DENIED` và 409 `SUPPORT_ACTION_UNAVAILABLE` có câu riêng.
 - Thiết bị, iOS/Android thật và chạy với backend thật NOT VERIFIED.
 
 ### Hỗ trợ theo đơn: thẻ, thông báo, chat (18/12/2026, nhánh `hoang_sm_ux`)
@@ -557,7 +557,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 
 ## 8. Việc đang dở và rủi ro đã biết
 
-- L02 trên mobile mới dùng cancel-preview để lấy dòng phí kiểm tra: chưa hiện điểm uy tín dự kiến, chưa gửi `previewToken` (không có 409 `CANCEL_PREVIEW_STALE`).
+- L02 trên mobile (24/12/2026): màn hủy đơn (khách, thợ) và hủy lượt (khách) đọc cancel-preview, hiện điểm bị trừ, thợ đang giữ, phí kiểm tra; gửi `previewToken` của đúng nội dung đang hiện. 409 `CANCEL_PREVIEW_STALE` thì đọc lại và hỏi lại, không tự gửi lại; máy chủ không cho hủy thì khóa nút kèm lý do. Đọc preview lỗi hoặc quá 3 giây thì hủy như trước, không token. Hủy booking chưa có đơn chưa có preview (backend không có route). CHƯA KIỂM CHỨNG trên máy thật.
 - D2: chỉ tìm bản nháp mới nhất của case (không liệt kê lịch sử nhiều bản); `?caseId=` cần backend 7e3d06a, server cũ dùng đường lọc ở máy trên 50 bản mới nhất. Chưa có thông báo đẩy mở thẳng màn xác nhận (thông báo mở case).
 - N01: form hỗ trợ chung chưa có ảnh (backend `POST /support/cases/general` chỉ nhận `requestId`, `category`, `message`; chat hỗ trợ chỉ chữ). Chưa có ô tìm kiếm, lọc theo `scope` và badge tổng trên lối vào Tin nhắn; app khách không có tab Tin nhắn ở thanh dưới, lối vào là biểu tượng ở Trang chủ và dòng ở Tài khoản.
 - Theo dõi thợ (14/12/2026): luồng bảo hành (`warranty-location-tracker`) chưa chạy nền và chưa lưu lộ trình; web chưa vẽ đường đi và lộ trình; hạn giữ điểm GPS chưa chốt (đề xuất 90 ngày, cần PO); bản đồ thợ gần bạn chưa có cho đặt lịch theo lượt. Thợ vuốt tắt app thì không còn gửi vị trí (task không có phiên). CHƯA KIỂM CHỨNG trên thiết bị thật.
@@ -597,6 +597,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-24 20:45 (UTC+7) | hoangtruong01 | hoang_cancel_preview_mobile | Hủy đơn/lượt hiện hệ quả từ cancel-preview và gửi `previewToken`, xử lý 409 `CANCEL_PREVIEW_STALE`; thông báo cuộc gọi nhỡ mở đoạn chat, đánh giá mới mở màn Đánh giá (INT-02); khiếu nại sau hủy có ảnh không bắt buộc.
 - 2026-12-24 13:15 (UTC+7) | hoangtruong01 | hoang_customer_risk_badge | Nhãn "Khách có rủi ro cao" cho thợ ở lời mời và đầu màn đơn, đọc `customerHighRisk` (tùy chọn, chỉ `true`); chờ backend chốt endpoint; ghi §3.
 - 2026-12-24 11:29 (UTC+7) | hoangtruong01 | hoang_inspection_fee_mobile | Phí kiểm tra 2e: khách hủy đơn/lượt đọc cancel-preview (tối đa 3 giây, không gửi previewToken, thợ không gọi) và thêm dòng "Hủy lịch không mất phí kiểm tra…" khi có `inspectionFee`; ghi §3, §8.
 - 2026-12-24 11:26 (UTC+7) | hoangtruong01 | hoang_inspection_fee_mobile | Phí kiểm tra: ẩn khối khi chưa đọc được chính sách mà máy chủ chưa đòi, dùng `details.policy` khi 422/409, thợ thu tiền lượt cash-first chỉ còn phí kiểm tra báo trả qua hóa đơn FixHome, câu tiếng Việt cho voucher không áp dụng; ghi §3, §8.
@@ -661,4 +662,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-14 13:29 (UTC+7) | Hgnv11 | feat/live-tracking | Thêm theo dõi thợ realtime có ETA/lộ trình, vị trí nền cho thợ, check-in trên bản đồ, xem đường trước khi đi, thống kê km, bản đồ thợ gần bạn.
 - 2026-12-13 17:34 (UTC+7) | Hgnv11 | dev | Thẻ báo giá của khách gọn lại: tiền công không còn số lượng/đơn giá/mũi tên, linh kiện bỏ dòng tóm tắt nối, dòng thụt vào và số tiền thẳng cột (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-13 17:07 (UTC+7) | Hgnv11 | dev | Đặt 1 thiết bị: màn chờ chuyển sang chọn thợ thay cho thẻ "Đã gửi yêu cầu" nháy ra; thẻ chỉ còn là dự phòng sau 2,5 giây (CHƯA KIỂM CHỨNG trên thiết bị).
-- 2026-12-13 11:05 (UTC+7) | hoangtruong01 | hoang_ĐKT | Siết truy cập workspace kỹ thuật viên theo duyệt hồ sơ cuối, giữ nguyên đăng ký và xét duyệt.

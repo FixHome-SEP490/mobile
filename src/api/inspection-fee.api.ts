@@ -54,25 +54,6 @@ export function cancelInspectionFeeNote(preview: unknown): string | null {
   return `Hủy lịch không mất phí kiểm tra. Phí ${formatVnd(amount)} chỉ áp dụng khi bạn từ chối báo giá sau khi kỹ thuật viên đã kiểm tra.`;
 }
 
-/** How long the cancel button waits for the preview before the confirmation opens as before (PO 24/12/2026). */
-export const CANCEL_PREVIEW_TIMEOUT_MS = 3000;
-
-/**
- * Reads the L02 cancel preview of an order or a visit (customer only) just for its inspection fee line. Never throws and
- * never waits longer than `timeoutMs`: an error, a slow answer or no fee field gives null, and the cancel goes on as before.
- * The preview token is not sent with the cancel.
- */
-export async function cancelPreviewInspectionNote(kind: 'order' | 'visit', id: string, timeoutMs = CANCEL_PREVIEW_TIMEOUT_MS): Promise<string | null> {
-  const path = kind === 'order' ? `/service-orders/${encodeURIComponent(id)}/cancel-preview` : `/visit-groups/${encodeURIComponent(id)}/cancel-preview`;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); });
-  const read = apiClient.get(path, { timeout: timeoutMs }).then(
-    (response) => { const body = response?.data as { data?: unknown } | undefined; return cancelInspectionFeeNote(body && 'data' in body ? body.data : body); },
-    () => null,
-  );
-  try { return await Promise.race([read, late]); } finally { if (timer) clearTimeout(timer); }
-}
-
 export const inspectionFeeApi = {
   async policy(): Promise<InspectionFeePolicy> {
     return readInspectionPolicy((await apiClient.get('/inspection-fee/policy')).data.data);
