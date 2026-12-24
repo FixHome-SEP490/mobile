@@ -253,7 +253,7 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
   const result: 'covered_workmanship' | 'covered_part' | 'not_covered' | null = decision === 'not_covered' ? 'not_covered'
     : decision === 'covered' ? (coveredIds.length > 0 || faultyPartIds.length === 0 ? 'covered_workmanship' : 'covered_part') : null;
   const needTick = decision === 'covered' && tickable && coveredIds.length === 0 && faultyPartIds.length === 0;
-  // Each ticked labour line and part needs its own reason and 1-3 photos (PO 23/12/2026).
+  // Each ticked labour line and part needs its own reason; a part also 1-3 photos, a labour line 0-3 (PO 23/12/2026).
   const lineItems = decision === 'covered' ? [
     ...warrantyLines.filter(line => coveredIds.includes(line.id)).map(line => ({ kind: 'labor' as const, id: line.id, name: line.name })),
     ...originalParts.filter(p => faultyPartIds.includes(p.id)).map(p => ({ kind: 'part' as const, id: p.id, name: p.name })),
@@ -264,7 +264,8 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
   const doneLines = (claim?.visit?.lineFindings ?? []).filter(f => f.kind === 'labor').map(f => ({ id: f.id, name: warrantyLines.find(l => l.id === f.id)?.name ?? 'Hạng mục công' }));
   const doneOf = (id: string) => doneData[id] ?? { notes: '', photos: [] };
   const doneMissing = doneLines.find(d => doneOf(d.id).notes.trim().length < 5 || doneOf(d.id).photos.length < 1);
-  const lineMissing = lineItems.find(item => { const d = lineOf(item.kind, item.id); return d.reason.trim().length < 10 || d.photos.length < 1; });
+  // A labour line needs only its reason (photos are optional); a part keeps its 1-3 photos.
+  const lineMissing = lineItems.find(item => { const d = lineOf(item.kind, item.id); return d.reason.trim().length < 10 || (item.kind === 'part' && d.photos.length < 1); });
   // Faulty parts the technician named at the conclusion and has not replaced yet (a replaced part leaves the installed list).
   // Only the parts the technician named as faulty can be replaced here; a conclusion that names none (labour only, or an older claim) lists them all.
   const replaceable = claim?.visit?.faultyPartIds?.length ? originalParts.filter(p => claim.visit!.faultyPartIds!.includes(p.id)) : originalParts;
@@ -542,7 +543,7 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
           <Text style={[ui.charCount, { color: data.reason.trim().length < 10 ? colors.textSecondary : colors.tone.success.text }]}>{data.reason.trim().length}/10</Text>
         </View>
         <TextInput testID={`line-reason-${key}`} accessibilityLabel={`Lý do lỗi của ${name}`} placeholder="Vì sao hạng mục này bị lỗi..." placeholderTextColor={colors.muted} value={data.reason} editable={!locked} onChangeText={reason => setLineData(cur => ({ ...cur, [key]: { ...lineOf(kind, id), reason } }))} multiline maxLength={2000} style={[field, { minHeight: 72 }]} />
-        <Text style={ui.inputLabel}>Ảnh bằng chứng (1 đến 3 ảnh)</Text>
+        <Text style={ui.inputLabel}>{kind === 'part' ? 'Ảnh bằng chứng (1 đến 3 ảnh)' : 'Ảnh bằng chứng (tùy chọn, tối đa 3 ảnh)'}</Text>
         <WarrantyPhotos urls={data.photos} max={3} onChange={photos => setLineData(cur => ({ ...cur, [key]: { ...lineOf(kind, id), photos } }))} onUploaded={urls => controller.registerUploadedPhotos(urls)} disabled={locked} />
       </View>
     );
@@ -604,7 +605,7 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
       showSeal ? (allPartsChecked ? null : 'Hãy kiểm tra đủ tem và chụp ảnh cho mọi linh kiện đã lắp')
         : !decision ? 'Hãy chọn Được bảo hành hoặc Không được bảo hành'
           : needTick ? 'Hãy chọn ít nhất 1 hạng mục bị lỗi (công hoặc linh kiện)'
-            : lineMissing ? `Hãy ghi lý do (từ 10 ký tự) và chụp ít nhất 1 ảnh cho: ${lineMissing.name}`
+            : lineMissing ? (lineMissing.kind === 'part' ? `Hãy ghi lý do (từ 10 ký tự) và chụp ít nhất 1 ảnh cho: ${lineMissing.name}` : `Hãy ghi lý do (từ 10 ký tự) cho: ${lineMissing.name}`)
             : !noGeneral && findings.trim().length < 10 ? `Mô tả phát hiện tối thiểu 10 ký tự (${findings.trim().length}/10)`
               : decision === 'not_covered' && photos.length === 0 ? 'Cần tải lên ít nhất 1 ảnh bằng chứng cho lý do không bảo hành'
                 : null
