@@ -272,6 +272,8 @@ export interface InvitationItem {
   status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED';
   invitedAt: string;
   expiresAt: string | null;
+  /** Technician only: the server flags this customer as high risk (only `true` is kept). */
+  customerHighRisk?: true;
 }
 
 type RawBooking = BookingItem & {
@@ -492,6 +494,9 @@ export const bookingsApi = {
       // Allowlist: a live invitation never exposes a full Booking or private customer media.
       booking: inv.booking ? normalizePreview(inv.booking) : undefined,
       ...(visitDevices.length > 1 ? { visitDevices } : {}),
+      // The flag may sit on the invitation or on its booking preview; only an explicit true is kept.
+      ...((inv as { customerHighRisk?: unknown }).customerHighRisk === true
+        || (inv.booking as { customerHighRisk?: unknown } | undefined)?.customerHighRisk === true ? { customerHighRisk: true as const } : {}),
       };
     });
   },
