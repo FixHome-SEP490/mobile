@@ -7,25 +7,27 @@ import { pickAndUploadWarrantyPhoto, WARRANTY_PHOTO_MAX } from './warranty-photo
  * Up to five photos for a warranty step. `urls` is controlled by the screen; every uploaded URL is also
  * reported to the controller (`onUploaded`) so that it can be sent as evidence.
  */
-export function WarrantyPhotos({ urls, onChange, onUploaded, disabled = false, pick = pickAndUploadWarrantyPhoto, max = WARRANTY_PHOTO_MAX }: {
+export function WarrantyPhotos({ urls, onChange, onUploaded, disabled = false, pick = pickAndUploadWarrantyPhoto, max = WARRANTY_PHOTO_MAX, onBusy }: {
   urls: string[];
   onChange: (urls: string[]) => void;
   onUploaded: (urls: string[]) => void;
   disabled?: boolean;
   pick?: typeof pickAndUploadWarrantyPhoto;
   max?: number;
+  /** An upload is running: the screen holds its send button so the photo is not left behind. */
+  onBusy?: (busy: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const add = async (source: 'library' | 'camera-photo') => {
     if (busy || disabled || urls.length >= max) return;
-    setBusy(true); setError(null);
+    setBusy(true); onBusy?.(true); setError(null);
     try {
       const url = await pick(source);
       if (url) { const next = [...urls, url]; onUploaded(next); onChange(next); }
     } catch (reason) {
       setError(reason instanceof Error && reason.message ? reason.message : 'Không tải được ảnh. Vui lòng thử lại.');
-    } finally { setBusy(false); }
+    } finally { setBusy(false); onBusy?.(false); }
   };
   const remove = (url: string) => { const next = urls.filter(item => item !== url); onUploaded(next); onChange(next); };
   const button = { minHeight: 44, flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: 12, alignItems: 'center' as const, justifyContent: 'center' as const, backgroundColor: colors.surface };
