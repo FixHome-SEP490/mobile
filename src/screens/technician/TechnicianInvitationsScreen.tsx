@@ -48,6 +48,8 @@ import BackButton from '../../components/BackButton';
 import InvitationJobDetails from '../../components/technician/InvitationJobDetails';
 import CustomerRiskBadge from '../../components/technician/CustomerRiskBadge';
 import InvitationDecisionView from '../../features/order-flow/technician/InvitationDecisionView';
+import GuaranteeIndicator from '../../components/technician/GuaranteeIndicator';
+import PreAcceptSheet, { needsPreAccept, preAcceptPrint } from '../../components/technician/PreAcceptSheet';
 import PillText from '../../components/PillText';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
@@ -186,6 +188,20 @@ export default function TechnicianInvitationsScreen() {
     void controller.respond(inv.id, action);
   };
 
+  // One sheet before every accept: what is known about the guarantee, and a way to reach the customer. Once confirmed it is
+  // not repeated for the same facts; a change of risk, guarantee or invitation shows it again.
+  const [preAcceptId, setPreAcceptId] = useState<string | null>(null);
+  const confirmedPrints = useRef(new Set<string>());
+  const preAccept = preAcceptId ? sorted.find((inv) => inv.id === preAcceptId && isActionable(inv)) ?? null : null;
+  const requestAccept = (inv: InvitationItem) => {
+    if (needsPreAccept(inv) && !confirmedPrints.current.has(preAcceptPrint(inv))) {
+      setPreAcceptId(inv.id);
+      if (inv.guaranteeStatus === 'UNKNOWN') void controller.load();
+      return;
+    }
+    respond(inv, 'ACCEPT');
+  };
+
   // The service names the device; the stored label ("Máy 1") only repeats the number.
   const deviceName = (d: NonNullable<InvitationItem['visitDevices']>[number]) => d.booking.serviceName || d.deviceLabel || 'Thiết bị';
 
@@ -244,6 +260,7 @@ export default function TechnicianInvitationsScreen() {
               </Text>
             </View>
             {inv.customerHighRisk ? <CustomerRiskBadge context="invitation" testID={`invitation-risk-${inv.id}`} /> : null}
+            <GuaranteeIndicator value={inv} highRisk={inv.customerHighRisk === true} testID={`invitation-guarantee-${inv.id}`} />
             {devices ? (
               <View testID={`invitation-visit-${inv.id}`} style={[styles.visitNoteBox, { backgroundColor: colors.tone.info.bg }]}>
                 <Info size={16} color={colors.tone.info.fg} strokeWidth={1.75} style={styles.rowIcon} />
@@ -370,6 +387,7 @@ export default function TechnicianInvitationsScreen() {
           ) : (
             <>
               {inv.customerHighRisk ? <CustomerRiskBadge context="invitation" testID={`invitation-risk-${inv.id}`} /> : null}
+            <GuaranteeIndicator value={inv} highRisk={inv.customerHighRisk === true} testID={`invitation-guarantee-${inv.id}`} />
               <View style={styles.metaRow}>
                 <MapPin size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
                 <Text style={styles.metaText}>{[location || 'Khu vực chưa xác định', distance].filter(Boolean).join(' · ')}</Text>
@@ -428,7 +446,8 @@ export default function TechnicianInvitationsScreen() {
               countdownLabel={countdown?.label ?? null}
               countdownUrgent={countdown?.urgent ?? false}
               inFlight={inFlight ?? null}
-              onAccept={() => respond(inv, 'ACCEPT')}
+              onAccept={() => requestAccept(inv)}
+              onContact={inv.contactAvailable ? () => setPreAcceptId(inv.id) : undefined}
               onDecline={() => respond(inv, 'DECLINE')}
             />
           )}
@@ -459,6 +478,26 @@ export default function TechnicianInvitationsScreen() {
         </View>
       )}
 
+      <PreAcceptSheet
+        invitation={preAccept}
+        busy={!!preAccept && !!actionInFlight[preAccept.id]}
+        onClose={() => setPreAcceptId(null)}
+        onAccept={() => {
+          if (!preAccept) return;
+          confirmedPrints.current.add(preAcceptPrint(preAccept));
+          setPreAcceptId(null);
+          respond(preAccept, 'ACCEPT');
+        }}
+        onDecline={() => {
+          if (!preAccept) return;
+          setPreAcceptId(null);
+          respond(preAccept, 'DECLINE');
+        }}
+        onOpenChat={(conversationId) => {
+          setPreAcceptId(null);
+          navigation.navigate('ChatThread', { conversationId, counterpartName: 'Khách hàng', serviceName: preAccept?.booking?.serviceName ?? undefined });
+        }}
+      />
       <PhoneVerifyNotice purpose="accept" inset />
       <FlatList
         data={loading || error ? [] : isFocused ? (focusedInvitation ? [focusedInvitation] : []) : sorted}

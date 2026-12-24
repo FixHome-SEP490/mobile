@@ -291,6 +291,10 @@ export default function ChatThreadScreen() {
       if (isConversationClosedError(error)) {
         Alert.alert('Cuộc trò chuyện đã khoá', 'Đơn đã hoàn tất nên không nhắn thêm được.');
         void messagingApi.getConversation(conversationId).then(setConversation).catch(() => undefined);
+      } else if ((error as { response?: { status?: number } } | null)?.response?.status === 409) {
+        // A chat opened from an invitation that has lapsed: only the history is left.
+        Alert.alert('Không nhắn thêm được', 'Cuộc trò chuyện này chỉ còn xem lại được.');
+        void messagingApi.getConversation(conversationId).then(setConversation).catch(() => undefined);
       } else {
         Alert.alert('Không gửi được tin nhắn', 'Vui lòng kiểm tra kết nối và thử lại.');
       }

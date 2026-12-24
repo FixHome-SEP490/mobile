@@ -287,3 +287,35 @@ describe('Technician T03 focused invitation scene (FH-TECH-02 UX01A)', () => {
     expect(mockLoad).toHaveBeenCalled();
   });
 });
+
+describe('before accepting', () => {
+  const accept = async (over: Partial<InvitationItem>) => {
+    await render([{ ...invitation('g', 'Máy lọc nước', 30), ...over }]);
+    review('Máy lọc nước');
+    await act(async () => { buttons('Nhận việc Máy lọc nước')[0].props.onPress(); });
+  };
+  const sheet = (id: string) => renderer.root.findAll((n) => n.props?.testID === id);
+
+  it('older server: accepts directly as before', async () => {
+    await accept({ customerHighRisk: true });
+    expect(sheet('pre-accept-sheet')).toHaveLength(0);
+    expect(mockRespond).toHaveBeenCalledWith('g', 'ACCEPT');
+  });
+  it('without a guarantee: one sheet first, then one accept; the inbox itself never shows a phone', async () => {
+    await accept({ guaranteeStatus: 'NONE', contactAvailable: true });
+    expect(mockRespond).not.toHaveBeenCalled();
+    expect(visibleText()).toContain('Khách thanh toán sau • Chưa có khoản đảm bảo');
+    expectNoPrivateSentinels();
+    await act(async () => { sheet('pre-accept-confirm')[0].props.onPress(); });
+    expect(mockRespond).toHaveBeenCalledTimes(1);
+    // The same facts are not asked twice.
+    await act(async () => { buttons('Nhận việc Máy lọc nước')[0].props.onPress(); });
+    expect(mockRespond).toHaveBeenCalledTimes(2);
+  });
+  it('unknown guarantee: reads the inbox again and never says it is held', async () => {
+    await accept({ guaranteeStatus: 'UNKNOWN' });
+    expect(mockLoad).toHaveBeenCalled();
+    expect(visibleText()).toContain('Chưa xác nhận khoản đảm bảo');
+    expect(visibleText()).not.toMatch(/đã giữ/i);
+  });
+});

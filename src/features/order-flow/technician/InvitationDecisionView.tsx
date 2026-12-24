@@ -13,6 +13,8 @@ export interface InvitationDecisionViewProps {
   countdownUrgent: boolean;
   inFlight: 'ACCEPT' | 'DECLINE' | null;
   onAccept: () => void;
+  /** Set only when the server lets the technician reach the customer before accepting. */
+  onContact?: () => void;
   /** Called only after the separate explicit decline confirm below. */
   onDecline: () => void;
   /** GET-only inbox reload. */
@@ -32,6 +34,7 @@ export default function InvitationDecisionView({
   countdownUrgent,
   inFlight,
   onAccept,
+  onContact,
   onDecline,
 }: InvitationDecisionViewProps) {
   const { colors } = useAppTheme();
@@ -53,8 +56,14 @@ export default function InvitationDecisionView({
     >
       <Text style={{ fontSize: 15, lineHeight: 21, fontWeight: '700', color: colors.text }}>Trước khi nhận việc</Text>
       <Text style={{ fontSize: 14, lineHeight: 20, color: colors.textSecondary }}>
-        Địa chỉ chi tiết và thông tin liên hệ của khách chỉ mở sau khi bạn nhận việc.
+        {onContact ? 'Bạn có thể gọi hoặc nhắn khách để xác nhận lịch. Địa chỉ chi tiết chỉ mở sau khi bạn nhận việc.' : 'Địa chỉ chi tiết và thông tin liên hệ của khách chỉ mở sau khi bạn nhận việc.'}
       </Text>
+      {actionable && onContact ? (
+        <TouchableOpacity testID="invitation-contact" accessibilityRole="button" disabled={disabled} onPress={onContact}
+          style={{ minHeight: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 12, backgroundColor: colors.primarySoft, opacity: disabled ? 0.5 : 1 }}>
+          <Text style={{ color: colors.primaryStrong, fontWeight: '700', fontSize: 14, lineHeight: 20 }}>Liên hệ khách trước khi nhận</Text>
+        </TouchableOpacity>
+      ) : null}
       {!actionable && (
         <Text testID="invitation-closed" style={{ fontSize: 12, lineHeight: 18, color: colors.textSecondary }}>
           {closedLabel}. Bạn không thể phản hồi lời mời này.
