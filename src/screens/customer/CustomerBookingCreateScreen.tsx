@@ -1077,7 +1077,7 @@ export default function CustomerBookingCreateScreen() {
           if (original?.kind === 'in-flight' && original.flowId === flowId && original.attempt === attempt) setOwnerCreateState(ownerUserId, null);
           // The draft (if any) stays; a new operation key for the next send, as after any refusal.
           if (draft) draftKey.current = newUuidV4();
-          if (sameSubmissionSession()) void inspectionFee.onPolicyChanged();
+          if (sameSubmissionSession()) void inspectionFee.onPolicyChanged(result.inspectionFeePolicy);
           return;
         }
         if (result.draftConflict && sameSubmissionSession()) { setDraft(null); draftKey.current = newUuidV4(); setDraftNotice(result.draftConflict); }
@@ -1302,7 +1302,7 @@ export default function CustomerBookingCreateScreen() {
       // Checked before the draft conflict (also a 409): the draft stays, only its operation key is renewed.
       if (isInspectionFeeConsentError(e)) {
         if (draft) draftKey.current = newUuidV4();
-        void inspectionFee.onPolicyChanged();
+        void inspectionFee.onPolicyChanged(e);
         return;
       }
       if (draft && isDraftConflict(e)) {

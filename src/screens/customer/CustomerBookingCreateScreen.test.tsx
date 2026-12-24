@@ -110,6 +110,7 @@ jest.mock('../../api/inspection-fee.api', () => ({
   deviceNeedsInspectionFee: (d: { pricingMode?: string }) => d.pricingMode !== 'fixed_price',
   isInspectionFeeConsentError: (e: { response?: { data?: { error?: { code?: string } } } }) =>
     ['INSPECTION_FEE_CONSENT_REQUIRED', 'INSPECTION_FEE_POLICY_CHANGED'].includes(e?.response?.data?.error?.code ?? ''),
+  inspectionFeePolicyFromError: () => null,
 }));
 
 jest.mock('../../api/media.api', () => ({

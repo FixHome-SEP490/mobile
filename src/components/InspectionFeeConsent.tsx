@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Check } from 'lucide-react-native';
-import { inspectionFeeApi, type InspectionFeeConsent as Consent, type InspectionFeePolicy } from '../api/inspection-fee.api';
+import { inspectionFeeApi, inspectionFeePolicyFromError, readInspectionPolicy, type InspectionFeeConsent as Consent, type InspectionFeePolicy } from '../api/inspection-fee.api';
 import { lightTheme as colors, spacing } from '../constants/theme';
 import { formatVnd } from '../utils/format';
 
@@ -47,8 +47,18 @@ export function useInspectionFeeConsent(load = true) {
     consentFor: (required: boolean) => (needed(required) ? consent : undefined),
     /** Confirm stays off only while a known, enabled policy is not agreed; an unknown policy lets the server decide. */
     blocked: (required: boolean) => needed(required) && !!policy?.enabled && !consent,
-    /** 409/422 from the server: it wants the consent (or the policy moved), so read it again and ask again. */
-    onPolicyChanged: async () => { setServerAsked(true); await reload(); setNotice(INSPECTION_FEE_CHANGED_MESSAGE); },
+    /**
+     * 409/422 from the server: it wants the consent (or the policy moved). `source` is that error or the policy taken from it;
+     * the policy the server sent is used as is, without one the policy is read again. Either way the customer agrees again.
+     */
+    onPolicyChanged: async (source?: unknown) => {
+      setServerAsked(true);
+      let sent = inspectionFeePolicyFromError(source);
+      if (!sent && source) { try { sent = readInspectionPolicy(source); } catch { sent = null; } }
+      if (sent) { seq.current += 1; setPolicy(sent); setAcceptedVersion(null); setError(''); }
+      else await reload();
+      setNotice(INSPECTION_FEE_CHANGED_MESSAGE);
+    },
   };
 }
 export type InspectionFeeConsentState = ReturnType<typeof useInspectionFeeConsent>;
@@ -72,6 +82,8 @@ export function InspectionFeeConsent({ state, required, disabled = false }: {
   state: InspectionFeeConsentState; required: boolean; disabled?: boolean;
 }) {
   if (!required && !state.serverAsked) return null;
+  // A policy that could not be read hides the block until the server itself asks: it then sends the policy (422/409).
+  if (!state.policy && state.error && !state.serverAsked) return null;
   if (!state.policy) {
     return (
       <View testID="inspection-fee-consent" style={styles.card}>
