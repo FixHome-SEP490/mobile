@@ -73,7 +73,8 @@ export async function resolveCustomerNotificationTarget(
   }
 
   // A case without an order (a booking not yet turned into one) still opens that case, not the booking page (V3 S13).
-  if (supportCase.serviceOrderId == null && validId(supportCase.bookingId)) {
+  // N01: a general case has neither an order nor a booking and also opens by its id.
+  if (supportCase.serviceOrderId == null && (validId(supportCase.bookingId) || supportCase.bookingId == null)) {
     return { name: 'SupportCaseStandalone', params: { caseId: referenceId } };
   }
 

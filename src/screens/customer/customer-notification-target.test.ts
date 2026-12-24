@@ -152,6 +152,12 @@ describe('resolveCustomerNotificationTarget', () => {
     }, { getSupportCase })).resolves.toBeNull();
   });
 
+  it('N01: opens a general case (no order, no booking) by its id', async () => {
+    const getSupportCase = jest.fn().mockResolvedValue(supportCase({ serviceOrderId: null, bookingId: null }));
+    await expect(resolveCustomerNotificationTarget({ referenceType: 'SUPPORT_CASE', referenceId: CASE_ID }, { getSupportCase }))
+      .resolves.toEqual({ name: 'SupportCaseStandalone', params: { caseId: CASE_ID } });
+  });
+
   it('propagates actor-safe SupportCase lookup failure so the screen can stay put', async () => {
     const getSupportCase = jest.fn().mockRejectedValue(new Error('forbidden'));
 

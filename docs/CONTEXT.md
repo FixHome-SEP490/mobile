@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-24 00:18 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_r4_warranty
+> Cập nhật lần cuối: 2026-12-24 09:43 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_r4_n01
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -93,6 +93,14 @@ Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức c
 ## 3. Trạng thái hiện tại
 
 - Bảo hành ngoại lệ (17/12/2026, lead đã duyệt; CHƯA KIỂM CHỨNG trên thiết bị và với backend thật): kỹ thuật viên có hàng "Báo không đến được" ở cuối màn bước khi claim `submitted`/`accepted` và chưa xuất phát, mở `ReportUnavailableSheet` (busy, sick, on_leave, other; bắt buộc ghi chú tối thiểu 10 ký tự và 1 đến 3 ảnh bằng chứng như giấy khám, đơn nghỉ) gọi `POST /warranty-claims/:id/report-unavailable` (không qua command journal, gửi lại trả 409). Có `unavailableReview` thì thợ thấy "đang chờ quản lý xem xét" và các nút khoá; có `customerSlotRequired` thì thợ chờ khách. Khách thấy banner "Đang xem xét lịch của kỹ thuật viên" hoặc "Hãy chọn buổi hẹn mới" kèm nút `warranty-choose-slot` mở `WarrantySlotSheet` (cùng endpoint đổi lịch, không tốn lượt). Khi quản lý giao lại, khách chọn lại buổi theo lịch thợ mới; thợ cũ mở claim sẽ báo không còn được phân công. Chưa làm: dòng nhắc "linh kiện do thợ tự cung cấp" ở màn kết quả của khách và duyệt giá linh kiện (cần backend khai linh kiện gắn vào lượt bảo hành, chưa xác minh).
+### Hỗ trợ chung và khiếu nại sau hủy N01 + L03 (24/12/2026, nhánh `hoang_sm_r4_n01`, BE dev 123187d)
+
+- Màn Tin nhắn (`ChatList`, nhận `{ tab: 'support' }`) có hai tab "Đơn hàng" và "Hỗ trợ FixHome". Tab hỗ trợ (`features/support/SupportThreadsPanel.tsx`) đọc `GET /support/cases/mine/threads` (không cache): nhãn theo `scope` (case chung "Hỗ trợ chung · <nhóm>", khiếu nại "Khiếu nại sau hủy" không kèm mã đơn, case theo đơn "Đơn #mã · loại"), tin mới nhất, số chưa đọc của server, mã #8 ký tự và trạng thái; "Xem thêm" theo trang 20; đọc lại khi focus, khi có tin hỗ trợ mới và khi socket nối lại. Danh sách không đánh dấu đã đọc; chạm dòng mở `SupportCaseStandalone`, chat vẫn chỉ đánh dấu tin đã hiện trên màn.
+- Nút "Liên hệ hỗ trợ" ở đầu tab và ở màn Tài khoản (khách) / Hồ sơ (thợ), cùng dòng "Yêu cầu hỗ trợ của tôi". Form `SupportGeneralCreate` gọi `POST /support/cases/general` với `requestId` (UUID, giữ nguyên khi cùng nội dung, đổi khi sửa), `category`, `message` 10–2000 ký tự; "Đặt dịch vụ" (`booking_help`) chỉ cho khách. 409 `SUPPORT_OPEN_CASE_LIMIT` báo đủ 3 yêu cầu chung; 409 `SUPPORT_COMMAND_REUSED` khoá gửi tới khi sửa nội dung; 429 và lỗi chưa rõ giữ `requestId` để gửi lại không tạo trùng. Thành công thay màn bằng `SupportCaseStandalone { caseId, notice }`. Rời form khi đã nhập thì hỏi "Bỏ nội dung đang soạn?". Không có ảnh: backend không nhận ảnh ở lệnh này và chat hỗ trợ chỉ nhận chữ.
+- `SupportCaseStandalone`: hiện mã yêu cầu, nhãn theo `scope`; case chung hoặc khiếu nại đã đóng thì chỉ đọc, case chung có "Mở yêu cầu mới ›" (điền sẵn nhóm), khiếu nại không có. Thông báo `SUPPORT_CASE` của khách cho case không có đơn và không có booking mở màn này (trước đây báo lỗi).
+- Thợ: thẻ đơn `CANCELLED` ở tab "Đã rút, hủy" có "Khiếu nại sau hủy ›" mở `TechnicianHistoricalAppeal` (`POST /support/cases/historical-appeals`); `reused: true` mở khiếu nại đang mở. 404 `OWNERSHIP_DENIED` và 409 `SUPPORT_ACTION_UNAVAILABLE` có câu riêng.
+- Thiết bị, iOS/Android thật và chạy với backend thật NOT VERIFIED.
+
 ### Hỗ trợ theo đơn: thẻ, thông báo, chat (18/12/2026, nhánh `hoang_sm_ux`)
 
 - Thẻ "Hỗ trợ đơn này" (`aftercare/OrderSupportCard.tsx`) nằm ở màn Thông tin đơn cho cả khách và kỹ thuật viên, thay dòng "Yêu cầu hỗ trợ" trong Thao tác. Thẻ đọc danh sách ca của đơn qua `useOrderSupport` có sẵn (`GET /support/cases/mine?serviceOrderId`), chọn ca `open`/`in_review` mới nhất (không có thì ca mới nhất), hiện "<loại> · <trạng thái>", dòng đang chờ ai và hai nút "Xem yêu cầu" (`SupportCaseDetail`) và "Gửi yêu cầu mới" (`SupportCreate`); chưa có ca thì chỉ có nút gửi mới. Các điểm vào khác (phím tắt "Hỗ trợ", thẻ báo trễ, màn hoàn tất) giữ nguyên.
@@ -116,6 +124,7 @@ Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức c
 - Chưa đổi: `BookingAftercareScreen` (bản xem trước dev) và mục hỗ trợ ở chi tiết booking. Thiết bị, iOS và chạy với backend thật NOT VERIFIED.
 
 ### Kỹ thuật viên dừng hợp tác và xin quay lại (V3 C, 21/12/2026, nhánh `hoang_sm_ux`, BE `hoang_sm_r2` fba11cb/37309ec)
+- L06 (24/12/2026, nhánh `hoang_sm_r4_n01`): `POST return-requests` gửi kèm `episodeId` của biên nhận đang hiện; khi đang hiện một yêu cầu của đúng lần dừng đó thì gửi thêm `returnRequestId` và `expectedVersion` (luôn đi cùng nhau). Mã yêu cầu và bộ guard chốt cùng lúc khi bấm gửi, chỉ giữ lại khi gửi lại đúng nội dung sau lỗi chưa rõ; sửa nội dung thì có mã mới và guard đọc lại từ màn. 409 `COOPERATION_VERSION_CHANGED` báo "FixHome vừa cập nhật yêu cầu của bạn…", đọc lại trạng thái và giữ nội dung đã gõ. Bản xem trước đọc `reserve.sharedHold`: có thì hiện "dùng lại khoản đang giữ <số của khoản đó>", không giữ thêm.
 
 - Màn `TechnicianCooperation` (`screens/technician/TechnicianCooperationScreen.tsx`), mở từ dòng "Hợp tác với FixHome" ở trang Tài khoản của kỹ thuật viên (chỉ nhánh đã duyệt hồ sơ). API `src/api/technician-cooperation.api.ts` theo hợp đồng backend `docs/V3-C-HOP-TAC-KTV.md`: `GET /technicians/me/cooperation` (đọc mới, bỏ cache 30 giây), `exit-preview`, `exit-confirm`, `return-requests`. Dữ liệu sai dạng thì bỏ; thao tác chỉ mở khi máy chủ gửi `canStartExit` / `canRequestReturn` đúng trạng thái.
 - Hai bước: chọn lý do (Nghỉ tạm, Chuyển việc, Lý do khác 5–500 ký tự) rồi "Xem trước" hiện hậu quả (không nhận việc mới, số đơn đang làm, bảo hành, yêu cầu bảo hành, khoản bảo đảm "Chưa áp dụng"/"Chưa xác minh"/mức); bước 2 tick đã đọc điều khoản (phiên bản từ máy chủ) rồi "Xác nhận dừng". Một lần bấm giữ một `requestId`: mất phản hồi hoặc 5xx thì đọc lại trạng thái, bấm lại dùng đúng mã cũ; 409 `COOPERATION_PREVIEW_STALE` quay về bước 1 để xem trước lại; không tự gửi lại.
@@ -535,6 +544,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 
 ## 8. Việc đang dở và rủi ro đã biết
 
+- N01: form hỗ trợ chung chưa có ảnh (backend `POST /support/cases/general` chỉ nhận `requestId`, `category`, `message`; chat hỗ trợ chỉ chữ). Chưa có ô tìm kiếm, lọc theo `scope` và badge tổng trên lối vào Tin nhắn; app khách không có tab Tin nhắn ở thanh dưới, lối vào là biểu tượng ở Trang chủ và dòng ở Tài khoản.
 - Theo dõi thợ (14/12/2026): luồng bảo hành (`warranty-location-tracker`) chưa chạy nền và chưa lưu lộ trình; web chưa vẽ đường đi và lộ trình; hạn giữ điểm GPS chưa chốt (đề xuất 90 ngày, cần PO); bản đồ thợ gần bạn chưa có cho đặt lịch theo lượt. Thợ vuốt tắt app thì không còn gửi vị trí (task không có phiên). CHƯA KIỂM CHỨNG trên thiết bị thật.
 - Phí kiểm tra: Backend áp dụng chính sách phí cả khi gửi qua bản nháp (`booking-drafts`, đơn lẻ và lượt). Bản tóm tắt đơn lịch sử của thợ không có `visitGroupId` nhưng có `inspectionVisitGroupId` cho thợ báo giá khi phí lượt còn nợ. Khi bật thanh toán tiền mặt theo bước mới mà không bật tương thích cũ, thợ không báo nhận tiền mặt phí kiểm tra được (409) và khách cũng không có bước chọn tiền mặt cho hoá đơn phí; chỉ còn ví/VNPay. Mobile không có màn cấu hình phí cho admin. CHƯA KIỂM CHỨNG.
 - Kiểm tra 2026-12-12: typecheck, lint và 55 test phạm vi đăng ký/điểm/modal/context đạt; toàn bộ Jest còn 179 suite lỗi (nhiều lỗi khởi tạo Expo/Jest path null), 210 suite đạt. Chưa xác định toàn bộ nguyên nhân; không coi full regression là PASS.
@@ -572,6 +582,8 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-24 09:43 (UTC+7) | hoangtruong01 | hoang_sm_r4_n01 | L06 hợp tác của thợ: guard episodeId/returnRequestId/expectedVersion khi xin quay lại, câu cho COOPERATION_VERSION_CHANGED, hiện sharedHold ở bản xem trước.
+- 2026-12-24 09:38 (UTC+7) | hoangtruong01 | hoang_sm_r4_n01 | N01 + L03: tab "Hỗ trợ FixHome" trong Tin nhắn, form hỗ trợ chung, khiếu nại sau hủy của thợ, thông báo case chung mở đúng case; ghi mục §3, nợ ảnh/tìm kiếm/badge ở §8.
 - 2026-12-24 00:18 (UTC+7) | hoangtruong01 | hoang_sm_r4_warranty | Thợ kết luận bảo hành: dòng công chỉ bắt buộc lý do (ảnh 0–3 tùy chọn), linh kiện giữ lý do và 1–3 ảnh; payload phải có đúng tập `lineFindings` khớp `coveredCoverageIds` và `faultyPartIds`, mọi ảnh phải là ảnh đã tải lên, thiếu `lineFindings` thì báo cập nhật ứng dụng. Cần backend mới (nhận `evidenceRefs: []` cho dòng công) nên merge sau backend.
 - 2026-12-23 16:08 (UTC+7) | ToanAltF4 | feat/reputation-rules-from-api | Thẻ điểm uy tín đọc luật phạt đang áp dụng (rules trong GET /reputation/me: điểm trừ, chu kỳ, ba mức khoá do admin chỉnh); server cũ không gửi thì giữ chữ mặc định
 ### Lịch sử giữ lại khi tích hợp
@@ -635,5 +647,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-12 19:33 (UTC+7) | Hgnv11 | dev | Phát sinh chọn từ danh mục giá cố định hoặc tự nhập giá (không bắt buộc ảnh); nhãn giá cho khách (CHƯA KIỂM CHỨNG trên thiết bị và với Backend thật).
 - 2026-12-12 00:05 (UTC+7) | truonghoang_11 | hoang_ĐKT | Hoàn thiện giới hạn kinh nghiệm, cam kết thông tin và điểm khởi tạo; thêm kiểm thử hồi quy, chưa chạy migration hay triển khai.
 - 2026-12-11 08:53 (UTC+7) | Hgnv11 | feat/part-records | Triển khai Hồ sơ linh kiện (Part Records) trên mobile: khai báo trong báo giá/phát sinh, khách duyệt/bàn giao, màn chụp hồ sơ PartRecordsScreen, chặn bàn giao khi còn approved, và kiểm tra tem/serial khi bảo hành (CHƯA KIỂM CHỨNG trên thiết bị thật).
-- 2026-12-10 10:56 (UTC+7) | Hgnv11 | feat/remove-parts-warehouse | Gỡ toàn bộ luồng linh kiện và kho khỏi mobile, app chỉ còn tiền công; bảo hành chỉ tay nghề (CHƯA KIỂM CHỨNG typecheck/lint/jest).
-- 2026-12-08 15:57 (UTC+7) | Hgnv11 | dev | Thợ: "Công việc bảo hành" trong đơn hoàn thành mở màn tổng quan bảo hành của đơn (TechnicianOrderWarranty: hạng mục còn hạn, yêu cầu đang xử lý, lịch sử), chạm một yêu cầu mới vào chi tiết; CHƯA KIỂM CHỨNG trên thiết bị.

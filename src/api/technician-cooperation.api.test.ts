@@ -78,3 +78,23 @@ it('FINAL F11: reads the job threshold and the security hold; a malformed hold o
   expect(normalizeSecurityHold({ ...hold, state: 'RELEASED' })?.pendingReason).toBeNull();
   expect(normalizeSecurityHold({ ...hold, pendingReason: 'SOMETHING' })?.pendingReason).toBeNull();
 });
+
+it('L06: sends the return guards only when known, the request id and version always together', async () => {
+  const body = { data: { data: { id: RR, episodeId: EP, status: 'REQUESTED', reason: 'r', publicNote: null, createdAt: '2026-12-22T00:00:00.000Z', decidedAt: null, version: 0 } } };
+  api.post.mockResolvedValue(body);
+  await technicianCooperationApi.requestReturn('Muốn quay lại làm việc', REQ, { episodeId: EP, returnRequestId: RR, expectedVersion: 0 });
+  expect(api.post).toHaveBeenLastCalledWith('/technicians/me/cooperation/return-requests', { reason: 'Muốn quay lại làm việc', requestId: REQ, episodeId: EP, returnRequestId: RR, expectedVersion: 0 });
+  await technicianCooperationApi.requestReturn('Muốn quay lại làm việc', REQ, { episodeId: EP, returnRequestId: RR, expectedVersion: null });
+  expect(api.post).toHaveBeenLastCalledWith('/technicians/me/cooperation/return-requests', { reason: 'Muốn quay lại làm việc', requestId: REQ, episodeId: EP });
+  await technicianCooperationApi.requestReturn('Muốn quay lại làm việc', REQ, { episodeId: null, returnRequestId: RR, expectedVersion: 1 });
+  expect(api.post).toHaveBeenLastCalledWith('/technicians/me/cooperation/return-requests', { reason: 'Muốn quay lại làm việc', requestId: REQ });
+});
+
+it('L06: reads the shared hold of a preview and drops a malformed one', async () => {
+  const base = { previewId: PREVIEW, expiresAt: '2026-12-21T03:45:00.000Z', policyVersion: '2026-12', reasonCode: 'TEMPORARY_BREAK',
+    obligations: { activeOrders: 0, activeWarranties: 0, openClaims: 0, observedAt: null } };
+  api.post.mockResolvedValueOnce({ data: { data: { ...base, reserve: { status: 'QUOTED', amountVnd: 500000, live: false, sufficient: true, sandbox: true, sharedHold: { id: RR, amountVnd: 300000 } } } } });
+  await expect(technicianCooperationApi.preview('TEMPORARY_BREAK')).resolves.toMatchObject({ reserve: { sandbox: true, sharedHold: { id: RR, amountVnd: 300000 } } });
+  api.post.mockResolvedValueOnce({ data: { data: { ...base, reserve: { status: 'QUOTED', amountVnd: 500000, live: false, sufficient: true, sandbox: false, sharedHold: { id: 'x' } } } } });
+  await expect(technicianCooperationApi.preview('TEMPORARY_BREAK')).resolves.toMatchObject({ reserve: { sharedHold: null } });
+});

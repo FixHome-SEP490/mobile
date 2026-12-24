@@ -45,6 +45,8 @@ import ChatListScreen from '../screens/chat/ChatListScreen';
 import ChatThreadScreen from '../screens/chat/ChatThreadScreen';
 import SupportCaseStandaloneScreen from '../features/order-flow/aftercare/SupportCaseStandaloneScreen';
 import SupportChatScreen from '../features/order-flow/aftercare/SupportChatScreen';
+import SupportGeneralCreateScreen from '../features/support/SupportGeneralCreateScreen';
+import TechnicianHistoricalAppealScreen from '../features/support/TechnicianHistoricalAppealScreen';
 import CallOverlay from '../components/call/CallOverlay';
 
 import CustomerRoleChoiceScreen from '../screens/onboarding/CustomerRoleChoiceScreen';
@@ -202,6 +204,8 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
             <Stack.Screen name="ChatThread" component={ChatThreadScreen} />
             <Stack.Screen name="SupportCaseStandalone" component={SupportCaseStandaloneScreen} />
             <Stack.Screen name="SupportCaseChat" component={SupportChatScreen} />
+            <Stack.Screen name="SupportGeneralCreate" component={SupportGeneralCreateScreen} />
+            <Stack.Screen name="TechnicianHistoricalAppeal" component={TechnicianHistoricalAppealScreen} />
             <Stack.Screen name="Auth" component={AuthNavigator} />
           </>
         ) : (
@@ -249,6 +253,7 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
             <Stack.Screen name="ChatThread" component={ChatThreadScreen} />
             <Stack.Screen name="SupportCaseStandalone" component={SupportCaseStandaloneScreen} />
             <Stack.Screen name="SupportCaseChat" component={SupportChatScreen} />
+            <Stack.Screen name="SupportGeneralCreate" component={SupportGeneralCreateScreen} />
             </>}
           </>
         )}

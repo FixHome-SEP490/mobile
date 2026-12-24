@@ -28,6 +28,10 @@ export const obligationsDone = (o: Obligations | null) => !!o && !o.activeOrders
 export function previewReserveText(r: ExitPreview['reserve']): string {
   if (r.status === 'NOT_APPLIED') return r.amountVnd > 0 ? `Khoản bảo đảm: ${vnd(r.amountVnd)} · Chưa áp dụng` : 'Khoản bảo đảm: Chưa áp dụng';
   if (r.status === 'UNKNOWN') return `Khoản bảo đảm: ${vnd(r.amountVnd)} · Chưa xác minh`;
+  // L06: an existing hold is reused for this exit; its own amount is shown, not the configured level.
+  if (r.sharedHold) {
+    return `Khoản bảo đảm: dùng lại khoản đang giữ ${vnd(r.sharedHold.amountVnd)}${r.sandbox ? ' (sổ thử nghiệm, ví của bạn không bị trừ)' : ''}, giữ tới khi các việc trên kết thúc. Không giữ thêm.`;
+  }
   if (r.sufficient && r.sandbox) {
     return `Khoản bảo đảm: ${vnd(r.amountVnd)} (mức hiện hành), ghi giữ trên sổ thử nghiệm tới khi các việc trên kết thúc. Ví của bạn không bị trừ.`;
   }

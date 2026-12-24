@@ -24,6 +24,7 @@ import {
   ChevronRight,
   FileText,
   Handshake,
+  LifeBuoy,
   MapPin,
   MessageSquareText,
   ShieldCheck,
@@ -525,6 +526,27 @@ export default function TechnicianProfileScreen() {
             title="Hợp tác với FixHome"
             desc="Dừng hợp tác, biên nhận, xin quay lại"
             onPress={() => navigation.navigate('TechnicianCooperation')}
+          />
+        </View>
+
+        {/* N01: a general support request (account, profile, app, wallet); no job needed. */}
+        <View style={styles.group}>
+          <MenuRow
+            styles={styles}
+            colors={colors}
+            Icon={LifeBuoy}
+            title="Liên hệ hỗ trợ"
+            desc="Tài khoản, hồ sơ, ứng dụng, tiền nạp/rút"
+            onPress={() => navigation.navigate('SupportGeneralCreate')}
+          />
+          <View style={styles.divider} />
+          <MenuRow
+            styles={styles}
+            colors={colors}
+            Icon={MessageSquareText}
+            title="Yêu cầu hỗ trợ của tôi"
+            desc="Trao đổi với FixHome"
+            onPress={() => navigation.navigate('ChatList', { tab: 'support' })}
           />
         </View>
 

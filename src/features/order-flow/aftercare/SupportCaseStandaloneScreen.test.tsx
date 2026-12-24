@@ -83,3 +83,18 @@ it('coming back to the screen reads the case again', async () => {
   expect(api.getMine).toHaveBeenCalledTimes(2);
   act(() => r.unmount());
 });
+
+it('N01: a closed general case offers only a new request; a closed appeal offers nothing', async () => {
+  api.getMine.mockResolvedValueOnce(item({ status: 'rejected', scope: 'GENERAL', category: 'wallet_payment' }));
+  let r!: ReactTestRenderer;
+  await act(async () => { r = create(<SupportCaseStandaloneScreen />); });
+  expect(notices(r).join(' ')).toContain('Yêu cầu này đã đóng nên không gửi thêm tin được');
+  expect(r.root.findAllByProps({ testID: 'support-standalone-new-general' }).length).toBeGreaterThan(0);
+  act(() => r.unmount());
+
+  api.getMine.mockResolvedValueOnce(item({ status: 'resolved', scope: 'HISTORICAL_APPEAL' }));
+  await act(async () => { r = create(<SupportCaseStandaloneScreen />); });
+  expect(notices(r).join(' ')).toContain('Yêu cầu này đã đóng.');
+  expect(r.root.findAllByProps({ testID: 'support-standalone-new-general' })).toHaveLength(0);
+  act(() => r.unmount());
+});

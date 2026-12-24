@@ -83,6 +83,47 @@ export interface MySupportCase {
   parentCaseId?: string | null;
   /** The server allows a follow-up case on this closed case. */
   canFollowUp?: boolean;
+  /** N01/L03: what the case is about. Only this field tells a general case or a historical appeal apart, never `caseType`. */
+  scope?: SupportCaseScope | null;
+  /** The group of a general case; null for every other case. */
+  category?: SupportGeneralCategory | null;
+}
+
+/** N01 + L03 (backend contract "N01 + L03"). */
+export type SupportCaseScope = 'ORDER' | 'GENERAL' | 'HISTORICAL_APPEAL';
+export type SupportGeneralCategory = 'account_login' | 'profile_kyc' | 'app_issue' | 'wallet_payment' | 'booking_help' | 'other';
+export const SUPPORT_GENERAL_CATEGORIES: readonly SupportGeneralCategory[] = ['account_login', 'profile_kyc', 'app_issue', 'wallet_payment', 'booking_help', 'other'];
+
+/** One row of `GET /support/cases/mine/threads`: the reader's own case with its newest message and the server's unread count. */
+export interface MySupportThread {
+  caseId: string;
+  caseType: SupportCaseType | null;
+  scope: SupportCaseScope;
+  category: SupportGeneralCategory | null;
+  caseStatus: SupportCaseStatus | null;
+  serviceOrderId: string | null;
+  orderCode: string | null;
+  bookingId: string | null;
+  lastMessage: { id: string; preview: string; createdAt: string; mine: boolean } | null;
+  unreadCount: number;
+  activityAt: string | null;
+}
+
+export interface MySupportThreadPage {
+  data: MySupportThread[];
+  page: number;
+  totalPages: number;
+  total: number;
+  unreadThreads: number;
+}
+
+/** A created (or replayed) scoped case: the case itself, plus whether the server returned an existing one. */
+export interface ScopedCaseResult {
+  item: MySupportCase;
+  /** Same `requestId` and content sent again: the first answer, nothing new was created. */
+  replayed: boolean;
+  /** Historical appeal: the open appeal for this order already existed and is returned instead of a new one. */
+  reused: boolean;
 }
 
 export interface CreateSupportCasePayload {
@@ -236,7 +277,48 @@ function normalizeMine(value: unknown): MySupportCase {
     rebookServiceOrderId: optionalId(raw.rebookServiceOrderId),
     parentCaseId: optionalId(raw.parentCaseId),
     canFollowUp: raw.canFollowUp === true,
+    scope: SCOPES.has(raw.scope as SupportCaseScope) ? (raw.scope as SupportCaseScope) : null,
+    category: GENERAL_CATEGORIES.has(raw.category as SupportGeneralCategory) ? (raw.category as SupportGeneralCategory) : null,
   };
+}
+
+const SCOPES = new Set<SupportCaseScope>(['ORDER', 'GENERAL', 'HISTORICAL_APPEAL']);
+const GENERAL_CATEGORIES = new Set<SupportGeneralCategory>(SUPPORT_GENERAL_CATEGORIES);
+
+/** A thread row the app cannot place (no case id, unknown scope) is dropped rather than shown half empty. */
+function normalizeThread(value: unknown): MySupportThread | null {
+  if (!isRecord(value)) return null;
+  const caseId = optionalText(value.caseId);
+  if (!caseId || !SCOPES.has(value.scope as SupportCaseScope)) return null;
+  const context = isRecord(value.context) ? value.context : {};
+  const last = isRecord(value.lastMessage) ? value.lastMessage : null;
+  const lastId = last ? optionalText(last.id) : null;
+  const unread = Number(value.unreadCount);
+  return {
+    caseId,
+    caseType: CASE_TYPES.has(value.caseType as SupportCaseType) ? (value.caseType as SupportCaseType) : null,
+    scope: value.scope as SupportCaseScope,
+    category: GENERAL_CATEGORIES.has(value.category as SupportGeneralCategory) ? (value.category as SupportGeneralCategory) : null,
+    caseStatus: CASE_STATUSES.has(value.caseStatus as SupportCaseStatus) ? (value.caseStatus as SupportCaseStatus) : null,
+    serviceOrderId: optionalId(context.serviceOrderId),
+    orderCode: optionalText(context.orderCode),
+    bookingId: optionalId(context.bookingId),
+    lastMessage: last && lastId ? {
+      id: lastId,
+      preview: typeof last.preview === 'string' ? last.preview : '',
+      createdAt: typeof last.createdAt === 'string' ? last.createdAt : '',
+      mine: last.mine === true,
+    } : null,
+    unreadCount: Number.isInteger(unread) && unread > 0 ? unread : 0,
+    activityAt: optionalText(value.activityAt),
+  };
+}
+
+function normalizeScopedResult(value: unknown): ScopedCaseResult {
+  const body = isRecord(value) ? value : {};
+  const meta = isRecord(body.meta) ? body.meta : {};
+  const data = isRecord(body.data) ? body.data : body;
+  return { item: normalizeMine(data), replayed: meta.replayed === true, reused: data.reused === true };
 }
 
 function normalizeDecision(value: unknown): RebookDecisionResult {
@@ -351,6 +433,50 @@ export const supportCasesApi = {
     intent: 'REPORT_ONLY'; serviceOrderId: string; reasonClass: string; reasonCode: string; reason: string;
   }): Promise<void> {
     await apiClient.post('/support/cases/technician-report', payload);
+  },
+
+  /**
+   * N01: the reader's own support threads, newest activity first, with the newest message and the unread count the server
+   * keeps for this reader. Never cached; `scope` narrows to order cases, general cases or historical appeals.
+   */
+  async listMyThreads(query: { scope?: SupportCaseScope; page?: number; limit?: number } = {}): Promise<MySupportThreadPage> {
+    const params: Record<string, unknown> = { page: query.page ?? 1, limit: Math.min(50, query.limit ?? 20) };
+    if (query.scope) params.scope = query.scope;
+    const config: FreshReadConfig = { params, skipCache: true };
+    const response = await apiClient.get('/support/cases/mine/threads', config);
+    const body = response.data;
+    if (!isRecord(body) || !Array.isArray(body.data)) throw new Error('Backend trả về danh sách hỗ trợ không hợp lệ.');
+    const meta = isRecord(body.meta) ? body.meta : {};
+    const data = body.data.map(normalizeThread).filter((row): row is MySupportThread => row !== null);
+    return {
+      data,
+      page: normalizePositiveInt(meta.page, query.page ?? 1) || 1,
+      totalPages: normalizePositiveInt(meta.totalPages, data.length ? 1 : 0),
+      total: normalizePositiveInt(meta.total, data.length),
+      unreadThreads: normalizePositiveInt(meta.unreadThreads, 0),
+    };
+  },
+
+  /**
+   * N01: a general support case (no order). One `requestId` per content: sending the same content again with it returns
+   * the first case (`replayed`), never a second one. The message is also the first chat message to FixHome.
+   */
+  async createGeneral(body: { requestId: string; category: SupportGeneralCategory; message: string }): Promise<ScopedCaseResult> {
+    const response = await apiClient.post('/support/cases/general', {
+      requestId: body.requestId, category: body.category, message: body.message.trim(),
+    });
+    return normalizeScopedResult(response.data);
+  },
+
+  /**
+   * L03: a technician's appeal about a cancelled order he no longer handles. Only one open appeal per order: sending again
+   * returns the open one with `reused`.
+   */
+  async createHistoricalAppeal(body: { requestId: string; serviceOrderId: string; reason: string }): Promise<ScopedCaseResult> {
+    const response = await apiClient.post('/support/cases/historical-appeals', {
+      requestId: body.requestId, serviceOrderId: body.serviceOrderId, reason: body.reason.trim(),
+    });
+    return normalizeScopedResult(response.data);
   },
 
   async createCase(payload: CreateSupportCasePayload): Promise<MySupportCase> {

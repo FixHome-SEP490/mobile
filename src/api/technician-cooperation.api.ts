@@ -78,7 +78,24 @@ export interface ExitPreview {
   reasonCode: ExitReasonCode;
   reasonText: string | null;
   obligations: Obligations;
-  reserve: { status: ReserveQuoteStatus; amountVnd: number; live: boolean; sufficient: boolean | null; sandbox: boolean };
+  reserve: {
+    status: ReserveQuoteStatus; amountVnd: number; live: boolean; sufficient: boolean | null; sandbox: boolean;
+    /** L06: an existing HELD amount this exit will share instead of holding more (only while live holds are off). */
+    sharedHold: { id: string; amountVnd: number } | null;
+  };
+}
+
+/**
+ * L06 (§1.3 of V3-C-HOP-TAC-KTV): what the screen showed when the technician pressed send, so a manager's decision in
+ * between is refused (409 COOPERATION_VERSION_CHANGED) instead of the answer landing on another request. First request of
+ * an exit: only `episodeId`; answering a shown request: its id and version as well.
+ */
+export interface ReturnGuards { episodeId: string | null; returnRequestId: string | null; expectedVersion: number | null }
+
+export function returnGuardsOf(mine: Pick<CooperationMine, 'currentReceipt' | 'returnRequest'> | null): ReturnGuards {
+  const episodeId = mine?.currentReceipt?.episodeId ?? null;
+  const request = mine?.returnRequest && mine.returnRequest.episodeId === episodeId ? mine.returnRequest : null;
+  return { episodeId, returnRequestId: request?.id ?? null, expectedVersion: request ? request.version : null };
 }
 
 type Rec = Record<string, unknown>;
@@ -191,7 +208,14 @@ function normalizePreview(body: unknown): ExitPreview {
   }
   return { previewId, expiresAt: v.expiresAt as string, policyVersion: v.policyVersion as string,
     terms: normalizeTerms(v.terms), reasonCode, reasonText: str(v.reasonText),
-    obligations: ob, reserve: { status, amountVnd, live: r!.live === true, sufficient: typeof r!.sufficient === 'boolean' ? r!.sufficient : null, sandbox: r!.sandbox === true } };
+    obligations: ob, reserve: { status, amountVnd, live: r!.live === true, sufficient: typeof r!.sufficient === 'boolean' ? r!.sufficient : null, sandbox: r!.sandbox === true,
+      sharedHold: sharedHoldOf(r!.sharedHold) } };
+}
+
+function sharedHoldOf(value: unknown): { id: string; amountVnd: number } | null {
+  if (!isRec(value)) return null;
+  const holdId = id(value.id); const amountVnd = money(value.amountVnd);
+  return holdId && amountVnd !== null ? { id: holdId, amountVnd } : null;
 }
 
 const replayedOf = (body: unknown) => isRec(body) && isRec(body.meta) && body.meta.replayed === true;
@@ -217,8 +241,13 @@ export const technicianCooperationApi = {
     if (!receipt) throw new Error('Backend trả về biên nhận không hợp lệ.');
     return receipt;
   },
-  async requestReturn(reason: string, requestId: string): Promise<{ request: ReturnRequest; replayed: boolean }> {
-    const body = (await apiClient.post('/technicians/me/cooperation/return-requests', { reason: reason.trim(), requestId })).data;
+  async requestReturn(reason: string, requestId: string, guards?: ReturnGuards): Promise<{ request: ReturnRequest; replayed: boolean }> {
+    // A guard is sent only when known; the id and the version always go together (a version alone can match another request).
+    const guard = guards?.episodeId ? {
+      episodeId: guards.episodeId,
+      ...(guards.returnRequestId && guards.expectedVersion !== null ? { returnRequestId: guards.returnRequestId, expectedVersion: guards.expectedVersion } : {}),
+    } : {};
+    const body = (await apiClient.post('/technicians/me/cooperation/return-requests', { reason: reason.trim(), requestId, ...guard })).data;
     const request = normalizeReturnRequest(unwrap(body));
     if (!request) throw new Error('Backend trả về yêu cầu không hợp lệ.');
     return { request, replayed: replayedOf(body) };
@@ -231,6 +260,7 @@ export const COOPERATION_ERROR_TEXT: Record<string, string> = {
   COOPERATION_PREVIEW_STALE: 'Thông tin đã thay đổi so với bản xem trước. Vui lòng xem lại trước khi xác nhận.',
   COOPERATION_ALREADY_EXITED: 'Bạn đã dừng hợp tác trước đó.',
   COOPERATION_RETURN_OPEN: 'Bạn đã có yêu cầu quay lại đang chờ xem xét.',
+  COOPERATION_VERSION_CHANGED: 'FixHome vừa cập nhật yêu cầu của bạn. Vui lòng xem trạng thái mới trước khi gửi.',
   COOPERATION_COMMAND_REUSED: 'Yêu cầu không hợp lệ. Vui lòng tải lại và thử lại.',
 };
 

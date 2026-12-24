@@ -9,6 +9,20 @@ import { caseStatusLabel, caseTypeLabel, supportCaseWaitingText } from './suppor
 import SupportChatButton from './SupportChatButton';
 import SupportCaseProgressPanel from './SupportCaseProgressPanel';
 import { useSupportCaseLive } from './useSupportCaseLive';
+import { generalCategoryLabel, isClosedStatus, supportStatusLabel } from '../../support/support-general';
+
+const SENT_NOTICE = {
+  created: 'Đã gửi yêu cầu. FixHome sẽ trả lời ngay trong yêu cầu này; bạn sẽ nhận thông báo khi có tin mới.',
+  replayed: 'Yêu cầu này đã được gửi trước đó.',
+  reused: 'Bạn đã có khiếu nại đang mở cho đơn này. Ứng dụng mở lại khiếu nại đó.',
+} as const;
+
+/** What the case is about: a general case shows its group, an appeal only "Khiếu nại sau hủy" (E7), others their type. */
+function caseKindText(item: MySupportCase): string {
+  if (item.scope === 'GENERAL') return item.category ? `Hỗ trợ chung · ${generalCategoryLabel[item.category]}` : 'Hỗ trợ chung';
+  if (item.scope === 'HISTORICAL_APPEAL') return 'Khiếu nại sau hủy';
+  return caseTypeLabel[item.caseType] || 'Yêu cầu hỗ trợ';
+}
 
 /** V6 MOB-02: `checking` = a read of the same case is running; the last copy stays on screen but no new action is offered. */
 type Load = { status: 'loading' } | { status: 'ready'; item: MySupportCase } | { status: 'checking'; item: MySupportCase }
@@ -25,6 +39,7 @@ export default function SupportCaseStandaloneScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const caseId = String(route.params?.caseId ?? '');
+  const sentNotice = route.params?.notice as keyof typeof SENT_NOTICE | undefined;
   const reader = useAuthStore((state) => state.user?.role) === 'technician' ? 'technician' as const : 'customer' as const;
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const asked = useRef(0);
@@ -76,10 +91,12 @@ export default function SupportCaseStandaloneScreen() {
     {load.status === 'checking' ? <ReadOnlyNotice>Đang kiểm tra trạng thái mới… Thao tác mới tạm khóa.</ReadOnlyNotice> : null}
     {load.status === 'error' ? <ReadOnlyNotice>{item ? 'Chưa cập nhật được. Đang hiển thị nội dung lần đọc trước; hãy làm mới để thử lại.'
       : 'Không thể tải yêu cầu hỗ trợ. Vui lòng thử lại.'}</ReadOnlyNotice> : null}
+    {sentNotice && SENT_NOTICE[sentNotice] ? <ReadOnlyNotice tone={sentNotice === 'created' ? 'success' : 'info'}>{SENT_NOTICE[sentNotice]}</ReadOnlyNotice> : null}
     {item ? <Section title="Yêu cầu hỗ trợ">
-      <DetailRow label="Tình trạng" value={caseStatusLabel[item.status] || 'Chưa xác định'} />
+      <DetailRow label="Mã yêu cầu" value={`#${item.id.slice(0, 8).toUpperCase()}`} />
+      <DetailRow label="Tình trạng" value={item.scope && item.scope !== 'ORDER' ? supportStatusLabel(item.status, item.scope) : caseStatusLabel[item.status] || 'Chưa xác định'} />
       <DetailRow label="Đang chờ" value={supportCaseWaitingText(item)} />
-      <DetailRow label="Loại hỗ trợ" value={caseTypeLabel[item.caseType] || 'Yêu cầu hỗ trợ'} />
+      <DetailRow label="Loại hỗ trợ" value={caseKindText(item)} />
       <DetailRow label="Lý do" value={item.reason} />
       <DetailRow label="Mô tả" value={item.description} />
       <DetailRow label="Lý do xử lý" value={item.resolutionReason} />
@@ -90,6 +107,17 @@ export default function SupportCaseStandaloneScreen() {
         <Text style={{ color: colors.primaryStrong, fontSize: 15, fontWeight: '600' }}>Mở đơn sửa chữa ›</Text>
       </Pressable> : null}
     </Section> : null}
+    {/* N01/L03: a closed general case or appeal has no follow-up (E2); to ask again, send a new general request. */}
+    {item && item.scope && item.scope !== 'ORDER' && isClosedStatus(item.status) ? <>
+      <ReadOnlyNotice>{item.scope === 'GENERAL'
+        ? 'Yêu cầu này đã đóng nên không gửi thêm tin được. Nếu vẫn cần hỗ trợ, hãy mở yêu cầu mới.'
+        : 'Yêu cầu này đã đóng.'}</ReadOnlyNotice>
+      {item.scope === 'GENERAL' ? <Pressable testID="support-standalone-new-general" accessibilityRole="button"
+        onPress={() => navigation.navigate('SupportGeneralCreate', item.category ? { category: item.category } : undefined)}
+        style={{ minHeight: 44, justifyContent: 'center' }}>
+        <Text style={{ color: colors.primaryStrong, fontSize: 15, fontWeight: '600' }}>Mở yêu cầu mới ›</Text>
+      </Pressable> : null}
+    </> : null}
     {/* 'other' is open to both roles on every order phase; the server checks again. */}
     {/* V5 P0: stays mounted on a failed read of the same case (kept copy, no new action), so the phase and command survive. */}
     {item ? <SupportCaseProgressPanel item={item} reader={reader} reload={reload} followUpTypes={['other']} current={load.status === 'ready'} /> : null}

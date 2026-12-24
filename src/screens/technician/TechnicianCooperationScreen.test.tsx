@@ -125,7 +125,8 @@ it('after stopping: shows the receipt, what is left now, and sends a return requ
   api.getMine.mockResolvedValue({ ...exited, canRequestReturn: false,
     returnRequest: { id: 'r', episodeId: EP, status: 'REQUESTED', reason: 'x', publicNote: null, createdAt: '2026-12-22T00:00:00.000Z', decidedAt: null, version: 0 } });
   await press(r, 'cooperation-return-submit');
-  expect(api.requestReturn).toHaveBeenCalledWith('Tôi đã sắp xếp được thời gian', 'req-1');
+  // L06: the first request of an exit sends only the episode it answers.
+  expect(api.requestReturn).toHaveBeenCalledWith('Tôi đã sắp xếp được thời gian', 'req-1', { episodeId: EP, returnRequestId: null, expectedVersion: null });
   expect(texts(r)).toContain('Đã gửi, đang chờ FixHome xem xét');
   expect(has(r, 'cooperation-return-submit')).toBe(false);
 });
@@ -285,4 +286,27 @@ it('FINAL F11: no hold yet and an unread threshold are said plainly, never shown
   const r = await render();
   expect(texts(r)).toContain('Ngưỡng nhận việc: chưa đọc được');
   expect(texts(r)).toContain('Khoản bảo đảm: chưa giữ khoản nào');
+});
+
+it('L06: answers a shown request with its id and version, keeps id and guards for a retry of the same text, and explains a version change', async () => {
+  const shown = { id: 'rr-1', episodeId: EP, status: 'NEEDS_INFO' as const, reason: 'x', publicNote: 'Bổ sung giấy tờ', createdAt: '2026-12-22T00:00:00.000Z', decidedAt: null, version: 2 };
+  api.getMine.mockResolvedValue({ ...exited, returnRequest: shown });
+  const r = await render();
+  const input = r.root.findByProps({ accessibilityLabel: 'Lý do muốn quay lại' });
+  await act(async () => { input.props.onChangeText('Tôi đã bổ sung giấy tờ theo yêu cầu'); });
+  api.requestReturn.mockRejectedValueOnce(new Error('Network Error'));
+  // The reload after the unclear result shows a newer version: the retry still sends what was shown at the first press.
+  api.getMine.mockResolvedValue({ ...exited, returnRequest: { ...shown, version: 3 } });
+  await press(r, 'cooperation-return-submit');
+  api.requestReturn.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'COOPERATION_VERSION_CHANGED' } } } });
+  await press(r, 'cooperation-return-submit');
+  const guards = { episodeId: EP, returnRequestId: 'rr-1', expectedVersion: 2 };
+  expect(api.requestReturn.mock.calls[0]).toEqual(['Tôi đã bổ sung giấy tờ theo yêu cầu', 'req-1', guards]);
+  expect(api.requestReturn.mock.calls[1]).toEqual(['Tôi đã bổ sung giấy tờ theo yêu cầu', 'req-1', guards]);
+  expect(texts(r)).toContain('FixHome vừa cập nhật yêu cầu của bạn');
+  // The text stays; the next press is a new request with the version on screen now.
+  expect(r.root.findByProps({ accessibilityLabel: 'Lý do muốn quay lại' }).props.value).toBe('Tôi đã bổ sung giấy tờ theo yêu cầu');
+  api.requestReturn.mockResolvedValueOnce({ request: {}, replayed: false });
+  await press(r, 'cooperation-return-submit');
+  expect(api.requestReturn.mock.calls[2]).toEqual(['Tôi đã bổ sung giấy tờ theo yêu cầu', 'req-2', { episodeId: EP, returnRequestId: 'rr-1', expectedVersion: 3 }]);
 });

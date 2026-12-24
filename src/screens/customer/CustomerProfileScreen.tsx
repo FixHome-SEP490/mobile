@@ -1061,6 +1061,41 @@ export default function CustomerProfileScreen() {
               </View>
               <Ionicons name="chevron-forward" size={20} color={colors.muted} />
             </TouchableOpacity>
+
+            <View style={styles.divider} />
+
+            {/* N01: a general support request (account, profile, app, wallet, booking); no order needed. */}
+            <TouchableOpacity
+              testID="profile-contact-support"
+              style={styles.menuItem}
+              onPress={() => navigation.navigate('SupportGeneralCreate')}
+              accessibilityRole="button"
+              accessibilityLabel="Liên hệ hỗ trợ FixHome"
+            >
+              <View style={styles.menuIconTile}><Ionicons name="help-buoy-outline" size={20} color={colors.primaryStrong} /></View>
+              <View style={styles.menuContent}>
+                <Text style={[styles.menuTitle, isDarkMode && styles.textDark]}>Liên hệ hỗ trợ</Text>
+                <Text style={styles.menuDesc}>Tài khoản, hồ sơ, ứng dụng, tiền nạp/rút, đặt dịch vụ</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={colors.muted} />
+            </TouchableOpacity>
+
+            <View style={styles.divider} />
+
+            <TouchableOpacity
+              testID="profile-my-support"
+              style={styles.menuItem}
+              onPress={() => navigation.navigate('ChatList', { tab: 'support' })}
+              accessibilityRole="button"
+              accessibilityLabel="Xem yêu cầu hỗ trợ của tôi"
+            >
+              <View style={styles.menuIconTile}><Ionicons name="chatbox-ellipses-outline" size={20} color={colors.primaryStrong} /></View>
+              <View style={styles.menuContent}>
+                <Text style={[styles.menuTitle, isDarkMode && styles.textDark]}>Yêu cầu hỗ trợ của tôi</Text>
+                <Text style={styles.menuDesc}>Trao đổi với FixHome</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={colors.muted} />
+            </TouchableOpacity>
           </View>
 
 
