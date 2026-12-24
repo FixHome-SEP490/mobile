@@ -140,6 +140,9 @@ export default function InvoiceDetailScreen() {
         const isInspection = String(invoice.kind ?? '').toUpperCase() === 'INSPECTION';
         const isPaid = String(state.paymentStatus).toUpperCase() === 'PAID';
         const hasVoucher = invoice.voucherDiscount !== undefined && invoice.amountDue !== undefined;
+        const applied = invoice.guaranteeAppliedVnd;
+        // Only while unpaid does the server's amount left to pay differ from what the bill shows.
+        const guaranteeDue = applied && !isPaid ? invoice.amountDueVnd : undefined;
         const hasMeta = !!invoice.issuedAt || !!invoice.paidAt;
         const isLabor = (type?: string) => String(type ?? '').toLowerCase() === 'labor';
         const toDisplayItem = (item: NonNullable<OrderInvoice['items']>[number]): DisplayItem => {
@@ -214,18 +217,19 @@ export default function InvoiceDetailScreen() {
 
               <View style={styles.totalHeroBox}>
                 <Text style={styles.totalHeroLabel}>
-                  {hasVoucher ? (isPaid ? 'Thực trả' : 'Cần trả') : 'Tổng thanh toán'}
+                  {guaranteeDue !== undefined ? 'Còn phải trả' : hasVoucher ? (isPaid ? 'Thực trả' : 'Cần trả') : 'Tổng thanh toán'}
                 </Text>
                 <Text selectable style={styles.totalHeroValue}>
-                  {hasVoucher ? formatVnd(invoice.amountDue!) : money(state.total)}
+                  {guaranteeDue !== undefined ? formatVnd(guaranteeDue) : hasVoucher ? formatVnd(invoice.amountDue!) : money(state.total)}
                 </Text>
               </View>
 
-              {(hasVoucher || hasMeta) ? (
+              {(hasVoucher || hasMeta || applied) ? (
                 <View style={styles.metaWrap}>
+                  {hasVoucher || applied ? <SummaryRow label="Tổng hóa đơn" value={money(state.total)} divider /> : null}
+                  {applied ? <SummaryRow label="Đã trừ khoản đảm bảo" value={`-${formatVnd(applied)}`} tone="success" divider={hasVoucher || hasMeta} /> : null}
                   {hasVoucher ? (
                     <>
-                      <SummaryRow label="Tổng hóa đơn" value={money(state.total)} divider />
                       <SummaryRow label="Giảm voucher" value={`-${formatVnd(invoice.voucherDiscount!)}`} tone="success" divider={hasMeta} />
                     </>
                   ) : null}

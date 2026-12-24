@@ -1,6 +1,7 @@
 // L02: what cancelling would do, as the server computes it (GET .../cancel-preview). Read strictly: an unknown
 // value is left out, never replaced by a guess; penaltyKnown false means "unknown", never 0 points.
 import apiClient from './client';
+import { vndOf } from './booking-guarantee.api';
 
 export type CancelBlockedReason =
   | 'ALREADY_CANCELLED'
@@ -73,6 +74,8 @@ export interface CancelPreview {
    * the fee applies only when the customer refuses the quotation after the technician checked.
    */
   inspectionFee?: { agreedAmountVnd: number };
+  /** The customer's guarantee and what the cancel does to it; absent when there is none or the outcome is not known. */
+  guarantee?: { amountVnd: number; outcome: 'RELEASE' | 'REVIEW' };
 }
 
 const RULES = new Set<CancelPenaltyRule>([
@@ -164,7 +167,14 @@ export function readCancelPreview(value: unknown): CancelPreview | null {
       : null,
     previewToken,
     ...readCancelInspectionFee(row.inspectionFee),
+    ...readCancelGuarantee(row.guarantee),
   };
+}
+
+function readCancelGuarantee(value: unknown): Pick<CancelPreview, 'guarantee'> {
+  const g = record(value);
+  const amountVnd = vndOf(g?.amountVnd);
+  return g && amountVnd && (g.outcome === 'RELEASE' || g.outcome === 'REVIEW') ? { guarantee: { amountVnd, outcome: g.outcome } } : {};
 }
 
 /** The agreed fee a cancel does not charge; anything else (or a fee said to apply on cancel) shows nothing. */

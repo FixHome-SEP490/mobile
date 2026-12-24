@@ -1,6 +1,7 @@
 // src/api/bookings.api.ts
 import apiClient from './client';
 import type { InspectionFeeConsent } from './inspection-fee.api';
+import { readTechnicianGuarantee, type GuaranteeConsent, type TechnicianGuarantee } from './booking-guarantee.api';
 import { CANDIDATES_TIMEOUT_MS } from '../constants/config';
 import type { BookingDeviceAttributes } from './catalog-pricing.api';
 import type { BookingSchedule } from '../utils/booking-session';
@@ -48,6 +49,8 @@ export interface BookingItem {
   customerId: string;
   /** Fee terms frozen when the customer agreed at booking; null when no fee applies. Read with readInspectionFeeTerms. */
   inspectionFeeTerms?: unknown;
+  /** Customer: the optional guarantee of this booking. Read with readGuarantee. */
+  guarantee?: unknown;
   /** Only bookings made from an AI chat have one; the technician who took the job reads it. */
   aiSummary?: AiBookingSummary | null;
   serviceOrderId?: string | null;
@@ -100,6 +103,8 @@ export interface CreateBookingDto {
   serviceId: string;
   /** Required by the server while the inspection fee is on and the device is quoted on site. */
   inspectionFeeConsent?: InspectionFeeConsent;
+  /** Only when the customer chose the optional guarantee. */
+  guaranteeConsent?: GuaranteeConsent;
   addressId: string;
   description: string;
   preferredStartAt: string;
@@ -262,7 +267,7 @@ const normalizePreview = (booking: TechnicianBookingPreview): TechnicianBookingP
 
 
 
-export interface InvitationItem {
+export interface InvitationItem extends TechnicianGuarantee {
   id: string;
   bookingId: string;
   booking?: TechnicianBookingPreview;
@@ -274,6 +279,8 @@ export interface InvitationItem {
   expiresAt: string | null;
   /** Technician only: the server flags this customer as high risk (only `true` is kept). */
   customerHighRisk?: true;
+  /** The technician may call or message the customer before accepting; no phone number is in the list. */
+  contactAvailable?: true;
 }
 
 type RawBooking = BookingItem & {
@@ -497,8 +504,22 @@ export const bookingsApi = {
       // The flag may sit on the invitation or on its booking preview; only an explicit true is kept.
       ...((inv as { customerHighRisk?: unknown }).customerHighRisk === true
         || (inv.booking as { customerHighRisk?: unknown } | undefined)?.customerHighRisk === true ? { customerHighRisk: true as const } : {}),
+      ...readTechnicianGuarantee(inv, inv.booking),
+      ...((inv as { contactAvailable?: unknown }).contactAvailable === true ? { contactAvailable: true as const } : {}),
       };
     });
+  },
+  /** The customer's phone for one call before accepting. Only on an explicit tap; the caller must not store it. Null = the customer has no number. */
+  async getInvitationContact(id: string): Promise<{ customerName: string | null; phone: string | null }> {
+    const data = unwrap<{ customerName?: unknown; phone?: unknown } | undefined>((await apiClient.post(`/invitations/${id}/contact`)).data);
+    if (!data || typeof data !== 'object' || !('phone' in data)) throw new Error('Chưa đọc được thông tin liên hệ.');
+    return { customerName: typeof data.customerName === 'string' ? data.customerName : null, phone: typeof data.phone === 'string' && data.phone.trim() ? data.phone.trim() : null };
+  },
+  /** The chat with the customer before accepting. It creates no order and accepts nothing. */
+  async openInvitationConversation(id: string): Promise<string> {
+    const data = unwrap<{ conversationId?: unknown } | undefined>((await apiClient.post(`/invitations/${id}/conversation`)).data);
+    if (typeof data?.conversationId !== 'string' || !data.conversationId) throw new Error('Chưa mở được cuộc trò chuyện.');
+    return data.conversationId;
   },
   async respondInvitation(
     id: string,

@@ -42,3 +42,16 @@ describe('inspection fee invoice (kind INSPECTION on a CANCELLED order)', () => 
     expect(paymentStageOpen({}, s)).toBe(false);
   });
 });
+
+it('an invoice with a guarantee asks only for what is left; an older invoice keeps its total', () => {
+  const { invoiceFact } = jest.requireActual('./payment-facts') as typeof import('./payment-facts');
+  const { createOrderSessionSnapshot, readyResource } = jest.requireActual('../domain/order-session.types') as typeof import('../domain/order-session.types');
+  const key = { userId: 'c', role: 'customer' as const, sessionGeneration: 1, serviceOrderId: 'order' };
+  const s = createOrderSessionSnapshot(key);
+  s.access = 'current';
+  s.order = readyResource({ id: 'order', status: 'UNDER_REPAIR' } as never, 1, 1);
+  const raw = { id: 'inv', serviceOrderId: 'order', paymentStatus: 'UNPAID', grandTotal: 200000, items: [] };
+  const due = (row: object) => { s.resources.invoice = readyResource(normalizeOrderResource('invoice', row, 'order', 'customer') as never, 1, 1); return invoiceFact(s, key)?.amount; };
+  expect(due({ ...raw, guaranteeAppliedVnd: 50000, amountDueVnd: 150000 })).toBe(150000);
+  expect(due(raw)).toBe(200000);
+});

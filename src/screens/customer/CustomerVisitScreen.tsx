@@ -38,6 +38,7 @@ import {
   resolveVisitCheckoutState,
   visitActions,
   visitStep,
+  visitDue,
   visitGrandTotal,
   visitDeviceStatusText,
   visitDeviceStateLabel,
@@ -45,6 +46,7 @@ import {
   visitPayMethods,
   type VisitPayMethod,
 } from './customer-visit';
+import GuaranteeCard from '../../features/order-flow/shared/GuaranteeCard';
 import PillText from '../../components/PillText';
 
 type VisitRoute = RouteProp<RootStackParamList, 'CustomerVisit'>;
@@ -165,10 +167,10 @@ export default function CustomerVisitScreen() {
   const resolved = checkout ? checkout.devices.filter((d) => d.state !== 'open').length : 0;
   // With a held voucher the visit is paid at the server-calculated due; a cash declaration made against it keeps the hold past the 15 minutes.
   const held = voucher && voucher.scopeId === visitGroupId && !checkout?.paid && (!!checkout?.pendingCash || secondsLeft(voucher) > 0) ? voucher : null;
-  const payable = held ? held.customerDueVnd : checkout?.total ?? 0;
+  const payable = held ? held.customerDueVnd : checkout ? visitDue(checkout) : 0;
   const methods = visitPayMethods(payable);
   const method = methods.includes(payMethod) ? payMethod : 'wallet';
-  const baseState = resolveVisitCheckoutState(checkout, method, walletBalance);
+  const baseState = resolveVisitCheckoutState(checkout ? { ...checkout, total: visitDue(checkout) } : checkout, method, walletBalance);
   const payState = held && checkout && ['ready', 'vnpay', 'wallet_short'].includes(baseState)
     ? (payable <= 0 ? 'ready' : resolveVisitCheckoutState({ ...checkout, total: payable }, method, walletBalance))
     : baseState;
@@ -513,6 +515,8 @@ export default function CustomerVisitScreen() {
             </TouchableOpacity>
           )}
 
+          <GuaranteeCard value={visit.guarantee} />
+
           {/* A visit whose every device was refused may be cancelled yet still owe its one inspection fee. */}
           {checkout && (visit.status !== 'cancelled' || checkout.inspectionFee?.status === 'due' || checkout.inspectionFee?.status === 'paid') && (
             <View style={styles.card} testID="visit-payment">
@@ -532,6 +536,12 @@ export default function CustomerVisitScreen() {
                   <Text style={styles.cardTitle}>{held ? 'Tổng gốc' : 'Tổng cộng'}</Text>
                   <Text style={styles.cardTitle} testID="visit-total">{payState === 'waiting' ? '—' : formatVnd(visitGrandTotal(checkout))}</Text>
                 </View>
+                {checkout.guaranteeAppliedVnd ? (
+                  <View testID="visit-guarantee-applied">
+                    <View style={styles.row}><Text style={styles.hint}>Đã trừ khoản đảm bảo</Text><Text style={styles.value}>{`- ${formatVnd(checkout.guaranteeAppliedVnd)}`}</Text></View>
+                    {!checkout.paid && !held ? <View style={styles.row}><Text style={styles.cardTitle}>Còn phải trả</Text><Text style={styles.cardTitle}>{formatVnd(visitDue(checkout))}</Text></View> : null}
+                  </View>
+                ) : null}
                 {held ? (
                   <>
                     <View style={styles.row}><Text style={styles.hint}>Voucher giảm</Text><Text style={styles.value}>{`- ${formatVnd(held.discountVnd)}`}</Text></View>

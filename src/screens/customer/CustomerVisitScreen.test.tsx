@@ -31,6 +31,7 @@ jest.mock('expo-web-browser', () => ({ openAuthSessionAsync: jest.fn(async () =>
 jest.mock('../../constants/theme', () => {
   const tone = { bg: '#eee', fg: '#111', text: '#222' };
   return {
+    ...jest.requireActual('../../constants/theme'),
     useAppTheme: () => ({
       colors: {
         primary: '#2563EB', primaryStrong: '#1D4ED8', primarySoft: '#EFF6FF', background: '#F8FAFC', surface: '#FFFFFF',

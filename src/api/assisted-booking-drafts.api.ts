@@ -1,3 +1,4 @@
+import type { GuaranteeConsent } from './booking-guarantee.api';
 import apiClient, { type FreshReadConfig } from './client';
 
 /**
@@ -170,7 +171,7 @@ export const assistedBookingDraftsApi = {
     return draft;
   },
 
-  async accept(id: string, body: { operationKey: string; expectedVersion: number; quoteFingerprint: string }): Promise<AssistedDecision> {
+  async accept(id: string, body: { operationKey: string; expectedVersion: number; quoteFingerprint: string; guaranteeConsent?: GuaranteeConsent }): Promise<AssistedDecision> {
     return decisionOf((await apiClient.post(`/assisted-booking-drafts/mine/${encodeURIComponent(id)}/accept`, body)).data);
   },
 

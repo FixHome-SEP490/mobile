@@ -2,9 +2,12 @@ import type { BookingItem, CreateBookingDto } from '../../../api/bookings.api';
 import type { EntryAttemptJournal } from '../runtime/entry-attempt-journal';
 import { isPendingVisitLimitError, isServiceAreaPausedError, pendingVisitLimitMessage, serviceAreaPausedMessage } from '../../../screens/customer/customer-booking-create';
 import { inspectionFeePolicyFromError, isInspectionFeeConsentError, type InspectionFeePolicy } from '../../../api/inspection-fee.api';
+import { guaranteeRefusal, type GuaranteeRefusal } from '../../../api/booking-guarantee.api';
 export interface BookingAttemptResult { phase: 'idle' | 'submitting' | 'verifying' | 'unknown' | 'denied' | 'resolved'; bookingId?: string; provenUnsent?: true; limitReached?: string; areaPaused?: string; draftConflict?: string; inspectionFeeChanged?: true;
   /** The policy the server sent with the fee refusal, when it sent one. */
-  inspectionFeePolicy?: InspectionFeePolicy | null }
+  inspectionFeePolicy?: InspectionFeePolicy | null;
+  /** The optional guarantee was refused; nothing was saved. */
+  guaranteeRefused?: GuaranteeRefusal }
 export function createBookingAttemptController(deps: {
   journal: EntryAttemptJournal;
   api: { createBooking: (dto: CreateBookingDto) => Promise<Pick<BookingItem, 'id' | 'customerId'>>; getBooking: (id: string) => Promise<Pick<BookingItem, 'id' | 'customerId'>> };
@@ -52,6 +55,11 @@ export function createBookingAttemptController(deps: {
         // The inspection fee was not agreed or changed: refused inside the create transaction, nothing saved.
         if (dispatched && isInspectionFeeConsentError(error)) {
           try { await deps.journal.resolve(owner, intentId); return { phase: 'denied', provenUnsent: true, inspectionFeeChanged: true, inspectionFeePolicy: inspectionFeePolicyFromError(error) }; } catch { /* keep unknown */ }
+        }
+        // The optional guarantee could not be held: the booking and the hold are one transaction, nothing saved.
+        const refusal = guaranteeRefusal(error);
+        if (dispatched && refusal) {
+          try { await deps.journal.resolve(owner, intentId); return { phase: 'denied', provenUnsent: true, guaranteeRefused: refusal }; } catch { /* keep unknown */ }
         }
         // Sent through a draft and refused for a stale, expired or used draft: nothing was written, so the marker is closed.
         const draftConflict = (error as { draftConflict?: unknown } | null)?.draftConflict;

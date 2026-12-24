@@ -1,6 +1,7 @@
-import { isHistoricalOrder, type EvidenceResponse, type TechnicianOrderItem } from '../../../api/orders.api';
+import { isHistoricalOrder, readQuoteDeclined, type EvidenceResponse, type TechnicianOrderItem } from '../../../api/orders.api';
 import { additionalCostWireStatuses, type AdditionalCostWireStatus } from '../../../types/api.types';
-import type { OrderResourceData, OrderResourceKind, OrderRole } from './order-session.types';
+import { vndOf } from '../../../api/booking-guarantee.api';
+import type { OrderResourceData, OrderResourceKind, OrderRole, QuotationDispute } from './order-session.types';
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid order resource');
@@ -36,7 +37,8 @@ export function normalizeSessionOrder(payload: unknown, orderId: string): Techni
       createdAt: row.createdAt, completedAt: typeof row.completedAt === 'string' ? row.completedAt : null,
       cancelledAt: typeof row.cancelledAt === 'string' ? row.cancelledAt : null, historical: true,
       ...(row.workStopped === true ? { workStopped: true } : {}),
-      ...(typeof row.operationalDisposition === 'string' ? { operationalDisposition: row.operationalDisposition } : {}) };
+      ...(typeof row.operationalDisposition === 'string' ? { operationalDisposition: row.operationalDisposition } : {}),
+      ...(readQuoteDeclined(row.quoteDeclined) ? { quoteDeclined: readQuoteDeclined(row.quoteDeclined) } : {}) };
   }
   return { ...row, status } as unknown as TechnicianOrderItem;
 }
@@ -47,6 +49,27 @@ export function invoiceVoucher(row: Record<string, unknown>): { voucherDiscount?
   if (typeof discount !== 'number' || !Number.isSafeInteger(discount) || discount <= 0) return {};
   if (typeof due !== 'number' || !Number.isSafeInteger(due) || due < 0) return {};
   return { voucherDiscount: discount, amountDue: due };
+}
+/** The guarantee part of an invoice; absent unless the server took a positive amount off and says what is left. */
+export function invoiceGuarantee(row: Record<string, unknown>): { guaranteeAppliedVnd?: number; amountDueVnd?: number } {
+  const applied = vndOf(row.guaranteeAppliedVnd), due = vndOf(row.amountDueVnd);
+  return applied && due !== null ? { guaranteeAppliedVnd: applied, amountDueVnd: due } : {};
+}
+const DISPUTE_STATUSES: readonly string[] = ['OPEN', 'REASONABLE', 'UNREASONABLE', 'REVISION_REQUESTED'];
+export function readQuotationDispute(value: unknown): { dispute?: QuotationDispute | null } {
+  if (value === undefined) return {};
+  if (!value || typeof value !== 'object') return { dispute: null };
+  const d = value as Record<string, unknown>;
+  if (typeof d.supportCaseId !== 'string' || !d.supportCaseId) return { dispute: null };
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  return { dispute: {
+    supportCaseId: d.supportCaseId, caseCode: str(d.caseCode), conclusionText: str(d.conclusionText), decidedAt: str(d.decidedAt),
+    status: DISPUTE_STATUSES.includes(String(d.status)) ? d.status as QuotationDispute['status'] : null,
+  } };
+}
+/** The customer cannot decide while the manager is looking at it, or once that version has to be sent again. */
+export function quotationUnderReview(q: { dispute?: QuotationDispute | null } | null | undefined): boolean {
+  return !!q?.dispute && q.dispute.status !== 'REASONABLE';
 }
 export function normalizeOrderResource<K extends OrderResourceKind>(kind: K, payload: unknown, orderId: string, role: OrderRole): OrderResourceData[K] {
   if (kind === 'invoice' || kind === 'cash') {
@@ -66,6 +89,7 @@ export function normalizeOrderResource<K extends OrderResourceKind>(kind: K, pay
       ...(row.kind === 'REPAIR' || row.kind === 'INSPECTION' ? { kind: row.kind } : {}),
       laborTotal: row.laborTotal, partsTotal: row.partsTotal, issuedAt: row.issuedAt, paidAt: row.paidAt, items: invoiceItems(row.items),
       ...invoiceVoucher(row),
+      ...invoiceGuarantee(row),
     } : { id: row.id, serviceOrderId: orderId, status, declaredAmount: amount, confirmedAmount: row.confirmedAmount,
       ...(row.declaredByTechnicianId === undefined ? {} : { declaredByTechnicianId: row.declaredByTechnicianId }),
       ...(row.declaredAt === undefined ? {} : { declaredAt: row.declaredAt }),
@@ -191,6 +215,7 @@ function isSafeIntegerMoney(value: unknown): boolean {
         items,
         // Declared next to the labor lines; their prices are in partsTotal (PO 21/12/2026), never in laborTotal.
         partDeclarations: Array.isArray(row.partDeclarations) ? row.partDeclarations : [],
+        ...readQuotationDispute(row.dispute),
       };
     }) as unknown as OrderResourceData[K];
   }

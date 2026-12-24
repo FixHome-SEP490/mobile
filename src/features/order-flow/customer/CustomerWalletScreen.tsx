@@ -24,6 +24,8 @@ const transactionLabels: Record<CustomerWalletTransaction['type'], string> = {
   adjustment_debit: 'Điều chỉnh trừ',
   withdrawal: 'Rút tiền',
   withdrawal_refund: 'Hoàn tiền rút tiền',
+  guarantee_hold: 'Giữ khoản đảm bảo',
+  guarantee_release: 'Trả khoản đảm bảo',
 };
 
 const transactionIcons: Record<CustomerWalletTransaction['type'], React.ComponentProps<typeof Ionicons>['name']> = {
@@ -34,10 +36,12 @@ const transactionIcons: Record<CustomerWalletTransaction['type'], React.Componen
   adjustment_debit: 'remove-circle-outline',
   withdrawal: 'arrow-up-circle-outline',
   withdrawal_refund: 'refresh-circle-outline',
+  guarantee_hold: 'lock-closed-outline',
+  guarantee_release: 'lock-open-outline',
 };
 
 function isIncomingTransaction(type: CustomerWalletTransaction['type']): boolean {
-  return !['invoice_payment', 'adjustment_debit', 'withdrawal'].includes(type);
+  return !['invoice_payment', 'adjustment_debit', 'withdrawal', 'guarantee_hold'].includes(type);
 }
 
 function transactionAmountText(transaction: CustomerWalletTransaction): string {
@@ -62,16 +66,18 @@ interface FrozenTopUpSheet {
  * from the Technician wallet. Top-up credit needs the exact returned
  * paymentId + authoritative PAYMENT ledger row; balance changes never count.
  */
-export default function CustomerWalletScreen() {
+export default function CustomerWalletScreen({ route }: { route?: { params?: RootStackParamList['CustomerWallet'] } }) {
+  // Opened from a booking that needs more money for its guarantee: the amount is filled in, never sent by itself.
+  const suggested = route?.params?.topUpAmount;
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const authenticated = useAuthStore(s => s.isAuthenticated);
   const role = useAuthStore(s => s.user?.role ?? null);
   const { controller, state } = useCustomerWallet();
   const [page, setPage] = useState(1);
-  const [amountText, setAmountText] = useState('');
+  const [amountText, setAmountText] = useState(suggested ? String(Math.min(50000000, Math.max(10000, suggested))) : '');
   const [formError, setFormError] = useState<string | null>(null);
   const [sheet, setSheet] = useState<FrozenTopUpSheet | null>(null);
-  const [topUpExpanded, setTopUpExpanded] = useState(false);
+  const [topUpExpanded, setTopUpExpanded] = useState(!!suggested);
   const focused = useIsFocused();
 
   // Root gate holds a canonical GET-refresh signal (cold getInitialURL or
@@ -177,6 +183,7 @@ export default function CustomerWalletScreen() {
           <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.heroBalance}>
             {summary ? formatVnd(Number(summary.balance)) : summaryError ? 'Chưa tải được số dư' : 'Đang tải…'}
           </Text>
+          {summary?.heldVnd ? <Text testID="wallet-held" style={styles.heroNote}>{`Đang giữ đảm bảo: ${formatVnd(summary.heldVnd)}`}</Text> : null}
           {summaryError ? (
             <Text style={styles.heroNote}>Số dư lỗi không được xem như số dư 0; hãy làm mới.</Text>
           ) : null}
@@ -207,6 +214,7 @@ export default function CustomerWalletScreen() {
             <Text style={styles.secondaryBtnText}>Rút tiền</Text>
           </TouchableOpacity>
         </View>
+        {suggested ? <ReadOnlyNotice>Nạp xong, bấm quay lại để tiếp tục đặt lịch. Lịch chỉ được gửi khi bạn xác nhận.</ReadOnlyNotice> : null}
         {markerUnknown ? (
           <ReadOnlyNotice>Lần nạp trước chưa rõ kết quả. Hãy kiểm tra sổ giao dịch bên dưới; không tạo yêu cầu nạp mới khi còn thao tác chưa rõ.</ReadOnlyNotice>
         ) : null}

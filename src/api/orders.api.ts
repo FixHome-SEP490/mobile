@@ -115,6 +115,26 @@ export interface HistoricalOrderItem {
   serviceName?: string | null;
   /** Set by the server only for the quoting technician while the visit's inspection fee is due: the visit that collects it. */
   inspectionVisitGroupId?: string;
+  quoteDeclined?: QuoteDeclined | null;
+}
+
+/** Technician only: the customer refused this technician's quote, so the order ended. */
+export interface QuoteDeclined {
+  quotationId: string;
+  declinedAt: string | null;
+  reason: string | null;
+  /** The technician already pressed "Kết thúc đơn". */
+  acknowledgedAt: string | null;
+  canReport: boolean;
+  supportCaseId: string | null;
+}
+export function readQuoteDeclined(value: unknown): QuoteDeclined | null {
+  if (!value || typeof value !== 'object') return null;
+  const d = value as Record<string, unknown>;
+  if (typeof d.quotationId !== 'string' || !d.quotationId) return null;
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  return { quotationId: d.quotationId, declinedAt: str(d.declinedAt), reason: str(d.reason), acknowledgedAt: str(d.acknowledgedAt),
+    canReport: d.canReport === true, supportCaseId: str(d.supportCaseId) };
 }
 
 export type TechnicianOrderItem = ServiceOrderItem | HistoricalOrderItem;
@@ -158,6 +178,12 @@ export function normalizeRoutePreview(value: unknown): RoutePreview | null {
 }
 
 export interface ServiceOrderItem {
+  /** Customer: the optional guarantee of this order. Read with readGuarantee. */
+  guarantee?: unknown;
+  /** Technician: whether the customer's guarantee is held. Read with readTechnicianGuarantee. */
+  guaranteeStatus?: unknown;
+  guaranteeAmountVnd?: unknown;
+  quoteDeclined?: QuoteDeclined | null;
   /** Technician views only: the server flags the customer as high risk. Shown only when exactly true. */
   customerHighRisk?: boolean;
   id: string;
@@ -651,6 +677,7 @@ function normalizeTechnicianOrder(order: TechnicianOrderItem): TechnicianOrderIt
       ...(order.serviceName ? { serviceName: order.serviceName } : {}),
       ...(order.workStopped === true ? { workStopped: true } : {}),
       ...(typeof order.operationalDisposition === 'string' ? { operationalDisposition: order.operationalDisposition } : {}),
+      ...(readQuoteDeclined(order.quoteDeclined) ? { quoteDeclined: readQuoteDeclined(order.quoteDeclined) } : {}),
     };
   }
   return normalizeOrder(order);
@@ -1010,8 +1037,21 @@ export const ordersApi = {
   },
 
   /** `inspectionFeeAcknowledged` only when the booking agreed to the inspection fee (else 422 INSPECTION_FEE_ACK_REQUIRED). */
-  async rejectQuotation(id: string, inspectionFeeAcknowledged = false) {
-    return post(`/quotations/${id}/decision`, { action: 'REJECT', ...(inspectionFeeAcknowledged ? { inspectionFeeAcknowledged: true } : {}) });
+  async rejectQuotation(id: string, inspectionFeeAcknowledged = false, reason?: string) {
+    const note = reason?.trim().slice(0, 300);
+    return post(`/quotations/${id}/decision`, { action: 'REJECT', ...(inspectionFeeAcknowledged ? { inspectionFeeAcknowledged: true } : {}), ...(note ? { reason: note } : {}) });
+  },
+
+  /** "Báo giá không hợp lý" (customer) or "Báo SM xem xét" (technician): one case for this quote, joined when it is already open. */
+  async reportQuotation(id: string, body: { requestId: string; reason: string; itemIds?: string[]; evidenceRefs?: string[] }): Promise<{ supportCaseId: string; caseCode: string | null }> {
+    const data = await post(`/quotations/${id}/report`, body) as { supportCaseId?: unknown; caseCode?: unknown } | null;
+    if (typeof data?.supportCaseId !== 'string' || !data.supportCaseId) throw new Error('Chưa xác nhận được mã yêu cầu.');
+    return { supportCaseId: data.supportCaseId, caseCode: typeof data.caseCode === 'string' && data.caseCode ? data.caseCode : null };
+  },
+
+  /** "Kết thúc đơn": records that the technician saw the refusal. It cancels nothing and moves no money. */
+  async acknowledgeQuoteDecline(id: string): Promise<void> {
+    await post(`/quotations/${id}/decline-acknowledgement`);
   },
 
   async getAdditionalCosts(id: string): Promise<CostRequest[]> {

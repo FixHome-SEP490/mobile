@@ -8,6 +8,7 @@ import { useCustomerOrderPayment } from './useCustomerOrderPayment';
 import { cashFact, invoiceFact, paymentStageOpen } from './payment-facts';
 import { sameOrderSession } from '../domain/order-session.types';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
+import { GuaranteeInvoiceRows } from '../shared/GuaranteeCard';
 import { quoteMoneyText } from '../shared/DecisionSummary';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
@@ -141,6 +142,7 @@ export default function CashConfirmationScreen() {
         <DetailRow label="Số tiền kỹ thuật viên khai báo" value={cash ? quoteMoneyText(cash.declaredAmount) : 'Chưa có dữ liệu'} />
         <DetailRow label="Thời điểm khai báo" value={cash?.declaredAt ? vnDateTimeString(cash.declaredAt) : 'Chưa có dữ liệu'} />
         <DetailRow label="Tổng hóa đơn" value={invoice ? quoteMoneyText(invoice.grandTotal) : 'Chưa có dữ liệu'} />
+        <GuaranteeInvoiceRows invoice={invoice} />
         {cash?.technicianNotes ? <DetailRow label="Ghi chú của kỹ thuật viên" value={cash.technicianNotes} /> : null}
       </View>
       {!awaiting && !disputed ? (

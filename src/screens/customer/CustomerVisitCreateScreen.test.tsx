@@ -32,7 +32,7 @@ jest.mock('../../components/BookingSessionPicker', () => ({
 }));
 jest.mock('../../constants/theme', () => {
   const tone = { bg: '#eee', fg: '#111', text: '#222' };
-  return { iconSize: { sm: 16, md: 20, lg: 24 }, iconStroke: 1.75, useAppTheme: () => ({ colors: { primary: '#2563EB', primaryStrong: '#1D4ED8', primarySoft: '#EFF6FF', background: '#fff', surface: '#fff', text: '#000', textSecondary: '#666', muted: '#999', border: '#ddd', tone: { danger: tone, success: tone, warning: tone } } }) };
+  return { ...jest.requireActual('../../constants/theme'), iconSize: { sm: 16, md: 20, lg: 24 }, iconStroke: 1.75, useAppTheme: () => ({ colors: { primary: '#2563EB', primaryStrong: '#1D4ED8', primarySoft: '#EFF6FF', background: '#fff', surface: '#fff', text: '#000', textSecondary: '#666', muted: '#999', border: '#ddd', tone: { danger: tone, success: tone, warning: tone } } }) };
 });
 jest.mock('../../api/visit-groups.api', () => ({
   VISIT_DEVICE_LIMIT: 3,
@@ -40,6 +40,9 @@ jest.mock('../../api/visit-groups.api', () => ({
 }));
 jest.mock('../../api/services.api', () => ({ servicesApi: { getServices: (...a: unknown[]) => mockServices(...a) } }));
 jest.mock('../../api/users.api', () => ({ usersApi: { getAddresses: (...a: unknown[]) => mockAddresses(...a) } }));
+// The optional guarantee: null = not offered, as on an older server.
+let mockGuaranteePolicy: unknown = null;
+jest.mock('../../api/booking-guarantee.api', () => ({ ...jest.requireActual('../../api/booking-guarantee.api'), bookingGuaranteeApi: { policy: async () => mockGuaranteePolicy } }));
 jest.mock('../../api/media.api', () => ({ mediaApi: { uploadBookingPhoto: jest.fn() } }));
 // The fee consent block reads the server policy; here its answer is set per test.
 const mockFee = { blocked: false, consent: undefined as { policyVersion: string } | undefined, changed: 0 };
@@ -212,3 +215,57 @@ it('FINAL F05: a paused area keeps every device, marks the address and lets the 
   expect(mockReplace).toHaveBeenCalledWith('CustomerVisit', { visitGroupId: 'v7' });
 });
 
+
+describe('optional guarantee', () => {
+  const policy = { offered: true, amountVnd: 50000, policyVersion: 'BG1-50000', availableBalanceVnd: 80000, shortfallVnd: 0, minTopUpVnd: 10000 };
+  afterEach(() => { mockGuaranteePolicy = null; });
+  async function toReview() {
+    const tree = await mount();
+    await addDevice(tree, 's1', 'không lạnh');
+    await addDevice(tree, 's2', 'đóng tuyết');
+    await act(async () => { byId(tree, 'pick-session').props.onPress(); });
+    await act(async () => { byId(tree, 'visit-submit').props.onPress(); });
+    return tree;
+  }
+  it('not offered: no block and nothing sent, only the contact line', async () => {
+    mockVisit.create.mockResolvedValue({ id: 'v9' });
+    const tree = await toReview();
+    expect(byId(tree, 'booking-guarantee')).toBeUndefined();
+    expect(texts(tree)).toContain('Kỹ thuật viên được mời có thể gọi hoặc nhắn tin để xác nhận lịch với bạn.');
+    await act(async () => { byId(tree, 'visit-review-send').props.onPress(); });
+    expect(mockVisit.create.mock.calls[0][0].guaranteeConsent).toBeUndefined();
+  });
+  it('offered: without it is the default; choosing it shows the money and sends one consent', async () => {
+    mockGuaranteePolicy = policy;
+    mockVisit.create.mockResolvedValue({ id: 'v9' });
+    const tree = await toReview();
+    expect(tree.root.findAll((n) => n.props.testID === 'guarantee-none' && n.props.accessibilityState?.checked === true).length).toBeGreaterThan(0);
+    expect(texts(tree).join(' ')).not.toMatch(/rủi ro/i);
+    await act(async () => { byId(tree, 'guarantee-hold').props.onPress(); });
+    expect(texts(tree).join(' ')).toMatch(/Còn lại sau khi giữ 30\.000/);
+    await act(async () => { const { onPress } = byId(tree, 'visit-review-send').props; onPress(); onPress(); });
+    expect(mockVisit.create).toHaveBeenCalledTimes(1);
+    expect(mockVisit.create.mock.calls[0][0].guaranteeConsent).toEqual({ policyVersion: 'BG1-50000' });
+  });
+  it('short wallet: sending waits, and going on without the guarantee always works', async () => {
+    mockGuaranteePolicy = { ...policy, availableBalanceVnd: 20000, shortfallVnd: 30000 };
+    mockVisit.create.mockResolvedValue({ id: 'v9' });
+    const tree = await toReview();
+    await act(async () => { byId(tree, 'guarantee-hold').props.onPress(); });
+    expect(byId(tree, 'visit-review-send').props.disabled).toBe(true);
+    expect(byId(tree, 'guarantee-top-up')).toBeDefined();
+    await act(async () => { byId(tree, 'guarantee-continue-without').props.onPress(); });
+    await act(async () => { byId(tree, 'visit-review-send').props.onPress(); });
+    expect(mockVisit.create.mock.calls[0][0].guaranteeConsent).toBeUndefined();
+  });
+  it('refused by the server: nothing was booked, the customer chooses again', async () => {
+    mockGuaranteePolicy = policy;
+    mockVisit.create.mockRejectedValue({ response: { status: 409, data: { error: { code: 'GUARANTEE_NOT_OFFERED' } } } });
+    const tree = await toReview();
+    await act(async () => { byId(tree, 'guarantee-hold').props.onPress(); });
+    await act(async () => { byId(tree, 'visit-review-send').props.onPress(); });
+    expect(texts(tree).join(' ')).toContain('yêu cầu chưa được gửi');
+    expect(byId(tree, 'visit-review-send').props.disabled).toBe(false);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+});
