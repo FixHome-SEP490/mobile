@@ -1,6 +1,6 @@
 import apiClient from './client';
 import {
-  cancelInspectionFeeNote, deviceNeedsInspectionFee, inspectionFeeAckRequired, inspectionFeePolicyFromError, inspectionFeeApi, isInspectionFeeConsentError, readInspectionFeeTerms, readInspectionPolicy,
+  cancelInspectionFeeNote, cancelPreviewInspectionNote, deviceNeedsInspectionFee, inspectionFeeAckRequired, inspectionFeePolicyFromError, inspectionFeeApi, isInspectionFeeConsentError, readInspectionFeeTerms, readInspectionPolicy,
 } from './inspection-fee.api';
 jest.mock('./client', () => ({ __esModule: true, default: { get: jest.fn() } }));
 const api = apiClient as unknown as { get: jest.Mock };
@@ -69,5 +69,28 @@ describe('L02 cancel preview and the policy sent with a refusal', () => {
     expect(inspectionFeePolicyFromError(apiError(422, 'INSPECTION_FEE_CONSENT_REQUIRED', { policy }))).toEqual(policy);
     expect(inspectionFeePolicyFromError(apiError(422, 'INSPECTION_FEE_CONSENT_REQUIRED'))).toBeNull();
     expect(inspectionFeePolicyFromError(apiError(409, 'OTHER', { policy }))).toBeNull();
+  });
+});
+
+describe('cancelPreviewInspectionNote', () => {
+  afterEach(() => { jest.useRealTimers(); api.get.mockReset(); });
+  it('reads the order or visit preview and returns the fee line', async () => {
+    api.get.mockResolvedValueOnce({ data: { data: { allowed: true, inspectionFee: { agreedAmountVnd: 50000 } } } });
+    await expect(cancelPreviewInspectionNote('order', 'o-1')).resolves.toMatch(/^Hủy lịch không mất phí kiểm tra/);
+    expect(api.get).toHaveBeenCalledWith('/service-orders/o-1/cancel-preview', { timeout: 3000 });
+    api.get.mockResolvedValueOnce({ data: { data: { allowed: true } } });
+    await expect(cancelPreviewInspectionNote('visit', 'v-1')).resolves.toBeNull();
+    expect(api.get).toHaveBeenLastCalledWith('/visit-groups/v-1/cancel-preview', { timeout: 3000 });
+  });
+  it('an error gives null, never throws', async () => {
+    api.get.mockRejectedValueOnce(new Error('403'));
+    await expect(cancelPreviewInspectionNote('order', 'o-1')).resolves.toBeNull();
+  });
+  it('a slow preview gives null after the timeout', async () => {
+    jest.useFakeTimers();
+    api.get.mockReturnValueOnce(new Promise(() => undefined));
+    const pending = cancelPreviewInspectionNote('visit', 'v-1');
+    jest.advanceTimersByTime(3000);
+    await expect(pending).resolves.toBeNull();
   });
 });

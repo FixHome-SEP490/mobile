@@ -14,6 +14,7 @@ import BookingRescheduleSheet from '../../components/BookingRescheduleSheet';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { confirmAction } from '../../utils/confirm-action';
 import { customerWalletApi, wholeVnd } from '../../api/customer-wallet.api';
+import { cancelPreviewInspectionNote } from '../../api/inspection-fee.api';
 import { ordersApi, type ServiceOrderItem } from '../../api/orders.api';
 import { visitGroupsApi, type Visit, type VisitCheckout, type VisitDeviceState } from '../../api/visit-groups.api';
 import { useAppTheme, type ToneName } from '../../constants/theme';
@@ -220,9 +221,19 @@ export default function CustomerVisitScreen() {
     }
   };
 
-  const confirmCancel = () => confirmAction({
+  // L02: the cancel preview is read first, only for its inspection fee line (at most 3 s, no overlay; the button just waits).
+  // An error, a slow answer or no fee field opens the same confirmation as before. No preview token is sent.
+  const [previewing, setPreviewing] = useState(false);
+  const confirmCancel = async () => {
+    if (previewing) return;
+    setPreviewing(true);
+    const feeNote = await cancelPreviewInspectionNote('visit', visitGroupId);
+    setPreviewing(false);
+    openCancelConfirm(feeNote);
+  };
+  const openCancelConfirm = (feeNote: string | null) => confirmAction({
     title: 'Hủy cả lượt sửa?',
-    message: `Tất cả ${devices.length} thiết bị trong lượt này sẽ bị hủy cùng lúc. Nếu thợ đã nhận lịch, điểm uy tín của bạn có thể bị trừ.`,
+    message: `Tất cả ${devices.length} thiết bị trong lượt này sẽ bị hủy cùng lúc. Nếu thợ đã nhận lịch, điểm uy tín của bạn có thể bị trừ.${feeNote ? `\n\n${feeNote}` : ''}`,
     cancelLabel: 'Giữ lại lượt sửa',
     confirmLabel: 'Hủy lượt sửa',
     destructive: true,
@@ -573,7 +584,7 @@ export default function CustomerVisitScreen() {
                 </TouchableOpacity>
               )}
               {canCancelVisit && (
-                <TouchableOpacity style={[styles.secondaryBtn, styles.flex]} onPress={confirmCancel} disabled={busy} accessibilityRole="button" testID="visit-cancel">
+                <TouchableOpacity style={[styles.secondaryBtn, styles.flex]} onPress={() => void confirmCancel()} disabled={busy || previewing} accessibilityRole="button" testID="visit-cancel">
                   <Text style={[styles.secondaryText, { color: tone('danger').text }]}>Hủy lượt sửa</Text>
                 </TouchableOpacity>
               )}

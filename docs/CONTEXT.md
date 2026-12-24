@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-24 11:26 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_inspection_fee_mobile
+> Cập nhật lần cuối: 2026-12-24 11:29 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_inspection_fee_mobile
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -179,7 +179,7 @@ Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức c
 - Từ chối báo giá: lấy điều khoản đã chốt từ `GET /bookings/:id`; khi có phí, phải tick "Tôi đồng ý thanh toán phí kiểm tra" rồi mới gửi `REJECT` kèm `inspectionFeeAcknowledged: true`; 422 `INSPECTION_FEE_ACK_REQUIRED` mở lại hộp xác nhận.
 - Hoá đơn `kind: INSPECTION` trên đơn lẻ đã `CANCELLED` vẫn trả được (ví, VNPay, tiền mặt; không voucher). Thợ cũ báo nhận tiền mặt ở màn đơn đã rời (`InspectionFeeCashCard`); nếu bản tóm tắt đơn có `inspectionVisitGroupId` (server chỉ gửi cho thợ báo giá khi phí lượt còn nợ) thì thu qua khối tiền mặt của lượt, không hiện thẻ đơn lẻ và không tra danh sách lượt. Lượt nhiều thiết bị hiện `inspectionFee` của checkout và nhãn "Bạn không duyệt báo giá" cho thiết bị chịu phí.
 - Thợ báo nhận tiền mặt phí kiểm tra: nếu máy chủ trả 409 (thanh toán tiền mặt theo bước mới, không bật tương thích cũ) mà phí vẫn còn nợ thì thẻ thay nút bằng "Khách thanh toán qua hóa đơn FixHome." và không cho gửi lại.
-- Hoàn thiện 24/12/2026 (nhánh `hoang_inspection_fee_mobile`, BE dev 2b5c87f, công tắc mặc định TẮT): không đọc được chính sách mà máy chủ chưa đòi thì không hiện khối phí (không còn thẻ "Chưa tải được phí kiểm tra"); 422 `INSPECTION_FEE_CONSENT_REQUIRED` / 409 `INSPECTION_FEE_POLICY_CHANGED` dùng `details.policy` máy chủ gửi kèm, không có thì đọc lại chính sách. Lượt nhiều máy thanh toán tiền mặt theo bước mới mà chỉ còn phí kiểm tra: bảng thu tiền của thợ báo "Khách thanh toán qua hóa đơn FixHome.", 409 khi khai báo cũng báo câu này. `VOUCHER_NOT_APPLICABLE_INSPECTION_FEE` có câu tiếng Việt. Có sẵn `cancelInspectionFeeNote` cho xem trước khi hủy (L02) nhưng app chưa gọi `cancel-preview` nên chưa hiện. Công tắc tắt: màn giữ như cũ. Thiết bị thật và backend thật NOT VERIFIED.
+- Hoàn thiện 24/12/2026 (nhánh `hoang_inspection_fee_mobile`, BE dev 2b5c87f, công tắc mặc định TẮT): không đọc được chính sách mà máy chủ chưa đòi thì không hiện khối phí (không còn thẻ "Chưa tải được phí kiểm tra"); 422 `INSPECTION_FEE_CONSENT_REQUIRED` / 409 `INSPECTION_FEE_POLICY_CHANGED` dùng `details.policy` máy chủ gửi kèm, không có thì đọc lại chính sách. Lượt nhiều máy thanh toán tiền mặt theo bước mới mà chỉ còn phí kiểm tra: bảng thu tiền của thợ báo "Khách thanh toán qua hóa đơn FixHome.", 409 khi khai báo cũng báo câu này. `VOUCHER_NOT_APPLICABLE_INSPECTION_FEE` có câu tiếng Việt. Xem trước khi hủy (L02, chỉ khách): màn "Hủy đơn sửa chữa" đọc `GET service-orders/:id/cancel-preview` khi mở, nút "Hủy cả lượt" đọc `GET visit-groups/:id/cancel-preview` trước hộp xác nhận (tối đa 3 giây, không che màn); có `inspectionFee` thì thêm dòng "Hủy lịch không mất phí kiểm tra. Phí X chỉ áp dụng khi bạn từ chối báo giá sau khi kỹ thuật viên đã kiểm tra.", lỗi/chậm/không có trường thì như cũ; không gửi `previewToken`, màn của thợ không gọi. Công tắc tắt: màn giữ như cũ. Thiết bị thật và backend thật NOT VERIFIED.
 - Typecheck, lint, Jest, Expo check, thiết bị thật và E2E với Backend: CHƯA KIỂM CHỨNG (chưa chạy, chờ duyệt).
 
 ### Hồ sơ linh kiện (Part Records), FixHome chỉ thu tiền công (11/12/2026, nhánh `feat/part-records`)
@@ -552,7 +552,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 
 ## 8. Việc đang dở và rủi ro đã biết
 
-- Phí kiểm tra: app chưa có màn xem trước khi hủy (L02, `GET service-orders/:id/cancel-preview`, `GET visit-groups/:id/cancel-preview`), nên dòng "Hủy lịch không mất phí kiểm tra…" chưa hiện; chờ duyệt wireframe.
+- L02 trên mobile mới dùng cancel-preview để lấy dòng phí kiểm tra: chưa hiện điểm uy tín dự kiến, chưa gửi `previewToken` (không có 409 `CANCEL_PREVIEW_STALE`).
 - D2: chỉ tìm bản nháp mới nhất của case (không liệt kê lịch sử nhiều bản); `?caseId=` cần backend 7e3d06a, server cũ dùng đường lọc ở máy trên 50 bản mới nhất. Chưa có thông báo đẩy mở thẳng màn xác nhận (thông báo mở case).
 - N01: form hỗ trợ chung chưa có ảnh (backend `POST /support/cases/general` chỉ nhận `requestId`, `category`, `message`; chat hỗ trợ chỉ chữ). Chưa có ô tìm kiếm, lọc theo `scope` và badge tổng trên lối vào Tin nhắn; app khách không có tab Tin nhắn ở thanh dưới, lối vào là biểu tượng ở Trang chủ và dòng ở Tài khoản.
 - Theo dõi thợ (14/12/2026): luồng bảo hành (`warranty-location-tracker`) chưa chạy nền và chưa lưu lộ trình; web chưa vẽ đường đi và lộ trình; hạn giữ điểm GPS chưa chốt (đề xuất 90 ngày, cần PO); bản đồ thợ gần bạn chưa có cho đặt lịch theo lượt. Thợ vuốt tắt app thì không còn gửi vị trí (task không có phiên). CHƯA KIỂM CHỨNG trên thiết bị thật.
@@ -592,6 +592,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-24 11:29 (UTC+7) | hoangtruong01 | hoang_inspection_fee_mobile | Phí kiểm tra 2e: khách hủy đơn/lượt đọc cancel-preview (tối đa 3 giây, không gửi previewToken, thợ không gọi) và thêm dòng "Hủy lịch không mất phí kiểm tra…" khi có `inspectionFee`; ghi §3, §8.
 - 2026-12-24 11:26 (UTC+7) | hoangtruong01 | hoang_inspection_fee_mobile | Phí kiểm tra: ẩn khối khi chưa đọc được chính sách mà máy chủ chưa đòi, dùng `details.policy` khi 422/409, thợ thu tiền lượt cash-first chỉ còn phí kiểm tra báo trả qua hóa đơn FixHome, câu tiếng Việt cho voucher không áp dụng; ghi §3, §8.
 - 2026-12-24 10:03 (UTC+7) | hoangtruong01 | hoang_sm_r4_d2 | D2: thẻ "Đề xuất đặt dịch vụ từ FixHome" trong case Đặt dịch vụ, màn "Xác nhận đặt lịch" (409 đổi giá bắt xác nhận lại), từ chối kèm ghi chú; ghi §3, §8.
 - 2026-12-24 09:43 (UTC+7) | hoangtruong01 | hoang_sm_r4_n01 | L06 hợp tác của thợ: guard episodeId/returnRequestId/expectedVersion khi xin quay lại, câu cho COOPERATION_VERSION_CHANGED, hiện sharedHold ở bản xem trước.
@@ -656,4 +657,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-13 17:07 (UTC+7) | Hgnv11 | dev | Đặt 1 thiết bị: màn chờ chuyển sang chọn thợ thay cho thẻ "Đã gửi yêu cầu" nháy ra; thẻ chỉ còn là dự phòng sau 2,5 giây (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-13 11:05 (UTC+7) | hoangtruong01 | hoang_ĐKT | Siết truy cập workspace kỹ thuật viên theo duyệt hồ sơ cuối, giữ nguyên đăng ký và xét duyệt.
 - 2026-12-12 22:50 (UTC+7) | Hgnv11 | dev | Phát sinh: thợ chụp ảnh ADDITIONAL ngay trong đề xuất, khách xem ảnh đính kèm (CHƯA KIỂM CHỨNG trên thiết bị và với Backend thật).
-- 2026-12-12 19:33 (UTC+7) | Hgnv11 | dev | Phát sinh chọn từ danh mục giá cố định hoặc tự nhập giá (không bắt buộc ảnh); nhãn giá cho khách (CHƯA KIỂM CHỨNG trên thiết bị và với Backend thật).
