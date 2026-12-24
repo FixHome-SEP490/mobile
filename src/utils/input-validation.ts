@@ -133,6 +133,7 @@ export function extractApiErrorMessage(err: unknown, fallback: string): string {
     }
     return 'Tiền công thấp hơn mức tối thiểu của dịch vụ này.';
   }
+  if (code === 'VOUCHER_NOT_APPLICABLE_INSPECTION_FEE') return 'Không áp dụng ưu đãi cho phí kiểm tra.';
   if (code === 'PART_RECORD_INCOMPLETE') return 'Còn linh kiện chưa hoàn tất hồ sơ';
   if (code === 'PART_DECLARATION_LOCKED') return 'Hồ sơ linh kiện đã khóa';
   return readable(extractRawApiErrorMessage(err, fallback), fallback);

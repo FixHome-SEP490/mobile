@@ -82,6 +82,8 @@ jest.mock('../../api/cash-intents.api', () => ({
     cancel: (...args: unknown[]) => mockCash.cancel(...args),
   },
 }));
+const mockFeeNote = jest.fn(async (..._args: unknown[]): Promise<string | null> => null);
+jest.mock('../../api/inspection-fee.api', () => ({ cancelPreviewInspectionNote: (...args: unknown[]) => mockFeeNote(...args) }));
 jest.mock('../../api/orders.api', () => ({ ordersApi: { getOrder: (...args: unknown[]) => mockOrder(...args) } }));
 jest.mock('../../api/customer-wallet.api', () => ({
   customerWalletApi: { getSummary: (...args: unknown[]) => mockWallet(...args) },
@@ -223,15 +225,29 @@ it('asks before cancelling the whole visit and reads again if the cancel fails',
   mockVisit.getCheckout.mockResolvedValue(baseCheckout());
   mockVisit.cancel.mockRejectedValue(new Error('boom'));
   const tree = await mount();
-  act(() => { press(tree, 'visit-cancel').props.onPress(); });
+  await act(async () => { press(tree, 'visit-cancel').props.onPress(); });
   const buttons = alert.mock.calls[0][2]!;
   expect(alert.mock.calls[0][0]).toBe('Hủy cả lượt sửa?');
+  expect(mockFeeNote).toHaveBeenCalledWith('visit', 'v1');
+  expect(alert.mock.calls[0][1]).not.toContain('phí kiểm tra');
   expect(mockVisit.cancel).not.toHaveBeenCalled();
   const readsBefore = mockVisit.get.mock.calls.length;
   await act(async () => { buttons.find((b) => b.text === 'Hủy lượt sửa')!.onPress!(); });
   await act(async () => { await Promise.resolve(); });
   expect(mockVisit.cancel).toHaveBeenCalledWith('v1', 'Khách hủy lượt sửa');
   expect(mockVisit.get.mock.calls.length).toBeGreaterThan(readsBefore);
+  alert.mockRestore();
+});
+
+it('L02: a cancel preview with the inspection fee adds its line to the same confirmation', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  mockVisit.get.mockResolvedValue(baseVisit());
+  mockVisit.getCheckout.mockResolvedValue(baseCheckout());
+  mockFeeNote.mockResolvedValueOnce('Hủy lịch không mất phí kiểm tra. Phí 50.000 ₫ chỉ áp dụng khi bạn từ chối báo giá sau khi kỹ thuật viên đã kiểm tra.');
+  const tree = await mount();
+  await act(async () => { press(tree, 'visit-cancel').props.onPress(); });
+  expect(alert.mock.calls[0][0]).toBe('Hủy cả lượt sửa?');
+  expect(alert.mock.calls[0][1]).toContain('Hủy lịch không mất phí kiểm tra. Phí 50.000');
   alert.mockRestore();
 });
 

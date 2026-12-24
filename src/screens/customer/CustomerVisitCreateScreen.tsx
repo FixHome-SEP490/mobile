@@ -200,7 +200,7 @@ export default function CustomerVisitCreateScreen() {
       navigation.replace('CustomerVisit', { visitGroupId: visit.id });
     } catch (e) {
       const noAnswer = !(e as { response?: unknown })?.response;
-      if (isInspectionFeeConsentError(e)) void inspectionFee.onPolicyChanged();
+      if (isInspectionFeeConsentError(e)) void inspectionFee.onPolicyChanged(e);
       else if (noAnswer) { setUnknownOutcome(true); setError('Chưa xác nhận được kết quả gửi yêu cầu. Vui lòng kiểm tra Hoạt động của bạn trước khi gửi lại.'); }
       else if (isServiceAreaPausedError(e)) { setReviewing(false); setAreaPaused({ addressId, message: serviceAreaPausedMessage(e) }); setPausedAddressIds((ids) => (ids.includes(addressId) ? ids : [...ids, addressId])); }
       else if (isPendingVisitLimitError(e)) { setReviewing(false); setPendingLimit(pendingVisitLimitMessage(e)); }
