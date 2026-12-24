@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-24 11:29 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_inspection_fee_mobile
+> Cập nhật lần cuối: 2026-12-24 21:41 (UTC+7) · Người cập nhật (git): Hgnv11 · Nhánh: chore/apk-size-reduction
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -532,6 +532,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - Cài thư viện native bằng `npx expo install`, không eject, không commit `android/` hay `ios/` (đã gitignore). Gọi thoại cần `react-native-webrtc` và `react-native-incall-manager` (plugin `@config-plugins/react-native-webrtc` trong `app.json` khai quyền micro), nén video cần `react-native-compressor` và `react-native-nitro-modules`, nên hai việc này chỉ chạy trên bản build có mã native: `npx expo run:android` sinh `android/` cục bộ rồi cài lên máy hoặc emulator. Expo Go vẫn chạy mọi màn khác (không gọi được, video gửi bản gốc).
 - Gate trước mỗi commit: `npm run check:expo`, `npm run lint`, `npm run typecheck`, `npm test`. CI chạy đúng các bước này. `npm test` chạy `jest --ci` rồi script Node `app.config.contract.test.cjs` (hợp đồng cấu hình Google Maps Android lúc build); Jest bỏ qua mọi file `.cjs` vì đó là script độc lập, không phải test Jest.
 - Test radar lifecycle trong `CustomerMatchingScreen.test.tsx` dùng `act` đồng bộ cho focus/AppState, cleanup cả khi mount lỗi và timeout riêng 15 giây cho cold module loading; timeout Jest chung và các assertion giữ nguyên. GitHub Ubuntu sau sửa CHƯA KIỂM CHỨNG.
+- Kích thước APK (24/12/2026, bản cũ 243 MB): `app.json` (plugin `expo-build-properties`) chỉ build `arm64-v8a`, `armeabi-v7a`, `x86_64` (bỏ `x86` 32-bit) và `useLegacyPackaging: true` (nén thư viện .so trong APK); ảnh minh hoạ trong `assets/optimized/` giữ PNG RGBA cho nét. Kích thước APK sau sửa và chạy thật trên máy: CHƯA KIỂM CHỨNG, cần job APK.
 - Quy trình nhánh: tách nhánh từ `dev`, PR vào `dev`, CI xanh mới merge; không merge vào `main`.
 - Tính năng mới hoặc sửa tính năng phải làm và kiểm tra trên cả `mobile` lẫn `web` khi vai trò đó có trên cả hai.
 
@@ -592,6 +593,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-24 21:41 (UTC+7) | Hgnv11 | chore/apk-size-reduction | Giảm APK: bỏ ABI x86, nén .so; ghi §6.
 - 2026-12-24 11:29 (UTC+7) | hoangtruong01 | hoang_inspection_fee_mobile | Phí kiểm tra 2e: khách hủy đơn/lượt đọc cancel-preview (tối đa 3 giây, không gửi previewToken, thợ không gọi) và thêm dòng "Hủy lịch không mất phí kiểm tra…" khi có `inspectionFee`; ghi §3, §8.
 - 2026-12-24 11:26 (UTC+7) | hoangtruong01 | hoang_inspection_fee_mobile | Phí kiểm tra: ẩn khối khi chưa đọc được chính sách mà máy chủ chưa đòi, dùng `details.policy` khi 422/409, thợ thu tiền lượt cash-first chỉ còn phí kiểm tra báo trả qua hóa đơn FixHome, câu tiếng Việt cho voucher không áp dụng; ghi §3, §8.
 - 2026-12-24 10:03 (UTC+7) | hoangtruong01 | hoang_sm_r4_d2 | D2: thẻ "Đề xuất đặt dịch vụ từ FixHome" trong case Đặt dịch vụ, màn "Xác nhận đặt lịch" (409 đổi giá bắt xác nhận lại), từ chối kèm ghi chú; ghi §3, §8.
@@ -656,4 +658,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-13 17:34 (UTC+7) | Hgnv11 | dev | Thẻ báo giá của khách gọn lại: tiền công không còn số lượng/đơn giá/mũi tên, linh kiện bỏ dòng tóm tắt nối, dòng thụt vào và số tiền thẳng cột (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-13 17:07 (UTC+7) | Hgnv11 | dev | Đặt 1 thiết bị: màn chờ chuyển sang chọn thợ thay cho thẻ "Đã gửi yêu cầu" nháy ra; thẻ chỉ còn là dự phòng sau 2,5 giây (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-13 11:05 (UTC+7) | hoangtruong01 | hoang_ĐKT | Siết truy cập workspace kỹ thuật viên theo duyệt hồ sơ cuối, giữ nguyên đăng ký và xét duyệt.
-- 2026-12-12 22:50 (UTC+7) | Hgnv11 | dev | Phát sinh: thợ chụp ảnh ADDITIONAL ngay trong đề xuất, khách xem ảnh đính kèm (CHƯA KIỂM CHỨNG trên thiết bị và với Backend thật).
