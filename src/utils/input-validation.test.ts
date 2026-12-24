@@ -179,3 +179,10 @@ describe('isPersonName (Backend IsPersonName)', () => {
     expect(isPersonName('An​h')).toBe(false)
   })
 })
+
+describe('extractApiErrorMessage — phí kiểm tra', () => {
+  it('voucher on the inspection fee invoice has its own Vietnamese sentence', () => {
+    const err = { response: { status: 422, data: { error: { code: 'VOUCHER_NOT_APPLICABLE_INSPECTION_FEE', message: 'Voucher not applicable' } } } };
+    expect(extractApiErrorMessage(err, 'fallback')).toBe('Không áp dụng ưu đãi cho phí kiểm tra.');
+  });
+});

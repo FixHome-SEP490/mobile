@@ -595,6 +595,19 @@ export default function TechnicianJobsScreen() {
                         ? <Text style={styles.jobMeta}>Hủy lúc: {cancelledAt}</Text>
                         : !!dates.ended && <Text style={styles.jobMeta}>Kết thúc: {dates.ended}</Text>}
                       <Text style={styles.jobMeta}>{cancelNote ?? 'Bạn không còn phụ trách đơn này, chỉ xem được tóm tắt.'}</Text>
+                      {/* L03: only a cancelled order offers an appeal; the server checks the technician took it and no longer handles it. */}
+                      {job.status === 'CANCELLED' && typeof job.id === 'string' && !!job.id && (
+                        <TouchableOpacity
+                          testID={`historical-appeal-${job.id}`}
+                          style={styles.appealLink}
+                          onPress={() => navigation.navigate('TechnicianHistoricalAppeal', { serviceOrderId: job.id, orderCode: job.code || undefined })}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Khiếu nại sau hủy cho đơn ${job.code || job.id.slice(0, 8)}`}
+                          activeOpacity={0.7}
+                        >
+                          <Text style={styles.appealLinkText}>Khiếu nại sau hủy ›</Text>
+                        </TouchableOpacity>
+                      )}
                     </View>
                   );
                 }
@@ -905,6 +918,8 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
     borderColor: colors.border,
   },
   jobCardMuted: { gap: 4 },
+  appealLink: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  appealLinkText: { color: colors.primaryStrong, fontSize: 15, fontWeight: '600' },
   detailTarget: { minHeight: 44 },
   info: { gap: 6 },
   badgeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },

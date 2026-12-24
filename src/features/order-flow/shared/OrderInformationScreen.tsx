@@ -30,6 +30,7 @@ import { AiSummaryCard } from '../../../components/technician/InvitationJobDetai
 import { bookingsApi, type AiBookingSummary } from '../../../api/bookings.api';
 import TravelRouteSection from './TravelRouteSection';
 import OrderSupportCard from '../aftercare/OrderSupportCard';
+import ScopedSupportCasesCard from '../aftercare/ScopedSupportCasesCard';
 
 const PRICING_LABELS: Record<string, string> = {
   FIXED_PRICE: 'Giá cố định',
@@ -129,6 +130,8 @@ export default function OrderInformationScreen() {
   const statusView = order ? serviceOrderDisplayView(order) : historicalOrder ? serviceOrderStatusView(historicalOrder.status) : null;
   const statusTone = statusView ? colors.tone[statusView.tone] : colors.tone.neutral;
   const isTech = snapshot?.key.role === 'technician';
+  // The order-level days belong to a fixed-price job; a quoted job carries its warranty on each labour line of the quotation.
+  const fixedWarranty = !!order?.laborWarrantyDays && String(order.pricingMode ?? '').toUpperCase() === 'FIXED_PRICE';
   const paymentLabel = ({ PAID: 'Đã thanh toán', UNPAID: 'Chưa thanh toán', REFUNDED: 'Đã hoàn tiền' } as Record<string, string>)[String(order?.paymentStatus ?? '').toUpperCase()];
   const grandTotalNum = order ? (typeof order.grandTotal === 'number' ? order.grandTotal : Number.isFinite(Number(order.grandTotal)) ? Number(order.grandTotal) : undefined) : undefined;
   return <TaskScreenShell title="Thông tin đơn" onBack={() => backFromFlow(navigation)}
@@ -144,6 +147,9 @@ export default function OrderInformationScreen() {
       <InfoRow label="Mã đơn dịch vụ" value={historicalOrder.id} />
       <InfoRow label="Loại bản ghi" value="Đơn lịch sử rút gọn" last />
     </Section>}
+    {historicalOrder ? <ScopedSupportCasesCard scope={{ serviceOrderId: historicalOrder.id }} eyebrow="HỖ TRỢ ĐƠN CŨ"
+      emptyText="Bạn không có yêu cầu hỗ trợ nào trên đơn này." readOnlyNote="Chỉ xem. Bạn không còn phụ trách đơn này."
+      testID="historical-support-card" /> : null}
     {order && !history && <>
       <View style={styles.heroCard}>
         <View style={styles.heroHead}>
@@ -186,10 +192,10 @@ export default function OrderInformationScreen() {
           <PriceRow label="Hình thức giá" value={PRICING_LABELS[String(order.pricingMode ?? '').toUpperCase()] ?? 'Chưa xác định'} />
           {String(order.pricingMode ?? '').toUpperCase() === 'FIXED_PRICE' ? <>
             <PriceRow label="Giá đã chốt" value={formatVnd(order.fixedUnitPrice)} />
-            <PriceRow label="Số lượng" value={String(order.quantity ?? 'Chưa có dữ liệu')} last={!order.laborWarrantyDays && !paymentLabel} />
-            {snapshot?.key.role === 'customer' ? <Text style={styles.fixedHint}>Tiền công chưa gồm tiền công phát sinh ngoài phạm vi; linh kiện/vật tư (nếu có) bạn thỏa thuận trực tiếp với thợ. Phần phát sinh, nếu có, bạn duyệt trước khi thực hiện.</Text> : null}
+            <PriceRow label="Số lượng" value={String(order.quantity ?? 'Chưa có dữ liệu')} last={!fixedWarranty && !paymentLabel} />
+            {snapshot?.key.role === 'customer' ? <Text style={styles.fixedHint}>Tiền công chưa gồm tiền công phát sinh ngoài phạm vi; linh kiện/vật tư (nếu có) thợ khai trong báo giá và tính vào tổng thanh toán. Phần phát sinh, nếu có, bạn duyệt trước khi thực hiện.</Text> : null}
           </> : null}
-          {order.laborWarrantyDays ? <PriceRow Icon={ShieldCheck} tone="success" label="Bảo hành tiền công" value={`${order.laborWarrantyDays} ngày`} last={!paymentLabel} /> : null}
+          {fixedWarranty ? <PriceRow Icon={ShieldCheck} tone="success" label="Bảo hành tiền công" value={`${order.laborWarrantyDays} ngày`} last={!paymentLabel} /> : null}
           {paymentLabel ? <PriceRow label="Thanh toán" value={paymentLabel} last /> : null}
         </View>
         <View style={styles.totalBox}>

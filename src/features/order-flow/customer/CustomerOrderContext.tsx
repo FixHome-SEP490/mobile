@@ -14,6 +14,7 @@ import { findChatForBooking } from '../../../screens/technician/technician-chat-
 import { sessionLabel } from '../../../utils/booking-session';
 import { formatVnd } from '../../../utils/format';
 import { parseSafeIntegerMoney } from './customer-quotation-controller';
+import { quotationGrandTotal } from '../shared/cost-totals';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 
@@ -100,7 +101,7 @@ function CustomerOrderSummary() {
     <DelayNoticeCard order={order} />
     {!!quote && !!quoteLabel && <TouchableOpacity testID="order-quote-chip" accessibilityRole="button" onPress={() => setSheet('detail')} style={styles.quote}>
       <Text numberOfLines={1} style={styles.quoteText}>
-        Báo giá {quoteTotalText(quote.laborTotal)} · {quoteLabel}
+        Báo giá {quoteTotalText(quotationGrandTotal(quote) ?? quote.laborTotal)} · {quoteLabel}
       </Text>
     </TouchableOpacity>}
     <View style={styles.shortcuts}>

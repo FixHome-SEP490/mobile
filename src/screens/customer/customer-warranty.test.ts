@@ -1,5 +1,7 @@
 import type { WarrantyClaimView, WarrantyCoverageItem } from '../../api/orders.api';
 import {
+  claimNeedsCustomerAction,
+  partWarrantyStanding,
   orderHasOpenWarrantyClaim,
   claimNeedsCustomerResponse,
   customerNextStep,
@@ -57,14 +59,15 @@ describe('customer warranty helpers', () => {
     expect(orderHasOpenWarrantyClaim([claim(), claim({ id: 'c2', status: 'resolved' })])).toBe(true);
     expect(orderHasOpenWarrantyClaim([claim({ status: 'resolved' })])).toBe(false);
     expect(isWarrantyCoverageClaimable(coverage(), [claim()])).toBe(false);
-    expect(isWarrantyCoverageClaimable(coverage(), [claim({ status: 'resolved' })])).toBe(true);
+    expect(isWarrantyCoverageClaimable(coverage({ expiresAt: '2999-01-01T00:00:00.000Z' }), [claim({ status: 'resolved' })])).toBe(true);
   });
 
-  it('allows expired coverage submission but fails closed for voided/unknown coverage', () => {
+  it('blocks a claim once the term is over, and for voided/unknown coverage', () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-11-01T00:00:00.000Z'));
     try {
       expect(warrantyCoverageUiStatus(coverage())).toBe('EXPIRED');
-      expect(isWarrantyCoverageClaimable(coverage({ status: 'EXPIRED' }), [])).toBe(true);
+      expect(isWarrantyCoverageClaimable(coverage({ status: 'EXPIRED' }), [])).toBe(false);
+      expect(isWarrantyCoverageClaimable(coverage(), [])).toBe(false);
       expect(isWarrantyCoverageClaimable(coverage({ status: 'VOIDED' }), [])).toBe(false);
       expect(isWarrantyCoverageClaimable(coverage({ status: 'SOMETHING' }), [])).toBe(false);
     } finally {
@@ -82,10 +85,18 @@ describe('customer warranty helpers', () => {
       expect(warrantyCoverageUiStatus(unknown)).toBe('UNKNOWN');
       expect(isWarrantyCoverageClaimable(unknown, [])).toBe(false);
       expect(warrantyCoverageUiStatus(active)).toBe('EXPIRED');
-      expect(isWarrantyCoverageClaimable(active, [])).toBe(true);
+      expect(isWarrantyCoverageClaimable(active, [])).toBe(false);
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('treats a pending session choice as something the customer has to do', () => {
+    const waiting = claim({ status: 'submitted', customerSlotRequired: true });
+    expect(claimNeedsCustomerAction(waiting)).toBe(true);
+    expect(claimNeedsCustomerAction(claim({ status: 'resolved', customerSlotRequired: true }))).toBe(false);
+    expect(warrantyClaimDisplayMeta(waiting).label).toBe('Cần bạn chọn buổi hẹn mới');
+    expect(sortWarrantyClaimsByPriority([claim({ id: 'a' }), claim({ id: 'b', customerSlotRequired: true })])[0].id).toBe('b');
   });
 
   it('never exposes a raw inspection result in the customer status label', () => {
@@ -135,9 +146,29 @@ describe('customer warranty helpers', () => {
       urgent: true,
       tone: 'warning',
     });
+    expect(customerNextStep({ ...claim({ status: 'submitted' }), customerSlotRequired: true })).toMatchObject({ title: 'Hãy chọn buổi hẹn mới', urgent: true });
+    expect(customerNextStep({ ...claim({ status: 'in_progress' }), unfixableReview: true }).title).toBe('Đang tìm kỹ thuật viên khác cho bạn');
+    expect(customerNextStep({ ...claim({ status: 'awaiting_customer' }), customerResponseDeadline: '2026-12-30T03:00:00Z' }).text).toContain('Hạn phản hồi');
+    expect(customerNextStep({ ...claim({ status: 'accepted' }), unavailableReview: true })).toMatchObject({ title: 'Đang xem xét lịch của kỹ thuật viên' });
     expect(customerNextStep(claim({ status: 'resolved' }))).toMatchObject({
       done: true,
       tone: 'success',
     });
+  });
+});
+
+describe('partWarrantyStanding', () => {
+  const now = Date.parse('2026-12-23T00:00:00Z');
+  const part = (warrantyDays: number | null, installedAt: string | null = '2026-12-20T00:00:00Z') => ({ source: 'technician_bought', warrantyDays, installedAt });
+  it('tracks the technician warranty from the install day', () => {
+    expect(partWarrantyStanding(part(30), now).active).toBe(true);
+    expect(partWarrantyStanding(part(30), now).label).toContain('còn 27 ngày');
+    expect(partWarrantyStanding(part(2), now)).toMatchObject({ active: false });
+    expect(partWarrantyStanding(part(2), now).label).toContain('hết hạn');
+  });
+  it('says plainly when there is nothing to track', () => {
+    expect(partWarrantyStanding(part(0), now).label).toBe('Thợ không bảo hành linh kiện này');
+    expect(partWarrantyStanding(part(null), now).label).toBe('Thợ chưa ghi thời hạn bảo hành');
+    expect(partWarrantyStanding(part(30, null), now).label).toBe('Thợ bảo hành 30 ngày');
   });
 });

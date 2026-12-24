@@ -301,6 +301,8 @@ export function homeResumeTarget(
       ? 'Kỹ thuật viên đã đến'
       : status === 'EN_ROUTE'
       ? 'Kỹ thuật viên đang đến'
+      : status === 'UNDER_REPAIR' && order.handoverUpdateRequestedAt && !order.completionRequestedAt
+        ? 'Chờ cập nhật linh kiện'
       : status === 'UNDER_REPAIR' || status === 'IN_PROGRESS'
         ? 'Đơn đang sửa chữa'
         : 'Kỹ thuật viên đã nhận đơn';

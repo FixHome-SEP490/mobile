@@ -85,7 +85,11 @@ export default function LoginScreen() {
     if (role !== UserRole.CUSTOMER && role !== UserRole.TECHNICIAN) return;
     const name =
       role === UserRole.CUSTOMER ? 'CustomerMain' : await technicianLandingRoute();
-    if (useAuthStore.getState().user?.role === role) handoffAuthenticatedRoute(name);
+    const session = useAuthStore.getState();
+    if (session.user?.role !== role) return;
+    // Đã duyệt thì bật cờ trước khi chuyển, nếu không root bị ép vào màn đăng ký rồi mới nhảy về Main.
+    if (name === 'TechnicianMain') session.setTechnicianWorkspaceApproved(true, session.user.id, session.sessionGeneration);
+    handoffAuthenticatedRoute(name);
   };
 
   const handleGoogleSignIn = async () => {

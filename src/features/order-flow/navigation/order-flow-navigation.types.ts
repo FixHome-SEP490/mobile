@@ -19,7 +19,6 @@ export type CustomerOrderFlowParamList = {
   CustomerReview: undefined;
   CustomerWarranty: { returnTab?: string } | undefined;
   WarrantyClaimCreate: { returnTab?: string } | undefined;
-  CustomerWarrantyClaim: { claimId: string };
   SupportCases: undefined;
   SupportCreate: undefined;
   SupportCaseDetail: { caseId: string };
@@ -28,7 +27,7 @@ export type CustomerOrderFlowParamList = {
   OrderException: undefined;
 };
 
-export type TechnicianOrderFlowParamList = Omit<CustomerOrderFlowParamList, 'OrderTask' | 'CustomerReview' | 'CustomerWarranty' | 'WarrantyClaimCreate' | 'CustomerWarrantyClaim'> & {
+export type TechnicianOrderFlowParamList = Omit<CustomerOrderFlowParamList, 'OrderTask' | 'CustomerReview' | 'CustomerWarranty' | 'WarrantyClaimCreate'> & {
   OrderTask: { taskId?: TechnicianTaskId } | undefined;
   /** Manual T04 arrival verification. Distinct route, never an automatic OrderTask taskId. */
   ArrivalCheckIn: undefined;
@@ -44,6 +43,7 @@ export type TechnicianOrderFlowParamList = Omit<CustomerOrderFlowParamList, 'Ord
   /** "Báo cáo vấn đề sửa chữa": stop the work on this device, or ask the manager for help (web CannotContinueDialog). */
   CannotContinue: undefined;
   ExtraProposal: { proposalId?: string; costId?: string; capturedAfter?: boolean } | undefined;
+  HandoverPartsUpdate: { proposalId?: string } | undefined;
   ExtraWaiting: undefined;
   /** Navigation-only continuation of the base scope while extras await approval. */
   RepairWorkspace: undefined;
@@ -59,5 +59,7 @@ export type TechnicianOrderFlowParamList = Omit<CustomerOrderFlowParamList, 'Ord
   CashDeclaration: undefined;
   TechnicianWarrantyInbox: undefined;
   TechnicianWarrantyTask: { claimId: string };
+  TechnicianWarrantyStep: { claimId: string };
+  TechnicianWarrantyDetail: { claimId: string };
   TechnicianOrderWarranty: { serviceOrderId: string };
 };

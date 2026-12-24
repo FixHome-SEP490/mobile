@@ -55,7 +55,9 @@ describe('OrderInformationScreen content', () => {
     expect(out).toContain('8:00 - 12:00');
     expect(out).toContain('Ghi chú của bạn');
     expect(out).toContain('Báo giá sau khi kiểm tra');
-    expect(out).toContain('90 ngày');
+    // a quoted job keeps its warranty on each quotation line; the order-level days are only for a fixed-price job
+    expect(out).not.toContain('90 ngày');
+    expect(render('customer', 'UNDER_REPAIR', 'FIXED_PRICE')).toContain('90 ngày');
     expect(out).toContain('Bình · 0911');
   });
   it('offers cancelling only while the order is still open', () => {
@@ -112,7 +114,9 @@ describe('OrderInformationScreen cost history', () => {
     expect(out).toContain('Phát sinh lần 1');
     expect(out).toContain('Hỏng van');
     expect(out).toContain('Tổng phát sinh');
-    expect(out).toContain('50.000');
+    // labour 50.000 + parts 450.000 are paid together; the quotation round 2 is 100.000 + 60.000
+    expect(out).toContain('500.000');
+    expect(out).toContain('160.000');
     act(() => tree.unmount());
   });
 
@@ -155,7 +159,7 @@ describe('OrderInformationScreen cost history', () => {
     expect(out).toContain('250.000');
     expect(out).toContain('Van khóa');
     expect(out).toContain('Khách có sẵn');
-    expect(out).toContain('Trả trực tiếp cho kỹ thuật viên, không tính vào tổng thanh toán.');
+    expect(out).toContain('Tiền linh kiện đã nằm trong tổng thanh toán');
     act(() => tree.unmount());
   });
 });

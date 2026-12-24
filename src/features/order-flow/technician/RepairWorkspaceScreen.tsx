@@ -4,6 +4,7 @@ import { ChevronRight } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 import { actionableExtras } from '../domain/order-task-resolver';
 import { isHistoricalOrder } from '../../../api/orders.api';
+import { getRestoredExtraRecovery } from '../domain/extra-and-parts-recovery';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import TechnicianOrderHub from '../shared/TechnicianOrderHub';
@@ -19,7 +20,7 @@ import ExtraCostDecisionBanner from '../shared/ExtraCostDecisionBanner';
 const AUTHENTICATED_AFTER = /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/authenticated\/s--[^/]+\//;
 
 export default function RepairWorkspaceScreen() {
-  const { key, snapshot, loadResource } = useOrderSession();
+  const { key, snapshot, loadResource, journal } = useOrderSession();
   useLoadUnloadedResources(snapshot, ['evidence', 'extras', 'parts'], loadResource);
   const navigation = useNavigation<any>();
 
@@ -44,11 +45,14 @@ export default function RepairWorkspaceScreen() {
     : [];
   const afterMinimum = snapshot?.proofPolicy?.afterMinimum;
   const knownInsufficient = typeof afterMinimum === 'number' && Number.isInteger(afterMinimum) && afterMinimum > 0 && ownAfter.length < afterMinimum;
+  // A proposal send whose result is unknown blocks every other command; its own screen is the only place that can clear it.
+  const extraRecovery = key && snapshot && journal ? getRestoredExtraRecovery(journal, key, snapshot) : null;
+  const stuckExtra = !!snapshot?.pendingIntent && !!extraRecovery?.hasRecovery && extraRecovery.isUnresolved;
   const canHandOver = !revoked && !snapshot?.pendingIntent && !order?.completionRequestedAt && ownAfter.length > 0 && !knownInsufficient;
 
   return (
     <TaskScreenShell
-      title="Đang sửa chữa"
+      title={order?.handoverUpdateRequestedAt ? 'Cập nhật linh kiện theo yêu cầu khách' : 'Đang sửa chữa'}
       stage={3}
       onBack={() => backFromFlow(navigation)}
       secondary={{
@@ -102,6 +106,14 @@ export default function RepairWorkspaceScreen() {
         {order?.scopeDescription ? <DetailRow label="Mô tả phạm vi" value={order.scopeDescription} /> : null}
       </View>
       {revoked ? <ReadOnlyNotice>{NOT_OPENABLE}</ReadOnlyNotice> : null}
+      {!revoked && order?.handoverUpdateRequestedAt ? <ReadOnlyNotice>{`Khách báo thiếu hoặc sai linh kiện: "${order.handoverUpdateNote ?? ''}". Thêm linh kiện còn thiếu ở mục bên dưới. Linh kiện khai sai: vào Hồ sơ linh kiện, đánh dấu không dùng rồi thêm lại đúng. Xong thì bàn giao lại.`}</ReadOnlyNotice> : null}
+      {!revoked && stuckExtra ? (
+        <Pressable testID="workspace-stuck-extra" accessibilityRole="button" onPress={() => navigation.navigate((order?.handoverUpdateRequestedAt ? 'HandoverPartsUpdate' : 'ExtraProposal') as never)}
+          style={{ backgroundColor: colors.tone.warning.bg, borderRadius: 14, padding: spacing.md, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Text style={{ flex: 1, color: colors.tone.warning.text, fontSize: 15, lineHeight: 22, fontWeight: '600' }}>Chưa rõ đề xuất lần trước đã gửi được chưa. Bấm để kiểm tra lại.</Text>
+          <ChevronRight size={20} strokeWidth={1.75} color={colors.tone.warning.fg} />
+        </Pressable>
+      ) : null}
       {!revoked && snapshot && pending.length > 0 ? (
         <Pressable testID="workspace-pending-extra" accessibilityRole="button" onPress={() => navigation.navigate('ExtraWaiting')}
           style={{ backgroundColor: colors.tone.warning.bg, borderRadius: 14, padding: spacing.md, flexDirection: 'row', alignItems: 'center', gap: 12 }}>

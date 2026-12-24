@@ -59,7 +59,7 @@ it('renders partDeclarations separately without changing labor total', () => {
   expect(out).toContain('Linh kiện và vật tư');
   expect(out).toContain('Tụ đề 35uF');
   expect(out).toContain('550.000');
-  expect(out).toContain('Không tính vào tổng thanh toán');
+  expect(out).toContain('Tiền linh kiện đã nằm trong tổng thanh toán');
   expect(out).toContain('150.000');
 });
 
@@ -78,6 +78,6 @@ it('opens the details of a labor line and of a part when tapped, one at a time',
   expect(text()).toContain('Đơn giá');
   act(() => { buttons()[1].props.onPress(); });
   expect(text()).not.toContain('Đơn giá');
-  expect(text()).toContain('Giá tham khảo');
+  expect(text()).toContain('Kỹ thuật viên mua');
   expect(text()).toContain('Hàng chính hãng');
 });

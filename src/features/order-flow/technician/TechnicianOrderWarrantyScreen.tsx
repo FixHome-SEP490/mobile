@@ -7,7 +7,8 @@ import BackButton from '../../../components/BackButton';
 import CustomerSkeleton from '../../../components/customer/CustomerSkeleton';
 import { technicianWarrantyApi, type TechnicianWarrantyClaim } from '../../../api/technician-warranty.api';
 import { WarrantyClaimRow } from '../../../screens/technician/warranty/TechnicianWarrantyList';
-import { formatWarrantyDate } from '../../../screens/customer/customer-warranty';
+import { formatWarrantyDate, partWarrantyStanding } from '../../../screens/customer/customer-warranty';
+import { useLiveRefresh } from '../../../hooks/useLiveRefresh';
 import { iconSize, iconStroke, useAppTheme, type ThemeColors } from '../../../constants/theme';
 
 const closed = (c: TechnicianWarrantyClaim) => ['resolved', 'rejected'].includes(String(c.status).toLowerCase());
@@ -27,6 +28,7 @@ export default function TechnicianOrderWarrantyScreen() {
       .catch(() => setFailed(true));
   }, [serviceOrderId]);
   useFocusEffect(load);
+  useLiveRefresh(['order:updated', 'realtime:resync'], load, event => !event.payload?.serviceOrderId || event.payload.serviceOrderId === serviceOrderId, { pollMs: 30_000 });
   // ponytail: one page of 100 like the old shortcut; page through if a technician ever has more.
 
   const open = (c: TechnicianWarrantyClaim) => navigation.navigate('TechnicianWarrantyTask', { claimId: c.id });
@@ -36,6 +38,9 @@ export default function TechnicianOrderWarrantyScreen() {
   const history = (claims ?? []).filter(closed);
   const [now] = useState(() => Date.now());
 
+  // Parts the technician installed and warrants himself, tracked from the install day (FixHome warrants labour only).
+  const techParts = (claims ?? []).flatMap(c => [...(c.originalPartRecords ?? []), ...(c.replacedPartRecords ?? [])])
+    .filter((p, i, all) => p.status === 'installed' && p.source !== 'customer_supplied' && all.findIndex(q => q.id === p.id) === i);
   const lineGroups = [
     { key: 'labor', title: 'Công sửa', rows: lines.filter(l => l.kind !== 'part') },
     { key: 'part', title: 'Linh kiện', rows: lines.filter(l => l.kind === 'part') },
@@ -90,14 +95,14 @@ export default function TechnicianOrderWarrantyScreen() {
           <View style={ui.section} testID="order-warranty-lines-card">
             <View style={ui.sectionHeader}>
               <Text accessibilityRole="header" style={ui.sectionTitle}>Hạng mục bảo hành</Text>
-              {lines.length ? (
+              {lines.length + techParts.length ? (
                 <View style={ui.countPill}>
-                  <Text style={ui.countPillText}>{lines.length}</Text>
+                  <Text style={ui.countPillText}>{lines.length + techParts.length}</Text>
                 </View>
               ) : null}
             </View>
             <View style={ui.card}>
-              {lineGroups.length ? (
+              {lineGroups.length || techParts.length ? (
                 <View style={ui.groups}>
                   {lineGroups.map(group => (
                     <View key={group.key} style={ui.group}>
@@ -131,6 +136,25 @@ export default function TechnicianOrderWarrantyScreen() {
                       </View>
                     </View>
                   ))}
+                  {techParts.length ? (
+                    <View testID="order-warranty-tech-parts" style={ui.group}>
+                      <Text style={ui.groupTitle}>Linh kiện bạn bảo hành</Text>
+                      <View style={ui.groupRows}>
+                        {techParts.map((p, idx) => {
+                          const s = partWarrantyStanding(p);
+                          return (
+                            <View key={p.id} style={[ui.lineRow, idx < techParts.length - 1 && ui.lineRowDivider]}>
+                              <View style={ui.lineTopRow}>
+                                <Text style={ui.lineName}>{p.name}{p.quantity > 1 ? ` × ${p.quantity}` : ''}</Text>
+                                {p.warrantyDays ? <Text style={ui.lineDays}>BH {p.warrantyDays} ngày</Text> : null}
+                              </View>
+                              <Text style={[ui.lineStatus, { color: s.active ? colors.success : colors.textSecondary }]}>{s.label}</Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  ) : null}
                 </View>
               ) : (
                 <Text style={ui.emptyInlineText}>Chưa có thông tin hạng mục bảo hành.</Text>

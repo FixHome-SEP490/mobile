@@ -92,7 +92,16 @@ function validatePartDeclarations(rawParts: unknown): PartDeclarationInput[] | u
 
     const referencePriceVnd = parseSafeInteger(p.referencePriceVnd);
     if (referencePriceVnd === null || referencePriceVnd < 0 || referencePriceVnd > PART_DECL_PRICE_MAX) {
-      throw new Error(`Giá tham khảo linh kiện thứ ${index + 1} phải từ 0 đến ${PART_DECL_PRICE_MAX}đ.`);
+      throw new Error(`Giá linh kiện thứ ${index + 1} phải từ 0 đến ${PART_DECL_PRICE_MAX}đ.`);
+    }
+
+    let warrantyDays: number | undefined;
+    if (p.source === 'technician_bought') {
+      const days = parseSafeInteger(p.warrantyDays);
+      if (days === null || days < 0 || days > 3650) {
+        throw new Error(`Hãy ghi số ngày bảo hành linh kiện thứ ${index + 1} (0 nếu không bảo hành, tối đa 3650).`);
+      }
+      warrantyDays = days;
     }
 
     let note: string | undefined;
@@ -111,6 +120,7 @@ function validatePartDeclarations(rawParts: unknown): PartDeclarationInput[] | u
       quantity,
       source: p.source,
       referencePriceVnd,
+      ...(warrantyDays !== undefined ? { warrantyDays } : {}),
       ...(note ? { note } : {}),
     };
   });
@@ -124,7 +134,9 @@ export function validateQuotationPayload(payload: unknown): CreateQuotationPaylo
   if (!Array.isArray(raw.items)) {
     throw new Error('Danh sách hạng mục phải là một mảng.');
   }
-  if (raw.items.length < QUOTE_MIN_ITEMS || raw.items.length > QUOTE_MAX_ITEMS) {
+  // An extra request may carry parts only (PO 21/12/2026).
+  const partsOnly = raw.items.length === 0 && Array.isArray(raw.partDeclarations) && raw.partDeclarations.length > 0;
+  if (!partsOnly && (raw.items.length < QUOTE_MIN_ITEMS || raw.items.length > QUOTE_MAX_ITEMS)) {
     throw new Error(`Số lượng hạng mục báo giá phải từ ${QUOTE_MIN_ITEMS} đến ${QUOTE_MAX_ITEMS}.`);
   }
 

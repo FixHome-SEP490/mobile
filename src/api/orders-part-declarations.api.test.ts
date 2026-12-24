@@ -44,6 +44,12 @@ describe('ordersApi part declarations', () => {
     expect(patch).toHaveBeenCalledWith(`/service-orders/${ORDER_ID}/part-declarations/${DECL_ID}`, body);
   });
 
+  it('requestHandoverUpdate posts the complaint note', async () => {
+    post.mockResolvedValue({ data: {} });
+    await ordersApi.requestHandoverUpdate(ORDER_ID, 'Thiếu tụ khởi động');
+    expect(post).toHaveBeenLastCalledWith(`/service-orders/${ORDER_ID}/handover/request-update`, { note: 'Thiếu tụ khởi động' });
+  });
+
   it('installPartDeclaration, markPartNotUsed, reopenPartDeclaration, and reportCustomerPartsPaid hit exact paths and bodies', async () => {
     post.mockResolvedValue({ data: { data: { id: DECL_ID } } });
 

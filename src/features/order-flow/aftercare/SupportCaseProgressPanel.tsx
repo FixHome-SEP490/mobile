@@ -5,7 +5,7 @@ import { supportCasesApi, type MySupportCase, type SupportCaseType } from '../..
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { newCommandId } from '../../../utils/command-id';
 import { caseTypeLabel } from './support-case-copy';
-import { useProposalDecision } from './useProposalDecision';
+import { DECISION_TEXT, useProposalDecision, type ProposalReload } from './useProposalDecision';
 
 export type SupportCaseReader = 'customer' | 'technician';
 
@@ -21,22 +21,33 @@ const PROPOSAL_STATUS_TEXT: Record<string, string> = {
  * follow-up case when the server allows one. A technician never sees the customer's actions. Every write reads the case
  * again through `reload`; nothing here changes the order on its own.
  */
-export default function SupportCaseProgressPanel({ item, reader, reload, followUpTypes }: {
+export default function SupportCaseProgressPanel({ item, reader, reload, followUpTypes, current = true }: {
   item: MySupportCase;
   reader: SupportCaseReader;
-  reload: () => void;
+  /** Reads the case again; may resolve false when that read failed. */
+  reload: ProposalReload;
   /** Case types a follow-up may use here; the server re-checks them. Empty hides the follow-up form. */
   followUpTypes: readonly SupportCaseType[];
+  /**
+   * V5 P0: false while the case is being read again or the last read failed. The panel stays mounted (the phase and the
+   * commandId of an action in flight survive) but offers no new action from this copy until a fresh one arrives.
+   */
+  current?: boolean;
 }) {
   const navigation = useNavigation<any>();
   const customer = reader === 'customer';
   const proposal = customer ? item.rebookProposal ?? null : null;
-  const decision = useProposalDecision(item.id, proposal, reload);
+  // The case object itself is the freshness token: a fresh GET hands a new one.
+  const decision = useProposalDecision(item.id, proposal, reload, item, current);
   const [note, setNote] = useState('');
   const sending = decision.phase === 'sending';
+  const checking = sending || decision.phase === 'reconciling';
+  const ready = current && (decision.phase === 'idle' || decision.phase === 'unknown');
 
-  const rebookBookingId = customer && item.nextStep === 'CONFIRM_REBOOK' ? item.rebookBookingId ?? null : null;
-  const newOrderId = customer && item.nextStep === 'VIEW_NEW_ORDER' ? item.rebookServiceOrderId ?? null : null;
+  // While the case is read again after an answer, its old next steps are not offered.
+  const settled = current && !checking && decision.phase !== 'stale';
+  const rebookBookingId = settled && customer && item.nextStep === 'CONFIRM_REBOOK' ? item.rebookBookingId ?? null : null;
+  const newOrderId = settled && customer && item.nextStep === 'VIEW_NEW_ORDER' ? item.rebookServiceOrderId ?? null : null;
 
   return <View testID="support-case-progress" style={styles.wrap}>
     {proposal ? <View testID="support-proposal" style={styles.card}>
@@ -52,14 +63,14 @@ export default function SupportCaseProgressPanel({ item, reader, reload, followU
         {proposal.acceptUnavailableReason}
       </Text> : null}
 
-      {decision.phase === 'confirm-accept' ? <View style={styles.confirm}>
+      {current && decision.phase === 'confirm-accept' ? <View style={styles.confirm}>
         <Text style={styles.body}>Xác nhận đồng ý? Đơn hiện tại sẽ dừng. Đơn mới chỉ có khi kỹ thuật viên nhận lịch bạn chọn.</Text>
         <View style={styles.row}>
           <Button testID="support-proposal-confirm-accept" label="Xác nhận đồng ý" primary onPress={() => void decision.send('accept')} />
           <Button label="Quay lại" onPress={decision.cancel} />
         </View>
       </View> : null}
-      {decision.phase === 'confirm-decline' ? <View style={styles.confirm}>
+      {current && decision.phase === 'confirm-decline' ? <View style={styles.confirm}>
         <Text style={styles.body}>Xác nhận không đồng ý? Đơn hiện tại giữ nguyên. FixHome sẽ liên hệ lại với bạn.</Text>
         <TextInput accessibilityLabel="Ghi chú cho FixHome (không bắt buộc)" placeholder="Ghi chú cho FixHome (không bắt buộc)" value={note}
           onChangeText={setNote} maxLength={500} multiline style={styles.input} />
@@ -68,11 +79,18 @@ export default function SupportCaseProgressPanel({ item, reader, reload, followU
           <Button label="Quay lại" onPress={decision.cancel} />
         </View>
       </View> : null}
-      {proposal.status === 'PENDING' && (decision.phase === 'idle' || decision.phase === 'unknown' || sending) ? <View style={styles.row}>
-        {proposal.canAccept ? <Button testID="support-proposal-accept" label={sending ? 'Đang gửi…' : 'Đồng ý đặt lại'} primary disabled={sending}
+      {proposal.status === 'PENDING' && ready ? <View style={styles.row}>
+        {proposal.canAccept ? <Button testID="support-proposal-accept" label="Đồng ý đặt lại" primary
           onPress={() => decision.ask('accept')} /> : null}
-        {proposal.canDecline ? <Button testID="support-proposal-decline" label="Không đồng ý" disabled={sending}
+        {proposal.canDecline ? <Button testID="support-proposal-decline" label="Không đồng ý"
           onPress={() => decision.ask('decline')} /> : null}
+      </View> : null}
+      {checking ? <Text testID="support-proposal-checking" accessibilityLiveRegion="polite" style={styles.muted}>
+        {sending ? 'Đang gửi…' : DECISION_TEXT.checking}
+      </Text> : null}
+      {decision.phase === 'stale' ? <View style={styles.confirm}>
+        <Text testID="support-proposal-stale" style={styles.notice}>{DECISION_TEXT.stale}</Text>
+        <Button testID="support-proposal-check" label="Kiểm tra trạng thái" onPress={decision.check} />
       </View> : null}
       {decision.message ? <Text testID="support-proposal-message" accessibilityLiveRegion="polite" style={styles.notice}>{decision.message}</Text> : null}
     </View> : null}
@@ -85,7 +103,8 @@ export default function SupportCaseProgressPanel({ item, reader, reload, followU
     {newOrderId ? <Button testID="support-open-new-order" label="Xem đơn mới" primary
       onPress={() => navigation.dispatch(StackActions.push('CustomerOrderDetail', { serviceOrderId: newOrderId }))} /> : null}
 
-    {item.canFollowUp && followUpTypes.length ? <FollowUp caseId={item.id} types={followUpTypes} onCreated={(id) => {
+    {/* Kept mounted while the copy is not current (its draft stays); sending waits for a fresh copy. */}
+    {item.canFollowUp && followUpTypes.length ? <FollowUp caseId={item.id} types={followUpTypes} locked={!current} onCreated={(id) => {
       navigation.dispatch(StackActions.push(navigationTargetForCase(navigation), { caseId: id }));
     }} /> : null}
   </View>;
@@ -96,7 +115,7 @@ function navigationTargetForCase(navigation: { getState?: () => { routeNames?: s
   return navigation.getState?.()?.routeNames?.includes('SupportCaseDetail') ? 'SupportCaseDetail' : 'SupportCaseStandalone';
 }
 
-function FollowUp({ caseId, types, onCreated }: { caseId: string; types: readonly SupportCaseType[]; onCreated: (id: string) => void }) {
+function FollowUp({ caseId, types, onCreated, locked = false }: { caseId: string; types: readonly SupportCaseType[]; onCreated: (id: string) => void; locked?: boolean }) {
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<SupportCaseType | null>(types.length === 1 ? types[0] : null);
   const [reason, setReason] = useState('');
@@ -106,7 +125,7 @@ function FollowUp({ caseId, types, onCreated }: { caseId: string; types: readonl
   const valid = !!type && reason.trim().length >= 10;
 
   const submit = async () => {
-    if (!valid || busy) return;
+    if (!valid || busy || locked) return;
     command.current ??= newCommandId();
     setBusy(true); setMessage(null);
     try {
@@ -121,7 +140,7 @@ function FollowUp({ caseId, types, onCreated }: { caseId: string; types: readonl
     } finally { setBusy(false); }
   };
 
-  if (!open) return <Button testID="support-follow-up-open" label="Gửi yêu cầu tiếp nối" onPress={() => setOpen(true)} />;
+  if (!open) return locked ? null : <Button testID="support-follow-up-open" label="Gửi yêu cầu tiếp nối" onPress={() => setOpen(true)} />;
   return <View testID="support-follow-up" style={styles.card}>
     <Text accessibilityRole="header" style={styles.title}>Yêu cầu tiếp nối</Text>
     <Text style={styles.muted}>Tạo một yêu cầu mới liên kết với yêu cầu này. Yêu cầu cũ giữ nguyên kết quả.</Text>
@@ -132,9 +151,10 @@ function FollowUp({ caseId, types, onCreated }: { caseId: string; types: readonl
     <TextInput accessibilityLabel="Nội dung yêu cầu tiếp nối" placeholder="Nội dung (ít nhất 10 ký tự)" value={reason} onChangeText={setReason}
       maxLength={2000} multiline editable={!busy} style={styles.input} />
     <View style={styles.row}>
-      <Button testID="support-follow-up-submit" label={busy ? 'Đang gửi…' : 'Gửi yêu cầu tiếp nối'} primary disabled={!valid || busy} onPress={() => void submit()} />
+      <Button testID="support-follow-up-submit" label={busy ? 'Đang gửi…' : 'Gửi yêu cầu tiếp nối'} primary disabled={!valid || busy || locked} onPress={() => void submit()} />
       <Button label="Đóng" disabled={busy} onPress={() => setOpen(false)} />
     </View>
+    {locked ? <Text testID="support-follow-up-locked" style={styles.muted}>Đang kiểm tra trạng thái mới. Nội dung bạn nhập vẫn được giữ.</Text> : null}
     {message ? <Text style={styles.notice}>{message}</Text> : null}
   </View>;
 }

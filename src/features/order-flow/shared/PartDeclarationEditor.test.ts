@@ -1,11 +1,18 @@
 import {
   createPartDeclarationRow,
   partRowsToInputs,
+  partRowsTotal,
   partViewToRow,
   validatePartDeclarationRows,
 } from './PartDeclarationEditor';
 
 describe('PartDeclarationEditor helpers', () => {
+  it('totals only the parts the technician bought', () => {
+    const a = createPartDeclarationRow({ name: 'Tụ', referencePriceVnd: '250000' });
+    const b = createPartDeclarationRow({ name: 'Ốc', source: 'customer_supplied', referencePriceVnd: '99' });
+    expect(partRowsTotal([a, b, createPartDeclarationRow()])).toBe(250000);
+  });
+
   it('validates empty rows cleanly (no parts is valid)', () => {
     expect(validatePartDeclarationRows([])).toEqual({});
     expect(partRowsToInputs([])).toEqual([]);
@@ -18,11 +25,11 @@ describe('PartDeclarationEditor helpers', () => {
     expect(errs[r1.key]).toMatchObject({
       name: expect.stringMatching(/tên/i),
       quantity: expect.stringMatching(/1 đến 100/),
-      referencePriceVnd: expect.stringMatching(/giá tham khảo/i),
+      referencePriceVnd: expect.stringMatching(/giá linh kiện/i),
     });
     expect(errs[r2.key]).toMatchObject({
       quantity: expect.stringMatching(/1 đến 100/),
-      referencePriceVnd: expect.stringMatching(/giá tham khảo/i),
+      referencePriceVnd: expect.stringMatching(/giá linh kiện/i),
     });
   });
 
@@ -33,6 +40,7 @@ describe('PartDeclarationEditor helpers', () => {
       quantity: '2',
       source: 'technician_bought',
       referencePriceVnd: '500000',
+      warrantyDays: '90',
       note: ' Loại tốt ',
     });
     const r2 = createPartDeclarationRow({
@@ -49,6 +57,7 @@ describe('PartDeclarationEditor helpers', () => {
         quantity: 2,
         source: 'technician_bought',
         referencePriceVnd: 500000,
+        warrantyDays: 90,
         note: 'Loại tốt',
       },
       {
@@ -58,6 +67,14 @@ describe('PartDeclarationEditor helpers', () => {
         referencePriceVnd: 0,
       },
     ]);
+  });
+
+  it('needs the warranty days the technician promises for a bought part (0 allowed), not for a customer-supplied one', () => {
+    const blank = createPartDeclarationRow({ name: 'Tụ', referencePriceVnd: '1000' });
+    expect(validatePartDeclarationRows([blank])[blank.key]).toEqual({ warrantyDays: expect.stringMatching(/số ngày/i) });
+    expect(validatePartDeclarationRows([{ ...blank, warrantyDays: '0' }])).toEqual({});
+    expect(validatePartDeclarationRows([{ ...blank, warrantyDays: '3651' }])[blank.key]?.warrantyDays).toBeTruthy();
+    expect(validatePartDeclarationRows([{ ...blank, source: 'customer_supplied' }])).toEqual({});
   });
 
   it('converts PartDeclarationView back into editable row for proposal revision', () => {

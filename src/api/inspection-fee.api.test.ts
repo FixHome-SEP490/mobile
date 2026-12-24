@@ -1,6 +1,6 @@
 import apiClient from './client';
 import {
-  deviceNeedsInspectionFee, inspectionFeeAckRequired, inspectionFeeApi, isInspectionFeeConsentError, readInspectionFeeTerms, readInspectionPolicy,
+  cancelInspectionFeeNote, deviceNeedsInspectionFee, inspectionFeeAckRequired, inspectionFeePolicyFromError, inspectionFeeApi, isInspectionFeeConsentError, readInspectionFeeTerms, readInspectionPolicy,
 } from './inspection-fee.api';
 jest.mock('./client', () => ({ __esModule: true, default: { get: jest.fn() } }));
 const api = apiClient as unknown as { get: jest.Mock };
@@ -52,5 +52,22 @@ describe('deviceNeedsInspectionFee', () => {
     expect(deviceNeedsInspectionFee({ catalogV2: true, preview: null })).toBe(true);
     expect(deviceNeedsInspectionFee({ catalogV2: false, pricingMode: 'fixed_price' })).toBe(false);
     expect(deviceNeedsInspectionFee({ catalogV2: false, pricingMode: 'inspection_required' })).toBe(true);
+  });
+});
+
+describe('L02 cancel preview and the policy sent with a refusal', () => {
+  it('adds one line only when the preview carries inspectionFee with an agreed amount', () => {
+    const note = cancelInspectionFeeNote({ inspectionFee: { label: 'x', agreedAmountVnd: 50000, policyVersion: 'IF1-50000', amountVnd: 0, appliesOnCancel: false, appliesWhen: 'QUOTATION_REFUSED_AFTER_CHECK_IN' } });
+    expect(note).toMatch(/^Hủy lịch không mất phí kiểm tra\. Phí 50\.000.* chỉ áp dụng khi bạn từ chối báo giá sau khi kỹ thuật viên đã kiểm tra\.$/);
+    expect(cancelInspectionFeeNote({ allowed: true })).toBeNull();
+    expect(cancelInspectionFeeNote(null)).toBeNull();
+    expect(cancelInspectionFeeNote({ inspectionFee: { agreedAmountVnd: 0 } })).toBeNull();
+  });
+  it('reads details.policy from 422/409 only', () => {
+    const policy = { enabled: true, amountVnd: 60000, policyVersion: 'IF1-60000' };
+    expect(inspectionFeePolicyFromError(apiError(409, 'INSPECTION_FEE_POLICY_CHANGED', { policy }))).toEqual(policy);
+    expect(inspectionFeePolicyFromError(apiError(422, 'INSPECTION_FEE_CONSENT_REQUIRED', { policy }))).toEqual(policy);
+    expect(inspectionFeePolicyFromError(apiError(422, 'INSPECTION_FEE_CONSENT_REQUIRED'))).toBeNull();
+    expect(inspectionFeePolicyFromError(apiError(409, 'OTHER', { policy }))).toBeNull();
   });
 });

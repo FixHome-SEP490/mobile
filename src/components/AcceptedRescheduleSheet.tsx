@@ -97,7 +97,7 @@ export default function AcceptedRescheduleSheet({
                       style={[styles.row, { borderColor: on ? colors.primary : colors.border, backgroundColor: on ? colors.primarySoft : colors.surface, opacity: s.available ? 1 : 0.5 }]}
                     >
                       <Text style={{ color: colors.text, fontWeight: on ? '700' : '500' }}>{SLOT_SHORT[s.slot]}</Text>
-                      {!s.available && <Text style={[styles.hint, { color: colors.textSecondary }]}>{s.reason ?? 'Thợ bận'}</Text>}
+                      {!s.available && <Text style={[styles.hint, { color: colors.textSecondary }]}>{s.reason ?? 'Kỹ thuật viên bận'}</Text>}
                     </Pressable>
                   );
                 })}

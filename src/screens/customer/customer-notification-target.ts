@@ -9,6 +9,8 @@ export type CustomerNotificationTarget =
   | { name: 'CustomerOrderDetail'; params: { serviceOrderId: string } | { serviceOrderId: string; screen: 'SupportCaseDetail'; params: { caseId: string } } }
   | { name: 'CustomerVisit'; params: { visitGroupId: string } }
   | { name: 'CustomerWarranties'; params: { orderId: string } }
+  | { name: 'CustomerWarrantyClaimDetail'; params: { claimId: string } }
+  | { name: 'ChatThread'; params: { conversationId: string; counterpartName: string } }
   | { name: 'SupportCaseStandalone'; params: { caseId: string } };
 
 export interface CustomerNotificationTargetDeps {
@@ -39,10 +41,16 @@ export async function resolveCustomerNotificationTarget(
     };
   }
 
+  // A missed call opens the chat it came from; the thread reads the other person's name itself.
+  if (type === 'CONVERSATION') return { name: 'ChatThread', params: { conversationId: referenceId, counterpartName: '' } };
+
   // Multi-device visits, including VISIT_CASH_DECLARED, open the parent visit.
   if (type === 'VISIT_GROUP') return { name: 'CustomerVisit', params: { visitGroupId: referenceId } };
 
-  // Warranty notices (e.g. the technician finished, please confirm) open the warranty page of that order.
+  // Warranty notices since 22/12/2026 point at the claim itself.
+  if (type === 'WARRANTY_CLAIM') return { name: 'CustomerWarrantyClaimDetail', params: { claimId: referenceId } };
+
+  // Older warranty notices (e.g. the technician finished, please confirm) open the warranty page of that order.
   if (type === 'SERVICE_ORDER' && item.type?.trim().toUpperCase().startsWith('WARRANTY_')) {
     return { name: 'CustomerWarranties', params: { orderId: referenceId } };
   }
@@ -58,6 +66,8 @@ export async function resolveCustomerNotificationTarget(
 
   // Case notices, chat messages included (SUPPORT_CHAT_MESSAGE), open that very case inside its order.
   const supportCase = await deps.getSupportCase(referenceId);
+  // V4b M3: only the exact case asked for; an answer for another case never opens anything.
+  if (validId(supportCase?.id) !== referenceId) return null;
   const serviceOrderId = validId(supportCase.serviceOrderId);
   if (serviceOrderId) {
     return {
@@ -67,7 +77,8 @@ export async function resolveCustomerNotificationTarget(
   }
 
   // A case without an order (a booking not yet turned into one) still opens that case, not the booking page (V3 S13).
-  if (supportCase.serviceOrderId == null && validId(supportCase.bookingId) && validId(supportCase.id) === referenceId) {
+  // N01: a general case has neither an order nor a booking and also opens by its id.
+  if (supportCase.serviceOrderId == null && (validId(supportCase.bookingId) || supportCase.bookingId == null)) {
     return { name: 'SupportCaseStandalone', params: { caseId: referenceId } };
   }
 

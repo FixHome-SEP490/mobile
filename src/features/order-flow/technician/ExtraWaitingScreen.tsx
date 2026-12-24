@@ -16,6 +16,7 @@ import PillText from '../../../components/PillText';
 import VisitTechnicianPanel from './VisitTechnicianPanel';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import { formatVnd } from '../../../utils/format';
+import { extraGrandTotal } from '../shared/cost-totals';
 import { quoteMoneyText } from '../shared/DecisionSummary';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
@@ -68,9 +69,13 @@ export default function ExtraWaitingScreen() {
   const canRevise = current && order?.status === 'UNDER_REPAIR' && !order.completionRequestedAt && !showRecovery && state.phase !== 'unknown' && latestCost && !isExpired && String(latestCost.status).toUpperCase() === 'PENDING_APPROVAL';
   const refreshing = snapshot?.order.status === 'loading' || snapshot?.resources.extras?.status === 'loading';
 
+  // The customer reported missing parts and this is the technician's parts-only answer: the wording is about parts, not extra work.
+  const partsUpdate = !!order?.handoverUpdateRequestedAt && !!latestCost && Number(latestCost.totalLaborDelta ?? 0) === 0 && Number(latestCost.totalPartsDelta) > 0;
+
   const onRevise = () => {
     if (!canRevise || !latestCost) return;
-    navigation.navigate('ExtraProposal', { proposalId: latestCost.id });
+    if (partsUpdate) navigation.navigate('HandoverPartsUpdate', { proposalId: latestCost.id });
+    else navigation.navigate('ExtraProposal', { proposalId: latestCost.id });
   };
 
   const onPrimary = () => {
@@ -98,11 +103,11 @@ export default function ExtraWaitingScreen() {
   }
 
   const customerName = order.customerName || 'Khách hàng';
-  const totalAmount = latestCost ? (latestCost.totalLaborDelta ?? 0) : 0;
+  const totalAmount = latestCost ? (extraGrandTotal(latestCost) ?? 0) : 0;
 
   return (
     <TaskScreenShell
-      title="Chờ duyệt phát sinh"
+      title={partsUpdate ? 'Chờ duyệt linh kiện' : 'Chờ duyệt phát sinh'}
       stage={3}
       onBack={() => backFromFlow(navigation)}
       secondary={
@@ -127,7 +132,7 @@ export default function ExtraWaitingScreen() {
           ? 'Đang kiểm tra…'
           : state.phase === 'unknown' || showRecovery
             ? 'Kiểm tra lại'
-            : 'Quay lại',
+            : partsUpdate ? 'Về bước sửa chữa' : 'Quay lại',
         testID: state.phase === 'unknown' || showRecovery
           ? 'waiting-verify'
           : 'waiting-continue-base',
@@ -149,7 +154,7 @@ export default function ExtraWaitingScreen() {
       {latestCost ? (
         <View style={styles.proposalCard}>
           <View style={styles.head}>
-            <Text accessibilityRole="header" style={styles.title}>Đề xuất phát sinh</Text>
+            <Text accessibilityRole="header" style={styles.title}>{partsUpdate ? 'Linh kiện bổ sung' : 'Đề xuất phát sinh'}</Text>
             <View style={[styles.chip, { backgroundColor: isExpired ? colors.tone.danger.bg : colors.tone.warning.bg }]}>
               <PillText style={[styles.chipText, { color: isExpired ? colors.tone.danger.text : colors.tone.warning.text }]}>{isExpired ? 'Đã hết hạn' : 'Chờ duyệt'}</PillText>
             </View>
@@ -165,13 +170,16 @@ export default function ExtraWaitingScreen() {
               <Text style={styles.meta}>
                 {isExpired
                   ? 'Khách không duyệt được nữa. Bạn có thể tạo đề xuất mới hoặc tiếp tục phạm vi ban đầu.'
-                  : `Sau khi khách duyệt bạn sửa thêm phần phát sinh.${latestCost.expiresAt ? ` Hạn duyệt ${vnDateTimeString(latestCost.expiresAt)}.` : ''}`}
+                  : order.handoverUpdateRequestedAt
+                    ? `Sau khi khách duyệt giá, hoàn tất Hồ sơ linh kiện rồi bàn giao lại.${latestCost.expiresAt ? ` Hạn duyệt ${vnDateTimeString(latestCost.expiresAt)}.` : ''}`
+                    : `Sau khi khách duyệt bạn sửa thêm phần phát sinh.${latestCost.expiresAt ? ` Hạn duyệt ${vnDateTimeString(latestCost.expiresAt)}.` : ''}`}
               </Text>
             </View>
           </View>
           <View style={styles.totals}>
-            <View style={styles.row}><Text style={styles.label}>Tiền công</Text><Text style={styles.value}>{quoteMoneyText(latestCost.totalLaborDelta ?? 0)}</Text></View>
-            <View style={styles.row}><Text style={styles.totalLabel}>Tổng đề xuất</Text><Text style={styles.totalValue}>{formatVnd(totalAmount)}</Text></View>
+            {partsUpdate ? null : <View style={styles.row}><Text style={styles.label}>Tiền công</Text><Text style={styles.value}>{quoteMoneyText(latestCost.totalLaborDelta ?? 0)}</Text></View>}
+            {Number(latestCost.totalPartsDelta) > 0 ? <View style={styles.row}><Text style={styles.label}>Linh kiện</Text><Text style={styles.value}>{quoteMoneyText(latestCost.totalPartsDelta)}</Text></View> : null}
+            <View style={styles.row}><Text style={styles.totalLabel}>{partsUpdate ? 'Tổng linh kiện' : 'Tổng đề xuất'}</Text><Text style={styles.totalValue}>{formatVnd(totalAmount)}</Text></View>
           </View>
         </View>
       ) : (
@@ -181,7 +189,7 @@ export default function ExtraWaitingScreen() {
       {canRevise && (
         <View style={styles.actionPrompt}>
           <Text style={styles.promptText}>
-            Bạn có thể chỉnh sửa lại đề xuất nếu muốn thay đổi chi tiết hoặc số lượng trước khi khách duyệt.
+            {partsUpdate ? 'Bạn có thể sửa linh kiện hoặc giá trước khi khách duyệt.' : 'Bạn có thể chỉnh sửa lại đề xuất nếu muốn thay đổi chi tiết hoặc số lượng trước khi khách duyệt.'}
           </Text>
         </View>
       )}

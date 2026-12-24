@@ -5,11 +5,13 @@ import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useTechnicianCompletion } from './useTechnicianCompletion';
 import { getOrderCapabilities } from '../domain/order-capabilities';
+import { isExpiredCost } from '../domain/order-task-resolver';
 import { sameOrderSession } from '../domain/order-session.types';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import { backFromFlow } from '../navigation/resume-order';
+import { formatVnd } from '../../../utils/format';
 
 /**
  * T14 — completion request. Scope, explicit note (<=2000), known blockers
@@ -50,11 +52,18 @@ export default function CompletionRequestScreen() {
     ? snapshot.resources.quotations.data.filter(q => String(q.status).toUpperCase() === 'SENT')
     : null;
   const pendingExtras = snapshot?.resources.extras.status === 'ready'
-    ? snapshot.resources.extras.data.filter(e => String(e.status).toUpperCase() === 'PENDING_APPROVAL' && e.serviceOrderId === key?.serviceOrderId)
+    ? snapshot.resources.extras.data.filter(e => String(e.status).toUpperCase() === 'PENDING_APPROVAL' && e.serviceOrderId === key?.serviceOrderId && !isExpiredCost(e))
     : null;
   const openParts = snapshot?.resources.parts.status === 'ready'
     ? snapshot.resources.parts.data.filter(p => p.status === 'approved')
     : [];
+  // What the invoice will bill: installed parts the technician declared (not the ones marked unused, nor warranty replacements).
+  const billedParts = snapshot?.resources.parts.status === 'ready'
+    ? snapshot.resources.parts.data.filter(p => p.status === 'installed' && !p.warrantyClaimId && p.billed !== false)
+    : [];
+  const partPrice = (p: (typeof billedParts)[number]) => (p.source === 'customer_supplied' || !Number.isFinite(p.referencePriceVnd) ? 0 : p.referencePriceVnd);
+  const partsSum = billedParts.reduce((sum, p) => sum + partPrice(p), 0);
+  const laborSum = Number.isFinite(Number(order?.laborTotal)) ? Number(order?.laborTotal) : 0;
   const afterMinimum = snapshot?.proofPolicy?.afterMinimum;
   const afterTooFew = evidence !== null && typeof afterMinimum === 'number' && Number.isInteger(afterMinimum) && afterMinimum > 0 && evidence.length < afterMinimum;
   const knownBlockers: string[] = [];
@@ -130,6 +139,29 @@ export default function CompletionRequestScreen() {
           value={evidence === null ? 'Đang tải…' : `${evidence.length} ảnh`}
         />
       </View>
+      <View testID="completion-bill" style={{ backgroundColor: colors.surface, borderRadius: 14, paddingHorizontal: spacing.md }}>
+        <DetailRow label="Tiền công" value={formatVnd(laborSum)} />
+        {billedParts.map(p => (
+          <DetailRow key={p.id} label={`${p.name} × ${p.quantity}`} value={p.source === 'customer_supplied' ? 'Khách có sẵn' : formatVnd(partPrice(p))} />
+        ))}
+        <DetailRow label="Khách thanh toán" value={formatVnd(laborSum + partsSum)} />
+        {order.technicianNetPreview ? <>
+          <DetailRow label="Hoa hồng (trên tiền công)" value={`- ${formatVnd(order.technicianNetPreview.commissionAmount)}`} />
+          {order.technicianNetPreview.partsWarrantyOpsFee > 0 ? <DetailRow label="Phí vận hành bảo hành (trên linh kiện)" value={`- ${formatVnd(order.technicianNetPreview.partsWarrantyOpsFee)}`} /> : null}
+          <DetailRow label="Bạn nhận (ước tính)" value={formatVnd(order.technicianNetPreview.net)} />
+        </> : null}
+      </View>
+      <ReadOnlyNotice>
+        {billedParts.length
+          ? 'Khách sẽ kiểm tra danh sách linh kiện này khi nhận bàn giao và có thể yêu cầu bạn cập nhật nếu thiếu hoặc sai.'
+          : 'Chưa có linh kiện nào được ghi nhận là đã lắp. Linh kiện không khai báo thì FixHome chỉ chịu trách nhiệm tiền công và khách không phải trả thêm.'}
+      </ReadOnlyNotice>
+      {order.handoverUpdateRequestedAt ? (
+        <ReadOnlyNotice>
+          {`Khách yêu cầu cập nhật linh kiện: ${order.handoverUpdateNote ?? ''}
+Hãy sửa hồ sơ linh kiện hoặc gửi phát sinh linh kiện, rồi gửi bàn giao lại. Hóa đơn sẽ được tính lại theo danh sách mới.`}
+        </ReadOnlyNotice>
+      ) : null}
       {knownBlockers.length ? (
         <ReadOnlyNotice>
           {`Chưa thể bàn giao:\n${knownBlockers.map((b) => `• ${b}`).join('\n')}`}

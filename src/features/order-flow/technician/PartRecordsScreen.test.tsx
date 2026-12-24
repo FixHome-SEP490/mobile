@@ -188,7 +188,7 @@ it('lists the parts with labeled fields, exact missing items, and opens one reco
   expect(out).toContain('Hãng / model');
   expect(out).toContain('Số lượng');
   expect(out).toContain('Nguồn linh kiện');
-  expect(out).toContain('Giá tham khảo');
+  expect(out).toContain('Giá linh kiện');
   expect(out).toContain('Còn thiếu 5 mục');
   expect(out).toContain('Ảnh linh kiện cũ');
   await act(async () => { r.root.findByProps({ testID: 'part-row-decl-1' }).props.onPress(); });

@@ -107,6 +107,11 @@ export type RootStackParamList = {
   TechnicianWarrantyDevPreview: { claimId?: string };
   TechnicianWarrantyInbox: undefined;
   TechnicianWarrantyTask: { claimId: string };
+  TechnicianWarrantyStep: { claimId: string };
+  TechnicianWarrantyDetail: { claimId: string };
+  WarrantyPartRecords: { claimId: string; role: 'customer' | 'technician' };
+  CustomerWarrantyDetail: { claimId: string };
+  WarrantyProof: { claimId: string };
   TechnicianOrderWarranty: { serviceOrderId: string };
   /** `fromOnboarding`: opened from step 2 of the registration wizard, so the header shows the step. */
   TechnicianKyc: { fromOnboarding?: boolean } | undefined;
@@ -123,10 +128,18 @@ export type RootStackParamList = {
   TechnicianEarnings: undefined;
   TechnicianNotifications: undefined;
   /** One support case opened by id alone (notification, follow-up); reads only GET /support/cases/mine/:id (V3 S13). */
-  SupportCaseStandalone: { caseId: string };
+  /** `notice`: the case was just sent from a form (N01/L03), so the screen says how it went. */
+  SupportCaseStandalone: { caseId: string; notice?: 'created' | 'replayed' | 'reused' };
+  /** N01: a general support request; `category` prefilled when it follows a closed general case. */
+  SupportGeneralCreate: { category?: import('../api/support-cases.api').SupportGeneralCategory } | undefined;
+  /** D2: the customer reviews and accepts a booking draft FixHome prepared in a support case. */
+  AssistedBookingConfirm: { draftId: string };
+  /** L03: a technician's appeal about a cancelled order he no longer handles. */
+  TechnicianHistoricalAppeal: { serviceOrderId: string; orderCode?: string };
   /** The reader's support chat of one case, reachable outside the order stack (same screen as inside it). */
   SupportCaseChat: { caseId: string };
-  ChatList: undefined;
+  /** `tab: 'support'` opens "Hỗ trợ FixHome" (N01); otherwise the order conversations. */
+  ChatList: { tab?: 'orders' | 'support' } | undefined;
   ChatThread: {
     conversationId: string;
     counterpartName: string;

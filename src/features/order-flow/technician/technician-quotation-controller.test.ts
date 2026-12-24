@@ -102,6 +102,7 @@ describe('validateQuotationPayload', () => {
       quantity: 2,
       source: 'technician_bought' as const,
       referencePriceVnd: 500000,
+      warrantyDays: 90,
       note: ' Mới ',
     };
     expect(validateQuotationPayload({ items: baseItem, partDeclarations: [validPart] }).partDeclarations).toEqual([
@@ -111,6 +112,7 @@ describe('validateQuotationPayload', () => {
         quantity: 2,
         source: 'technician_bought',
         referencePriceVnd: 500000,
+        warrantyDays: 90,
         note: 'Mới',
       },
     ]);

@@ -33,8 +33,8 @@ export function technicianReportBody(serviceOrderId: string, code: TechnicianRep
 }
 
 /** Same gate as web: on site (arrival verified) while EN_ROUTE or UNDER_REPAIR, completion not yet requested. */
-export function canReportTechnicianIssue(order: { status: string; arrivalVerified?: boolean | null; completionRequestedAt?: string | null; historical?: boolean | null }): boolean {
+export function canReportTechnicianIssue(order: { status: string; arrivalVerified?: boolean | null; completionRequestedAt?: string | null; handoverUpdateRequestedAt?: string | null; historical?: boolean | null }): boolean {
   const status = String(order.status).toUpperCase();
-  return order.historical !== true && order.arrivalVerified === true && !order.completionRequestedAt
+  return order.historical !== true && order.arrivalVerified === true && !order.completionRequestedAt && !order.handoverUpdateRequestedAt
     && (status === 'EN_ROUTE' || status === 'UNDER_REPAIR');
 }

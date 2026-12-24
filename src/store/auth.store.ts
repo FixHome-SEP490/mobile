@@ -30,10 +30,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   sessionGeneration: 0,
 
   beginSessionTransition: () =>
-    set((state) => ({
-      technicianWorkspaceApproved: false,
-      sessionGeneration: state.sessionGeneration + 1,
-    })),
+    set((state) => ({ sessionGeneration: state.sessionGeneration + 1 })),
 
   setAuth: (token: string, user: UserInfo) =>
     set((state) => ({

@@ -13,16 +13,20 @@ export interface SupportDependencies {
   transport: { listMine: (query: MySupportCaseQuery) => Promise<SupportCasePage>; getMine: (id: string) => Promise<unknown>; create: (dto: CreateSupportCasePayload) => Promise<unknown> };
 }
 export interface SupportConfirmation { owner: AftercareOwner; context: SupportContext; signature: string; dto: CreateSupportCasePayload }
-export interface SupportState { phase: M6Phase; confirmation: SupportConfirmation | null; list: Resource<MySupportCase[]>; detail: Resource<MySupportCase>; message: string | null; knownActorOpenCount: number | null; openCountSemantics: 'known-actor-created-lower-bound' }
+export interface SupportState { phase: M6Phase; confirmation: SupportConfirmation | null; list: Resource<MySupportCase[]>; detail: Resource<MySupportCase>; message: string | null; knownActorOpenCount: number | null; openCountSemantics: 'known-actor-created-lower-bound';
+  /** V4b M3: the server's total for this order or booking, the last page read and the state of "Tải thêm". */
+  listTotal: number | null; listPage: number; listMore: 'idle' | 'loading' | 'error' }
 type SupportMarker = Extract<EntryAttempt, { kind: 'support-create' }>;
+/** The official "no longer allowed" answer (403/404): screens drop what they kept of the case and its chat entry. */
+export const SUPPORT_ACCESS_DENIED_MESSAGE = 'Bạn không còn quyền xem nội dung hỗ trợ này.';
 export function createSupportController(deps: SupportDependencies) {
   let busy = false, epoch = 0, seq = 0, presentation: { owner: AftercareOwner; context: SupportContext } | null = null;
-  const empty = (): SupportState => ({ phase: 'idle', confirmation: null, list: { status: 'unloaded', requestSeq: seq }, detail: { status: 'unloaded', requestSeq: seq }, message: null, knownActorOpenCount: null, openCountSemantics: 'known-actor-created-lower-bound' });
+  const empty = (): SupportState => ({ phase: 'idle', confirmation: null, list: { status: 'unloaded', requestSeq: seq }, detail: { status: 'unloaded', requestSeq: seq }, message: null, knownActorOpenCount: null, openCountSemantics: 'known-actor-created-lower-bound', listTotal: null, listPage: 0, listMore: 'idle' });
   let state = empty(); const listeners = new Set<() => void>();
   const publish = (p: Partial<SupportState>) => { state = { ...state, ...p }; listeners.forEach(f => f()); };
   const sameOwner = (o: AftercareOwner) => { const current = deps.getOwner(); return deps.isActive() && !!current && current.userId === o.userId && current.role === o.role && current.sessionGeneration === o.sessionGeneration; };
   const same = (o: AftercareOwner, c: SupportContext) => { const current = deps.getContext(); return sameOwner(o) && current?.kind === c.kind && current.id === c.id; };
-  const DENIED_MESSAGE = 'Bạn không còn quyền xem nội dung hỗ trợ này.';
+  const DENIED_MESSAGE = SUPPORT_ACCESS_DENIED_MESSAGE;
   function purge() { epoch++; seq++; presentation = null; state = empty(); publish({ phase: 'denied', message: DENIED_MESSAGE }); }
   const pending = (o: AftercareOwner, c: SupportContext) => deps.journal.list(o.userId).filter((m): m is SupportMarker => m.kind === 'support-create' && m.role === o.role && m.contextKind === c.kind && m.contextId === c.id && !m.resolved);
   const matchesCase = (r: MySupportCase, c: SupportContext) => c.kind === 'order' ? r.serviceOrderId === c.id : r.bookingId === c.id;
@@ -45,22 +49,34 @@ export function createSupportController(deps: SupportDependencies) {
   }
   function matches(t: SupportConfirmation) { const c = deps.getContext(); return !!c && eligible(t.owner, c, t.dto.caseType) && contextSignature(c) === t.signature && !t.dto.evidenceRefs?.some(r => !refs(c).includes(r)); }
   async function readList(o: AftercareOwner, c: SupportContext, page = 1) {
-    const generation = epoch, requestSeq = ++seq; publish({ list: { status: 'loading', requestSeq } });
+    // Page 1 replaces the list; a later page ("Tải thêm") is merged by id into the rows already shown.
+    const more = page > 1 && state.list.status === 'ready';
+    const generation = epoch, requestSeq = ++seq;
+    if (more) publish({ listMore: 'loading' }); else publish({ list: { status: 'loading', requestSeq }, listMore: 'idle' });
     try {
       const result = await deps.transport.listMine({ page, limit: 100, ...(c.kind === 'order' ? { serviceOrderId: c.id } : {}) });
       if (!same(o, c) || generation !== epoch) return;
       if (!Array.isArray(result.data) || !Number.isSafeInteger(result.total) || result.total < 0 || result.page !== page || result.limit !== 100) throw Error('Danh sách hỗ trợ chưa xác định.');
-      const rows = result.data.filter(r => matchesCase(r, c)).map(r => mine(r, c));
+      const fetched = result.data.filter(r => matchesCase(r, c)).map(r => mine(r, c));
+      const shown = more && state.list.status === 'ready' ? state.list.data : [];
+      const byId = new Map(shown.map(r => [r.id, r] as const));
+      fetched.forEach(r => byId.set(r.id, r));
+      const rows = more ? [...byId.values()] : fetched;
       const createdIds = new Set(deps.journal.list(o.userId).filter((m): m is SupportMarker => m.kind === 'support-create' && m.role === o.role && m.contextKind === c.kind && m.contextId === c.id && !!m.confirmedId).map(m => m.confirmedId));
       presentation = { owner: { ...o }, context: { ...c } };
       // Leaving the screen purges the presentation too; once the list reads fine again that notice is stale.
       const stale = state.message === DENIED_MESSAGE;
-      publish({ ...(stale ? { message: null, ...(state.phase === 'denied' ? { phase: 'idle' as const } : {}) } : {}), list: { status: 'ready', data: rows, fetchedAt: Date.now(), requestSeq }, knownActorOpenCount: rows.filter(r => createdIds.has(r.id) && ['open', 'in_review'].includes(r.status)).length });
+      publish({ ...(stale ? { message: null, ...(state.phase === 'denied' ? { phase: 'idle' as const } : {}) } : {}), list: { status: 'ready', data: rows, fetchedAt: Date.now(), requestSeq: more && state.list.status === 'ready' ? state.list.requestSeq : requestSeq }, knownActorOpenCount: rows.filter(r => createdIds.has(r.id) && ['open', 'in_review'].includes(r.status)).length,
+        listTotal: result.total, listPage: page, listMore: 'idle' });
     } catch (e) {
       if (!sameOwner(o) || generation !== epoch) return;
-      if (deniedRead(e)) { deps.onAccessDenied(); purge(); } else publish({ list: { status: 'error', requestSeq, error: 'unavailable' }, knownActorOpenCount: null });
+      if (deniedRead(e)) { deps.onAccessDenied(); purge(); }
+      // A failed extra page keeps the rows already shown; only "Tải thêm" reports the error.
+      else if (more) publish({ listMore: 'error' });
+      else publish({ list: { status: 'error', requestSeq, error: 'unavailable' }, knownActorOpenCount: null, listTotal: null, listPage: 0 });
     }
   }
+
   async function readDetail(o: AftercareOwner, c: SupportContext, id: string) {
     const generation = epoch, requestSeq = ++seq; publish({ detail: { status: 'loading', requestSeq } });
     try {
@@ -128,6 +144,9 @@ export function createSupportController(deps: SupportDependencies) {
     async loadDetail(id: string) { const o = deps.getOwner(), c = deps.getContext(); if (!o || !c || !uuid4(id) || !same(o, c) || busy) return; busy = true; try { await readDetail(o, c, id); } finally { busy = false; } },
     async loadList(page = 1) { const o = deps.getOwner(), c = deps.getContext(); if (!o || !c || !same(o, c) || busy || !Number.isSafeInteger(page) || page < 1) return;
       busy = true; try { await deps.journal.restore(); if (same(o, c)) await readList(o, c, page); } catch { if (same(o, c)) purge(); } finally { busy = false; } },
+    /** The next page of this order's or booking's cases, merged by id; nothing when every page is shown. */
+    async loadMore() { const o = deps.getOwner(), c = deps.getContext(); if (!o || !c || !same(o, c) || busy || state.list.status !== 'ready' || state.listTotal === null || state.listPage * 100 >= state.listTotal) return;
+      busy = true; try { await readList(o, c, state.listPage + 1); } finally { busy = false; } },
     allowedTypes: () => { const o = deps.getOwner(), c = deps.getContext(); return o && c && same(o, c) ? allowedSupportTypes(o.role, c.phase).filter(t => t !== 'technician_replacement' || c.arrivalVerified === true) : []; },
   };
 }

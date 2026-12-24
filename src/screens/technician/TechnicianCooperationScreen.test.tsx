@@ -19,19 +19,25 @@ jest.mock('@react-navigation/native', () => {
 });
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: (p: { children: React.ReactNode }) => p.children }));
 jest.mock('../../components/BackButton', () => ({ __esModule: true, default: () => null }));
+jest.mock('../../hooks/useKeyboardInset', () => ({ useKeyboardInset: () => 0 }));
+// V5: the terms come from the server with the preview (same version as the preview).
+const V = 'cooperation-exit-dev-v1';
+const terms = { version: V, environmentLabel: 'Môi trường kiểm thử', title: 'Điều khoản dừng hợp tác với FixHome',
+  sections: [{ title: 'Ngừng nhận đơn mới', body: 'Sau khi bạn xác nhận, FixHome sẽ dừng gửi đơn mới.' }, { title: 'Giữ các đơn đã nhận', body: 'Các đơn bạn đã nhận vẫn còn hiệu lực.' }],
+  confirmStatement: 'Tôi đã đọc điều khoản và hiểu rằng tôi sẽ ngừng nhận đơn mới. Các đơn đã nhận vẫn cần hoàn thành.' };
 
-const api = technicianCooperationApi as unknown as Record<'getMine' | 'preview' | 'confirm' | 'requestReturn', jest.Mock>;
+const api = technicianCooperationApi as unknown as Record<'getMine' | 'preview' | 'confirm' | 'receipt' | 'requestReturn', jest.Mock>;
 const EP = '11111111-1111-4111-8111-111111111111';
-const active: CooperationMine = { state: 'ACTIVE', policyVersion: '2026-12', exitEnabled: true, canStartExit: true, canRequestReturn: false,
-  currentReceipt: null, currentObligations: null, returnRequest: null, pastReceipts: [] };
+const active: CooperationMine = { state: 'ACTIVE', policyVersion: V, terms, exitEnabled: true, canStartExit: true, canRequestReturn: false,
+  currentReceipt: null, currentObligations: null, returnRequest: null, pastReceipts: [], jobMinimumBalanceVnd: 200000, securityHold: null };
 const receipt = { episodeId: EP, receiptNo: 'EXIT-2026-000123', confirmedAt: '2026-12-21T03:30:00.000Z', reasonCode: 'TEMPORARY_BREAK' as const,
-  reasonText: null, policyVersion: '2026-12', obligationsAtConfirm: { activeOrders: 2, activeWarranties: 5, openClaims: 1, observedAt: null },
-  obligationsClearedAt: null, endedAt: null, reserve: { state: 'NONE' as const, amountVnd: 0, live: false, quoteStatus: 'NOT_APPLIED' as const, heldAt: null, releasedAt: null } };
+  reasonText: null, policyVersion: V, obligationsAtConfirm: { activeOrders: 2, activeWarranties: 5, openClaims: 1, observedAt: null },
+  obligationsClearedAt: null, endedAt: null, reserve: { state: 'NONE' as const, amountVnd: 0, live: false, quoteStatus: 'NOT_APPLIED' as const, heldAt: null, releasedAt: null, holdId: null, sandbox: false } };
 const exited: CooperationMine = { ...active, state: 'EXITED', canStartExit: false, canRequestReturn: true, currentReceipt: receipt,
   currentObligations: { activeOrders: 1, activeWarranties: 5, openClaims: 0, observedAt: null } };
-const preview = { previewId: '22222222-2222-4222-8222-222222222222', expiresAt: '2026-12-21T03:45:00.000Z', policyVersion: '2026-12',
+const preview = { previewId: '22222222-2222-4222-8222-222222222222', expiresAt: '2026-12-21T03:45:00.000Z', policyVersion: V, terms,
   reasonCode: 'TEMPORARY_BREAK' as const, reasonText: null, obligations: { activeOrders: 2, activeWarranties: 5, openClaims: 1, observedAt: null },
-  reserve: { status: 'NOT_APPLIED' as const, amountVnd: 0, live: false, sufficient: null } };
+  reserve: { status: 'NOT_APPLIED' as const, amountVnd: 0, live: false, sufficient: null, sandbox: false } };
 
 async function render() {
   let r!: ReactTestRenderer;
@@ -78,7 +84,7 @@ it('stops in two steps: preview shows the consequences, confirm sends the previe
   api.confirm.mockResolvedValue({ receipt, replayed: false });
   api.getMine.mockResolvedValue(exited);
   await press(r, 'cooperation-confirm');
-  expect(api.confirm).toHaveBeenCalledWith(preview.previewId, '2026-12', 'req-1');
+  expect(api.confirm).toHaveBeenCalledWith(preview.previewId, V, 'req-1');
   expect(has(r, 'cooperation-receipt')).toBe(true);
   expect(texts(r)).toContain('EXIT-2026-000123');
 });
@@ -119,7 +125,188 @@ it('after stopping: shows the receipt, what is left now, and sends a return requ
   api.getMine.mockResolvedValue({ ...exited, canRequestReturn: false,
     returnRequest: { id: 'r', episodeId: EP, status: 'REQUESTED', reason: 'x', publicNote: null, createdAt: '2026-12-22T00:00:00.000Z', decidedAt: null, version: 0 } });
   await press(r, 'cooperation-return-submit');
-  expect(api.requestReturn).toHaveBeenCalledWith('Tôi đã sắp xếp được thời gian', 'req-1');
+  // L06: the first request of an exit sends only the episode it answers.
+  expect(api.requestReturn).toHaveBeenCalledWith('Tôi đã sắp xếp được thời gian', 'req-1', { episodeId: EP, returnRequestId: null, expectedVersion: null });
   expect(texts(r)).toContain('Đã gửi, đang chờ FixHome xem xét');
   expect(has(r, 'cooperation-return-submit')).toBe(false);
+});
+
+it('V4 C2: shows the receipt from the confirmation at once and never offers a second exit when the reload fails', async () => {
+  const r = await render();
+  await toConfirmStep(r);
+  api.confirm.mockResolvedValueOnce({ receipt, replayed: false });
+  api.getMine.mockRejectedValueOnce(new Error('offline'));
+  await press(r, 'cooperation-confirm');
+  expect(api.confirm).toHaveBeenCalledTimes(1);
+  expect(has(r, 'cooperation-receipt')).toBe(true);
+  expect(texts(r)).toContain('EXIT-2026-000123');
+  expect(texts(r)).toContain('Đã ghi nhận yêu cầu. Chưa tải lại được tình trạng.');
+  expect(texts(r)).toContain('Đã dừng hợp tác');
+  expect(has(r, 'cooperation-start-exit')).toBe(false);
+  expect(has(r, 'cooperation-confirm')).toBe(false);
+  expect(has(r, 'cooperation-return-submit')).toBe(false);
+  // Retry reads the state only; the confirmation is never sent again.
+  api.getMine.mockResolvedValueOnce(exited);
+  await press(r, 'cooperation-reload');
+  expect(api.confirm).toHaveBeenCalledTimes(1);
+  expect(has(r, 'cooperation-reload')).toBe(false);
+  expect(texts(r)).toContain('Việc còn lại hiện tại');
+});
+
+describe('V4b M4 / V5: terms and receipts', () => {
+  it.each([['no terms', null], ['terms of another version', { ...terms, version: '2026-12' }]])('%s: the tick and the confirmation stay locked', async (_, sent) => {
+    api.preview.mockResolvedValue({ ...preview, terms: sent });
+    const r = await render();
+    await press(r, 'cooperation-start-exit');
+    await press(r, 'cooperation-reason-TEMPORARY_BREAK');
+    await press(r, 'cooperation-preview');
+    await press(r, 'cooperation-next');
+    expect(has(r, 'cooperation-term-blocked')).toBe(true);
+    expect(has(r, 'cooperation-terms')).toBe(false);
+    await press(r, 'cooperation-accept-policy');
+    expect(r.root.findAllByProps({ testID: 'cooperation-accept-policy' })[0].props.accessibilityState).toEqual({ checked: false, disabled: true });
+    expect(r.root.findAllByProps({ testID: 'cooperation-confirm' })[0].props.disabled).toBe(true);
+    await press(r, 'cooperation-confirm');
+    expect(api.confirm).not.toHaveBeenCalled();
+  });
+
+  it('V5: step 1 shows the terms text in the app with its test label; step 2 uses the server wording and buttons', async () => {
+    const r = await render();
+    await press(r, 'cooperation-start-exit');
+    await press(r, 'cooperation-reason-TEMPORARY_BREAK');
+    await press(r, 'cooperation-preview');
+    expect(has(r, 'cooperation-terms')).toBe(true);
+    expect(texts(r)).toContain('Môi trường kiểm thử');
+    expect(texts(r)).toContain('1. Ngừng nhận đơn mới');
+    expect(texts(r)).toContain('Các đơn bạn đã nhận vẫn còn hiệu lực.');
+    await press(r, 'cooperation-next');
+    expect(texts(r)).toContain(terms.confirmStatement);
+    expect(texts(r)).toContain('Xác nhận dừng hợp tác');
+    await press(r, 'cooperation-accept-policy');
+    expect(r.root.findAllByProps({ testID: 'cooperation-accept-policy' })[0].props.accessibilityState.checked).toBe(true);
+    // "Quay lại" goes back to step 1 and drops the tick.
+    await press(r, 'cooperation-back');
+    expect(has(r, 'cooperation-step-1')).toBe(true);
+    await press(r, 'cooperation-next');
+    expect(r.root.findAllByProps({ testID: 'cooperation-accept-policy' })[0].props.accessibilityState.checked).toBe(false);
+  });
+
+  it('V5: the current receipt shows the intake status and a way to the old orders', async () => {
+    api.getMine.mockResolvedValue(exited);
+    const r = await render();
+    expect(r.root.findByProps({ testID: 'cooperation-receipt-intake' })).toBeTruthy();
+    expect(texts(r)).toContain('đã dừng từ lúc xác nhận');
+    expect(has(r, 'cooperation-receipt-orders')).toBe(true);
+    expect(texts(r)).toContain('Điều khoản: phiên bản cooperation-exit-dev-v1');
+  });
+
+  it('a past receipt opens by its episode id, fresh; another episode in the answer is not shown', async () => {
+    const OTHER = '33333333-3333-4333-8333-333333333333';
+    api.getMine.mockResolvedValue({ ...active, pastReceipts: [{ episodeId: EP, receiptNo: 'EXIT-2026-000123', confirmedAt: receipt.confirmedAt, endedAt: '2026-12-22T03:30:00.000Z' }] });
+    api.receipt.mockResolvedValueOnce({ ...receipt, episodeId: OTHER }).mockResolvedValueOnce(receipt);
+    const r = await render();
+    await press(r, `cooperation-past-${EP}`);
+    expect(api.receipt).toHaveBeenCalledWith(EP);
+    expect(has(r, 'cooperation-receipt')).toBe(false);
+    expect(has(r, 'cooperation-past-error')).toBe(true);
+    await press(r, 'cooperation-past-retry');
+    expect(has(r, 'cooperation-receipt')).toBe(true);
+    expect(texts(r)).toContain('EXIT-2026-000123');
+  });
+});
+
+describe('V6 COOP-01: preview, reason and confirmation are one session', () => {
+  it('changing the reason while the preview is pending drops the late answer; only the new preview can be confirmed', async () => {
+    const r = await render();
+    await press(r, 'cooperation-start-exit');
+    await press(r, 'cooperation-reason-TEMPORARY_BREAK');
+    let answerOld!: (v: unknown) => void;
+    api.preview.mockImplementationOnce(() => new Promise((res) => { answerOld = res; }));
+    await press(r, 'cooperation-preview');
+    // The technician picks another reason before the answer arrives.
+    await press(r, 'cooperation-reason-CHANGE_JOB');
+    await act(async () => { answerOld(preview); });
+    expect(has(r, 'cooperation-preview-result')).toBe(false);
+    expect(r.root.findByProps({ testID: 'cooperation-next' }).props.disabled).toBe(true);
+    const fresh = { ...preview, previewId: '33333333-3333-4333-8333-333333333333', reasonCode: 'CHANGE_JOB' as const };
+    api.preview.mockResolvedValueOnce(fresh);
+    await press(r, 'cooperation-preview');
+    expect(api.preview).toHaveBeenLastCalledWith('CHANGE_JOB', undefined);
+    await press(r, 'cooperation-next');
+    expect(texts(r)).toContain('Lý do: ');
+    await press(r, 'cooperation-accept-policy');
+    api.confirm.mockResolvedValue({ receipt, replayed: false });
+    api.getMine.mockResolvedValue(exited);
+    await press(r, 'cooperation-confirm');
+    expect(api.confirm).toHaveBeenCalledTimes(1);
+    expect(api.confirm).toHaveBeenCalledWith(fresh.previewId, V, expect.any(String));
+  });
+
+  it('an answer for another reason than the one asked is not used', async () => {
+    api.preview.mockResolvedValueOnce({ ...preview, reasonCode: 'OTHER' as const });
+    const r = await render();
+    await press(r, 'cooperation-start-exit');
+    await press(r, 'cooperation-reason-TEMPORARY_BREAK');
+    await press(r, 'cooperation-preview');
+    expect(has(r, 'cooperation-preview-result')).toBe(false);
+    expect(texts(r)).toContain('Bản xem trước không khớp lý do đã chọn');
+  });
+
+  it('editing "Lý do khác" after the preview ends that session', async () => {
+    api.preview.mockResolvedValueOnce({ ...preview, reasonCode: 'OTHER' as const, reasonText: 'Về quê chăm con' });
+    const r = await render();
+    await press(r, 'cooperation-start-exit');
+    await press(r, 'cooperation-reason-OTHER');
+    await act(async () => { r.root.findByProps({ accessibilityLabel: 'Lý do khác' }).props.onChangeText('Về quê chăm con'); });
+    await press(r, 'cooperation-preview');
+    expect(r.root.findByProps({ testID: 'cooperation-next' }).props.disabled).toBe(false);
+    await act(async () => { r.root.findByProps({ accessibilityLabel: 'Lý do khác' }).props.onChangeText('Về quê chăm mẹ'); });
+    expect(has(r, 'cooperation-preview-result')).toBe(false);
+    expect(r.root.findByProps({ testID: 'cooperation-next' }).props.disabled).toBe(true);
+  });
+});
+
+it('FINAL F11: shows the job threshold and the security hold apart, with why it is still held and when it was checked', async () => {
+  api.getMine.mockResolvedValue({ ...exited, securityHold: { id: '33333333-3333-4333-8333-333333333333', ledger: 'SANDBOX', state: 'HELD',
+    amountVnd: 300000, heldAt: '2026-12-21T03:30:00.000Z', releasedAt: null, pendingReason: 'OPEN_CLAIMS',
+    lastCheckedAt: '2026-12-22T02:00:00.000Z', reviewRequired: true } });
+  const r = await render();
+  const threshold = [].concat(r.root.findByProps({ testID: 'cooperation-job-threshold' }).props.children).join('');
+  expect(threshold).toBe('Ngưỡng nhận việc: 200.000 đ trong ví');
+  const hold = r.root.findByProps({ testID: 'cooperation-security-hold' }).findAllByType(Text).map((t) => [].concat(t.props.children).join(''));
+  expect(hold[0]).toBe('Khoản bảo đảm: 300.000 đ · Đang giữ (sổ thử nghiệm, ví không bị trừ)');
+  expect(hold).toContain('Chưa trả vì còn yêu cầu bảo hành đang mở trên đơn cũ.');
+  expect(hold.some((line) => line.startsWith('Kiểm tra gần nhất: '))).toBe(true);
+  expect(hold).toContain('FixHome đang xem lại mức bảo đảm. Bạn không bị thu thêm.');
+  expect(threshold).not.toContain('bảo đảm');
+});
+
+it('FINAL F11: no hold yet and an unread threshold are said plainly, never shown as zero', async () => {
+  api.getMine.mockResolvedValue({ ...active, jobMinimumBalanceVnd: null, securityHold: null });
+  const r = await render();
+  expect(texts(r)).toContain('Ngưỡng nhận việc: chưa đọc được');
+  expect(texts(r)).toContain('Khoản bảo đảm: chưa giữ khoản nào');
+});
+
+it('L06: answers a shown request with its id and version, keeps id and guards for a retry of the same text, and explains a version change', async () => {
+  const shown = { id: 'rr-1', episodeId: EP, status: 'NEEDS_INFO' as const, reason: 'x', publicNote: 'Bổ sung giấy tờ', createdAt: '2026-12-22T00:00:00.000Z', decidedAt: null, version: 2 };
+  api.getMine.mockResolvedValue({ ...exited, returnRequest: shown });
+  const r = await render();
+  const input = r.root.findByProps({ accessibilityLabel: 'Lý do muốn quay lại' });
+  await act(async () => { input.props.onChangeText('Tôi đã bổ sung giấy tờ theo yêu cầu'); });
+  api.requestReturn.mockRejectedValueOnce(new Error('Network Error'));
+  // The reload after the unclear result shows a newer version: the retry still sends what was shown at the first press.
+  api.getMine.mockResolvedValue({ ...exited, returnRequest: { ...shown, version: 3 } });
+  await press(r, 'cooperation-return-submit');
+  api.requestReturn.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'COOPERATION_VERSION_CHANGED' } } } });
+  await press(r, 'cooperation-return-submit');
+  const guards = { episodeId: EP, returnRequestId: 'rr-1', expectedVersion: 2 };
+  expect(api.requestReturn.mock.calls[0]).toEqual(['Tôi đã bổ sung giấy tờ theo yêu cầu', 'req-1', guards]);
+  expect(api.requestReturn.mock.calls[1]).toEqual(['Tôi đã bổ sung giấy tờ theo yêu cầu', 'req-1', guards]);
+  expect(texts(r)).toContain('FixHome vừa cập nhật yêu cầu của bạn');
+  // The text stays; the next press is a new request with the version on screen now.
+  expect(r.root.findByProps({ accessibilityLabel: 'Lý do muốn quay lại' }).props.value).toBe('Tôi đã bổ sung giấy tờ theo yêu cầu');
+  api.requestReturn.mockResolvedValueOnce({ request: {}, replayed: false });
+  await press(r, 'cooperation-return-submit');
+  expect(api.requestReturn.mock.calls[2]).toEqual(['Tôi đã bổ sung giấy tờ theo yêu cầu', 'req-2', { episodeId: EP, returnRequestId: 'rr-1', expectedVersion: 3 }]);
 });

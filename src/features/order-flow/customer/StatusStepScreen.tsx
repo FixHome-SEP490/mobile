@@ -39,7 +39,7 @@ export default function StatusStepScreen({ title, stage, message, repairSummary,
     : undefined;
   return (
     <TaskScreenShell
-      title={stopped ? STOPPED_WORK_TITLE : replacing ? AWAITING_REPLACEMENT_TITLE : title}
+      title={stopped ? STOPPED_WORK_TITLE : replacing ? AWAITING_REPLACEMENT_TITLE : order?.handoverUpdateRequestedAt && !order.completionRequestedAt ? 'Chờ cập nhật linh kiện' : title}
       stage={replacing ? 2 : stage}
       onBack={() => navigation.goBack()}
       primary={primary}
@@ -64,13 +64,15 @@ export default function StatusStepScreen({ title, stage, message, repairSummary,
           <ReadOnlyNotice>
             {order.completionRequestedAt
               ? 'Kỹ thuật viên đã báo hoàn thành. Hãy kiểm tra kết quả rồi thanh toán.'
-              : 'Kỹ thuật viên đang sửa. Bạn sẽ được báo khi có khoản phát sinh cần duyệt hoặc khi sửa xong.'}
+              : order.handoverUpdateRequestedAt
+                ? `Bạn đã báo: "${order.handoverUpdateNote ?? ''}". Kỹ thuật viên đang cập nhật; bạn sẽ được báo khi có bàn giao mới để kiểm tra và thanh toán. Nếu sau 24 giờ thợ chưa xử lý, hóa đơn được giữ theo danh sách hiện tại để bạn thanh toán.`
+                : 'Kỹ thuật viên đang sửa. Bạn sẽ được báo khi có khoản phát sinh cần duyệt hoặc khi sửa xong.'}
           </ReadOnlyNotice>
-          {(order.grandTotal > 0 || !!order.laborWarrantyDays) && (
+          {order.grandTotal > 0 && (
             <Section title="Chi phí đã duyệt">
               {order.grandTotal > 0 && <DetailRow label="Tiền công" value={formatVnd(order.laborTotal)} />}
+              {order.partsTotal > 0 && <DetailRow label="Linh kiện" value={formatVnd(order.partsTotal)} />}
               {order.grandTotal > 0 && <DetailRow label="Tạm tính" value={formatVnd(order.grandTotal)} />}
-              {!!order.laborWarrantyDays && <DetailRow label="Bảo hành tiền công" value={`${order.laborWarrantyDays} ngày`} />}
             </Section>
           )}
         </>

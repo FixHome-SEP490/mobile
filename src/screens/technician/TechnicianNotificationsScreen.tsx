@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { useAuthStore } from '../../store/auth.store';
 import { openOrResume } from '../../features/order-flow/navigation/resume-order';
 import {
   View,
@@ -48,6 +49,8 @@ import {
   formatNotificationTime,
   groupNotificationsByDay,
   mergeNotificationPage,
+  technicianNotificationConversationId,
+  technicianNotificationOpensReviews,
   technicianNotificationOrderId,
   technicianNotificationOpensInvitations,
   technicianNotificationSupportCaseId,
@@ -143,6 +146,11 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
   const firstPagePendingRef = useRef(false);
   const moreRequestRef = useRef<object | null>(null);
   const markingAllRef = useRef(false);
+  // V4b M3: a support case tap is bound to its generation and account; a later tap or another account drops its answer.
+  const tapRef = useRef(0);
+  const accountId = useAuthStore((state) => state.user?.id ?? null);
+  const accountRef = useRef(accountId);
+  useEffect(() => { accountRef.current = accountId; tapRef.current += 1; }, [accountId]);
 
   const syncUnreadCount = useCallback(() => {
     const request = ++countRequestRef.current;
@@ -300,13 +308,26 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
     // after the customer's consent), so the case screen reads only GET /support/cases/mine/:id and links to the order itself.
     const supportCaseId = technicianNotificationSupportCaseId(item);
     if (supportCaseId) {
+      const tap = ++tapRef.current;
+      const account = accountRef.current;
+      const current = () => tap === tapRef.current && account === accountRef.current;
       void supportCasesApi.getMine(supportCaseId, { fresh: true })
         .then((supportCase) => {
+          if (!current()) return;
           if (supportCase.id !== supportCaseId) { setLoadError('Không mở được yêu cầu hỗ trợ này. Vui lòng thử lại.'); return; }
           navigation.navigate('SupportCaseStandalone', { caseId: supportCaseId });
         })
-        .catch((error: unknown) => setLoadError([403, 404].includes(Number((error as { response?: { status?: number } })?.response?.status))
+        .catch((error: unknown) => current() && setLoadError([403, 404].includes(Number((error as { response?: { status?: number } })?.response?.status))
           ? 'Bạn không có quyền xem nội dung này.' : 'Không mở được yêu cầu hỗ trợ này. Vui lòng thử lại.'));
+      return;
+    }
+    const conversationId = technicianNotificationConversationId(item);
+    if (conversationId) {
+      navigation.navigate('ChatThread', { conversationId, counterpartName: '' });
+      return;
+    }
+    if (technicianNotificationOpensReviews(item)) {
+      navigation.navigate('TechnicianReviews');
       return;
     }
     // A new invitation (booking or new warranty claim) lives on the Invitations tab (web bell: /tech/invitations).

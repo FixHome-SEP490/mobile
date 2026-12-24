@@ -1,23 +1,17 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { FileText, Info, Package, ShieldCheck, Wrench } from 'lucide-react-native';
+import { ShieldCheck, Wrench } from 'lucide-react-native';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useLoadUnloadedResources } from './useLoadUnloadedResources';
 import { ReadOnlyNotice } from './TaskScreenShell';
-import { partSourceLabel } from './PartDeclarationEditor';
-import type { PartDeclarationView } from '../../../api/orders.api';
+import type { CostRequest } from '../../../api/orders.api';
 import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import { iconStroke, lightTheme as colors, spacing, type ToneName } from '../../../constants/theme';
 import PillText from '../../../components/PillText';
+import { DecisionSummary, PartsSection } from './DecisionSummary';
+import { extraGrandTotal } from './cost-totals';
 
-export const QUOTE_STATUS: Record<string, { label: string; tone: ToneName }> = {
-  DRAFT: { label: 'Bản nháp', tone: 'neutral' },
-  SENT: { label: 'Chờ duyệt báo giá', tone: 'warning' },
-  APPROVED: { label: 'Đã duyệt báo giá', tone: 'success' },
-  REJECTED: { label: 'Đã từ chối báo giá', tone: 'danger' },
-  SUPERSEDED: { label: 'Đã được thay thế', tone: 'neutral' },
-};
 const EXTRA_STATUS: Record<string, { label: string; tone: ToneName }> = {
   PENDING_APPROVAL: { label: 'Chờ duyệt chi phí phát sinh', tone: 'warning' },
   APPROVED: { label: 'Đã duyệt chi phí phát sinh', tone: 'success' },
@@ -46,10 +40,10 @@ function LineRow({ line, first }: { line: Line; first: boolean }) {
     <View style={[styles.line, first && styles.lineFirst]}>
       <View style={styles.lineMain}>
         <Text style={styles.lineName}>{line.description}</Text>
-        <Text style={styles.meta}>{line.quantity} × {money(line.unitPrice)}</Text>
+        {line.quantity > 1 ? <Text style={styles.meta}>{line.quantity} × {money(line.unitPrice)}</Text> : null}
         {!isLabor && line.warrantyTermDays ? (
           <View style={styles.warrantyRow}>
-            <ShieldCheck size={15} strokeWidth={iconStroke} color={colors.tone.success.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+            <ShieldCheck size={14} strokeWidth={iconStroke} color={colors.tone.success.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
             <Text style={styles.warrantyText}>Bảo hành {line.warrantyTermDays} ngày</Text>
           </View>
         ) : null}
@@ -59,71 +53,57 @@ function LineRow({ line, first }: { line: Line; first: boolean }) {
   );
 }
 
-/** Labour and parts are told apart by a heading and a subtotal, not by a prefix on every line. */
-function Groups({ lines, labor }: { lines: Line[]; labor: string }) {
-  const isLabor = (line: Line) => String(line.type ?? '').toLowerCase() === 'labor';
-  const groups = [
-    { title: 'Tiền công', Icon: Wrench, rows: lines.filter(isLabor), subtotal: labor },
-  ].filter(group => group.rows.length);
-  return <>{groups.map(group => (
-    <View key={group.title} style={styles.group}>
-      <View style={styles.groupHead}>
-        <View style={styles.groupTitleRow}>
-          <group.Icon size={15} strokeWidth={iconStroke} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-          <Text accessibilityRole="header" style={styles.groupTitle}>{group.title}</Text>
-        </View>
-        <Text style={styles.groupCount}>{group.rows.length} hạng mục</Text>
-      </View>
-      {group.rows.map((line, i) => <LineRow key={line.id ?? `${group.title}-${i}`} line={line} first={i === 0} />)}
-      <Total label={`Tạm tính ${group.title.toLowerCase()}`} value={group.subtotal} />
-    </View>
-  ))}</>;
-}
-
-function PartsGroup({ parts }: { parts?: PartDeclarationView[] }) {
-  if (!parts?.length) return null;
+function ExtraCard({ cost, index }: { cost: CostRequest; index: number }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const toggle = (id: string) => setOpenId(cur => (cur === id ? null : id));
+  const laborRows = (cost.items ?? []).filter(line => String(line.type ?? '').toLowerCase() === 'labor');
+  const labor = num(cost.totalLaborDelta);
+  const grandTotal = extraGrandTotal(cost);
   return (
-    <View style={styles.group}>
-      <View style={styles.groupHead}>
-        <View style={styles.groupTitleRow}>
-          <Package size={15} strokeWidth={iconStroke} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-          <Text accessibilityRole="header" style={styles.groupTitle}>Linh kiện và vật tư</Text>
+    <View testID={`cost-extra-${cost.id}`} style={styles.card}>
+      <View style={styles.head}>
+        <View style={styles.headMain}>
+          <Text accessibilityRole="header" style={styles.cardTitle}>Phát sinh lần {index + 1}</Text>
+          {cost.createdAt ? <Text style={styles.meta}>Đề xuất lúc {vnDateTimeString(cost.createdAt)}</Text> : null}
         </View>
-        <Text style={styles.groupCount}>{parts.length} hạng mục</Text>
+        <Chip status={cost.status} map={EXTRA_STATUS} />
       </View>
-      {parts.map((part, i) => {
-        const supplied = String(part.source) === 'customer_supplied';
-        return (
-          <View key={part.id ?? `part-${i}`} style={[styles.line, i === 0 && styles.lineFirst]}>
-            <View style={styles.lineMain}>
-              <Text style={styles.lineName}>{part.name}</Text>
-              <Text style={styles.meta}>
-                {`${part.brandModel ? `${part.brandModel} · ` : ''}SL ${part.quantity} · ${partSourceLabel(part.source)}`}
-              </Text>
-              {part.note ? <Text style={styles.meta}>{part.note}</Text> : null}
+      {cost.reason ? <Text style={styles.reason}>{cost.reason}</Text> : null}
+      {laborRows.length ? (
+        <View style={styles.group}>
+          <View style={styles.groupHead}>
+            <View style={styles.groupTitleRow}>
+              <Wrench size={15} strokeWidth={iconStroke} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+              <Text accessibilityRole="header" style={styles.groupTitle}>Tiền công</Text>
             </View>
-            {supplied ? <PillText style={styles.suppliedTag}>Khách có sẵn</PillText> : <Text style={styles.lineTotal}>{formatVnd(part.referencePriceVnd)}</Text>}
+            <Text style={styles.groupCount}>{laborRows.length} hạng mục</Text>
           </View>
-        );
-      })}
-      <View style={styles.partsFootnoteBox}>
-        <Info size={14} strokeWidth={iconStroke} color={colors.tone.info.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-        <Text style={styles.partsFootnote}>Trả trực tiếp cho kỹ thuật viên, không tính vào tổng thanh toán.</Text>
-      </View>
+          {laborRows.map((line, i) => <LineRow key={line.id ?? `labor-${i}`} line={line} first={i === 0} />)}
+          <View style={styles.totalRow}>
+            <Text style={styles.subtotalLabel}>Tạm tính tiền công</Text>
+            <Text style={styles.totalValue}>{formatVnd(labor)}</Text>
+          </View>
+        </View>
+      ) : null}
+      {cost.partDeclarations?.length ? (
+        <PartsSection
+          parts={cost.partDeclarations}
+          partsTotal={cost.totalPartsDelta}
+          idPrefix={cost.id}
+          openId={openId}
+          onToggle={toggle}
+        />
+      ) : null}
+      {grandTotal !== null ? (
+        <View style={styles.summarySection}>
+          <View style={styles.totalBox}>
+            <Text style={styles.totalStrongLabel}>Tổng phát sinh</Text>
+            <Text style={styles.totalStrongValue}>{formatVnd(grandTotal)}</Text>
+          </View>
+        </View>
+      ) : null}
     </View>
   );
-}
-
-function Total({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
-  if (strong) {
-    return (
-      <View style={styles.totalBox}>
-        <Text style={styles.totalStrongLabel}>{label}</Text>
-        <Text style={styles.totalStrongValue}>{value}</Text>
-      </View>
-    );
-  }
-  return <View style={styles.totalRow}><Text style={styles.meta}>{label}</Text><Text style={styles.totalValue}>{value}</Text></View>;
 }
 
 /**
@@ -159,31 +139,9 @@ export default function OrderCostHistory({ onlyId }: { onlyId?: string } = {}) {
       {shownQuotes.length ? (
         <View style={styles.section}>
           {onlyId ? null : <Text accessibilityRole="header" style={styles.title}>Báo giá</Text>}
-          {shownQuotes.map((quote, index) => (
-            <View key={quote.id} testID={`cost-quote-${quote.id}`} style={styles.card}>
-              <View style={styles.head}>
-                <View style={styles.headMain}>
-                  <Text style={styles.cardTitle}>Báo giá lần {quote.version ?? index + 1}</Text>
-                  {quote.sentAt ? <Text style={styles.meta}>Gửi lúc {vnDateTimeString(quote.sentAt)}</Text> : null}
-                </View>
-                <Chip status={quote.status} map={QUOTE_STATUS} />
-              </View>
-              <Groups lines={quote.items} labor={money(quote.laborTotal)} />
-              <PartsGroup parts={quote.partDeclarations} />
-              {num(quote.laborTotal) !== undefined ? (
-                <View style={styles.summarySection}>
-                  <Total strong label="Tổng báo giá" value={formatVnd(num(quote.laborTotal)!)} />
-                </View>
-              ) : null}
-              {quote.note?.trim() ? (
-                <View style={styles.noteBox}>
-                  <View style={styles.groupTitleRow}>
-                    <FileText size={14} strokeWidth={iconStroke} color={colors.textSecondary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-                    <Text style={styles.noteTitle}>Ghi chú</Text>
-                  </View>
-                  <Text style={styles.noteText}>{quote.note.trim()}</Text>
-                </View>
-              ) : null}
+          {shownQuotes.map(quote => (
+            <View key={quote.id} testID={`cost-quote-${quote.id}`}>
+              <DecisionSummary quotation={quote} />
             </View>
           ))}
         </View>
@@ -192,28 +150,7 @@ export default function OrderCostHistory({ onlyId }: { onlyId?: string } = {}) {
       {shownExtras.length ? (
         <View style={styles.section}>
           {onlyId ? null : <Text accessibilityRole="header" style={styles.title}>Chi phí phát sinh</Text>}
-          {shownExtras.map(({ cost, index }) => {
-            const labor = num(cost.totalLaborDelta);
-            return (
-              <View key={cost.id} testID={`cost-extra-${cost.id}`} style={styles.card}>
-                <View style={styles.head}>
-                  <View style={styles.headMain}>
-                    <Text style={styles.cardTitle}>Phát sinh lần {index + 1}</Text>
-                    {cost.createdAt ? <Text style={styles.meta}>Đề xuất lúc {vnDateTimeString(cost.createdAt)}</Text> : null}
-                  </View>
-                  <Chip status={cost.status} map={EXTRA_STATUS} />
-                </View>
-                {cost.reason ? <Text style={styles.reason}>{cost.reason}</Text> : null}
-                <Groups lines={cost.items} labor={formatVnd(labor)} />
-                <PartsGroup parts={cost.partDeclarations} />
-                {labor !== undefined ? (
-                  <View style={styles.summarySection}>
-                    <Total strong label="Tổng phát sinh" value={formatVnd(labor)} />
-                  </View>
-                ) : null}
-              </View>
-            );
-          })}
+          {shownExtras.map(({ cost, index }) => <ExtraCard key={cost.id} cost={cost} index={index} />)}
         </View>
       ) : null}
     </View>
@@ -224,44 +161,31 @@ const styles = StyleSheet.create({
   wrap: { gap: spacing.md },
   section: { gap: 8 },
   title: { color: colors.text, fontSize: 16, lineHeight: 24, fontWeight: '700' },
-  card: { backgroundColor: colors.surface, borderRadius: 14, borderWidth: 1, borderColor: colors.border, padding: spacing.md, gap: 10 },
+  card: { backgroundColor: colors.surface, borderRadius: 14, borderWidth: 1, borderColor: colors.border, padding: spacing.md, gap: 12 },
   head: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
   headMain: { flex: 1, minWidth: 0, gap: 2 },
-  cardTitle: { color: colors.text, fontSize: 17, lineHeight: 24, fontWeight: '700' },
-  chip: { borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, minHeight: 26, justifyContent: 'center' },
+  cardTitle: { color: colors.text, fontSize: 18, lineHeight: 26, fontWeight: '700' },
+  chip: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, minHeight: 26, justifyContent: 'center' },
   chipText: { fontSize: 12, lineHeight: 16, fontWeight: '600' },
   meta: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, fontVariant: ['tabular-nums'] },
   reason: { color: colors.text, fontSize: 14, lineHeight: 21 },
-  group: { gap: 8, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  groupHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  group: { gap: 6, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  groupHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 2 },
   groupTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   groupTitle: { color: colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4 },
   groupCount: { color: colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: '500' },
-  line: { flexDirection: 'row', gap: 12, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  lineFirst: { paddingTop: 0, borderTopWidth: 0 },
+  line: { flexDirection: 'row', gap: 12, paddingVertical: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  lineFirst: { borderTopWidth: 0 },
   lineMain: { flex: 1, minWidth: 0, gap: 2 },
   lineName: { color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '600' },
   lineTotal: { color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '700', fontVariant: ['tabular-nums'] },
   warrantyRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
   warrantyText: { flex: 1, color: colors.tone.success.text, fontSize: 13, lineHeight: 19 },
-  summarySection: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 10, gap: 8 },
-  totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 },
+  summarySection: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 12 },
+  totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  subtotalLabel: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, fontWeight: '500' },
   totalValue: { color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  totalBox: { backgroundColor: colors.primarySoft, borderRadius: 12, paddingHorizontal: spacing.md, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  totalStrongLabel: { flex: 1, color: colors.primaryStrong, fontSize: 14, lineHeight: 20, fontWeight: '600' },
+  totalBox: { backgroundColor: colors.primarySoft, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  totalStrongLabel: { flex: 1, color: colors.primaryStrong, fontSize: 14, lineHeight: 20, fontWeight: '700' },
   totalStrongValue: { color: colors.primaryStrong, fontSize: 17, lineHeight: 24, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  noteBox: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 10, gap: 4 },
-  noteTitle: { color: colors.textSecondary, fontSize: 12, lineHeight: 16, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.4 },
-  noteText: { color: colors.text, fontSize: 14, lineHeight: 20 },
-  suppliedTag: { color: colors.textSecondary, fontSize: 12, lineHeight: 18, fontWeight: '600' },
-  partsFootnoteBox: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-    backgroundColor: colors.tone.info.bg,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-  },
-  partsFootnote: { flex: 1, color: colors.tone.info.text, fontSize: 12, lineHeight: 17 },
 });

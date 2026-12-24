@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   Image,
-  LayoutAnimation,
   Modal,
   Pressable,
   ScrollView,
@@ -12,21 +10,26 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardInset } from '../../hooks/useKeyboardInset';
+import { FixedActionFooter, StepProgressBar } from '../../features/order-flow/shared/TaskScreenShell';
+import { PanelRow, visitPanelStyles as panelStyles } from '../../features/order-flow/shared/VisitPanelRow';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import {
   CalendarClock,
-  Check,
+  Camera,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
+  ChevronRight,
   Clock,
   ExternalLink,
+  LifeBuoy,
+  Package,
   RefreshCw,
   ShieldCheck,
   User,
   Wrench,
   X,
+  XCircle,
   ZoomIn,
 } from 'lucide-react-native';
 import {
@@ -42,11 +45,12 @@ import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import WarrantyNextStepBanner from '../../components/customer/WarrantyNextStepBanner';
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
 import { useLiveRefresh, type LiveBatch } from '../../hooks/useLiveRefresh';
-import { useReduceMotion } from '../../hooks/useReduceMotion';
 import { extractApiErrorMessage } from '../../utils/input-validation';
+import { confirmAction } from '../../utils/confirm-action';
 import { vnDateTimeString } from '../../utils/vn-time';
 import PublicOrderTrackingMap from '../guest/PublicOrderTrackingMap';
-import { chosenSessionLabel, warrantyTimelineSteps } from './warranty-timeline';
+import { chosenSessionLabel, customerWarrantyStepBar } from './warranty-timeline';
+import { partWarrantyText } from '../../features/order-flow/shared/PartDeclarationEditor';
 import {
   claimNeedsCustomerResponse,
   customerNextStep,
@@ -58,6 +62,7 @@ import {
   warrantyCoverageShortName,
   warrantyCustomerPromptCopy,
   warrantyToneColors,
+  partWarrantyStanding,
 } from './customer-warranty';
 
 const MIN_NOTE = 10;
@@ -66,7 +71,13 @@ const MIN_NOTE = 10;
  * One warranty claim on its own screen (matches Web CustomerWarrantyDetailPage + WarrantyClaimCard):
  * follows the technician live like a booking and links back to the original order.
  */
-export default function CustomerWarrantyClaimDetailScreen() {
+type ClaimScreenMode = 'step' | 'detail';
+/** A claim opens on its current step: the title is the step, the bar under the header shows how far it is. */
+export default function CustomerWarrantyClaimDetailScreen() { return <CustomerWarrantyClaimView mode="step" />; }
+/** Everything about the claim, read-only (like the booking's order information): no step bar, nothing to answer. */
+export function CustomerWarrantyDetailScreen() { return <CustomerWarrantyClaimView mode="detail" />; }
+
+function CustomerWarrantyClaimView({ mode }: { mode: ClaimScreenMode }) {
   const { colors, isDark } = useAppTheme();
   const navigation = useNavigation<any>();
   const claimId = String(useRoute<any>().params?.claimId ?? '');
@@ -164,47 +175,67 @@ export default function CustomerWarrantyClaimDetailScreen() {
   const copy = useMemo(() => warrantyCustomerPromptCopy(claim ?? ({} as never)), [claim]);
   const waiting = claim ? claimNeedsCustomerResponse(claim) : false;
 
+  // The customer may withdraw until the technician sets out.
+  const canCancel = !!claim && (claim.status === 'submitted' || (claim.status === 'accepted' && !claim.proof?.enRouteAt && !claim.visitCheckedInAt));
+  const cancelClaim = () => {
+    if (!claim || sending) return;
+    confirmAction({
+      title: 'Hủy yêu cầu bảo hành',
+      message: 'Bạn muốn hủy yêu cầu này? Kỹ thuật viên sẽ được báo và buổi hẹn được nhả.',
+      confirmLabel: 'Hủy yêu cầu',
+      onConfirm: () => {
+        setSending(true); setRespondError('');
+        ordersApi.cancelWarrantyClaim(claim.serviceOrderId, claim.id)
+          .then((next) => { if (alive.current) setClaim((prev) => (prev ? { ...prev, ...next, order: prev.order } : next)); })
+          .catch((error) => { if (alive.current) setRespondError(extractApiErrorMessage(error, 'Chưa hủy được yêu cầu. Vui lòng tải lại.')); })
+          .finally(() => { if (alive.current) setSending(false); });
+      },
+    });
+  };
+
   const submitDecision = (decision: 'agree' | 'dispute') => {
     if (!claim || sending) return;
     if (decision === 'dispute' && note.trim().length < MIN_NOTE) {
       setRespondError(`Vui lòng mô tả lý do ít nhất ${MIN_NOTE} ký tự.`);
       return;
     }
-    Alert.alert('Xác nhận phản hồi', decision === 'agree' ? copy.agree : copy.dispute, [
-      { text: 'Quay lại', style: 'cancel' },
-      {
-        text: 'Gửi',
-        onPress: () => {
-          setSending(true);
-          setRespondError('');
-          ordersApi.respondWarrantyClaim(claim.serviceOrderId, claim.id, {
-            decision,
-            ...(decision === 'dispute' ? { note: note.trim() } : {}),
+    confirmAction({
+      title: 'Xác nhận phản hồi',
+      message: decision === 'agree' ? copy.agree : copy.dispute,
+      confirmLabel: 'Gửi',
+      onConfirm: () => {
+        setSending(true);
+        setRespondError('');
+        ordersApi.respondWarrantyClaim(claim.serviceOrderId, claim.id, {
+          decision,
+          ...(decision === 'dispute' ? { note: note.trim() } : {}),
+        })
+          .then((next) => {
+            if (alive.current) {
+              setClaim((prev) => (prev ? { ...prev, ...next, order: prev.order } : next));
+              setDisputing(false);
+              setNote('');
+            }
           })
-            .then((next) => {
-              if (alive.current) {
-                setClaim((prev) => (prev ? { ...prev, ...next, order: prev.order } : next));
-                setDisputing(false);
-                setNote('');
-              }
-            })
-            .catch((error) => {
-              if (alive.current) setRespondError(extractApiErrorMessage(error, 'Chưa gửi được phản hồi. Vui lòng thử lại.'));
-            })
-            .finally(() => {
-              if (alive.current) setSending(false);
-            });
-        },
+          .catch((error) => {
+            if (alive.current) setRespondError(extractApiErrorMessage(error, 'Chưa gửi được phản hồi. Vui lòng thử lại.'));
+          })
+          .finally(() => {
+            if (alive.current) setSending(false);
+          });
       },
-    ]);
+    });
   };
 
   const cardStyle = { backgroundColor: colors.surface, borderColor: colors.border };
-  const steps = claim ? warrantyTimelineSteps(claim) : [];
   const session = claim ? chosenSessionLabel(claim) : '';
   const meta = claim ? warrantyClaimDisplayMeta(claim) : null;
   const metaTone = meta ? warrantyToneColors(colors, meta.tone) : null;
   const nextStep = claim ? customerNextStep(claim) : null;
+  const stepBar = claim ? customerWarrantyStepBar(claim) : null;
+  const title = mode === 'detail' || !stepBar ? 'Chi tiết bảo hành' : stepBar.label;
+  const insets = useSafeAreaInsets();
+  const keyboardInset = useKeyboardInset();
   const proof = claim?.proof ?? null;
   const hasProof = !!proof && (
     !!proof.enRouteAt
@@ -223,17 +254,44 @@ export default function CustomerWarrantyClaimDetailScreen() {
           name: warrantyCoverageShortName(c),
           days: c.warrantyDaysSnapshot,
           standing: warrantyCoverageStanding(c),
-          faulty: !!claim.coveredCoverageIds?.includes(c.id),
+          // A part fault covers the labour lines too, but they are not what was found faulty.
+          faulty: claim.inspection?.result !== 'covered_part' && !!claim.coveredCoverageIds?.includes(c.id),
         }))
     : [];
   const faultyRows = lineRows.filter((row) => row.faulty);
+  const lineFindingRows = (claim?.inspection?.lineFindings ?? []).map((f) => ({
+    ...f,
+    name: f.kind === 'labor'
+      ? lineRows.find((row) => row.id === f.id)?.name ?? 'Hạng mục công'
+      : [...(claim?.originalPartRecords ?? []), ...(claim?.replacedPartRecords ?? [])].find((p) => p.id === f.id)?.name ?? 'Linh kiện',
+  }));
+  const brief = mode === 'step'; // the step shows the verdict only; the reasons, photos and seal checks live on the details page
+  const merged = lineFindingRows.length > 0; // new claims: one card per faulty line with its reason and photos; old ones keep the separate blocks
+  const faultyPartNames = (claim?.inspection?.faultyPartIds ?? []).map((id) => {
+    const part = [...(claim?.originalPartRecords ?? []), ...(claim?.replacedPartRecords ?? [])].find((p) => p.id === id);
+    const promise = part ? partWarrantyText(part) : null;
+    return `${part?.name ?? 'Linh kiện'}${promise ? ` (${promise})` : ''}`;
+  });
+  // Parts the technician installed and warrants himself: tracked here from the install day, though FixHome itself warrants labour only.
+  const replacedNow = (claim?.replacedPartRecords ?? []).filter((p) => p.status === 'installed' && p.warrantyClaimId === claim?.id);
+  const techParts = [...(claim?.originalPartRecords ?? []), ...(claim?.replacedPartRecords ?? [])]
+    .filter((p, i, all) => p.status === 'installed' && p.source !== 'customer_supplied' && all.findIndex((q) => q.id === p.id) === i)
+    .map((p) => ({
+      id: p.id,
+      kind: 'Linh kiện',
+      name: p.name,
+      days: p.warrantyDays ?? 0,
+      standing: partWarrantyStanding(p),
+      // A part already replaced in this visit is the new record: it carries the id of the faulty one in replacesId.
+      faulty: !!claim?.inspection?.faultyPartIds?.some((id) => id === p.id || id === p.replacesId),
+    }));
   const lineGroups = [
     { key: 'labor', title: 'Công sửa', rows: lineRows.filter((row) => row.kind === 'Công sửa') },
     { key: 'parts', title: 'Linh kiện', rows: lineRows.filter((row) => row.kind === 'Linh kiện') },
+    { key: 'tech-parts', title: 'Linh kiện (thợ bảo hành riêng)', rows: techParts },
     { key: 'other', title: 'Hạng mục khác', rows: lineRows.filter((row) => row.kind !== 'Công sửa' && row.kind !== 'Linh kiện') },
   ].filter((group) => group.rows.length > 0);
   const trimmedNoteLen = note.trim().length;
-  const currentStep = steps.find((step) => step.current) ?? steps[steps.length - 1];
   const proofPhotoCount = proof ? proof.beforePhotos.length + proof.afterPhotos.length : 0;
 
   return (
@@ -242,7 +300,7 @@ export default function CustomerWarrantyClaimDetailScreen() {
       <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
         <BackButton />
         <View style={styles.headerCenter}>
-          <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>Yêu cầu bảo hành</Text>
+          <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>{title}</Text>
           {claim?.order?.code ? (
             <Text style={[styles.headerSubtitle, { color: colors.textSecondary }]} numberOfLines={1}>
               #{claim.order.code}
@@ -251,6 +309,8 @@ export default function CustomerWarrantyClaimDetailScreen() {
         </View>
         <View style={styles.headerSpace} />
       </View>
+
+      {mode === 'step' && stepBar ? <StepProgressBar total={stepBar.total} reached={stepBar.reached} /> : null}
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {!claim && !loadError && (
@@ -282,6 +342,7 @@ export default function CustomerWarrantyClaimDetailScreen() {
           <>
             {/* Hero Summary Card */}
             <View style={[styles.heroCard, cardStyle]}>
+              {mode === 'detail' ? <>
               <View style={styles.badgesRow}>
                 <View style={[styles.pill, { backgroundColor: metaTone.bg }]}>
                   <ShieldCheck size={13} strokeWidth={iconStroke} color={metaTone.text} />
@@ -319,6 +380,8 @@ export default function CustomerWarrantyClaimDetailScreen() {
                 </View>
               </View>
 
+              </> : null}
+
               {claim.technician?.fullName ? (
                 <View style={[styles.heroRow, { borderTopColor: colors.divider }]}>
                   <View style={[styles.infoTile, { backgroundColor: colors.background, borderColor: colors.border }]}>
@@ -339,9 +402,9 @@ export default function CustomerWarrantyClaimDetailScreen() {
                   <View style={{ flex: 1, gap: 1 }}>
                     <Text style={[styles.infoEyebrow, { color: colors.textSecondary }]}>Buổi hẹn kiểm tra</Text>
                     <Text style={[styles.infoValue, { color: colors.text }]}>{session}</Text>
-                    {claim.canReschedule && claim.rescheduleCount ? (
+                    {claim.rescheduleCount ? (
                       <Text style={{ color: colors.muted, fontSize: 11, lineHeight: 15 }}>
-                        Đã đổi lịch {claim.rescheduleCount} lần
+                        {claim.canReschedule ? `Đã đổi lịch ${claim.rescheduleCount} lần` : `Bạn đã dùng hết lượt đổi lịch (${claim.rescheduleCount} lần)`}
                       </Text>
                     ) : null}
                   </View>
@@ -362,7 +425,7 @@ export default function CustomerWarrantyClaimDetailScreen() {
                 </View>
               ) : null}
 
-              {claim.order ? (
+              {mode === 'detail' && claim.order ? (
                 <Pressable
                   testID="warranty-order-link"
                   accessibilityRole="link"
@@ -385,99 +448,316 @@ export default function CustomerWarrantyClaimDetailScreen() {
             </View>
 
             {/* Next Step Guidance (compact single semantic callout) */}
-            {nextStep ? <WarrantyNextStepBanner step={nextStep} compact /> : null}
-
-            {/* Kết luận kiểm tra: only once a manager decided. */}
-            {claim.inspection ? (
-              <View style={styles.sectionWrap}>
-                <View style={styles.sectionHeaderRow}>
-                  <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>Kết luận kiểm tra</Text>
-                  <View style={[styles.pill, { backgroundColor: claim.inspection.result === 'not_covered' ? colors.tone.neutral.bg : colors.tone.success.bg }]}>
-                    <PillText style={[styles.pillText, { color: claim.inspection.result === 'not_covered' ? colors.tone.neutral.text : colors.tone.success.text }]}>
-                      {claim.inspection.result === 'not_covered' ? 'Không bảo hành' : 'Được bảo hành'}
-                    </PillText>
-                  </View>
-                </View>
-                <View testID="claim-inspection" style={[styles.card, cardStyle]}>
-                  <Text style={[styles.verdictText, { color: colors.text }]}>
-                    {customerInspectionLabel[claim.inspection.result] ?? 'Chưa xác định'}
-                  </Text>
-                  {claim.inspection.result === 'not_covered' && claim.inspection.reasonCode ? (
-                    <View style={[styles.detailBlock, { backgroundColor: colors.background, borderColor: colors.divider }]}>
-                      <Text style={[styles.detailEyebrow, { color: colors.textSecondary }]}>Lý do</Text>
-                      <Text style={[styles.bodyText, { color: colors.text }]}>
-                        {notCoveredReasonLabel[claim.inspection.reasonCode] ?? 'Lý do khác'}
-                      </Text>
-                    </View>
-                  ) : null}
-                  {faultyRows.length ? (
-                    <View testID="claim-faulty-lines" style={{ gap: 8 }}>
-                      <Text style={[styles.sectionEyebrow, { color: colors.textSecondary }]}>Hạng mục bị lỗi</Text>
-                      {faultyRows.map((row) => (
-                        <CoverageLineRow key={row.id} row={row} variant="boxed" />
-                      ))}
-                    </View>
-                  ) : null}
-                  {claim.inspection.findings ? (
-                    <View style={[styles.detailBlock, { backgroundColor: colors.background, borderColor: colors.divider }]}>
-                      <Text style={[styles.detailEyebrow, { color: colors.textSecondary }]}>Chẩn đoán</Text>
-                      <Text style={[styles.bodyText, { color: colors.text }]}>{claim.inspection.findings}</Text>
-                    </View>
-                  ) : null}
-                  {claim.inspection.evidenceRefs?.length ? (
-                    <PhotoStrip
-                      urls={claim.inspection.evidenceRefs}
-                      labelPrefix="Ảnh kiểm tra"
-                      onPressPhoto={(url, label) => setZoomPhoto({ url, label })}
-                    />
-                  ) : null}
-                  {claim.partChecks?.length ? (
-                    <View testID="claim-part-checks" style={{ gap: 8 }}>
-                      <Text style={[styles.sectionEyebrow, { color: colors.textSecondary }]}>Kiểm tra linh kiện</Text>
-                      {claim.partChecks.map((check) => {
-                        const part = claim.originalPartRecords?.find((p) => p.id === check.declarationId);
-                        const sealText = check.sealStatus === 'intact'
-                          ? 'Tem còn nguyên'
-                          : check.sealStatus === 'broken'
-                            ? 'Tem bị rách, bóc'
-                            : 'Không còn tem';
-                        const serialText = check.serialMatches === true
-                          ? 'Serial khớp'
-                          : check.serialMatches === false
-                            ? 'Serial không khớp'
-                            : 'Không có serial';
-                        const hasPhotoUrl = /^https?:\/\//i.test(check.photoRef);
-                        return (
-                          <View
-                            key={check.declarationId}
-                            style={[styles.detailBlock, { backgroundColor: colors.background, borderColor: colors.divider }]}
-                          >
-                            <Text style={[styles.bodyText, { color: colors.text, fontWeight: '600' }]}>
-                              {part?.name ?? 'Linh kiện đã lắp'}
-                            </Text>
-                            <Text style={[styles.metaText, { color: colors.textSecondary }]}>
-                              {sealText} · {serialText}
-                            </Text>
-                            {hasPhotoUrl ? (
-                              <PhotoStrip
-                                urls={[check.photoRef]}
-                                labelPrefix={`Ảnh tem ${part?.name ?? 'linh kiện'}`}
-                                onPressPhoto={(url, label) => setZoomPhoto({ url, label })}
-                              />
-                            ) : (
-                              <Text style={[styles.metaText, { color: colors.textSecondary }]}>Đã đính kèm ảnh tem kiểm tra</Text>
-                            )}
-                          </View>
-                        );
-                      })}
-                    </View>
-                  ) : null}
-                </View>
+            {mode === 'step' && nextStep ? <WarrantyNextStepBanner step={nextStep} compact /> : null}
+            {mode === 'step' && claim.resolutionNotes ? (
+              <View style={[styles.detailBlock, { backgroundColor: colors.background, borderColor: colors.divider }]} testID="warranty-step-manager-note">
+                <Text style={[styles.detailEyebrow, { color: colors.textSecondary }]}>Phản hồi từ FixHome</Text>
+                <Text style={[styles.bodyText, { color: colors.text }]}>{claim.resolutionNotes}</Text>
               </View>
             ) : null}
+            {mode === 'step' && claim.customerSlotRequired && claim.canReschedule ? (
+              <Pressable
+                testID="warranty-choose-slot"
+                accessibilityRole="button"
+                onPress={() => { setMoveError(''); setMoving(true); }}
+                style={({ pressed }) => [styles.rescheduleBtn, { alignSelf: 'stretch', alignItems: 'center', paddingVertical: 12, borderColor: colors.primaryTint, backgroundColor: colors.primarySoft, opacity: pressed ? 0.8 : 1 }]}
+              >
+                <Text style={{ color: colors.primaryStrong, fontWeight: '700', fontSize: 14 }}>Chọn buổi hẹn mới</Text>
+              </Pressable>
+            ) : null}
+
+            {mode === 'step' && canCancel ? (
+              <Pressable testID="warranty-cancel-claim" accessibilityRole="button" disabled={sending} onPress={cancelClaim}
+                style={({ pressed }) => [styles.rescheduleBtn, { alignSelf: 'stretch', alignItems: 'center', paddingVertical: 12, borderColor: colors.border, opacity: pressed || sending ? 0.7 : 1 }]}>
+                <Text style={{ color: colors.textSecondary, fontWeight: '700', fontSize: 14 }}>Hủy yêu cầu</Text>
+              </Pressable>
+            ) : null}
+            {respondError && canCancel ? <Text style={{ color: colors.error }}>{respondError}</Text> : null}
+
+            {/* Kết luận kiểm tra: only once a manager decided. */}
+            {claim.inspection ? (() => {
+              const notCovered = claim.inspection.result === 'not_covered';
+              const verdictTone = notCovered ? colors.tone.neutral : colors.tone.success;
+              const VerdictIcon = notCovered ? XCircle : ShieldCheck;
+              const faultyBriefNames = lineFindingRows.length
+                ? lineFindingRows.map((f) => f.name)
+                : [...faultyRows.map((r) => r.name), ...faultyPartNames];
+              const showBriefFaults = brief && !notCovered && faultyBriefNames.length > 0;
+              const verdictTitle = claim.inspection.result === 'covered_workmanship' && faultyPartNames.length
+                ? 'Được bảo hành miễn phí: lỗi do công sửa chữa và linh kiện'
+                : customerInspectionLabel[claim.inspection.result] ?? 'Chưa xác định';
+              const verdictTag = notCovered ? 'Không bảo hành' : 'Đủ điều kiện bảo hành';
+              const hasDetailSections = !brief && (
+                (notCovered && !!claim.inspection.reasonCode) ||
+                (claim.inspection.result === 'covered_part' && !!claim.coveredCoverageIds?.length) ||
+                (!merged && claim.inspection.result !== 'covered_part' && faultyRows.length > 0) ||
+                (!merged && faultyPartNames.length > 0) ||
+                merged ||
+                (!merged && !!claim.inspection.findings) ||
+                !!claim.inspection.evidenceRefs?.length ||
+                !!claim.partChecks?.length
+              );
+              const verdictHeader = (
+                <View style={styles.verdictHead}>
+                  <View
+                    style={[
+                      styles.verdictIconTile,
+                      { backgroundColor: !brief && hasDetailSections ? colors.surface : verdictTone.bg },
+                    ]}
+                    accessibilityElementsHidden
+                    importantForAccessibility="no-hide-descendants"
+                  >
+                    <VerdictIcon size={20} strokeWidth={iconStroke} color={verdictTone.fg} />
+                  </View>
+                  <View style={styles.verdictCopy}>
+                    <PillText style={[styles.verdictTag, { color: verdictTone.text }]}>
+                      {verdictTag}
+                    </PillText>
+                    <Text style={[styles.verdictText, { color: colors.text }]}>
+                      {verdictTitle}
+                    </Text>
+                  </View>
+                </View>
+              );
+              return (
+                <View style={styles.sectionWrap}>
+                  <View style={styles.sectionHeaderRow}>
+                    <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>Kết luận kiểm tra</Text>
+                  </View>
+                  <View testID="claim-inspection" style={[styles.verdictCard, cardStyle]}>
+                    {brief ? (
+                      <View style={styles.verdictBody}>
+                        {verdictHeader}
+                        {showBriefFaults ? (
+                          <View
+                            testID="claim-faulty-brief"
+                            style={[styles.faultyBriefBox, { backgroundColor: colors.background, borderColor: colors.divider }]}
+                          >
+                            <Text style={[styles.detailEyebrow, { color: colors.textSecondary }]}>
+                              {lineFindingRows.length ? `${lineFindingRows.length} hạng mục bị lỗi` : 'Hạng mục bị lỗi'}
+                            </Text>
+                            <View style={styles.faultyChipWrap}>
+                              {faultyBriefNames.map((name, i) => (
+                                <View
+                                  key={`${name}-${i}`}
+                                  style={[styles.faultyChip, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                                >
+                                  <PillText style={[styles.faultyChipText, { color: colors.text }]}>{name}</PillText>
+                                </View>
+                              ))}
+                            </View>
+                          </View>
+                        ) : null}
+                        {notCovered && claim.inspection.reasonCode ? (
+                          <View style={[styles.detailBlock, { backgroundColor: colors.background, borderColor: colors.divider }]}>
+                            <Text style={[styles.detailEyebrow, { color: colors.textSecondary }]}>Lý do</Text>
+                            <Text style={[styles.bodyText, { color: colors.text }]}>
+                              {notCoveredReasonLabel[claim.inspection.reasonCode] ?? 'Lý do khác'}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                    ) : (
+                      <>
+                        {hasDetailSections ? (
+                          <View style={styles.verdictBody}>
+                            {claim.partChecks?.length ? (
+                              <View testID="claim-part-checks" style={{ gap: 8 }}>
+                                <Text style={[styles.sectionEyebrow, { color: colors.textSecondary }]}>Kiểm tra linh kiện</Text>
+                                {claim.partChecks.map((check) => {
+                                  const part = [...(claim.originalPartRecords ?? []), ...(claim.replacedPartRecords ?? [])].find((p) => p.id === check.declarationId);
+                                  const sealText = check.sealStatus === 'intact'
+                                    ? 'Tem còn nguyên'
+                                    : check.sealStatus === 'broken'
+                                      ? 'Tem bị rách, bóc'
+                                      : 'Không còn tem';
+                                  const hasPhotoUrl = /^https?:\/\//i.test(check.photoRef);
+                                  const sealTone = check.sealStatus === 'intact'
+                                    ? colors.tone.success.text
+                                    : check.sealStatus === 'broken'
+                                      ? colors.tone.danger.text
+                                      : colors.tone.warning.text;
+                                  const photoLabel = `Ảnh tem ${part?.name ?? 'linh kiện'}`;
+                                  return (
+                                    <View
+                                      key={check.declarationId}
+                                      style={[styles.partCheckCard, { backgroundColor: colors.background, borderColor: colors.border }]}
+                                    >
+                                      <View style={[styles.findingHead, { flex: 1, minWidth: 0 }]}>
+                                        <View
+                                          style={[styles.findingIconTile, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                                          accessibilityElementsHidden
+                                          importantForAccessibility="no-hide-descendants"
+                                        >
+                                          <Package size={16} strokeWidth={iconStroke} color={colors.textSecondary} />
+                                        </View>
+                                        <View style={styles.findingCopy}>
+                                          <Text style={[styles.findingName, { color: colors.text }]}>
+                                            {part?.name ?? 'Linh kiện đã lắp'}
+                                          </Text>
+                                          <Text style={[styles.metaText, { color: colors.textSecondary }]}>
+                                            Tình trạng:{' '}
+                                            <Text style={{ color: sealTone, fontWeight: '600' }}>{sealText}</Text>
+                                          </Text>
+                                          {!hasPhotoUrl ? (
+                                            <Text style={[styles.metaText, { color: colors.muted }]}>Đã đính kèm ảnh tem kiểm tra</Text>
+                                          ) : null}
+                                        </View>
+                                      </View>
+                                      {hasPhotoUrl ? (
+                                        <Pressable
+                                          accessibilityRole="button"
+                                          accessibilityLabel={`Phóng to ${photoLabel.toLowerCase()}`}
+                                          onPress={() => setZoomPhoto({ url: check.photoRef, label: photoLabel })}
+                                          style={({ pressed }) => [styles.partCheckThumbWrap, { opacity: pressed ? 0.8 : 1 }]}
+                                        >
+                                          <Image
+                                            source={{ uri: check.photoRef }}
+                                            accessibilityIgnoresInvertColors
+                                            accessibilityLabel={photoLabel}
+                                            style={[styles.partCheckThumb, { borderColor: colors.border }]}
+                                          />
+                                          <View style={styles.zoomBadge} pointerEvents="none">
+                                            <ZoomIn size={11} strokeWidth={iconStroke} color="#FFFFFF" />
+                                          </View>
+                                        </Pressable>
+                                      ) : null}
+                                    </View>
+                                  );
+                                })}
+                              </View>
+                            ) : null}
+                            {notCovered && claim.inspection.reasonCode ? (
+                              <View style={[styles.detailBlock, { backgroundColor: colors.background, borderColor: colors.divider }]}>
+                                <Text style={[styles.detailEyebrow, { color: colors.textSecondary }]}>Lý do</Text>
+                                <Text style={[styles.bodyText, { color: colors.text }]}>
+                                  {notCoveredReasonLabel[claim.inspection.reasonCode] ?? 'Lý do khác'}
+                                </Text>
+                              </View>
+                            ) : null}
+                            {!merged && claim.inspection.result !== 'covered_part' && faultyRows.length ? (
+                              <View testID="claim-faulty-lines" style={{ gap: 8 }}>
+                                <Text style={[styles.sectionEyebrow, { color: colors.textSecondary }]}>Hạng mục bị lỗi</Text>
+                                {faultyRows.map((row) => (
+                                  <CoverageLineRow key={row.id} row={row} variant="boxed" />
+                                ))}
+                              </View>
+                            ) : null}
+                            {!merged && faultyPartNames.length ? (
+                              <View testID="claim-faulty-parts" style={[styles.detailBlock, { backgroundColor: colors.background, borderColor: colors.divider }]}>
+                                <Text style={[styles.detailEyebrow, { color: colors.textSecondary }]}>Linh kiện bị lỗi</Text>
+                                <Text style={[styles.bodyText, { color: colors.text }]}>{faultyPartNames.join(', ')}</Text>
+                                <Text style={{ color: colors.textSecondary, fontSize: 12, lineHeight: 17 }}>Bạn không phải trả thêm khi thợ xử lý lại.</Text>
+                              </View>
+                            ) : null}
+                            {merged ? (
+                              <View testID="claim-line-findings" style={{ gap: 10 }}>
+                                <Text style={[styles.sectionEyebrow, { color: colors.textSecondary }]}>Hạng mục bị lỗi</Text>
+                                {lineFindingRows.map((f) => {
+                                  const row = f.kind === 'labor' ? lineRows.find((r) => r.id === f.id) : undefined;
+                                  const part = f.kind === 'part' ? [...(claim.originalPartRecords ?? []), ...(claim.replacedPartRecords ?? [])].find((p) => p.id === f.id) : undefined;
+                                  const promise = part ? partWarrantyText(part) : null;
+                                  const KindIcon = f.kind === 'labor' ? Wrench : Package;
+                                  return (
+                                    <View key={`${f.kind}:${f.id}`} style={[styles.findingCard, { backgroundColor: colors.background, borderColor: colors.border }]}>
+                                      <View style={styles.findingHead}>
+                                        <View
+                                          style={[styles.findingIconTile, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                                          accessibilityElementsHidden
+                                          importantForAccessibility="no-hide-descendants"
+                                        >
+                                          <KindIcon size={16} strokeWidth={iconStroke} color={colors.primaryStrong} />
+                                        </View>
+                                        <View style={styles.findingCopy}>
+                                          <View style={styles.findingTitleRow}>
+                                            <Text style={[styles.findingName, { color: colors.text }]}>{f.name}</Text>
+                                            <View style={[styles.findingKindChip, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                                              <PillText style={[styles.findingKindText, { color: colors.textSecondary }]}>
+                                                {f.kind === 'labor' ? 'Công sửa' : 'Linh kiện'}
+                                              </PillText>
+                                            </View>
+                                          </View>
+                                          {row ? (
+                                            <Text style={{ color: row.standing.active ? colors.success : colors.textSecondary, fontSize: 12, lineHeight: 17, fontWeight: '600' }}>
+                                              {row.standing.label}
+                                            </Text>
+                                          ) : null}
+                                          {promise ? (
+                                            <Text style={{ color: colors.textSecondary, fontSize: 12, lineHeight: 17 }}>{promise}</Text>
+                                          ) : null}
+                                        </View>
+                                      </View>
+                                      <View style={[styles.findingReason, { borderTopColor: colors.border }]}>
+                                        <Text style={[styles.detailEyebrow, { color: colors.textSecondary }]}>Lý do</Text>
+                                        <Text style={[styles.bodyText, { color: colors.text }]}>{f.reason}</Text>
+                                        {f.evidenceRefs.length ? (
+                                          <PhotoStrip urls={f.evidenceRefs} labelPrefix={`Ảnh ${f.name}`} onPressPhoto={(url, label) => setZoomPhoto({ url, label })} />
+                                        ) : null}
+                                      </View>
+                                    </View>
+                                  );
+                                })}
+                                {lineFindingRows.some((f) => f.kind === 'part') ? (
+                                  <Text style={{ color: colors.textSecondary, fontSize: 12, lineHeight: 17 }}>Bạn không phải trả thêm khi thợ xử lý lại.</Text>
+                                ) : null}
+                              </View>
+                            ) : null}
+                            {!merged && claim.inspection.findings ? (
+                              <View style={[styles.detailBlock, { backgroundColor: colors.background, borderColor: colors.divider }]}>
+                                <Text style={[styles.detailEyebrow, { color: colors.textSecondary }]}>Chẩn đoán</Text>
+                                <Text style={[styles.bodyText, { color: colors.text }]}>{claim.inspection.findings}</Text>
+                              </View>
+                            ) : null}
+                            {claim.inspection.evidenceRefs?.length ? (
+                              <PhotoStrip
+                                urls={claim.inspection.evidenceRefs}
+                                labelPrefix="Ảnh kiểm tra"
+                                onPressPhoto={(url, label) => setZoomPhoto({ url, label })}
+                              />
+                            ) : null}
+                            {claim.inspection.result === 'covered_part' && claim.coveredCoverageIds?.length ? (
+                              <Text testID="claim-labor-covered" style={[styles.bodyText, { color: colors.text }]}>Tiền công sửa lại do FixHome bảo hành, bạn không phải trả thêm.</Text>
+                            ) : null}
+                          </View>
+                        ) : null}
+                        <View
+                          style={[
+                            styles.verdictResultBand,
+                            hasDetailSections && {
+                              backgroundColor: verdictTone.bg,
+                              borderTopWidth: StyleSheet.hairlineWidth,
+                              borderTopColor: colors.border,
+                            },
+                          ]}
+                        >
+                          {verdictHeader}
+                        </View>
+                      </>
+                    )}
+                    {brief ? (
+                      <Pressable
+                        testID="claim-inspection-details-link"
+                        accessibilityRole="button"
+                        onPress={() => navigation.navigate('CustomerWarrantyDetail', { claimId })}
+                        style={({ pressed }) => [
+                          styles.verdictFooter,
+                          { backgroundColor: colors.background, borderTopColor: colors.border },
+                          pressed && { opacity: 0.72 },
+                        ]}
+                      >
+                        <Text style={{ color: colors.primaryStrong, fontSize: 14, lineHeight: 20, fontWeight: '600' }}>
+                          Xem lý do và ảnh chi tiết
+                        </Text>
+                        <ChevronRight size={18} strokeWidth={iconStroke} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </View>
+              );
+            })() : null}
 
             {/* Sau khi xử lý: what the technician did and the photos of the result */}
-            {claim.inspection?.reServiceNotes || claim.inspection?.reServiceEvidenceRefs?.length ? (
+            {!brief && (claim.inspection?.reServiceNotes || claim.inspection?.reServiceEvidenceRefs?.length) ? (
               <View style={styles.sectionWrap}>
                 <View style={styles.sectionHeaderRow}>
                   <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>Sau khi xử lý</Text>
@@ -488,10 +768,21 @@ export default function CustomerWarrantyClaimDetailScreen() {
                   ) : null}
                 </View>
                 <View testID="claim-after-service" style={[styles.card, cardStyle]}>
-                  {claim.inspection?.reServiceNotes ? (
+                  {!brief && replacedNow.length ? (
+                    <Text testID="claim-replaced-parts" style={[styles.bodyText, { color: colors.text }]}>
+                      {`Đã thay linh kiện: ${replacedNow.map((p) => p.name).join(', ')}`}
+                    </Text>
+                  ) : null}
+                  {brief ? null : claim.inspection?.lineCompletions?.length ? claim.inspection.lineCompletions.map((c) => (
+                    <View key={c.id} testID="claim-line-completion" style={{ gap: 6 }}>
+                      <Text style={[styles.bodyText, { color: colors.text, fontWeight: '600' }]}>Công: {lineRows.find((row) => row.id === c.id)?.name ?? 'Hạng mục công'}</Text>
+                      <Text style={[styles.bodyText, { color: colors.textSecondary }]}>{c.notes}</Text>
+                      {c.evidenceRefs.length ? <PhotoStrip urls={c.evidenceRefs} labelPrefix="Ảnh sau bảo hành" onPressPhoto={(url, label) => setZoomPhoto({ url, label })} /> : null}
+                    </View>
+                  )) : claim.inspection?.reServiceNotes ? (
                     <Text style={[styles.bodyText, { color: colors.textSecondary }]}>{claim.inspection.reServiceNotes}</Text>
                   ) : null}
-                  {claim.inspection?.reServiceEvidenceRefs?.length ? (
+                  {!brief && claim.inspection?.reServiceEvidenceRefs?.length ? (
                     <PhotoStrip
                       urls={claim.inspection.reServiceEvidenceRefs}
                       labelPrefix="Ảnh sau xử lý"
@@ -503,13 +794,13 @@ export default function CustomerWarrantyClaimDetailScreen() {
             ) : null}
 
             {/* Bảo hành của đơn này: every line, still covered or not */}
-            {lineRows.length ? (
+            {mode === 'detail' && lineGroups.length ? (
               <View style={styles.sectionWrap}>
                 <View style={styles.sectionHeaderRow}>
                   <View style={styles.sectionTitleGroup}>
                     <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>Bảo hành của đơn này</Text>
                     <View style={[styles.countPill, { backgroundColor: colors.divider }]}>
-                      <PillText style={[styles.countPillText, { color: colors.textSecondary }]}>{lineRows.length}</PillText>
+                      <PillText style={[styles.countPillText, { color: colors.textSecondary }]}>{lineGroups.reduce((n, g) => n + g.rows.length, 0)}</PillText>
                     </View>
                   </View>
                 </View>
@@ -521,70 +812,36 @@ export default function CustomerWarrantyClaimDetailScreen() {
                           {group.title}
                         </Text>
                         <View style={styles.coverageList}>
-                          {group.rows.map((row, idx) => (
+                          {group.rows.map((row) => (
                             <CoverageLineRow
                               key={row.id}
                               row={row}
                               showDays
                               showKind={false}
                               showFaultyBadge
-                              isLast={idx === group.rows.length - 1}
+                              variant="boxed"
                             />
                           ))}
                         </View>
                       </View>
                     ))}
                   </View>
+                  {techParts.length ? <Text style={{ color: colors.textSecondary, fontSize: 12, lineHeight: 17 }}>Linh kiện do thợ bảo hành riêng. FixHome ghi lại để theo dõi.</Text> : null}
                 </View>
               </View>
             ) : null}
 
             {/* Customer Decision Block */}
-            {waiting ? (
+            {mode === 'step' && waiting ? (
               <View
                 testID="warranty-respond"
                 style={[
                   styles.decisionCard,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.primaryTint,
-                    borderLeftColor: colors.primaryStrong,
-                  },
+                  { backgroundColor: colors.surface, borderColor: colors.primaryTint, borderLeftColor: colors.primaryStrong },
                 ]}
               >
                 {!disputing ? (
-                  <>
-                    <Text style={[styles.strong, { color: colors.text }]}>{copy.question}</Text>
-                    {!!respondError && <Text accessibilityRole="alert" style={{ color: colors.tone.danger.text, fontSize: 13 }}>{respondError}</Text>}
-                    <View style={styles.row}>
-                      <Pressable
-                        testID="warranty-respond-agree"
-                        accessibilityRole="button"
-                        disabled={sending}
-                        onPress={() => submitDecision('agree')}
-                        style={({ pressed }) => [
-                          styles.primary,
-                          styles.flex,
-                          { backgroundColor: colors.primaryStrong, opacity: sending ? 0.5 : pressed ? 0.88 : 1 },
-                        ]}
-                      >
-                        <Text style={styles.primaryText}>{sending ? 'Đang gửi…' : copy.agree}</Text>
-                      </Pressable>
-                      <Pressable
-                        testID="warranty-respond-dispute"
-                        accessibilityRole="button"
-                        disabled={sending}
-                        onPress={() => { setRespondError(''); setDisputing(true); }}
-                        style={({ pressed }) => [
-                          styles.button,
-                          styles.flex,
-                          { borderColor: colors.border, backgroundColor: colors.background, opacity: pressed ? 0.85 : 1 },
-                        ]}
-                      >
-                        <Text style={{ color: colors.text, fontWeight: '700' }}>{copy.dispute}</Text>
-                      </Pressable>
-                    </View>
-                  </>
+                  <Text style={[styles.strong, { color: colors.text }]}>{copy.question}</Text>
                 ) : (
                   <>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -603,41 +860,14 @@ export default function CustomerWarrantyClaimDetailScreen() {
                       placeholderTextColor={colors.muted}
                       style={[styles.input, { borderColor: colors.border, backgroundColor: colors.background, color: colors.text }]}
                     />
-                    {!!respondError && <Text accessibilityRole="alert" style={{ color: colors.tone.danger.text, fontSize: 13 }}>{respondError}</Text>}
-                    <View style={styles.row}>
-                      <Pressable
-                        accessibilityRole="button"
-                        disabled={sending}
-                        onPress={() => { setDisputing(false); setRespondError(''); }}
-                        style={({ pressed }) => [
-                          styles.button,
-                          styles.flex,
-                          { borderColor: colors.border, backgroundColor: colors.background, opacity: pressed ? 0.85 : 1 },
-                        ]}
-                      >
-                        <Text style={{ color: colors.text, fontWeight: '700' }}>Quay lại</Text>
-                      </Pressable>
-                      <Pressable
-                        testID="warranty-respond-send"
-                        accessibilityRole="button"
-                        disabled={sending || trimmedNoteLen < MIN_NOTE}
-                        onPress={() => submitDecision('dispute')}
-                        style={({ pressed }) => [
-                          styles.primary,
-                          styles.flex,
-                          { backgroundColor: colors.primaryStrong, opacity: sending || trimmedNoteLen < MIN_NOTE ? 0.5 : pressed ? 0.88 : 1 },
-                        ]}
-                      >
-                        <Text style={styles.primaryText}>{sending ? 'Đang gửi…' : 'Gửi phản hồi'}</Text>
-                      </Pressable>
-                    </View>
                   </>
                 )}
+                {!!respondError && <Text accessibilityRole="alert" style={{ color: colors.tone.danger.text, fontSize: 13 }}>{respondError}</Text>}
               </View>
             ) : null}
 
             {/* Customer Description & Attachments */}
-            <View style={styles.sectionWrap}>
+            {mode === 'detail' ? <View style={styles.sectionWrap}>
               <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>Mô tả sự cố</Text>
               <View style={[styles.card, cardStyle]}>
                 <Text
@@ -667,131 +897,61 @@ export default function CustomerWarrantyClaimDetailScreen() {
                   </View>
                 ) : null}
               </View>
-            </View>
+            </View> : null}
 
-            {/* Live Tracking & Site Proof */}
-            {hasProof && proof ? (
-              <SectionAccordion
-                testID="warranty-customer-proof"
-                title="Minh chứng hiện trường"
-                summary={trackingActive ? 'Đang di chuyển' : proofPhotoCount > 0 ? `${proofPhotoCount} ảnh` : 'Đã ghi nhận'}
-                defaultOpen={trackingActive}
-              >
-                <View style={styles.proofMetaGroup}>
-                  {proof.enRouteAt ? (
-                    <Text style={[styles.metaText, { color: colors.textSecondary }]}>
-                      Xuất phát: <Text style={{ fontWeight: '600', color: colors.text }}>{vnDateTimeString(proof.enRouteAt)}</Text>
-                    </Text>
-                  ) : null}
-                  {proof.arrivedAt ? (
-                    <Text style={[styles.metaText, { color: colors.textSecondary }]}>
-                      Đã đến: <Text style={{ fontWeight: '600', color: colors.text }}>{vnDateTimeString(proof.arrivedAt)}</Text>
-                      {proof.distanceMeters !== null ? ` (cách ${Math.round(proof.distanceMeters)} m)` : ''}
-                    </Text>
-                  ) : null}
-                  {proof.faceVerified ? (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <CheckCircle2 size={14} strokeWidth={iconStroke} color={colors.tone.success.fg} />
-                      <Text style={{ color: colors.tone.success.text, fontSize: 13, fontWeight: '600' }}>
-                        Đã xác minh khuôn mặt
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
-
-                {trackingActive && tracking?.technicianLocation ? (
+            {/* Live tracking while the technician is on the way; the proof itself is its own page. */}
+            {trackingActive ? (
+              <View style={styles.sectionWrap}>
+                <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>Kỹ thuật viên đang di chuyển</Text>
+                {tracking?.technicianLocation ? (
                   <PublicOrderTrackingMap technicianLocation={tracking.technicianLocation} destination={tracking.destination} />
-                ) : null}
-                {trackingActive && !tracking?.technicianLocation ? (
-                  <Text style={{ color: colors.textSecondary, fontSize: 13 }}>
-                    Kỹ thuật viên đang di chuyển tới địa chỉ bảo hành.
-                  </Text>
-                ) : null}
-
-                {([
-                  ['Ảnh trước sửa', proof.beforePhotos],
-                  ['Ảnh sau bảo hành', proof.afterPhotos],
-                ] as const).map(([label, urls]) =>
-                  urls.length ? (
-                    <View key={label} style={{ gap: 6, marginTop: 4 }}>
-                      <Text style={{ color: colors.text, fontWeight: '600', fontSize: 13 }}>{label}</Text>
-                      <PhotoStrip
-                        urls={urls}
-                        labelPrefix={label}
-                        onPressPhoto={(url, photoLabel) => setZoomPhoto({ url, label: photoLabel })}
-                      />
-                    </View>
-                  ) : null,
+                ) : (
+                  <Text style={{ color: colors.textSecondary, fontSize: 13 }}>Kỹ thuật viên đang di chuyển tới địa chỉ bảo hành.</Text>
                 )}
-              </SectionAccordion>
-            ) : null}
-
-            {/* Timeline Card */}
-            <SectionAccordion
-              testID="warranty-timeline"
-              title="Tiến trình"
-              summary={currentStep?.label}
-              defaultOpen={false}
-            >
-              <View style={{ gap: 2, paddingTop: 4 }}>
-                {steps.map((step, index) => {
-                  const isLast = index === steps.length - 1;
-                  const dotColor = step.done
-                    ? colors.tone.success.fg
-                    : step.current
-                      ? colors.primaryStrong
-                      : colors.muted;
-                  return (
-                    <View key={step.key} style={styles.step}>
-                      <View style={styles.stepRail}>
-                        <View
-                          style={[
-                            styles.stepDot,
-                            step.done
-                              ? { backgroundColor: colors.tone.success.fg, borderColor: colors.tone.success.fg }
-                              : step.current
-                                ? { backgroundColor: colors.primarySoft, borderColor: colors.primaryStrong, borderWidth: 2 }
-                                : { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1.5 },
-                          ]}
-                        >
-                          {step.done ? <Check size={11} strokeWidth={2.5} color="#FFFFFF" /> : null}
-                          {step.current && !step.done ? <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: dotColor }} /> : null}
-                        </View>
-                        {!isLast ? (
-                          <View style={[styles.stepLine, { backgroundColor: step.done ? colors.tone.success.fg + '44' : colors.border }]} />
-                        ) : null}
-                      </View>
-                      <View style={[styles.stepText, !isLast && { paddingBottom: 14 }]}>
-                        <Text
-                          style={{
-                            color: step.done || step.current ? colors.text : colors.textSecondary,
-                            fontWeight: step.current ? '700' : '600',
-                            fontSize: 14,
-                            lineHeight: 20,
-                          }}
-                        >
-                          {step.label}
-                        </Text>
-                        {step.note ? (
-                          <Text style={{ color: colors.textSecondary, fontSize: 12, lineHeight: 17 }}>{step.note}</Text>
-                        ) : null}
-                      </View>
-                    </View>
-                  );
-                })}
               </View>
-            </SectionAccordion>
+            ) : null}
+            {(() => {
+              const hasParts = !!claim.originalPartRecords?.some(p => p.status === 'installed') || !!claim.replacedPartRecords?.length;
+              const installed = claim.originalPartRecords?.filter(p => p.status === 'installed').length ?? 0;
+              const replacedCount = claim.replacedPartRecords?.length ?? 0;
+              const rows = [
+                hasProof && proof ? <PanelRow key="proof" testID="warranty-customer-proof" Icon={Camera} label="Minh chứng hiện trường" sub={proofPhotoCount > 0 ? `${proofPhotoCount} ảnh trước và sau khi xử lý` : 'Lịch trình của kỹ thuật viên'} chevron onPress={() => navigation.navigate('WarrantyProof', { claimId: claim.id })} /> : null,
+                hasParts ? <PanelRow key="parts" testID="claim-part-records-link" Icon={Package} label="Hồ sơ linh kiện" sub={replacedCount > 0 ? `${installed} đã lắp · ${replacedCount} đã thay` : `${installed} linh kiện đã lắp`} chevron onPress={() => navigation.navigate('WarrantyPartRecords', { claimId: claim.id, role: 'customer' })} /> : null,
+                mode === 'step' ? <PanelRow key="support" testID="warranty-open-support" Icon={LifeBuoy} label="Liên hệ hỗ trợ" sub="Cần giúp đỡ hoặc muốn khiếu nại" chevron onPress={() => navigation.navigate('SupportCases')} /> : null,
+                mode === 'step' ? <PanelRow key="details" testID="warranty-details-link" Icon={ShieldCheck} label="Chi tiết bảo hành" sub={claim.order?.code ? `#${claim.order.code}` : undefined} chevron onPress={() => navigation.navigate('CustomerWarrantyDetail', { claimId })} /> : null,
+              ].filter(Boolean);
+              return rows.length ? (
+                <View style={panelStyles.wrap}>
+                  <View style={panelStyles.card}>
+                    {rows.map((row, index) => <React.Fragment key={index}>{index > 0 ? <View style={panelStyles.divider} /> : null}{row}</React.Fragment>)}
+                  </View>
+                </View>
+              ) : null;
+            })()}
           </>
         )}
       </ScrollView>
+
+      {mode === 'step' && waiting ? (
+        <FixedActionFooter
+          bottomInset={insets.bottom}
+          keyboardInset={keyboardInset}
+          primary={disputing
+            ? { label: sending ? 'Đang gửi…' : 'Gửi phản hồi', disabled: sending || trimmedNoteLen < MIN_NOTE, testID: 'warranty-respond-send', onPress: () => submitDecision('dispute') }
+            : { label: sending ? 'Đang gửi…' : copy.agree, disabled: sending, testID: 'warranty-respond-agree', onPress: () => submitDecision('agree') }}
+          secondary={disputing
+            ? { label: 'Quay lại', disabled: sending, onPress: () => { setDisputing(false); setRespondError(''); } }
+            : { label: copy.dispute, disabled: sending, testID: 'warranty-respond-dispute', onPress: () => { setRespondError(''); setDisputing(true); } }}
+        />
+      ) : null}
 
       {claim ? (
         <WarrantySlotSheet
           orderId={claim.serviceOrderId}
           excludeClaimId={claim.id}
           visible={moving}
-          title="Đổi buổi hẹn bảo hành"
-          confirmLabel="Xác nhận đổi lịch"
+          title={claim.customerSlotRequired ? 'Chọn buổi hẹn mới' : 'Đổi buổi hẹn bảo hành'}
+          confirmLabel={claim.customerSlotRequired ? 'Xác nhận buổi hẹn' : 'Xác nhận đổi lịch'}
           busy={moveBusy}
           error={moveError}
           onClose={() => setMoving(false)}
@@ -871,6 +1031,7 @@ function CoverageLineRow({
               borderColor: highlighted ? colors.primaryTint : colors.divider,
               borderWidth: 1,
               borderRadius: 12,
+              paddingHorizontal: 12,
             }
           : {
               borderBottomColor: colors.divider,
@@ -883,19 +1044,13 @@ function CoverageLineRow({
           {kindLabel}
         </Text>
       ) : null}
-      <View style={styles.coverageTitleRow}>
-        <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600', flex: 1 }}>
-          {row.name}
-          {highlighted ? (
-            <Text style={{ color: colors.primaryStrong, fontWeight: '700' }}> · Bị lỗi</Text>
-          ) : null}
-        </Text>
-        {daysText ? (
-          <Text style={{ color: colors.textSecondary, fontSize: 12, lineHeight: 20, fontWeight: '600' }}>
-            {daysText}
-          </Text>
+      <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600' }}>
+        {row.name}
+        {highlighted ? (
+          <Text style={{ color: colors.primaryStrong, fontWeight: '700' }}> · Bị lỗi</Text>
         ) : null}
-      </View>
+        {daysText ? <Text style={{ color: colors.textSecondary, fontSize: 12, fontWeight: '600' }}>  ·  {daysText}</Text> : null}
+      </Text>
       <Text style={{ color: row.standing.active ? colors.success : colors.textSecondary, fontSize: 12, lineHeight: 17, fontWeight: '600' }}>
         {row.standing.label}
       </Text>
@@ -937,55 +1092,6 @@ function PhotoStrip({
           </Pressable>
         );
       })}
-    </View>
-  );
-}
-
-function SectionAccordion({
-  testID,
-  title,
-  summary,
-  defaultOpen = false,
-  children,
-}: {
-  testID?: string;
-  title: string;
-  summary?: string;
-  defaultOpen?: boolean;
-  children: React.ReactNode;
-}) {
-  const { colors } = useAppTheme();
-  const reduceMotion = useReduceMotion();
-  const [override, setOverride] = useState<{ defaultOpen: boolean; open: boolean } | null>(null);
-  const open = override?.defaultOpen === defaultOpen ? override.open : defaultOpen;
-
-  return (
-    <View testID={testID} style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${title}${summary ? `, ${summary}` : ''}`}
-        accessibilityState={{ expanded: open }}
-        onPress={() => {
-          if (!reduceMotion && typeof LayoutAnimation?.configureNext === 'function') {
-            LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-          }
-          setOverride({ defaultOpen, open: !open });
-        }}
-        style={styles.accordionHeader}
-      >
-        <Text style={[styles.cardHeading, { color: colors.text, flex: 1 }]}>{title}</Text>
-        {!open && summary ? (
-          <Text style={[styles.accordionSummary, { color: colors.textSecondary }]} numberOfLines={1}>
-            {summary}
-          </Text>
-        ) : null}
-        <View style={[styles.chevronTile, { backgroundColor: colors.background }]}>
-          {open
-            ? <ChevronUp size={16} strokeWidth={iconStroke} color={colors.textSecondary} />
-            : <ChevronDown size={16} strokeWidth={iconStroke} color={colors.textSecondary} />}
-        </View>
-      </Pressable>
-      {open ? children : null}
     </View>
   );
 }
@@ -1077,6 +1183,38 @@ const styles = StyleSheet.create({
   countPill: { minWidth: 24, height: 22, borderRadius: 999, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
   countPillText: { fontSize: 12, lineHeight: 16, fontWeight: '700' },
   card: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 10 },
+  verdictCard: { borderWidth: 1, borderRadius: 16, overflow: 'hidden' },
+  verdictBody: { padding: 14, gap: 12 },
+  verdictHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  verdictIconTile: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  verdictCopy: { flex: 1, minWidth: 0, gap: 2 },
+  verdictTag: { fontSize: 12, lineHeight: 16, fontWeight: '700' },
+  verdictResultBand: { padding: 14 },
+  findingCard: { borderRadius: 12, borderWidth: 1, padding: 12, gap: 10 },
+  partCheckCard: { borderRadius: 12, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  partCheckThumbWrap: { position: 'relative', flexShrink: 0 },
+  partCheckThumb: { width: 48, height: 48, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth },
+  findingHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  findingIconTile: { width: 36, height: 36, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  findingCopy: { flex: 1, minWidth: 0, gap: 2 },
+  findingTitleRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 },
+  findingName: { flex: 1, minWidth: 0, fontSize: 15, lineHeight: 21, fontWeight: '700' },
+  findingKindChip: { borderRadius: 6, borderWidth: 1, paddingHorizontal: 7, paddingVertical: 2 },
+  findingKindText: { fontSize: 11, lineHeight: 15, fontWeight: '600' },
+  findingReason: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 8, gap: 4 },
+  faultyBriefBox: { borderRadius: 12, borderWidth: 1, padding: 12, gap: 8 },
+  faultyChipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  faultyChip: { borderRadius: 8, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 5 },
+  faultyChipText: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  verdictFooter: {
+    minHeight: 46,
+    paddingHorizontal: 14,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   decisionCard: { borderWidth: 1, borderLeftWidth: 3, borderRadius: 16, padding: 14, gap: 10 },
   cardHeading: { fontSize: 15, lineHeight: 21, fontWeight: '700' },
   verdictText: { fontSize: 15, lineHeight: 22, fontWeight: '700' },
@@ -1089,8 +1227,6 @@ const styles = StyleSheet.create({
   coverageList: { gap: 4 },
   coverageRowBase: { paddingHorizontal: 12, paddingVertical: 10, gap: 4 },
   coverageTitleRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
-  accordionHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
-  accordionSummary: { maxWidth: 160, fontSize: 12, lineHeight: 16, fontWeight: '600' },
   chevronTile: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   expandLink: { alignSelf: 'flex-start', paddingVertical: 2 },
   bodyText: { fontSize: 14, lineHeight: 20 },

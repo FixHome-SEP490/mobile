@@ -14,6 +14,8 @@ import BookingRescheduleSheet from '../../components/BookingRescheduleSheet';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { confirmAction } from '../../utils/confirm-action';
 import { customerWalletApi, wholeVnd } from '../../api/customer-wallet.api';
+import { cancelPreviewLocks, cancelPreviewToken, fetchCancelPreview, isCancelPreviewStale } from '../../api/cancel-preview.api';
+import { CANCEL_STALE_TEXT, cancelBlockedText, cancelPreviewLines } from '../../features/order-flow/shared/cancel-preview-text';
 import { ordersApi, type ServiceOrderItem } from '../../api/orders.api';
 import { visitGroupsApi, type Visit, type VisitCheckout, type VisitDeviceState } from '../../api/visit-groups.api';
 import { useAppTheme, type ToneName } from '../../constants/theme';
@@ -220,14 +222,46 @@ export default function CustomerVisitScreen() {
     }
   };
 
-  const confirmCancel = () => confirmAction({
-    title: 'Hủy cả lượt sửa?',
-    message: `Tất cả ${devices.length} thiết bị trong lượt này sẽ bị hủy cùng lúc. Nếu thợ đã nhận lịch, điểm uy tín của bạn có thể bị trừ.`,
-    cancelLabel: 'Giữ lại lượt sửa',
-    confirmLabel: 'Hủy lượt sửa',
-    destructive: true,
-    onConfirm: () => void run(async () => { await visitGroupsApi.cancel(visitGroupId, 'Khách hủy lượt sửa'); return 'Đã hủy lượt sửa.'; }, 'Chưa hủy được lượt sửa.'),
-  });
+  // L02: the server says what cancelling costs before the person confirms (at most 3 s; without an answer the confirmation
+  // opens as it did before previews). What was shown is what is confirmed: its token goes with the cancel, and when that has
+  // changed (409) nothing was cancelled, so the preview is read again and the person is asked again.
+  const [previewing, setPreviewing] = useState(false);
+  const visitKey = JSON.stringify([visit?.status, visit?.items.map((i) => i.booking?.status), orderStatuses]);
+  const [cancelBlocked, setCancelBlocked] = useState<{ key: string; text: string } | null>(null);
+  const blockedNow = cancelBlocked?.key === visitKey ? cancelBlocked.text : null; // asked again once the visit has changed
+  const confirmCancel = async (staleToken?: string) => {
+    if (previewing) return;
+    setPreviewing(true);
+    const preview = await fetchCancelPreview('visit', visitGroupId);
+    setPreviewing(false);
+    if (staleToken && !preview) { setMessage({ type: 'error', text: CANCEL_STALE_TEXT.reload_failed }); return; }
+    if (cancelPreviewLocks(preview, !!staleToken)) { setCancelBlocked({ key: visitKey, text: cancelBlockedText(preview) }); return; }
+    const token = cancelPreviewToken(preview);
+    const lines = cancelPreviewLines(preview, 'customer');
+    const notice = staleToken ? `${CANCEL_STALE_TEXT[staleToken === token ? 'unchanged' : 'changed']}\n\n` : '';
+    confirmAction({
+      title: 'Hủy cả lượt sửa?',
+      message: `${notice}Tất cả ${devices.length} thiết bị trong lượt này sẽ bị hủy cùng lúc. ${lines.length ? `\n\n${lines.join('\n')}` : 'Nếu thợ đã nhận lịch, điểm uy tín của bạn có thể bị trừ.'}`,
+      cancelLabel: 'Giữ lại lượt sửa',
+      confirmLabel: 'Hủy lượt sửa',
+      destructive: true,
+      onConfirm: () => void cancelVisit(token),
+    });
+  };
+  const cancelVisit = async (token?: string) => {
+    let stale = false;
+    await run(async () => {
+      try {
+        await (token ? visitGroupsApi.cancel(visitGroupId, 'Khách hủy lượt sửa', token) : visitGroupsApi.cancel(visitGroupId, 'Khách hủy lượt sửa'));
+      } catch (error) {
+        if (!token || !isCancelPreviewStale(error)) throw error;
+        stale = true;
+        return;
+      }
+      return 'Đã hủy lượt sửa.';
+    }, 'Chưa hủy được lượt sửa.');
+    if (stale) await confirmCancel(token);
+  };
 
   const pay = () => {
     if (!checkout || !canStartVisitPayment(payState) || cashIntent.busy) return;
@@ -573,12 +607,13 @@ export default function CustomerVisitScreen() {
                 </TouchableOpacity>
               )}
               {canCancelVisit && (
-                <TouchableOpacity style={[styles.secondaryBtn, styles.flex]} onPress={confirmCancel} disabled={busy} accessibilityRole="button" testID="visit-cancel">
+                <TouchableOpacity style={[styles.secondaryBtn, styles.flex, blockedNow ? { opacity: 0.5 } : null]} onPress={() => void confirmCancel()} disabled={busy || previewing || !!blockedNow} accessibilityRole="button" accessibilityState={{ disabled: busy || previewing || !!blockedNow }} accessibilityHint={blockedNow ?? undefined} testID="visit-cancel">
                   <Text style={[styles.secondaryText, { color: tone('danger').text }]}>Hủy lượt sửa</Text>
                 </TouchableOpacity>
               )}
             </View>
           )}
+          {canCancelVisit && blockedNow ? <Text style={styles.hint} accessibilityRole="alert" testID="visit-cancel-blocked">{blockedNow}</Text> : null}
           {actions && !actions.canReschedule && visit.status !== 'cancelled' && visit.items.some((i) => (i.booking?.rescheduleCount ?? 0) >= 1) && (
             <Text style={styles.hint}>Đã đổi lịch một lần. Mỗi lượt sửa chỉ đổi lịch được một lần, mọi thiết bị đổi cùng nhau.</Text>
           )}

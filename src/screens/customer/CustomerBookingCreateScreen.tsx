@@ -41,11 +41,14 @@ import {
   getBookingDescriptionSuggestions,
   hasBookingDescriptionSuggestion,
   isPendingVisitLimitError,
+  isServiceAreaPausedError,
+  serviceAreaPausedMessage,
   pendingVisitLimitMessage,
   toggleBookingDescriptionSuggestion,
   type BookingCreationAttempt,
 } from './customer-booking-create';
 import PendingVisitLimitBanner from '../../components/PendingVisitLimitBanner';
+import ServiceAreaPausedBanner from '../../components/ServiceAreaPausedBanner';
 import PhoneVerifyNotice from '../../components/account/PhoneVerifyNotice';
 import { createProductionBookingAttempt, entryAttemptJournal } from '../../features/order-flow/runtime/entry-attempt-production';
 
@@ -308,6 +311,9 @@ export default function CustomerBookingCreateScreen() {
   const [reviewSnapshot, setReviewSnapshot] = useState<BookingReviewSnapshot | null>(null);
   const [reviewError, setReviewError] = useState('');
   const [pendingLimit, setPendingLimit] = useState('');
+  // FINAL F05: the address the server refused as a paused area; cleared once another address is chosen.
+  const [areaPaused, setAreaPaused] = useState<{ addressId: string; message: string } | null>(null);
+  if (areaPaused && areaPaused.addressId !== addressId) setAreaPaused(null);
   const [reconcilingByOwner, setReconcilingByOwner] = useState<Record<string, boolean>>({});
   const previousOwnerRef = useRef(customerOwnerId);
   const previousFlowRef = useRef(flowId);
@@ -1071,7 +1077,7 @@ export default function CustomerBookingCreateScreen() {
           if (original?.kind === 'in-flight' && original.flowId === flowId && original.attempt === attempt) setOwnerCreateState(ownerUserId, null);
           // The draft (if any) stays; a new operation key for the next send, as after any refusal.
           if (draft) draftKey.current = newUuidV4();
-          if (sameSubmissionSession()) void inspectionFee.onPolicyChanged();
+          if (sameSubmissionSession()) void inspectionFee.onPolicyChanged(result.inspectionFeePolicy);
           return;
         }
         if (result.draftConflict && sameSubmissionSession()) { setDraft(null); draftKey.current = newUuidV4(); setDraftNotice(result.draftConflict); }
@@ -1084,6 +1090,7 @@ export default function CustomerBookingCreateScreen() {
           }
           if (sameSubmissionSession()) setReviewSnapshot(null);
           if (result.limitReached && sameSubmissionSession()) setPendingLimit(result.limitReached);
+          if (result.areaPaused && sameSubmissionSession()) setAreaPaused({ addressId: request.addressId ?? addressId, message: result.areaPaused });
           return;
         }
         if (result.phase !== 'resolved' || !result.bookingId) {
@@ -1295,7 +1302,7 @@ export default function CustomerBookingCreateScreen() {
       // Checked before the draft conflict (also a 409): the draft stays, only its operation key is renewed.
       if (isInspectionFeeConsentError(e)) {
         if (draft) draftKey.current = newUuidV4();
-        void inspectionFee.onPolicyChanged();
+        void inspectionFee.onPolicyChanged(e);
         return;
       }
       if (draft && isDraftConflict(e)) {
@@ -1306,7 +1313,8 @@ export default function CustomerBookingCreateScreen() {
       if (!(e as { response?: unknown })?.response) {
         setVisitUnknown(true);
         setReviewError('Chưa xác nhận được kết quả gửi yêu cầu. Vui lòng kiểm tra Hoạt động của bạn trước khi gửi lại.');
-      } else if (isPendingVisitLimitError(e)) setPendingLimit(pendingVisitLimitMessage(e));
+      } else if (isServiceAreaPausedError(e)) setAreaPaused({ addressId: selectedAddress.id, message: serviceAreaPausedMessage(e) });
+      else if (isPendingVisitLimitError(e)) setPendingLimit(pendingVisitLimitMessage(e));
       else setReviewError(extractApiErrorMessage(e, 'Chưa gửi được lượt sửa. Vui lòng kiểm tra thông tin rồi thử lại.'));
     } finally { setVisitBusy(false); }
   };
@@ -1938,6 +1946,13 @@ export default function CustomerBookingCreateScreen() {
             />
             {!!reviewError && (
               <Text accessibilityRole="alert" style={[styles.note, { color: colors.error }]}>{reviewError}</Text>
+            )}
+            {!!areaPaused && (
+              <ServiceAreaPausedBanner
+                message={areaPaused.message}
+                onChooseAddress={openAddressSheet}
+                onDismiss={() => setAreaPaused(null)}
+              />
             )}
             {!!pendingLimit && (
               <PendingVisitLimitBanner

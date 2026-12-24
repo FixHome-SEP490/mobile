@@ -84,16 +84,18 @@ it('structured EVIDENCE_REQUIRED_AFTER rollback is known even if GET fails', asy
   expect(f.transport.requestCompletion).toHaveBeenCalledTimes(2); expect(f.c.getState().phase).toBe('resolved');
 });
 it.each([
-  { response: { status: 409, data: { success: false, statusCode: 409, message: 'Lỗi.', error: { code: 'OTHER_CODE', message: 'Khác.' } } } },
   { response: { status: 409, data: { success: false, statusCode: 409, message: 'Lỗi.' } } },
   { response: { status: 409, data: { success: true, statusCode: 409, message: 'Lỗi.', error: { code: 'EVIDENCE_REQUIRED_AFTER' } } } },
-  { response: { status: 422, data: { success: false, statusCode: 422, message: 'Lỗi.', error: { code: 'EVIDENCE_REQUIRED_AFTER' } } } },
-  { response: { status: 400, data: { success: false, statusCode: 400, message: 'Lỗi.', error: { code: 'EVIDENCE_REQUIRED_AFTER' } } } },
   { response: { status: 401 } }, { response: { status: 500 } },
 ])('non-rollback completion failure remains unknown %p', async error => {
   const f = setup(); f.transport.requestCompletion.mockRejectedValue(error);
   await f.c.requestCompletion(''); await f.c.submitConfirmation();
   expect(f.journal.list('tech')[0].status).toBe('unknown'); expect(f.c.getState().phase).toBe('unknown');
+});
+it.each([409, 422, 400])('a coded %p refusal of the handover is a rollback and shows the server reason', async status => {
+  const f = setup(); f.transport.requestCompletion.mockRejectedValue({ response: { status, data: { success: false, statusCode: status, message: 'Lỗi.', error: { code: 'OTHER_CODE', message: 'Hồ sơ linh kiện chưa hoàn tất.' } } } });
+  await f.c.requestCompletion(''); await f.c.submitConfirmation();
+  expect(f.journal.list('tech')[0].status).toBe('failed-known'); expect(f.c.getState().phase).toBe('failed-known');
 });
 it('completion rollback proof never releases upload or delete locks', async () => {
   const coded = { response: { status: 409, data: { success: false, statusCode: 409, message: 'Lỗi.', error: { code: 'EVIDENCE_REQUIRED_AFTER', message: 'AFTER evidence required.' } } } };

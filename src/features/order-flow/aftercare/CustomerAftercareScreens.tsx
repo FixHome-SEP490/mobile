@@ -2,51 +2,32 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   claimNeedsCustomerResponse,
   formatWarrantyDate,
-  inspectionResultLabel,
-  notCoveredReasonLabel,
-  outcomeLabel,
   sortWarrantyClaimsByPriority,
-  warrantyClaimDisplayMeta,
   warrantyCoverageKindLabel,
-  claimLineName,
   warrantyCoverageUiStatus,
-  warrantyCustomerPromptCopy,
 } from '../../../screens/customer/customer-warranty';
-import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { CalendarClock, ChevronRight, ShieldCheck } from 'lucide-react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { CalendarClock, ChevronRight, Clock, Info, Package, Pencil, ShieldCheck, XCircle } from 'lucide-react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useCustomerAftercare } from '../customer/useCustomerAftercare';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { WarrantyPhotos } from './WarrantyPhotos';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/TaskScreenShell';
-import { iconSize, iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
-import { vnDateTimeString } from '../../../utils/vn-time';
-import { formatVnd } from '../../../utils/format';
+import { iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
 import { formatReviewComment } from '../../../utils/review-tags';
-import { ordersApi, type ServiceOrderItem, type WarrantyClaimView, type WarrantyTrackingResponse } from '../../../api/orders.api';
+import { ordersApi, type PartDeclarationView, type ServiceOrderItem, type WarrantyClaimView } from '../../../api/orders.api';
+import { partWarrantyValue } from '../shared/PartDeclarationEditor';
 import OrderReviewCard from '../../../components/customer/OrderReviewCard';
 import { validateDescriptionText } from '../../../utils/input-validation';
-import PublicOrderTrackingMap from '../../../screens/guest/PublicOrderTrackingMap';
 import WarrantySlotSheet from '../../../components/WarrantySlotSheet';
 import WarrantyClaimLinkCard from '../../../components/customer/WarrantyClaimLinkCard';
-import WarrantyNextStepBanner from '../../../components/customer/WarrantyNextStepBanner';
 import PillText from '../../../components/PillText';
+import StatusBadge from '../../../components/StatusBadge';
+import type { StatusView } from '../../../screens/technician/technician-status';
 import { SLOT_SHORT } from '../../../utils/booking-session';
 import { formatDayKey } from '../../../screens/customer/warranty-timeline';
 
-const label = { color: colors.text, fontSize: 15, lineHeight: 22 };
 const coverageLabel: Record<string, string> = { active: 'Còn hiệu lực', expired: 'Đã hết hạn', voided: 'Đã hủy', pending: 'Đang chờ xác minh' };
-/** What happens next, in the customer's words, for a claim that is not waiting for them. */
-const nextStep: Record<string, string> = {
-  submitted: 'Đang chờ kỹ thuật viên nhận yêu cầu. Bạn sẽ nhận thông báo khi có tiến triển.',
-  accepted: 'Kỹ thuật viên đã nhận yêu cầu. Hãy giữ liên lạc và có mặt theo lịch kiểm tra.',
-  inspected: 'Kỹ thuật viên đã kiểm tra. Quản lý dịch vụ đang xem xét kết quả.',
-  in_progress: 'Quản lý dịch vụ đã duyệt. Kỹ thuật viên đang xử lý bảo hành cho bạn.',
-  disputed: 'Phản hồi của bạn đang được quản lý dịch vụ xem xét.',
-  resolved: 'Yêu cầu bảo hành đã hoàn tất.',
-  rejected: 'Yêu cầu không được bảo hành. Xem phản hồi bên dưới.',
-};
-const claimLabel = (claim: { status: string; customerResponse?: 'agreed' | 'disputed' | null }) => warrantyClaimDisplayMeta(claim as never).label;
 const field = { minHeight: 52, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: spacing.md, color: colors.text, backgroundColor: colors.surface, textAlignVertical: 'top' as const };
 function Status({ children }: { children: React.ReactNode }) { return <ReadOnlyNotice>{children}</ReadOnlyNotice>; }
 function Loading({ children = 'Đang tải dữ liệu…' }: { children?: string }) { return <Status>{children}</Status>; }
@@ -141,6 +122,172 @@ export function CustomerReviewScreen() {
   );
 }
 
+function WarrantyCoverageList({
+  title,
+  coverages,
+  expanded,
+  onToggle,
+  collapseThreshold,
+  collapsedCount = 3,
+  moreLabel,
+}: {
+  title: string;
+  coverages: any[];
+  expanded: boolean;
+  onToggle: () => void;
+  collapseThreshold: number;
+  collapsedCount?: number;
+  moreLabel: (hidden: number) => string;
+}) {
+  const [nowMs] = useState(() => Date.now());
+  if (!coverages.length) return null;
+  const collapsible = coverages.length > collapseThreshold;
+  const visible = !collapsible || expanded ? coverages : coverages.slice(0, collapsedCount);
+  const mixedKinds = new Set(coverages.map((c: any) => warrantyCoverageKindLabel(c.itemType)).filter(Boolean)).size > 1;
+  return (
+    <View style={wStyles.group}>
+      <View style={wStyles.groupHead}>
+        <Text accessibilityRole="header" style={wStyles.groupTitle}>{title}</Text>
+        <View style={wStyles.countPill}>
+          <Text style={wStyles.countPillText}>{coverages.length}</Text>
+        </View>
+      </View>
+      <View style={wStyles.groupCard}>
+        {visible.map((coverage: any, idx: number, arr: any[]) => {
+          const days = Number(coverage.warrantyDaysSnapshot) || 0;
+          const uiStatus = warrantyCoverageUiStatus(coverage);
+          const active = uiStatus === 'ACTIVE';
+          const voided = uiStatus === 'VOIDED';
+          const kind = warrantyCoverageKindLabel(coverage.itemType);
+          const tone = active ? colors.tone.success : voided ? colors.tone.danger : colors.tone.neutral;
+          const statusText = active ? 'Còn hạn' : voided ? 'Đã hủy' : coverageLabel[String(coverage.status).toLowerCase()] || 'Hết hạn';
+          const StatusIcon = active ? ShieldCheck : voided ? XCircle : Clock;
+          const startMs = coverage.startsAt ? new Date(coverage.startsAt).getTime() : NaN;
+          const endMs = coverage.expiresAt ? new Date(coverage.expiresAt).getTime() : NaN;
+          const progress = active && Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs
+            ? Math.min(1, Math.max(0.06, (endMs - nowMs) / (endMs - startMs)))
+            : null;
+          const metaParts = [
+            mixedKinds && kind ? kind : null,
+            days ? `Bảo hành ${days} ngày` : 'Theo chính sách',
+            coverage.expiresAt ? `Đến ${formatWarrantyDate(coverage.expiresAt)}` : null,
+          ].filter(Boolean);
+          return (
+            <View
+              key={coverage.id}
+              style={[
+                wStyles.itemRow,
+                (idx < arr.length - 1 || collapsible) && wStyles.rowDivider,
+              ]}
+            >
+              <View style={[wStyles.itemIconTile, { backgroundColor: tone.bg }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <StatusIcon size={17} strokeWidth={iconStroke} color={tone.fg} />
+              </View>
+              <View style={wStyles.itemBody}>
+                <View style={wStyles.itemTop}>
+                  <Text style={wStyles.itemTitle}>
+                    {coverage.itemDescription || coverage.note || 'Bảo hành của đơn'}
+                  </Text>
+                  <View style={[wStyles.termPill, { backgroundColor: tone.bg }]}>
+                    <PillText style={[wStyles.termPillText, { color: tone.text }]}>{statusText}</PillText>
+                  </View>
+                </View>
+                <Text style={wStyles.itemMeta}>{metaParts.join(' · ')}</Text>
+                {progress !== null ? (
+                  <View style={wStyles.progressTrack} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                    <View style={[wStyles.progressFill, { width: `${Math.round(progress * 100)}%`, backgroundColor: tone.fg }]} />
+                  </View>
+                ) : null}
+              </View>
+            </View>
+          );
+        })}
+        {collapsible ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={onToggle}
+            style={({ pressed }) => [wStyles.cardToggleRow, pressed && wStyles.pressed]}
+          >
+            <Text style={linkText}>{expanded ? 'Thu gọn ›' : moreLabel(coverages.length - collapsedCount)}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+/** The parts installed on the order and what the technician promised for each. FixHome warrants labour only; this is shown for transparency and disputes. */
+const DAY_MS = 86_400_000;
+function PartsCommitments() {
+  const { key, snapshot } = useOrderSession();
+  const orderId = key?.serviceOrderId;
+  const orderData = snapshot?.order?.status === 'ready' ? snapshot.order.data : null;
+  const completedAt = orderData && 'completedAt' in orderData && typeof orderData.completedAt === 'string'
+    ? orderData.completedAt
+    : null;
+  const [parts, setParts] = useState<PartDeclarationView[]>([]);
+  useEffect(() => {
+    if (!orderId) return;
+    let live = true;
+    ordersApi.getPartDeclarations(orderId)
+      .then((all) => { if (live) setParts(all.filter((p) => p.status === 'installed')); })
+      .catch(() => { if (live) setParts([]); });
+    return () => { live = false; };
+  }, [orderId]);
+  if (!parts.length) return null;
+  return (
+    <View style={wStyles.group}>
+      <View style={wStyles.groupHead}>
+        <Text accessibilityRole="header" style={wStyles.groupTitle}>Linh kiện đã thay</Text>
+        <View style={wStyles.countPill}>
+          <Text style={wStyles.countPillText}>{parts.length}</Text>
+        </View>
+      </View>
+      <View style={wStyles.groupCard}>
+        {parts.map((p, idx) => {
+          const warrantyVal = partWarrantyValue(p);
+          const customerSupplied = warrantyVal === null;
+          const hasDays = typeof p.warrantyDays === 'number' && p.warrantyDays > 0 && !customerSupplied;
+          const startRaw = p.installedAt ?? completedAt;
+          const startMs = hasDays && startRaw ? new Date(startRaw).getTime() : NaN;
+          const expiresIso = Number.isFinite(startMs)
+            ? new Date(startMs + p.warrantyDays! * DAY_MS).toISOString()
+            : null;
+          const metaText = customerSupplied
+            ? 'Khách tự cung cấp'
+            : hasDays
+              ? expiresIso
+                ? `Thợ cam kết · Đến ${formatWarrantyDate(expiresIso)}`
+                : 'Thợ cam kết bảo hành'
+              : 'Không có bảo hành của thợ';
+          return (
+            <View key={p.id} style={[wStyles.itemRow, idx < parts.length - 1 && wStyles.rowDivider]}>
+              <View style={[wStyles.itemIconTile, { backgroundColor: colors.primarySoft }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <Package size={17} strokeWidth={iconStroke} color={colors.primaryStrong} />
+              </View>
+              <View style={wStyles.itemBody}>
+                <View style={wStyles.itemTop}>
+                  <Text style={wStyles.itemTitle}>{p.name}{p.quantity > 1 ? ` ×${p.quantity}` : ''}</Text>
+                  <View style={[wStyles.termPill, { backgroundColor: hasDays ? colors.primarySoft : colors.divider }]}>
+                    <PillText style={[wStyles.termPillText, { color: hasDays ? colors.primaryStrong : colors.textSecondary }]}>
+                      {warrantyVal ?? 'Khách cung cấp'}
+                    </PillText>
+                  </View>
+                </View>
+                <Text style={wStyles.itemMeta}>{metaText}</Text>
+              </View>
+            </View>
+          );
+        })}
+        <View style={wStyles.cardFootnote}>
+          <Info size={14} strokeWidth={iconStroke} color={colors.textSecondary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={wStyles.footnoteIcon} />
+          <Text style={wStyles.footnoteText}>Linh kiện do thợ bảo hành riêng. FixHome ghi lại để theo dõi.</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 let lastWarranty: { orderId: string; coverages: any[]; claims: any[] } | null = null;
 /**
  * Leaving the page (or the app going to the background, a picker opening) clears the controller's data on purpose; keep the last read
@@ -170,20 +317,26 @@ export function CustomerWarrantyScreen() {
   const nothingOpen = !claims.some(isOpen);
   const returnTab = useRoute<any>().params?.returnTab as string | undefined;
   const [showAll, setShowAll] = useState(false);
-
   const sortedClaims = useMemo(() => sortWarrantyClaimsByPriority(claims as WarrantyClaimView[]), [claims]);
   const openClaims = useMemo(() => sortedClaims.filter(isOpen), [sortedClaims]);
-  const hasActiveCoverage = useMemo(
-    () => coverages.some((c: any) => warrantyCoverageUiStatus(c) === 'ACTIVE'),
+  const activeCoverages = useMemo(
+    () => coverages.filter((c: any) => warrantyCoverageUiStatus(c) === 'ACTIVE'),
     [coverages],
   );
+  const hasActiveCoverage = activeCoverages.length > 0;
+  const latestExpiry = useMemo(() => {
+    const candidates = (hasActiveCoverage ? activeCoverages : coverages)
+      .map((c: any) => ({ raw: c.expiresAt as string | undefined, ms: c.expiresAt ? new Date(c.expiresAt).getTime() : NaN }))
+      .filter((item) => Number.isFinite(item.ms) && !!item.raw)
+      .sort((a, b) => b.ms - a.ms);
+    return candidates[0]?.raw ?? null;
+  }, [activeCoverages, coverages, hasActiveCoverage]);
 
-  const summaryStatus = openClaims.length > 0
-    ? { label: 'Đang xử lý bảo hành', tone: colors.tone.warning }
+  const summaryStatus: StatusView = openClaims.length > 0
+    ? { label: 'Đang xử lý', tone: 'warning', icon: 'Clock' }
     : hasActiveCoverage
-      ? { label: 'Còn hiệu lực', tone: colors.tone.success }
-      : { label: 'Đã hết hạn', tone: colors.tone.neutral };
-
+      ? { label: 'Còn hiệu lực', tone: 'success', icon: 'CheckCircle2' }
+      : { label: 'Đã hết hạn', tone: 'neutral', icon: 'Minus' };
 
   return (
     <TaskScreenShell
@@ -199,26 +352,39 @@ export function CustomerWarrantyScreen() {
         <ReadOnlyNotice>Đơn này chưa có thông tin phạm vi bảo hành.</ReadOnlyNotice>
       ) : null}
 
-      {/* Hero summary matching Web CustomerOrderDetailPage warranty section */}
       {coverages.length > 0 ? (
         <View style={wStyles.heroCard}>
-          <View style={wStyles.heroTop}>
-            <View style={[wStyles.heroIconTile, { backgroundColor: colors.primarySoft }]}>
-              <ShieldCheck size={iconSize.md} strokeWidth={iconStroke} color={colors.primaryStrong} />
-            </View>
-            <View style={{ flex: 1, gap: 3 }}>
-              <View style={wStyles.heroTitleRow}>
-                <Text accessibilityRole="header" style={wStyles.heroTitle}>Bảo hành sau sửa chữa</Text>
-                <View style={[wStyles.pill, { backgroundColor: summaryStatus.tone.bg }]}>
-                  <PillText style={[wStyles.pillText, { color: summaryStatus.tone.text }]}>{summaryStatus.label}</PillText>
-                </View>
+          <View style={wStyles.heroHead}>
+            <View style={wStyles.heroIdentity}>
+              <View style={wStyles.heroIconTile} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <ShieldCheck size={18} strokeWidth={iconStroke} color={colors.primaryStrong} />
               </View>
-              {order ? (
-                <Text style={wStyles.heroMeta} numberOfLines={1}>
-                  #{order.code} · {order.serviceName}
-                </Text>
-              ) : null}
+              <View style={wStyles.heroTitleWrap}>
+                <Text accessibilityRole="header" style={wStyles.heroTitle}>Bảo hành sau sửa chữa</Text>
+                {order ? (
+                  <Text style={wStyles.heroMeta} numberOfLines={2}>
+                    #{order.code} · {order.serviceName}
+                  </Text>
+                ) : null}
+              </View>
             </View>
+            <StatusBadge view={summaryStatus} />
+          </View>
+
+          <View style={wStyles.summaryStrip}>
+            <View style={wStyles.summaryCell}>
+              <Text style={wStyles.summaryLabel}>Đang còn hạn</Text>
+              <Text style={wStyles.summaryValue}>{activeCoverages.length}/{coverages.length} hạng mục</Text>
+            </View>
+            {latestExpiry ? (
+              <>
+                <View style={wStyles.summaryDivider} />
+                <View style={wStyles.summaryCell}>
+                  <Text style={wStyles.summaryLabel}>{hasActiveCoverage ? 'Hạn xa nhất' : 'Đã hết hạn ngày'}</Text>
+                  <Text style={wStyles.summaryValue}>{formatWarrantyDate(latestExpiry)}</Text>
+                </View>
+              </>
+            ) : null}
           </View>
 
           {canCreate ? (
@@ -228,116 +394,60 @@ export function CustomerWarrantyScreen() {
               onPress={() => navigation.navigate('WarrantyClaimCreate', { returnTab })}
               style={({ pressed }) => [
                 wStyles.ctaButton,
-                { backgroundColor: colors.primaryStrong, opacity: pressed ? 0.88 : 1 },
+                wStyles.ctaShadow,
+                pressed && wStyles.pressed,
               ]}
             >
-              <ShieldCheck size={18} strokeWidth={iconStroke} color="#FFFFFF" />
+              <ShieldCheck size={18} strokeWidth={iconStroke} color={colors.surface} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
               <Text style={wStyles.ctaButtonText}>
                 {hasActiveCoverage ? 'Yêu cầu bảo hành' : 'Gửi yêu cầu (sau hạn)'}
               </Text>
-              <ChevronRight size={18} strokeWidth={iconStroke} color="#FFFFFF" />
+              <ChevronRight size={18} strokeWidth={iconStroke} color={colors.surface} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
             </Pressable>
           ) : loaded ? (
             <ReadOnlyNotice tone={nothingOpen ? 'warning' : 'info'}>
               {nothingOpen
                 ? 'Đơn này không còn hạng mục nào có thể tạo yêu cầu bảo hành (bảo hành đã hủy).'
-                : 'Đơn này đang có yêu cầu bảo hành chưa xử lý xong.'}
+                : openClaims.some(claimNeedsCustomerResponse)
+                  ? 'Đang có yêu cầu chờ bạn phản hồi bên dưới. Phản hồi xong mới có thể gửi yêu cầu mới.'
+                  : 'Đang có yêu cầu bảo hành chưa hoàn tất. Bạn có thể gửi yêu cầu mới sau khi yêu cầu hiện tại kết thúc.'}
             </ReadOnlyNotice>
           ) : null}
         </View>
       ) : null}
 
-      {/* Needs customer response callout + tappable claim cards (Web WarrantyClaimLink flow) */}
       {sortedClaims.length > 0 ? (
         <View style={wStyles.block}>
           <Text accessibilityRole="header" style={wStyles.blockTitle}>
             Yêu cầu bảo hành ({sortedClaims.length})
           </Text>
-          {sortedClaims.map((item) => {
-            const waiting = claimNeedsCustomerResponse(item);
-            return (
-              <View key={item.id} style={{ gap: 8 }}>
-                {waiting ? (
-                  <WarrantyNextStepBanner
-                    compact
-                    step={{
-                      title: warrantyCustomerPromptCopy(item).question,
-                      text: 'Chạm vào thẻ bên dưới để xem chi tiết và gửi phản hồi.',
-                      tone: 'warning',
-                      urgent: true,
-                    }}
-                  />
-                ) : null}
-                <WarrantyClaimLinkCard
-                  claim={item}
-                  coverageLabel={claimLineName(item, coverages)}
-                  onPress={() => navigation.navigate('CustomerWarrantyClaimDetail', { claimId: item.id })}
-                />
-              </View>
-            );
-          })}
+          {sortedClaims.map((item) => (
+            <WarrantyClaimLinkCard
+              key={item.id}
+              claim={item}
+              onPress={() => navigation.navigate('CustomerWarrantyClaimDetail', { claimId: item.id })}
+            />
+          ))}
         </View>
       ) : null}
 
-      {/* Covered items breakdown (Web orderWarranties list) */}
-      {coverages.length > 0 ? (
-        <Section title={`Hạng mục được bảo hành (${coverages.length})`}>
-          {(showAll || coverages.length <= 5 ? coverages : coverages.slice(0, 3)).map((coverage: any, idx: number, arr: any[]) => {
-            const days = Number(coverage.warrantyDaysSnapshot) || 0;
-            const uiStatus = warrantyCoverageUiStatus(coverage);
-            const active = uiStatus === 'ACTIVE';
-            const voided = uiStatus === 'VOIDED';
-            const kind = warrantyCoverageKindLabel(coverage.itemType);
-            const statusTone = active ? colors.tone.success : voided ? colors.tone.danger : colors.tone.neutral;
-            const statusText = active ? 'Còn hạn' : voided ? 'Đã hủy' : coverageLabel[String(coverage.status).toLowerCase()] || 'Hết hạn';
-            return (
-              <View
-                key={coverage.id}
-                style={[
-                  wStyles.coverageRow,
-                  idx === arr.length - 1 && coverages.length <= 5 && { borderBottomWidth: 0 },
-                ]}
-              >
-                <View style={wStyles.coverageTop}>
-                  <View style={wStyles.coverageTitleWrap}>
-                    {kind ? (
-                      <View style={[wStyles.kindChip, { backgroundColor: colors.divider }]}>
-                        <PillText style={[wStyles.kindChipText, { color: colors.textSecondary }]}>{kind}</PillText>
-                      </View>
-                    ) : null}
-                    <Text style={wStyles.coverageTitle}>{coverage.itemDescription || coverage.note || 'Bảo hành của đơn'}</Text>
-                  </View>
-                  <View style={[wStyles.pill, { backgroundColor: statusTone.bg }]}>
-                    <PillText style={[wStyles.pillText, { color: statusTone.text }]}>{statusText}</PillText>
-                  </View>
-                </View>
-                <Text style={wStyles.coverageMeta}>
-                  {days ? `Bảo hành ${days} ngày` : 'Bảo hành theo chính sách'}
-                  {coverage.expiresAt ? ` · hết hạn ${formatWarrantyDate(coverage.expiresAt)}` : ''}
-                </Text>
-                {coverage.startsAt ? (
-                  <Text style={wStyles.coverageSub}>Từ {formatWarrantyDate(coverage.startsAt)}</Text>
-                ) : null}
-              </View>
-            );
-          })}
-          {coverages.length > 5 ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setShowAll((v) => !v)}
-              style={wStyles.toggleRow}
-            >
-              <Text style={linkText}>{showAll ? 'Thu gọn ›' : `Xem thêm ${coverages.length - 3} hạng mục ›`}</Text>
-            </Pressable>
-          ) : null}
-        </Section>
-      ) : null}
+      <WarrantyCoverageList
+        title="Hạng mục được bảo hành"
+        coverages={coverages}
+        expanded={showAll}
+        onToggle={() => setShowAll((v) => !v)}
+        collapseThreshold={5}
+        moreLabel={(hidden) => `Xem thêm ${hidden} hạng mục ›`}
+      />
+
+      <PartsCommitments />
 
       {state.message ? <Status>{state.message}</Status> : null}
     </TaskScreenShell>
   );
 }
 
+const CREATE_STEPS = ['Sự cố', 'Lịch hẹn', 'Kiểm tra và gửi'] as const;
 /** One claim for the whole order: no warranty line is chosen here, the technician names the faulty ones at the inspection. */
 export function WarrantyClaimCreateScreen() {
   const navigation = useNavigation<any>();
@@ -345,6 +455,8 @@ export function WarrantyClaimCreateScreen() {
   const [description, setDescription] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
   const [showAllCoverages, setShowAllCoverages] = useState(false);
+  // Same as booking: the claim is filled in over three screens, and Back goes one screen back before it leaves.
+  const [stage, setStage] = useState<0 | 1 | 2>(0);
   // The visit session comes from the technician's free calendar (PO 29/11/2026).
   const [session, setSession] = useState<{ date: string; slot: 'morning' | 'afternoon' | 'evening' } | null>(null);
   const [picking, setPicking] = useState(false);
@@ -362,20 +474,28 @@ export function WarrantyClaimCreateScreen() {
   useEffect(() => {
     if (state.phase !== 'resolved' || state.claims.status !== 'ready') return;
     const claim = state.claims.data.find((item: any) => item.status === 'submitted');
-    if (claim) navigation.navigate('CustomerWarrantyClaimDetail', { claimId: claim.id });
+    // replace: Back from the claim must not return to the already-submitted form.
+    if (claim) navigation.replace('CustomerWarrantyClaimDetail', { claimId: claim.id });
   }, [navigation, state.phase, state.claims]);
-
-  const listedCoverages = showAllCoverages ? covered : covered.slice(0, 3);
 
   return (
     <TaskScreenShell
       hideVisitPanel
-      title="Tạo yêu cầu bảo hành"
-      onBack={() => { controller.cancelConfirmation(); navigation.goBack(); }}
+      title={CREATE_STEPS[stage]}
+      progress={{ total: CREATE_STEPS.length, reached: stage + 1 }}
+      onBack={() => { if (stage > 0 && !confirmed) { setStage((stage - 1) as 0 | 1); return; } controller.cancelConfirmation(); navigation.goBack(); }}
       primary={confirmed ? {
         label: busy ? 'Đang gửi…' : 'Xác nhận gửi yêu cầu',
         disabled: busy || state.phase !== 'confirming',
         onPress: () => void controller.submitConfirmation(),
+      } : stage === 0 ? {
+        label: 'Tiếp tục',
+        disabled: locked || !can || trimmedLen < 10 || !!descError,
+        onPress: () => setStage(1),
+      } : stage === 1 ? {
+        label: 'Tiếp tục',
+        disabled: locked || !session,
+        onPress: () => setStage(2),
       } : {
         label: busy ? 'Đang kiểm tra…' : 'Kiểm tra yêu cầu',
         disabled: locked || state.phase !== 'idle' || !can || !session || trimmedLen < 10 || !!descError,
@@ -391,6 +511,7 @@ export function WarrantyClaimCreateScreen() {
         disabled: busy,
         onPress: () => {
           if (confirmed) controller.cancelConfirmation();
+          else if (stage > 0) setStage((stage - 1) as 0 | 1);
           else { controller.cancelConfirmation(); navigation.goBack(); }
         },
       }}
@@ -399,6 +520,7 @@ export function WarrantyClaimCreateScreen() {
         <Loading>Đang xác minh phạm vi bảo hành…</Loading>
       ) : (
         <>
+          {stage === 0 ? <>
           {order ? (
             <Section title="Đơn sửa chữa">
               <DetailRow label="Mã đơn" value={`#${order.code} · ${order.serviceName}`} />
@@ -406,40 +528,16 @@ export function WarrantyClaimCreateScreen() {
             </Section>
           ) : null}
 
-          <Section title={`Hạng mục bảo hành (${covered.length})`}>
-            {listedCoverages.map((item: any, idx: number) => {
-              const kind = warrantyCoverageKindLabel(item.itemType);
-              return (
-                <View
-                  key={item.id}
-                  style={[
-                    wStyles.coverageRow,
-                    idx === listedCoverages.length - 1 && covered.length <= 3 && { borderBottomWidth: 0 },
-                  ]}
-                >
-                  <View style={wStyles.coverageTitleWrap}>
-                    {kind ? (
-                      <View style={[wStyles.kindChip, { backgroundColor: colors.divider }]}>
-                        <PillText style={[wStyles.kindChipText, { color: colors.textSecondary }]}>{kind}</PillText>
-                      </View>
-                    ) : null}
-                    <Text style={wStyles.coverageTitle}>{item.itemDescription || item.note || 'Bảo hành của đơn'}</Text>
-                  </View>
-                  <Text style={wStyles.coverageMeta}>
-                    {item.warrantyDaysSnapshot ? `Bảo hành ${item.warrantyDaysSnapshot} ngày` : 'Thời hạn bảo hành theo đơn'}
-                    {item.expiresAt ? ` · đến ${vnDateTimeString(item.expiresAt)}` : ''} · {coverageLabel[String(item.status).toLowerCase()] || 'Chưa xác định'}
-                  </Text>
-                </View>
-              );
-            })}
-            {covered.length > 3 ? (
-              <Pressable accessibilityRole="button" onPress={() => setShowAllCoverages((v) => !v)} style={wStyles.toggleRow}>
-                <Text style={linkText}>
-                  {showAllCoverages ? 'Thu gọn ›' : `Xem đầy đủ (và ${covered.length - 3} hạng mục khác) ›`}
-                </Text>
-              </Pressable>
-            ) : null}
-          </Section>
+          <WarrantyCoverageList
+            title="Hạng mục bảo hành"
+            coverages={covered}
+            expanded={showAllCoverages}
+            onToggle={() => setShowAllCoverages((v) => !v)}
+            collapseThreshold={3}
+            moreLabel={(hidden) => `Xem đầy đủ (và ${hidden} hạng mục khác) ›`}
+          />
+
+          <PartsCommitments />
 
           {covered.every((item: any) => String(item.status).toLowerCase() === 'expired') ? (
             <ReadOnlyNotice tone="warning">
@@ -471,8 +569,11 @@ export function WarrantyClaimCreateScreen() {
             />
           </View>
 
-          <View style={wStyles.inputCard}>
+          </> : null}
+
+          {stage === 1 ? <View style={wStyles.inputCard}>
             <Text style={wStyles.inputLabel}>Chọn buổi hẹn kiểm tra *</Text>
+            <Text style={wStyles.inputHint}>Chọn ngày và khung giờ rảnh của kỹ thuật viên để đến kiểm tra tại nhà.</Text>
             <Pressable
               accessibilityRole="button"
               testID="warranty-pick-session"
@@ -493,24 +594,53 @@ export function WarrantyClaimCreateScreen() {
               </Text>
               <Text style={linkText}>{session ? 'Đổi buổi' : 'Chọn buổi'}</Text>
             </Pressable>
-          </View>
+          </View> : null}
 
-          <View style={wStyles.inputCard}>
+          {stage === 0 ? <View style={wStyles.inputCard}>
             <WarrantyPhotos
               urls={photos}
               onChange={setPhotos}
               onUploaded={(urls) => controller.registerUploadedPhotos(urls)}
               disabled={locked}
             />
-          </View>
+          </View> : null}
 
-          {confirmed || locked ? null : trimmedLen < 10 ? (
-            <ReadOnlyNotice>Nhập mô tả sự cố từ 10 ký tự để kiểm tra và gửi yêu cầu.</ReadOnlyNotice>
-          ) : descError ? (
-            <ReadOnlyNotice tone="error">{descError}</ReadOnlyNotice>
-          ) : !can ? (
-            <ReadOnlyNotice tone="warning">Chưa thể tạo yêu cầu. Hãy làm mới thông tin phạm vi hoặc kiểm tra yêu cầu đang mở.</ReadOnlyNotice>
-          ) : !session ? (
+          {stage === 2 ? <>
+            <Section title="Tóm tắt yêu cầu">
+              {order ? <DetailRow label="Đơn sửa chữa" value={`#${order.code} · ${order.serviceName}`} /> : null}
+              <DetailRow label="Mô tả sự cố" value={description.trim()} />
+              <DetailRow label="Buổi hẹn kiểm tra" value={session ? `${SLOT_SHORT[session.slot]}, ${formatDayKey(session.date)}` : 'Chưa chọn'} />
+              <DetailRow label="Ảnh đính kèm" value={photos.length ? `${photos.length} ảnh` : 'Không có'} />
+            </Section>
+            {confirmed || locked ? null : (
+              <View style={wStyles.editRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  testID="warranty-edit-incident"
+                  onPress={() => setStage(0)}
+                  style={({ pressed }) => [wStyles.editChip, pressed && wStyles.editChipPressed]}
+                >
+                  <Pencil size={14} strokeWidth={iconStroke} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                  <Text style={wStyles.editChipText}>Sửa mô tả & ảnh</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  testID="warranty-edit-session"
+                  onPress={() => setStage(1)}
+                  style={({ pressed }) => [wStyles.editChip, pressed && wStyles.editChipPressed]}
+                >
+                  <CalendarClock size={14} strokeWidth={iconStroke} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                  <Text style={wStyles.editChipText}>Đổi buổi hẹn</Text>
+                </Pressable>
+              </View>
+            )}
+          </> : null}
+
+          {confirmed || locked ? null : stage === 0 ? (
+            trimmedLen < 10 ? <ReadOnlyNotice>Nhập mô tả sự cố từ 10 ký tự để tiếp tục.</ReadOnlyNotice>
+              : descError ? <ReadOnlyNotice tone="error">{descError}</ReadOnlyNotice>
+                : !can ? <ReadOnlyNotice tone="warning">Chưa thể tạo yêu cầu. Hãy làm mới thông tin phạm vi hoặc kiểm tra yêu cầu đang mở.</ReadOnlyNotice> : null
+          ) : stage === 1 && !session ? (
             <ReadOnlyNotice>Chọn một buổi hẹn kiểm tra từ lịch rảnh của kỹ thuật viên.</ReadOnlyNotice>
           ) : null}
         </>
@@ -532,105 +662,6 @@ export function WarrantyClaimCreateScreen() {
   );
 }
 
-export function CustomerWarrantyClaimScreen() {
-  const route = useRoute<any>(); const claimId = route.params?.claimId as string | undefined;
-  return <CustomerWarrantyClaimForId key={claimId ?? 'missing'} claimId={claimId} />;
-}
-
-function Photos({ urls, name }: { urls: string[] | null; name: string }) {
-  return urls?.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 8 }}>
-    {urls.map((url, index) => <Image key={url} source={{ uri: url }} accessibilityIgnoresInvertColors accessibilityLabel={`${name} ${index + 1}`} style={{ width: 72, height: 72, borderRadius: 10 }} />)}
-  </View> : null;
-}
-/** What the service manager approved and what the technician found and did; shown only once the claim is decided. */
-function InspectionResult({ claim }: { claim: WarrantyClaimView }) {
-  const i = claim.inspection; if (!i) return null;
-  return <Section title="Kết quả kiểm tra">
-    <DetailRow label="Kết luận" value={inspectionResultLabel[i.result] ?? 'Chưa xác định'} />
-    {i.result === 'not_covered' && i.reasonCode ? <DetailRow label="Lý do" value={notCoveredReasonLabel[i.reasonCode] ?? 'Lý do khác'} /> : null}
-    {i.findings ? <DetailRow label="Chẩn đoán của kỹ thuật viên" value={i.findings} /> : null}
-    <Photos urls={i.evidenceRefs} name="Ảnh kiểm tra" />
-    {i.reServiceNotes ? <DetailRow label="Kỹ thuật viên ghi chú sau khi xử lý" value={i.reServiceNotes} /> : null}
-    <Photos urls={i.reServiceEvidenceRefs} name="Ảnh sau xử lý" />
-    {claim.outcomeCode ? <DetailRow label="Kết cục" value={outcomeLabel[claim.outcomeCode]} /> : null}
-    {claim.outcomeCode === 'unfixed' && claim.refundAmount ? <DetailRow label="Đã hoàn vào ví" value={formatVnd(claim.refundAmount)} /> : null}
-  </Section>;
-}
-
-/** Customer-safe timeline, en-route live map (15s polling while moving), and before/after site photos. Never shows coordinates text, face similarity, or face photos. */
-function WarrantyProofSection({ claim }: { claim: WarrantyClaimView }) {
-  const p = claim.proof;
-  const trackingActive = !!p?.enRouteAt && !p.arrivedAt;
-  const [tracking, setTracking] = useState<WarrantyTrackingResponse | null>(null);
-  useEffect(() => {
-    if (!trackingActive) return;
-    let alive = true;
-    const poll = () => {
-      ordersApi.getWarrantyClaimTracking(claim.id).then(res => { if (alive) setTracking(res); }).catch(() => undefined);
-    };
-    poll();
-    const timer = setInterval(poll, 15_000);
-    return () => { alive = false; clearInterval(timer); };
-  }, [claim.id, trackingActive]);
-  if (!p) return null;
-  if (!p.enRouteAt && !p.arrivedAt && !p.faceVerified && !p.beforePhotos.length && !p.afterPhotos.length) return null;
-  return <Section title="Minh chứng tại hiện trường">
-    {p.enRouteAt ? <DetailRow label="Bắt đầu di chuyển" value={vnDateTimeString(p.enRouteAt)} /> : null}
-    {trackingActive && tracking?.technicianLocation ? <PublicOrderTrackingMap technicianLocation={tracking.technicianLocation} destination={tracking.destination} /> : null}
-    {trackingActive && !tracking?.technicianLocation ? <Status>Kỹ thuật viên đang di chuyển tới địa chỉ bảo hành.</Status> : null}
-    {p.arrivedAt ? <DetailRow label="Đã có mặt kiểm tra" value={p.distanceMeters !== null ? `${vnDateTimeString(p.arrivedAt)} (cách điểm hẹn ${Math.round(p.distanceMeters)} m)` : vnDateTimeString(p.arrivedAt)} /> : null}
-    {p.faceVerified ? <DetailRow label="Xác minh kỹ thuật viên" value="Đã xác minh khuôn mặt tại điểm hẹn" /> : null}
-    {p.beforePhotos.length ? <View style={{ gap: 4 }}><Text style={{ ...label, fontWeight: '700' }}>Ảnh hiện trường trước sửa</Text><Photos urls={p.beforePhotos} name="Ảnh hiện trường trước sửa" /></View> : null}
-    {p.afterPhotos.length ? <View style={{ gap: 4 }}><Text style={{ ...label, fontWeight: '700' }}>Ảnh sau khi bảo hành</Text><Photos urls={p.afterPhotos} name="Ảnh sau bảo hành" /></View> : null}
-  </Section>;
-}
-
-function CustomerWarrantyClaimForId({ claimId }: { claimId?: string }) {
-  const navigation = useNavigation<any>(); const { controller, state } = useCustomerAftercare('warranty');
-  useEffect(() => () => controller.cancelConfirmation(), [controller]);
-  const { claims: known } = useWarrantySnapshot(state);
-  const claim = known.find((item: any) => item.id === claimId) ?? null;
-  const [decision, setDecision] = useState<'agree' | 'dispute' | null>(null); const [choice, setChoice] = useState<'agree' | 'dispute' | null>(null); const [note, setNote] = useState('');
-  const confirmed = state.confirmation?.operation === 'warranty-respond-agree' || state.confirmation?.operation === 'warranty-respond-dispute';
-  const busy = ['verifying', 'submitting'].includes(state.phase); const locked = busy || state.phase === 'confirming' || state.phase === 'unknown' || !!state.confirmation; const can = !!claimId && controller.canRespond(claimId);
-  const prepare = (next: 'agree' | 'dispute') => { setDecision(next); void controller.prepareResponse(claimId!, { decision: next, ...(note.trim() ? { note: note.trim() } : {}) }); };
-  const { snapshot } = useOrderSession(); const order: any = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
-  const copy = warrantyCustomerPromptCopy(claim ?? ({} as any));
-  return <TaskScreenShell hideVisitPanel title="Yêu cầu bảo hành" onBack={() => { controller.cancelConfirmation(); navigation.goBack(); }} primary={confirmed ? { label: busy ? 'Đang gửi…' : 'Xác nhận phản hồi', disabled: busy || state.phase !== 'confirming', onPress: () => void controller.submitConfirmation() } : claim?.status === 'awaiting_customer' && !claim.customerResponse && can ? { label: 'Gửi phản hồi', disabled: locked || !choice || (choice === 'dispute' && note.trim().length < 10), onPress: () => choice && prepare(choice) } : undefined} secondary={{ label: confirmed ? 'Sửa nội dung' : 'Quay lại', disabled: busy, onPress: () => { if (confirmed) { controller.cancelConfirmation(); setDecision(null); } else { controller.cancelConfirmation(); navigation.goBack(); } } }}>
-    {!claim ? state.claims.status === 'error' ? <Status>Không tải được yêu cầu bảo hành. Hãy quay lại và mở lại chi tiết.</Status> : <Loading>Đang tải yêu cầu bảo hành…</Loading> : <>
-      <Section title="Thông tin yêu cầu">
-      {order ? <DetailRow label="Đơn sửa chữa" value={`#${order.code} · ${order.serviceName}`} /> : null}
-      <DetailRow label="Tình trạng" value={claimLabel(claim)} />
-      {claim.technician?.fullName ? <DetailRow label="Kỹ thuật viên" value={claim.technician.fullName} /> : null}
-      <DetailRow label="Gửi ngày" value={vnDateTimeString(claim.submittedAt)} />
-      {claim.inspectionScheduledAt ? <DetailRow label="Lịch kiểm tra" value={vnDateTimeString(claim.inspectionScheduledAt)} /> : null}
-      <DetailRow label="Mô tả" value={claim.description} />
-      {claim.resolutionNotes ? <DetailRow label="Phản hồi" value={claim.resolutionNotes} /> : null}
-      {claim.resolvedAt ? <DetailRow label="Hoàn tất" value={vnDateTimeString(claim.resolvedAt)} /> : null}
-      {claim.evidenceRefs?.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 8 }}>
-        {claim.evidenceRefs.map((url: string, index: number) => <Image key={url} source={{ uri: url }} accessibilityIgnoresInvertColors accessibilityLabel={`Ảnh đính kèm ${index + 1}`} style={{ width: 72, height: 72, borderRadius: 10 }} />)}
-      </View> : null}
-      </Section>
-      <InspectionResult claim={claim} />
-      <WarrantyProofSection claim={claim} />
-      {claim.status === 'awaiting_customer' || claim.customerResponse ? <Section title="Phản hồi của bạn"><DetailRow label="Trạng thái" value={claim.customerResponse === 'agreed' ? 'Đã đồng ý' : claim.customerResponse === 'disputed' ? 'Đã gửi phản hồi vấn đề' : 'Chưa phản hồi'} /></Section> : null}
-      {claim.submittedAfterExpiry ? <Status>Yêu cầu được gửi sau khi phạm vi bảo hành hết hạn. Quản lý dịch vụ sẽ quyết định việc tiếp nhận và xử lý.</Status> : null}
-      {claim.status === 'awaiting_customer' && claim.customerResponse ? <Status>{claim.customerResponse === 'agreed' ? copy.agreed : 'Phản hồi của bạn đã được gửi. Quản lý dịch vụ sẽ xem xét và liên hệ lại.'}</Status> : claim.status === 'awaiting_customer' ? <Section title="Bạn có đồng ý với kết quả?">
-        <View style={{ gap: spacing.sm, paddingVertical: spacing.md }}>
-        <Text style={{ ...label, fontWeight: '700' }}>{copy.question}</Text>
-        {!can ? <Status>Phản hồi hiện chưa được phép gửi.</Status> : <View style={{ flexDirection: 'row', gap: 8 }}>
-          {(['agree', 'dispute'] as const).map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: choice === value, disabled: locked }} disabled={locked} onPress={() => setChoice(value)} style={[link, { flex: 1, alignItems: 'center' }, choice === value && { borderColor: colors.primaryStrong, borderWidth: 2 }]}><Text style={linkText}>{value === 'agree' ? copy.agree : copy.dispute}</Text></Pressable>)}
-        </View>}
-        {choice === 'dispute' ? <><Text style={label}>{copy.reason} (ít nhất 10 ký tự)</Text><TextInput accessibilityLabel="Ghi chú phản hồi" value={note} editable={!locked} onChangeText={setNote} multiline maxLength={2000} style={[field, { minHeight: 100 }]} /></> : null}
-        </View>
-      </Section> : <Status>{nextStep[String(claim.status).toLowerCase()] ?? 'Yêu cầu đang được xử lý.'}</Status>}
-      {confirmed ? <Status>{decision === 'agree' ? copy.agree : copy.dispute}. Bấm Xác nhận phản hồi để gửi.</Status> : null}
-    </>}
-    {state.message ? <Status>{state.message}</Status> : null}
-  </TaskScreenShell>;
-}
-
-const link = { minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, justifyContent: 'center' as const, paddingHorizontal: spacing.md };
 const linkText = { color: colors.primaryStrong, fontSize: 15, fontWeight: '600' as const };
 const wStyles = StyleSheet.create({
   heroCard: {
@@ -638,27 +669,35 @@ const wStyles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.border,
-    padding: 16,
-    gap: 14,
-  },
-  heroTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    padding: spacing.md,
     gap: 12,
   },
+  heroHead: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+    flexWrap: 'wrap',
+  },
+  heroIdentity: {
+    flex: 1,
+    minWidth: 180,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
   heroIconTile: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  heroTitleRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
+  heroTitleWrap: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
   },
   heroTitle: {
     fontSize: 16,
@@ -670,92 +709,210 @@ const wStyles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     color: colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
-  pill: {
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
+  summaryStrip: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    backgroundColor: colors.background,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 12,
   },
-  pillText: {
+  summaryCell: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  summaryDivider: {
+    width: StyleSheet.hairlineWidth,
+    backgroundColor: colors.border,
+  },
+  summaryLabel: {
     fontSize: 12,
     lineHeight: 16,
+    color: colors.textSecondary,
+    fontWeight: '500',
+  },
+  summaryValue: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.text,
     fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   ctaButton: {
     minHeight: 48,
     borderRadius: 14,
-    paddingHorizontal: 16,
+    paddingHorizontal: spacing.md,
+    backgroundColor: colors.primaryStrong,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
+  ctaShadow: {
+    shadowColor: colors.primaryStrong,
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
+  },
   ctaButtonText: {
-    color: '#FFFFFF',
+    color: colors.surface,
     fontSize: 15,
     lineHeight: 20,
     fontWeight: '700',
     includeFontPadding: false,
   },
+  pressed: {
+    opacity: 0.82,
+  },
   block: {
     gap: 10,
   },
   blockTitle: {
-    color: colors.textSecondary,
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: '600',
+    color: colors.text,
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '700',
     marginTop: spacing.xs,
   },
-  coverageRow: {
-    paddingVertical: 12,
+  group: {
+    gap: spacing.sm,
+  },
+  groupHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: spacing.xs,
+    paddingHorizontal: 2,
+  },
+  groupTitle: {
+    color: colors.text,
+    fontSize: 15,
+    lineHeight: 21,
+    fontWeight: '700',
+  },
+  countPill: {
+    minWidth: 22,
+    height: 20,
+    borderRadius: 999,
+    paddingHorizontal: 7,
+    backgroundColor: colors.divider,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  countPillText: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  groupCard: {
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  rowDivider: {
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
+  },
+  itemRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 14,
+  },
+  itemIconTile: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  itemBody: {
+    flex: 1,
+    minWidth: 0,
     gap: 4,
   },
-  coverageTop: {
+  itemTop: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: 8,
   },
-  coverageTitleWrap: {
+  itemTitle: {
     flex: 1,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-  },
-  coverageTitle: {
+    minWidth: 0,
     fontSize: 15,
     lineHeight: 21,
-    fontWeight: '700',
-    color: colors.text,
-    flexShrink: 1,
-  },
-  kindChip: {
-    borderRadius: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-  },
-  kindChipText: {
-    fontSize: 11,
-    lineHeight: 15,
     fontWeight: '600',
+    color: colors.text,
   },
-  coverageMeta: {
+  itemMeta: {
     fontSize: 13,
     lineHeight: 18,
     color: colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
-  coverageSub: {
+  termPill: {
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 2,
+    minHeight: 22,
+    justifyContent: 'center',
+  },
+  termPillText: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  progressTrack: {
+    height: 4,
+    borderRadius: 4,
+    backgroundColor: colors.divider,
+    overflow: 'hidden',
+    marginTop: 4,
+  },
+  progressFill: {
+    height: 4,
+    borderRadius: 4,
+  },
+  cardFootnote: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: colors.divider,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+  },
+  footnoteIcon: {
+    marginTop: 2,
+  },
+  footnoteText: {
+    flex: 1,
     fontSize: 12,
     lineHeight: 17,
-    color: colors.muted,
+    color: colors.textSecondary,
   },
-  toggleRow: {
+  cardToggleRow: {
     minHeight: 44,
+    paddingHorizontal: spacing.md,
+    alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: colors.background,
   },
   inputCard: {
     backgroundColor: colors.surface,
@@ -776,6 +933,37 @@ const wStyles = StyleSheet.create({
     lineHeight: 20,
     fontWeight: '700',
     color: colors.text,
+  },
+  inputHint: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.textSecondary,
+  },
+  editRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  editChip: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.primaryTint,
+    backgroundColor: colors.primarySoft,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+  },
+  editChipPressed: {
+    opacity: 0.78,
+  },
+  editChipText: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    color: colors.primaryStrong,
   },
   charCount: {
     fontSize: 12,

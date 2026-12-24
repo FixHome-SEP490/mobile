@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, Text, TextInput } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import type { SupportDraft } from './support-controller';
+import { SUPPORT_ACCESS_DENIED_MESSAGE, type SupportDraft } from './support-controller';
 import { useOrderSupport } from './useOrderSupport';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/TaskScreenShell';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
@@ -30,6 +30,12 @@ export function SupportCaseListScreen() {
     {rows.map(item => <Pressable key={item.id} testID={`support-case-${item.id}`} accessibilityRole="button" accessibilityLabel={`Mở yêu cầu hỗ trợ, trạng thái ${caseStatusLabel[item.status] || 'chưa xác định'}`} onPress={() => navigation.navigate('SupportCaseDetail', { caseId: item.id })} style={row}>
       <Text style={rowText}>{caseTypeLabel[item.caseType] || 'Yêu cầu hỗ trợ'} · {caseStatusLabel[item.status] || 'Chưa xác định'} ›</Text>
     </Pressable>)}
+    {/* V4b M3: further pages are merged by id; a failed page keeps what is shown. */}
+    {state.list.status === 'ready' && state.listTotal !== null && state.listPage * 100 < state.listTotal ? <Pressable testID="support-cases-more"
+      accessibilityRole="button" disabled={state.listMore === 'loading'} accessibilityState={{ disabled: state.listMore === 'loading', busy: state.listMore === 'loading' }}
+      onPress={() => void controller.loadMore()} style={row}>
+      <Text style={rowText}>{state.listMore === 'loading' ? 'Đang tải thêm…' : state.listMore === 'error' ? 'Chưa tải được. Thử lại' : `Tải thêm (${rows.length}/${state.listTotal})`}</Text>
+    </Pressable> : null}
     {state.message ? <ReadOnlyNotice>{state.message}</ReadOnlyNotice> : null}
   </TaskScreenShell>;
 }
@@ -55,7 +61,9 @@ export function SupportCaseCreateScreen() {
 export function SupportCaseDetailScreen() {
   const navigation = useNavigation<any>(); const route = useRoute<any>(); const { controller, state, allowedTypes } = useOrderSupport(); const id = route.params?.caseId as string | undefined;
   // Opened straight from a notification the order context may not be ready yet, and loadDetail drops the read; ask again once it is.
-  useEffect(() => { if (id && state.detail.status === 'unloaded') void controller.loadDetail(id); }, [controller, id, state.detail.status, state.phase, allowedTypes.length]);
+  // V6 MOB-01: after an official 403/404 the controller purges; the screen does not read again on its own (no loop).
+  const denied = state.message === SUPPORT_ACCESS_DENIED_MESSAGE;
+  useEffect(() => { if (id && !denied && state.detail.status === 'unloaded') void controller.loadDetail(id); }, [controller, id, denied, state.detail.status, state.phase, allowedTypes.length]);
   useEffect(() => () => controller.invalidatePresentation(), [controller, id]);
   const reader = useAuthStore(s => s.user?.role) === 'technician' ? 'technician' as const : 'customer' as const;
   // V3 B04: a live update, the app returning or a reconnect reads this case again (fresh GET of this case only).
@@ -65,18 +73,33 @@ export function SupportCaseDetailScreen() {
   const [kept, setKept] = useState<MySupportCase | null>(null);
   const ready = state.detail.status === 'ready' && state.detail.data.id === id ? state.detail.data : null;
   if (ready && ready !== kept) setKept(ready);
-  const item = ready ?? (kept && kept.id === id ? kept : null);
+  // No longer allowed: the kept copy and its chat entry go; only a network error keeps a read-only copy.
+  if (denied && kept) setKept(null);
+  const item = denied ? null : ready ?? (kept && kept.id === id ? kept : null);
   const stale = !ready && !!item;
   const followUpTypes = allowedTypes.filter(type => type !== 'technician_replacement');
+  // The panel's own reload says whether a fresh copy of this case arrived, so a failed read ends "checking" as stale.
+  const panelReload = useCallback(async () => {
+    if (!id) return false;
+    await controller.loadDetail(id);
+    const now = controller.getState();
+    return now.detail.status === 'ready' && now.detail.data.id === id;
+  }, [controller, id]);
   return <TaskScreenShell title="Chi tiết yêu cầu hỗ trợ" onBack={() => navigation.goBack()} secondary={{ label: 'Làm mới', disabled: !id || state.phase === 'verifying', onPress: reload }}>
     {!item && (state.detail.status === 'loading' || state.detail.status === 'unloaded') ? <ReadOnlyNotice>Đang xác minh yêu cầu hỗ trợ…</ReadOnlyNotice> : null}
-    {!item && state.detail.status === 'error' ? <ReadOnlyNotice>Không thể xác minh yêu cầu này. Hãy mở từ danh sách của bạn và thử làm mới.</ReadOnlyNotice> : null}
+    {denied ? <><ReadOnlyNotice>Bạn không còn quyền xem yêu cầu hỗ trợ này.</ReadOnlyNotice>
+      <Pressable testID="support-detail-denied-list" accessibilityRole="button" onPress={() => navigation.navigate('SupportCases')} style={{ minHeight: 44, justifyContent: 'center' }}>
+        <Text style={{ color: colors.primaryStrong, fontSize: 15, fontWeight: '600' }}>Về danh sách yêu cầu ›</Text>
+      </Pressable></> : null}
+    {!item && !denied && state.detail.status === 'error' ? <ReadOnlyNotice>Không thể xác minh yêu cầu này. Hãy mở từ danh sách của bạn và thử làm mới.</ReadOnlyNotice> : null}
+    {stale && state.detail.status === 'loading' ? <ReadOnlyNotice>Đang kiểm tra trạng thái mới… Thao tác mới tạm khóa.</ReadOnlyNotice> : null}
     {stale && state.detail.status === 'error' ? <ReadOnlyNotice>Chưa cập nhật được. Đang hiển thị nội dung lần đọc trước; hãy làm mới để thử lại.</ReadOnlyNotice> : null}
     {item ? <Section title="Yêu cầu hỗ trợ">
       <DetailRow label="Tình trạng" value={caseStatusLabel[item.status] || 'Chưa xác định'} /><DetailRow label="Đang chờ" value={supportCaseWaitingText(item)} /><DetailRow label="Loại hỗ trợ" value={caseTypeLabel[item.caseType] || 'Yêu cầu hỗ trợ'} /><DetailRow label="Lý do" value={item.reason} /><DetailRow label="Mô tả" value={item.description} /><DetailRow label="Hạn phản hồi" value={item.respondBy} /><DetailRow label="Lý do xử lý" value={item.resolutionReason} /><DetailRow label="Thời điểm xử lý" value={item.resolvedAt} />
       <SupportChatButton caseId={item.id} />
     </Section> : null}
-    {item && !stale ? <SupportCaseProgressPanel item={item} reader={reader} reload={reload} followUpTypes={followUpTypes} /> : null}
+    {/* V5 P0: mounted for every copy of this case (fresh or kept), so an action in flight keeps its phase and command. */}
+    {item ? <SupportCaseProgressPanel item={item} reader={reader} reload={panelReload} followUpTypes={followUpTypes} current={!stale} /> : null}
   </TaskScreenShell>;
 }
 

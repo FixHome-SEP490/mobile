@@ -446,7 +446,7 @@ describe('ExtraDecisionScreen (C07)', () => {
     expect(partsBlock).toBeTruthy();
     const out = JSON.stringify(tree.toJSON()).replace(/","/g, '');
     expect(out).toContain('Tụ 35uF');
-    expect(out).toContain('Không tính vào tổng thanh toán');
+    expect(out).toContain('Tiền linh kiện đã nằm trong tổng thanh toán');
     expect(out).toContain('150.000');
   });
 

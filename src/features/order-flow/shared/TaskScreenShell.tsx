@@ -6,6 +6,7 @@ import BackButton, { HomeButton } from '../../../components/BackButton';
 import { backOrJobs } from './double-back';
 import { leaveFlowToHome } from '../navigation/resume-order';
 import VisitCustomerPanel from '../customer/VisitCustomerPanel';
+import TechnicianCustomerRiskNotice from '../technician/TechnicianCustomerRiskNotice';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { OrderContextSlot, SheetCloseContext } from './order-context-slot';
 
@@ -26,14 +27,14 @@ export function FixedActionFooter({ primary, secondary, summary, bottomInset, ke
   return <View testID="order-flow-fixed-footer" style={[styles.footer, { paddingBottom: Math.max(12, keyboardInset > 0 ? 12 : bottomInset) }]}>
     {summary}
     <View style={styles.actionRow}>
-      {secondary && <TouchableOpacity testID={secondary.testID} accessibilityRole="button" accessibilityHint={secondary.accessibilityHint}
+      {secondary && <TouchableOpacity testID={secondary.testID} activeOpacity={0.78} accessibilityRole="button" accessibilityHint={secondary.accessibilityHint}
         accessibilityState={{ disabled: !!secondary.disabled }}
-        disabled={secondary.disabled} onPress={secondary.onPress} style={[styles.secondaryButton, secondary.destructive && styles.secondaryDanger, primary && styles.secondarySlot, secondary.disabled && styles.disabled]}>
-        <Text style={[styles.secondaryText, secondary.destructive && styles.secondaryTextDanger]}>{secondary.label}</Text>
+        disabled={secondary.disabled} onPress={secondary.onPress} style={[styles.secondaryButton, primary && styles.secondarySlot, secondary.disabled && styles.disabled]}>
+        <Text style={styles.secondaryText}>{secondary.label}</Text>
       </TouchableOpacity>}
-      {primary && <TouchableOpacity testID={primary.testID} accessibilityRole="button" accessibilityHint={primary.accessibilityHint}
+      {primary && <TouchableOpacity testID={primary.testID} activeOpacity={0.82} accessibilityRole="button" accessibilityHint={primary.accessibilityHint}
         accessibilityState={{ disabled: !!primary.disabled, busy: !!primary.loading }}
-        disabled={primary.disabled} onPress={primary.onPress} style={[styles.primaryButton, primary.destructive && styles.destructiveButton, secondary && styles.primarySlot, primary.disabled && styles.disabled]}>
+        disabled={primary.disabled} onPress={primary.onPress} style={[styles.primaryButton, !primary.disabled && !primary.destructive && styles.primaryShadow, primary.destructive && styles.destructiveButton, secondary && styles.primarySlot, primary.disabled && styles.disabled]}>
         {primary.loading ? (
           <View style={styles.loadingRow}>
             <ActivityIndicator size="small" color={colors.surface} />
@@ -57,8 +58,17 @@ export function StageHeader({ stage }: { stage: 1 | 2 | 3 | 4 | null }) {
   </View>;
 }
 
-export function TaskScreenShell({ title, stage, children, primary, secondary, summary, onBack, contentStyle, hideVisitPanel, scrollToTopKey }: {
+/** The bar of steps under a header (`reached` of `total` filled), the same look as a booking's stage bar without labels. */
+export function StepProgressBar({ total, reached }: { total: number; reached: number }) {
+  return <View testID="task-progress-bar" accessibilityLabel={`Bước ${reached} trên ${total}`} style={styles.stageWrap}>
+    <View style={styles.stageTrack}>{Array.from({ length: total }, (_, i) => <View key={i} style={[styles.stageSegment, i < reached && styles.stageSegmentActive]} />)}</View>
+  </View>;
+}
+
+export function TaskScreenShell({ title, progress, stage, children, primary, secondary, summary, onBack, contentStyle, hideVisitPanel, scrollToTopKey }: {
   title: string;
+  /** A bar of `total` segments under the header, `reached` of them filled (the steps of a task, like the stage bar of a booking). */
+  progress?: { total: number; reached: number };
   stage?: 1 | 2 | 3 | 4 | null;
   children: React.ReactNode;
   primary?: TaskAction;
@@ -82,13 +92,16 @@ export function TaskScreenShell({ title, stage, children, primary, secondary, su
   if (secondary?.testID === 'task-refresh' || secondary?.testID === 'readonly-detail-refresh') secondary = undefined;
   return <SafeAreaView edges={['top', 'left', 'right']} style={styles.page}>
     <View style={styles.header}>
-      <BackButton onPress={closeSheet ?? (() => backOrJobs(onBack ?? (() => {})))} />
+      <BackButton onPress={closeSheet ?? (() => backOrJobs(onBack ?? (() => { })))} />
       <Text accessibilityRole="header" style={styles.headerTitle}>{title}</Text>
       {closeSheet ? <View style={{ width: 44 }} /> : <HomeButton onPress={leaveFlowToHome} />}
     </View>
     {stage !== undefined && !closeSheet && (slot ? <slot.Stepper /> : <StageHeader stage={stage} />)}
+    {progress && !closeSheet ? <StepProgressBar total={progress.total} reached={progress.reached} /> : null}
     <ScrollView ref={scrollRef} style={styles.scroll} contentContainerStyle={[styles.scrollContent, contentStyle]} keyboardShouldPersistTaps="handled">
       {stage !== undefined && !closeSheet && slot && <slot.Summary />}
+      {/* Technician only: the server's "high-risk customer" flag of this order (PO 24/12/2026). */}
+      {hideVisitPanel || closeSheet ? null : <TechnicianCustomerRiskNotice />}
       {children}
       {hideVisitPanel ? null : <VisitCustomerPanel />}
     </ScrollView>
@@ -144,18 +157,57 @@ const styles = StyleSheet.create({
   stageLabelCurrent: { color: colors.primaryStrong, fontWeight: '700' },
   scroll: { flex: 1 },
   scrollContent: { padding: spacing.md, gap: spacing.md, paddingBottom: spacing.lg },
-  footer: { backgroundColor: colors.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingHorizontal: spacing.md, paddingTop: 12, gap: 8 },
-  actionRow: { flexDirection: 'row', gap: 8 },
-  secondarySlot: { flex: 1 },
-  primarySlot: { flex: 2 },
-  primaryButton: { flex: 1, minHeight: 52, backgroundColor: colors.primaryStrong, paddingHorizontal: spacing.md, paddingVertical: 12, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  footer: {
+    backgroundColor: colors.surface,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    paddingHorizontal: spacing.md,
+    paddingTop: 10,
+    gap: 8,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: -2 },
+    elevation: 4,
+  },
+  actionRow: { flexDirection: 'row', gap: 10 },
+  secondarySlot: { flex: 2 },
+  primarySlot: { flex: 3 },
+  primaryButton: {
+    flex: 1,
+    minHeight: 48,
+    backgroundColor: colors.primaryStrong,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 11,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  primaryShadow: {
+    shadowColor: colors.primaryStrong,
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
+  },
   loadingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   destructiveButton: { backgroundColor: colors.tone.danger.fg },
-  primaryText: { color: colors.surface, fontSize: 16, fontWeight: '700', textAlign: 'center' },
-  secondaryButton: { flex: 1, minHeight: 52, paddingHorizontal: spacing.md, paddingVertical: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  secondaryText: { color: colors.text, fontSize: 15, fontWeight: '600', textAlign: 'center' },
-  secondaryDanger: { borderColor: colors.error },
-  secondaryTextDanger: { color: colors.error },
+  primaryText: { color: colors.surface, fontSize: 15, lineHeight: 20, fontWeight: '700', textAlign: 'center' },
+  secondaryButton: {
+    flex: 1,
+    minHeight: 48,
+    backgroundColor: colors.background,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 11,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryText: { color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600', textAlign: 'center' },
+  secondaryDanger: { backgroundColor: colors.tone.danger.bg, borderColor: 'rgba(217, 45, 32, 0.25)' },
+  secondaryTextDanger: { color: colors.tone.danger.text },
   disabled: { opacity: 0.5 },
   notice: { padding: spacing.md, backgroundColor: colors.tone.info.bg, borderRadius: 12 },
   noticeText: { color: colors.text, fontSize: 14, lineHeight: 21 },

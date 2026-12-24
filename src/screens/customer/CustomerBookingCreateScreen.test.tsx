@@ -45,6 +45,7 @@ const mockUploadPublicImage = jest.fn();
 const mockRequestMediaLibraryPermissions = jest.fn();
 const mockLaunchImageLibrary = jest.fn();
 const mockReviewSheetDismiss = jest.fn();
+const mockSheetPresent = jest.fn();
 
 jest.mock('@react-navigation/native', () => {
   // Jest hoists this factory before module imports.
@@ -60,6 +61,8 @@ jest.mock('@react-navigation/native', () => {
 });
 
 jest.mock('../../constants/theme', () => ({
+  // The real tokens (icon sizes, tones) for components this screen renders; only the hook is pinned.
+  ...jest.requireActual('../../constants/theme'),
   useAppTheme: () => ({
     isDark: false,
     colors: {
@@ -107,6 +110,7 @@ jest.mock('../../api/inspection-fee.api', () => ({
   deviceNeedsInspectionFee: (d: { pricingMode?: string }) => d.pricingMode !== 'fixed_price',
   isInspectionFeeConsentError: (e: { response?: { data?: { error?: { code?: string } } } }) =>
     ['INSPECTION_FEE_CONSENT_REQUIRED', 'INSPECTION_FEE_POLICY_CHANGED'].includes(e?.response?.data?.error?.code ?? ''),
+  inspectionFeePolicyFromError: () => null,
 }));
 
 jest.mock('../../api/media.api', () => ({
@@ -181,7 +185,7 @@ jest.mock('@gorhom/bottom-sheet', () => {
       ref: React.Ref<{ present: () => void; dismiss: () => void }>,
     ) => {
       ReactModule.useImperativeHandle(ref, () => ({
-        present: () => undefined,
+        present: () => mockSheetPresent(),
         dismiss: () => {
           mockReviewSheetDismiss();
           props.onDismiss?.();
@@ -1744,3 +1748,35 @@ describe('inspection fee consent (single booking)', () => {
     await act(async () => renderer.unmount());
   });
 });
+
+it('FINAL F05: a paused service area shows the reason, opens the address sheet, keeps the draft and does not resend on its own', async () => {
+  mockCreateBooking.mockRejectedValueOnce({ response: { status: 422, data: { error: { code: 'SERVICE_AREA_PAUSED',
+    message: 'Khu vực của địa chỉ này đang tạm dừng nhận đơn sửa chữa mới. Vui lòng chọn địa chỉ khác.' } } } });
+  const renderer = await renderScreen();
+  try {
+    await act(async () => {
+      (findDescriptionInput(renderer)!.props.onChangeText as (value: string) => void)('Máy lạnh chảy nước F05');
+    });
+    await openAndConfirmReview(renderer);
+    expect(mockCreateBooking).toHaveBeenCalledTimes(1);
+    const banner = renderer.root.findAll((n) => n.props.testID === 'service-area-paused-banner');
+    expect(banner.length).toBeGreaterThan(0);
+    expect(textContent(renderer.root)).toContain('Khu vực của địa chỉ này đang tạm dừng nhận đơn sửa chữa mới.');
+    // Not the unknown-result lock: nothing was saved.
+    expect(findActions(renderer, 'Kiểm tra lịch sử')).toHaveLength(0);
+    mockSheetPresent.mockClear();
+    await act(async () => {
+      (renderer.root.findAll((n) => n.props.testID === 'service-area-paused-choose' && typeof n.props.onPress === 'function')[0].props.onPress as () => void)();
+    });
+    expect(mockSheetPresent).toHaveBeenCalledTimes(1);
+    // The draft is kept: the review opens again with the same description, ready to send.
+    const review = findActions(renderer, 'Xem lại yêu cầu')[0];
+    expect(review).toBeDefined();
+    await act(async () => { (review.props.onPress as () => void)(); await flushPromises(); });
+    expect(textContent(renderer.root)).toContain('Máy lạnh chảy nước F05');
+    expect(mockCreateBooking).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => renderer.unmount());
+  }
+});
+

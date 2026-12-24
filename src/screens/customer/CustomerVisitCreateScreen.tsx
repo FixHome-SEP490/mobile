@@ -20,7 +20,8 @@ import { formatVnd } from '../../utils/format';
 import { extractApiErrorMessage } from '../../utils/input-validation';
 import PendingVisitLimitBanner from '../../components/PendingVisitLimitBanner';
 import { summarizeVisitDevicePrices, visitPriceText } from '../../utils/visit-device-pricing';
-import { addressReadyForBooking, isPendingVisitLimitError, pendingVisitLimitMessage } from './customer-booking-create';
+import { addressReadyForBooking, isPendingVisitLimitError, isServiceAreaPausedError, pendingVisitLimitMessage, serviceAreaPausedMessage } from './customer-booking-create';
+import ServiceAreaPausedBanner from '../../components/ServiceAreaPausedBanner';
 import {
   VISIT_DESCRIPTION_MAX,
   VISIT_PHOTOS_PER_DEVICE,
@@ -70,6 +71,11 @@ export default function CustomerVisitCreateScreen() {
   const [query, setQuery] = useState('');
   const [formError, setFormError] = useState('');
   const [addressId, setAddressId] = useState('');
+  // FINAL F05: the address the server refused as a paused area; cleared once another address is chosen.
+  const [areaPaused, setAreaPaused] = useState<{ addressId: string; message: string } | null>(null);
+  if (areaPaused && areaPaused.addressId !== addressId) setAreaPaused(null);
+  // Addresses refused as paused during this session stay marked in the list, so the customer sees which to avoid.
+  const [pausedAddressIds, setPausedAddressIds] = useState<string[]>([]);
   const [schedule, setSchedule] = useState<BookingSchedule | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -194,8 +200,9 @@ export default function CustomerVisitCreateScreen() {
       navigation.replace('CustomerVisit', { visitGroupId: visit.id });
     } catch (e) {
       const noAnswer = !(e as { response?: unknown })?.response;
-      if (isInspectionFeeConsentError(e)) void inspectionFee.onPolicyChanged();
+      if (isInspectionFeeConsentError(e)) void inspectionFee.onPolicyChanged(e);
       else if (noAnswer) { setUnknownOutcome(true); setError('Chưa xác nhận được kết quả gửi yêu cầu. Vui lòng kiểm tra Hoạt động của bạn trước khi gửi lại.'); }
+      else if (isServiceAreaPausedError(e)) { setReviewing(false); setAreaPaused({ addressId, message: serviceAreaPausedMessage(e) }); setPausedAddressIds((ids) => (ids.includes(addressId) ? ids : [...ids, addressId])); }
       else if (isPendingVisitLimitError(e)) { setReviewing(false); setPendingLimit(pendingVisitLimitMessage(e)); }
       else setError(extractApiErrorMessage(e, 'Chưa gửi được lượt sửa. Vui lòng kiểm tra thông tin rồi thử lại.'));
     } finally { setBusy(false); }
@@ -375,11 +382,15 @@ export default function CustomerVisitCreateScreen() {
             {devices.length >= 1 && (
               <>
                 <Text style={styles.section}>Địa chỉ sửa chữa</Text>
+                {!!areaPaused && (
+                  <ServiceAreaPausedBanner message={areaPaused.message} onChooseAddress={() => setAreaPaused(null)} onDismiss={() => setAreaPaused(null)} />
+                )}
                 {readyAddresses.length === 0 && <Text style={styles.error}>Chưa có địa chỉ có vị trí hợp lệ. Thêm địa chỉ trong Hồ sơ rồi quay lại.</Text>}
                 {readyAddresses.map((a) => (
                   <TouchableOpacity key={a.id} style={[styles.option, addressId === a.id && styles.optionOn]} onPress={() => setAddressId(a.id)} accessibilityRole="radio" accessibilityState={{ selected: addressId === a.id }}>
                     <Text style={styles.value}>{a.label || 'Địa chỉ'}</Text>
                     <Text style={styles.hint}>{[a.line1, a.ward, a.district, a.province].filter(Boolean).join(', ')}</Text>
+                    {pausedAddressIds.includes(a.id) && <Text testID={`visit-address-paused-${a.id}`} style={styles.error}>Khu vực đang tạm dừng nhận đơn mới</Text>}
                   </TouchableOpacity>
                 ))}
                 <Text style={styles.section}>Thời gian hẹn</Text>
@@ -388,7 +399,7 @@ export default function CustomerVisitCreateScreen() {
                 <View style={styles.card} testID="visit-summary">
                   <Text style={styles.title}>Thiết bị trong lượt {devices.length}/{limit}</Text>
                   <Text style={styles.hint}>Giá công tạm tính: {visitPriceText(total, formatVnd) || 'Thợ báo giá tại nhà'}</Text>
-                  <Text style={styles.hint}>{total.kind === 'firm' ? 'Tiền công theo phạm vi đã xác nhận; chưa gồm tiền công phát sinh ngoài phạm vi. Kỹ thuật viên cần gửi báo giá, bạn duyệt trước khi thực hiện.' : 'Đây là giá tham khảo. Thợ báo giá từng máy, bạn duyệt máy nào thì sửa máy đó.'}</Text>
+                  <Text style={styles.hint}>{total.kind === 'firm' ? 'Tiền công theo phạm vi đã xác nhận; chưa gồm linh kiện (thợ khai trong báo giá) và tiền công phát sinh ngoài phạm vi. Kỹ thuật viên cần gửi báo giá, bạn duyệt trước khi thực hiện.' : 'Đây là giá tham khảo. Thợ báo giá từng máy, bạn duyệt máy nào thì sửa máy đó.'}</Text>
                 </View>
                 <Text style={styles.hint} testID="visit-tech-sees">Kỹ thuật viên sẽ xem mô tả và ảnh của từng máy trước khi nhận lượt (không thấy địa chỉ hay số điện thoại).</Text>
                 {devices.length < 2 && <Text style={styles.hint}>Hiện có 1 thiết bị. Thêm ít nhất 1 thiết bị nữa, hoặc đặt lịch thông thường cho 1 máy.</Text>}

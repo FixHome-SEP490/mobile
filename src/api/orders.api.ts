@@ -158,6 +158,8 @@ export function normalizeRoutePreview(value: unknown): RoutePreview | null {
 }
 
 export interface ServiceOrderItem {
+  /** Technician views only: the server flags the customer as high risk. Shown only when exactly true. */
+  customerHighRisk?: boolean;
   id: string;
   code: string;
   bookingId: string;
@@ -174,6 +176,13 @@ export interface ServiceOrderItem {
   /** Photos/videos the customer attached when booking; read per item through /bookings/:bookingId/media. */
   bookingMedia?: { id: string; url: string | null; isPrivate: boolean; mimeType: string }[];
   completionRequestedAt?: string;
+  /** The customer asked the technician to update the declared parts; the handover is reopened until it is sent again (PO 21/12/2026). */
+  handoverUpdateRequestedAt?: string | null;
+  /** The customer already reported once and it timed out: no second report. */
+  handoverUpdateExhausted?: boolean;
+  handoverUpdateNote?: string | null;
+  /** Technician only: what they would receive if the invoice were issued now. */
+  technicianNetPreview?: { commissionAmount: number; partsWarrantyOpsFee: number; partsWarrantyOpsFeeBps?: number; net: number } | null;
   customerConfirmed?: boolean;
   arrivalVerified?: boolean;
   /** PO 14/12/2026: where the technician is (while EN_ROUTE), where they are going, and the ETA/road Backend worked out from MapTiler. */
@@ -280,7 +289,7 @@ export interface ExtraLaborOption {
 }
 
 export type PartDeclarationSource = 'technician_bought' | 'customer_supplied';
-export type PartDeclarationStatus = 'declared' | 'approved' | 'installed' | 'not_used';
+export type PartDeclarationStatus = 'declared' | 'approved' | 'installed' | 'not_used' | 'replaced';
 export type OldPartDisposition = 'customer_kept' | 'technician_took';
 export type PartSealStatus = 'intact' | 'broken' | 'missing';
 export type PartEvidenceKind = 'part_old' | 'part_new' | 'part_installed' | 'part_receipt';
@@ -299,6 +308,8 @@ export interface PartDeclarationInput {
   quantity: number;
   source: PartDeclarationSource;
   referencePriceVnd: number;
+  /** Days the technician promises for the part (0 = none). Required for technician_bought; FixHome warrants labour only. */
+  warrantyDays?: number;
   note?: string;
 }
 
@@ -313,6 +324,8 @@ export interface PartDeclarationView {
   source: PartDeclarationSource;
   referencePriceVnd: number;
   note: string | null;
+  /** Days the technician promises for this part; FixHome does not warrant parts. Null when not recorded. */
+  warrantyDays?: number | null;
   status: PartDeclarationStatus;
   serial: string | null;
   noSerial: boolean;
@@ -320,9 +333,16 @@ export interface PartDeclarationView {
   noOldPartReason: string | null;
   oldPartDisposition: OldPartDisposition | null;
   receiptRequired: boolean;
+  /** The price is in the invoice total; absent from an older server, which never billed parts. */
+  billed?: boolean;
   receiptAmountVnd: number | null;
   notUsedReason: string | null;
   installedAt: string | null;
+  /** Set on a part recorded during a warranty visit; `replacesId` is the part it replaced, `replacedById` the part that replaced this one. */
+  warrantyClaimId?: string | null;
+  replacesId?: string | null;
+  replacedById?: string | null;
+  replacedAt?: string | null;
   photos: {
     partOld: EvidenceResponse[];
     partNew: EvidenceResponse[];
@@ -446,6 +466,8 @@ export interface CostRequest {
   supersedesId?: string | null;
   reason: string;
   totalLaborDelta: number;
+  /** Declared parts of this request; part of what the customer pays. Absent on an older server. */
+  totalPartsDelta?: number;
   createdAt: string;
   expiresAt?: string;
   decidedAt?: string | null;
@@ -548,9 +570,19 @@ export interface WarrantyClaimView {
   visitCheckedInAt?: string | null;
   /** The customer may still move the visit. */
   canReschedule?: boolean;
+  /** A manager accepted the technician's reason: the customer picks a new session (not counted as a reschedule). */
+  customerSlotRequired?: boolean;
+  /** The technician reported they cannot come and a manager has not judged it yet. */
+  unavailableReview?: boolean;
+  /** The technician reported the fault cannot be fixed; a manager will reassign or close it. */
+  unfixableReview?: boolean;
+  /** When the customer must answer by (the claim closes itself after the silence window); only while awaiting the customer. */
+  customerResponseDeadline?: string | null;
   /** Only on the single-claim read. */
   order?: { id: string; code: string; serviceName?: string } | null;
   originalPartRecords?: PartDeclarationView[];
+  /** Parts swapped during warranty visits: kept as history, each linked to the part that replaced it. */
+  replacedPartRecords?: PartDeclarationView[];
   partChecks?: PartCheck[] | null;
   partSuggestion?: { result: 'not_covered'; reasonCode: 'third_party_repair' } | null;
 }
@@ -562,6 +594,11 @@ export interface WarrantyInspectionResult {
   evidenceRefs: string[] | null;
   reServiceNotes: string | null;
   reServiceEvidenceRefs: string[] | null;
+  faultyPartIds?: string[] | null;
+  /** Reason and photos for each faulty labour line and part; absent on older claims. */
+  lineFindings?: { kind: 'labor' | 'part'; id: string; reason: string; evidenceRefs: string[] }[];
+  /** What was redone for each faulty labour line, with its photos; absent on older claims. */
+  lineCompletions?: { id: string; notes: string; evidenceRefs: string[] }[];
   completedAt: string | null;
 }
 
@@ -754,8 +791,9 @@ export const ordersApi = {
     return post(`/service-orders/${id}/complete`, body);
   },
 
-  async cancelOrder(id: string, reason: string) {
-    return post(`/service-orders/${id}/cancel`, { reason });
+  /** `previewToken`: what the person confirmed (L02); the server answers 409 CANCEL_PREVIEW_STALE when that has changed. */
+  async cancelOrder(id: string, reason: string, previewToken?: string) {
+    return post(`/service-orders/${id}/cancel`, { reason, ...(previewToken ? { previewToken } : {}) });
   },
 
   /** BE 20/10/2026: may this upcoming order be released because the current job overruns (no reputation penalty)? */
@@ -831,6 +869,11 @@ export const ordersApi = {
 
   async reopenPartDeclaration(orderId: string, declId: string): Promise<PartDeclarationView> {
     return unwrap<PartDeclarationView>((await apiClient.post(`/service-orders/${orderId}/part-declarations/${declId}/reopen`, {})).data);
+  },
+
+  /** Customer reports missing or wrong parts at handover; only while the invoice is unpaid. */
+  async requestHandoverUpdate(orderId: string, note: string): Promise<void> {
+    await apiClient.post(`/service-orders/${orderId}/handover/request-update`, { note });
   },
 
   async reportCustomerPartsPaid(orderId: string, amountVnd: number): Promise<{ customerReportedPaidVnd: number }> {
@@ -1015,6 +1058,13 @@ export const ordersApi = {
     return get<WarrantyCoverageItem[]>(`/service-orders/${id}/warranties`);
   },
 
+  /** Coverages and claims of several of the customer's orders in one read. */
+  async getWarrantiesOfOrders(orderIds: string[]): Promise<{ orderId: string; coverages: WarrantyCoverageItem[]; claims: WarrantyClaimView[] }[]> {
+    if (!orderIds.length) return [];
+    const res = await get<{ orderId: string; coverages: WarrantyCoverageItem[]; claims: WarrantyClaimView[] }[]>('/warranties/mine', { params: { orderIds: orderIds.join(',') } });
+    return Array.isArray(res) ? res : [];
+  },
+
   async getOrderWarrantyClaims(id: string): Promise<WarrantyClaimView[]> {
     return get<WarrantyClaimView[]>(`/service-orders/${id}/warranty-claims`);
   },
@@ -1043,6 +1093,10 @@ export const ordersApi = {
     return unwrap<WarrantyClaimView>(
       (await apiClient.post(`/service-orders/${id}/warranty-claims`, payload)).data,
     );
+  },
+
+  async cancelWarrantyClaim(id: string, claimId: string): Promise<WarrantyClaimView> {
+    return unwrap<WarrantyClaimView>((await apiClient.post(`/service-orders/${id}/warranty-claims/${claimId}/cancel`)).data);
   },
 
   async respondWarrantyClaim(

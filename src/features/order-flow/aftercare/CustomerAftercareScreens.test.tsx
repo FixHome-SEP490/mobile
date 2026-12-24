@@ -2,12 +2,14 @@ import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { Text, TextInput, TouchableOpacity } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { CustomerReviewScreen, CustomerWarrantyClaimScreen, CustomerWarrantyScreen, WarrantyClaimCreateScreen } from './CustomerAftercareScreens';
+import { CustomerReviewScreen, CustomerWarrantyScreen, WarrantyClaimCreateScreen } from './CustomerAftercareScreens';
+
 import { ordersApi } from '../../../api/orders.api';
 
 jest.mock('../../../api/orders.api', () => ({
   ordersApi: {
     getWarrantyClaimTracking: jest.fn().mockResolvedValue({ technicianLocation: null, destination: null }),
+    getPartDeclarations: jest.fn().mockResolvedValue([]),
   },
 }));
 jest.mock('../../../screens/guest/PublicOrderTrackingMap', () => {
@@ -24,7 +26,7 @@ let mockState: any;
 const mockGoBack = jest.fn();
 const mockReplace = jest.fn(); const mockNavigate = jest.fn();
 const mockRoute: any = { params: {} };
-jest.mock('../runtime/OrderSessionProvider', () => ({ ...jest.requireActual('../runtime/OrderSessionProvider'), useOrderSession: () => ({ snapshot: { order: { status: 'ready', data: { code: 'FH-01', serviceName: 'Sửa máy giặt' } } } }) }));
+jest.mock('../runtime/OrderSessionProvider', () => ({ ...jest.requireActual('../runtime/OrderSessionProvider'), useOrderSession: () => ({ key: { serviceOrderId: 'order-1' }, snapshot: { order: { status: 'ready', data: { code: 'FH-01', serviceName: 'Sửa máy giặt' } } } }) }));
 jest.mock('../customer/useCustomerAftercare', () => ({ useCustomerAftercare: () => ({ controller: mockController, state: mockState }) }));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ goBack: mockGoBack, replace: mockReplace, navigate: mockNavigate }), useRoute: () => mockRoute }));
 
@@ -95,22 +97,6 @@ it('forwards suggestion chip selection and comment formatted cleanly like Web in
   await act(async () => renderer.unmount());
 });
 
-it('clears the customer response draft when the claim target changes', async () => {
-  mockRoute.params = { claimId: 'claim-one' };
-  mockState.claims = { status: 'ready', data: [{ id: 'claim-one', status: 'awaiting_customer', description: 'First' }, { id: 'claim-two', status: 'awaiting_customer', description: 'Second' }] };
-  mockController.canRespond.mockReturnValue(true);
-  let renderer!: ReturnType<typeof create>;
-  const screen = () => <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><CustomerWarrantyClaimScreen /></SafeAreaProvider>;
-  await act(async () => { renderer = create(screen()); });
-  act(() => renderer.root.findAll(n => n.props.accessibilityRole === 'radio' && typeof n.props.onPress === 'function')[1].props.onPress());
-  act(() => renderer.root.findByType(TextInput).props.onChangeText('Old claim note'));
-  mockRoute.params = { claimId: 'claim-two' };
-  await act(async () => renderer.update(screen()));
-  expect(renderer.root.findAllByType(TextInput)).toHaveLength(0);
-  expect(mockController.cancelConfirmation).toHaveBeenCalled();
-  await act(async () => renderer.unmount());
-});
-
 it('shows the coverages and a create button that names no line: the technician finds the fault', async () => {
   const day = 86_400_000;
   mockState.coverages = { status: 'ready', data: [
@@ -167,68 +153,38 @@ it('an empty claim form asks for a 10-character description, not to refresh the 
   await act(async () => renderer.unmount());
 });
 
-it('shows the customer what the technician found and did once the claim is decided', async () => {
-  mockRoute.params = { claimId: 'claim-done' };
-  mockState.claims = { status: 'ready', data: [{ id: 'claim-done', status: 'resolved', description: 'Vẫn bị như cũ', submittedAt: '2026-11-22T00:07:00.000Z', outcomeCode: 'fixed',
-    inspection: { result: 'covered_part', reasonCode: null, findings: 'Van xả bị hỏng', evidenceRefs: ['https://cdn.test/a.jpg'], reServiceNotes: 'Đã thay van mới', reServiceEvidenceRefs: null, completedAt: null } }] };
+it('the claim form is three screens: incident, session, then review, and Back goes one screen back', async () => {
+  mockRoute.params = { coverageId: 'c0' };
+  mockState.coverages = { status: 'ready', data: [{ id: 'c0', status: 'active', itemDescription: 'Công sửa' }] };
+  mockState.claims = { status: 'ready', data: [] };
+  mockController.canClaim.mockReturnValue(true);
   let renderer!: ReturnType<typeof create>;
-  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><CustomerWarrantyClaimScreen /></SafeAreaProvider>); });
-  const text = JSON.stringify(renderer.toJSON());
-  for (const expected of ['Kết quả kiểm tra', 'Được bảo hành: lỗi do linh kiện đã thay', 'Van xả bị hỏng', 'Đã thay van mới', 'Đã khắc phục']) expect(text).toContain(expected);
+  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><WarrantyClaimCreateScreen /></SafeAreaProvider>); });
+  const texts = () => renderer.root.findAllByType(Text).map(text => String(text.props.children));
+  const press = (label: string) => act(() => renderer.root.findAll(n => typeof n.props.onPress === 'function' && n.findAllByType(Text).some(t => t.props.children === label))[0].props.onPress());
+  expect(texts()).toContain('Sự cố');
+  act(() => renderer.root.findByType(TextInput).props.onChangeText('Máy vẫn kêu to khi chạy'));
+  await press('Tiếp tục');
+  expect(texts()).toContain('Lịch hẹn');
+  expect(renderer.root.findAllByType(TextInput)).toHaveLength(0);
+  expect(renderer.root.findAllByProps({ testID: 'warranty-pick-session' }).length).toBeGreaterThan(0);
+  await press('Quay lại');
+  expect(texts()).toContain('Sự cố');
+  expect(renderer.root.findByType(TextInput).props.value).toBe('Máy vẫn kêu to khi chạy');
   await act(async () => renderer.unmount());
 });
 
-it('shows no result block while the claim has none', async () => {
-  mockRoute.params = { claimId: 'claim-open' };
-  mockState.claims = { status: 'ready', data: [{ id: 'claim-open', status: 'inspected', description: 'Vẫn bị như cũ', submittedAt: '2026-11-22T00:07:00.000Z' }] };
+it('shows estimated warranty end date on replaced parts using installedAt and warrantyDays', async () => {
+  (ordersApi.getPartDeclarations as jest.Mock).mockResolvedValueOnce([
+    { id: 'p1', name: 'Dầu A', quantity: 1, source: 'technician', status: 'installed', warrantyDays: 30, installedAt: '2026-12-23T05:00:00.000Z' },
+  ]);
+  mockState.coverages = { status: 'ready', data: [{ id: 'c0', status: 'active', itemDescription: 'Công sửa' }] };
+  mockState.claims = { status: 'ready', data: [] };
   let renderer!: ReturnType<typeof create>;
-  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><CustomerWarrantyClaimScreen /></SafeAreaProvider>); });
-  expect(JSON.stringify(renderer.toJSON())).not.toContain('Kết quả kiểm tra');
-  await act(async () => renderer.unmount());
-});
-
-it('polls live warranty tracking map while en-route and renders safe proof timeline/photos without exposing raw coords', async () => {
-  (ordersApi.getWarrantyClaimTracking as jest.Mock).mockResolvedValue({
-    technicianLocation: { lat: 10.771234, lng: 106.705678, updatedAt: '2026-11-28T08:01:00.000Z' },
-    destination: { lat: 10.78, lng: 106.71 },
-  });
-  mockRoute.params = { claimId: 'claim-track' };
-  mockState.claims = {
-    status: 'ready',
-    data: [{
-      id: 'claim-track', status: 'accepted', description: 'Kỹ thuật viên đang tới',
-      submittedAt: '2026-11-28T08:00:00.000Z',
-      proof: { enRouteAt: '2026-11-28T08:00:30.000Z', arrivedAt: null, distanceMeters: null, faceVerified: false, beforePhotos: [], afterPhotos: [] },
-    }],
-  };
-  let renderer!: ReturnType<typeof create>;
-  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><CustomerWarrantyClaimScreen /></SafeAreaProvider>); });
-  expect(ordersApi.getWarrantyClaimTracking).toHaveBeenCalledWith('claim-track');
-  expect(renderer.root.findAllByProps({ testID: 'mock-warranty-tracking-map' }).length).toBeGreaterThan(0);
-  const renderedText = renderer.root.findAllByType(Text).map(t => String(t.props.children)).join('|');
-  expect(renderedText).not.toContain('10.771234');
-  expect(renderedText).not.toContain('106.705678');
-
-  // Once arrived + face + before/after photos exist, stops map and renders timeline & photos safely
-  (ordersApi.getWarrantyClaimTracking as jest.Mock).mockClear();
-  mockState.claims = {
-    status: 'ready',
-    data: [{
-      id: 'claim-track', status: 'in_progress', description: 'Đã tới kiểm tra',
-      submittedAt: '2026-11-28T08:00:00.000Z',
-      proof: {
-        enRouteAt: '2026-11-28T08:00:30.000Z', arrivedAt: '2026-11-28T08:20:00.000Z',
-        distanceMeters: 28, faceVerified: true,
-        beforePhotos: ['https://cdn.test/b.jpg'], afterPhotos: ['https://cdn.test/a.jpg'],
-      },
-    }],
-  };
-  await act(async () => { renderer.update(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><CustomerWarrantyClaimScreen /></SafeAreaProvider>); });
-  expect(ordersApi.getWarrantyClaimTracking).not.toHaveBeenCalled();
-  const afterText = renderer.root.findAllByType(Text).map(t => String(t.props.children)).join('|');
-  expect(afterText).toContain('Đã xác minh khuôn mặt tại điểm hẹn');
-  expect(afterText).toContain('cách điểm hẹn 28 m');
-  expect(afterText).toContain('Ảnh hiện trường trước sửa');
-  expect(afterText).toContain('Ảnh sau khi bảo hành');
+  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><CustomerWarrantyScreen /></SafeAreaProvider>); });
+  const joined = renderer.root.findAllByType(Text).map(t => String(t.props.children)).join('|');
+  expect(joined).toContain('Dầu A');
+  expect(joined).toContain('30 ngày');
+  expect(joined).toContain('Thợ cam kết · Đến 22/01/2027');
   await act(async () => renderer.unmount());
 });

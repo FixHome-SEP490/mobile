@@ -23,6 +23,7 @@ import InvoiceDetailScreen from '../shared/InvoiceDetailScreen';
 import ProposalDetailScreen from '../shared/ProposalDetailScreen';
 import PersonalOrderNotesScreen from '../shared/PersonalOrderNotesScreen';
 import ExtraProposalScreen from '../technician/ExtraProposalScreen';
+import HandoverPartsUpdateScreen from '../technician/HandoverPartsUpdateScreen';
 import DelayReportScreen from '../technician/DelayReportScreen';
 import CannotContinueScreen from '../technician/CannotContinueScreen';
 import ExtraWaitingScreen from '../technician/ExtraWaitingScreen';
@@ -34,10 +35,10 @@ import PartRecordsScreen, { PartRecordDetailScreen } from '../technician/PartRec
 import CompletionRequestScreen from '../technician/CompletionRequestScreen';
 import CashDeclarationScreen from '../technician/CashDeclarationScreen';
 import OrderExceptionScreen from '../shared/OrderExceptionScreen';
-import { CustomerReviewScreen, CustomerWarrantyScreen, CustomerWarrantyClaimScreen, WarrantyClaimCreateScreen } from '../aftercare/CustomerAftercareScreens';
+import { CustomerReviewScreen, CustomerWarrantyScreen, WarrantyClaimCreateScreen } from '../aftercare/CustomerAftercareScreens';
 import { SupportCaseListScreen, SupportCaseCreateScreen, SupportCaseDetailScreen } from '../aftercare/SupportCaseScreens';
 import SupportChatScreen from '../aftercare/SupportChatScreen';
-import { TechnicianWarrantyInboxScreen, TechnicianWarrantyTaskScreen } from '../technician/TechnicianWarrantyScreens';
+import { TechnicianWarrantyInboxScreen, TechnicianWarrantyDetailScreen, TechnicianWarrantyStepScreen, TechnicianWarrantyTaskScreen } from '../technician/TechnicianWarrantyScreens';
 import TechnicianOrderWarrantyScreen from '../technician/TechnicianOrderWarrantyScreen';
 
 const CustomerStack = createNativeStackNavigator<CustomerOrderFlowParamList>();
@@ -70,6 +71,7 @@ function Screens({ Stack, role, reduceMotion }: { Stack: { Navigator: React.Comp
     {role === 'technician' && <Stack.Screen name="DelayReport" component={DelayReportScreen} />}
     {role === 'technician' && <Stack.Screen name="CannotContinue" component={CannotContinueScreen} />}
     {role === 'technician' && <Stack.Screen name="ExtraProposal" component={ExtraProposalScreen} />}
+    {role === 'technician' && <Stack.Screen name="HandoverPartsUpdate" component={HandoverPartsUpdateScreen} />}
     {role === 'technician' && <Stack.Screen name="ExtraWaiting" component={ExtraWaitingScreen} />}
     {role === 'technician' && <Stack.Screen name="RepairWorkspace" component={RepairWorkspaceScreen} />}
     {role === 'technician' && <Stack.Screen name="AfterEvidence" component={AfterEvidenceScreen} />}
@@ -82,9 +84,10 @@ function Screens({ Stack, role, reduceMotion }: { Stack: { Navigator: React.Comp
     {role === 'customer' && <Stack.Screen name="CustomerReview" component={CustomerReviewScreen} />}
     {role === 'customer' && <Stack.Screen name="CustomerWarranty" component={CustomerWarrantyScreen} />}
     {role === 'customer' && <Stack.Screen name="WarrantyClaimCreate" component={WarrantyClaimCreateScreen} />}
-    {role === 'customer' && <Stack.Screen name="CustomerWarrantyClaim" component={CustomerWarrantyClaimScreen} />}
     {role === 'technician' && <Stack.Screen name="TechnicianWarrantyInbox" component={TechnicianWarrantyInboxScreen} />}
     {role === 'technician' && <Stack.Screen name="TechnicianWarrantyTask" component={TechnicianWarrantyTaskScreen} />}
+    {role === 'technician' && <Stack.Screen name="TechnicianWarrantyStep" component={TechnicianWarrantyStepScreen} />}
+    {role === 'technician' && <Stack.Screen name="TechnicianWarrantyDetail" component={TechnicianWarrantyDetailScreen} />}
     {role === 'technician' && <Stack.Screen name="TechnicianOrderWarranty" component={TechnicianOrderWarrantyScreen} />}
   </Stack.Navigator>;
 }

@@ -27,6 +27,7 @@ it.each([null, NaN, Infinity, '', '10abc', -1])('invalid lineTotal %p is never p
 it('part records pass through, and a row without a name or a known status fails closed', () => {
   expect(normalizeOrderResource('parts', [{ id: 'p', serviceOrderId: 'o', name: 'Tụ điện', status: 'installed', quantity: 1, source: 'technician_bought', referencePriceVnd: 250000, photos: { partOld: [], partNew: [], partInstalled: [], partReceipt: [] }, missing: [] }], 'o', 'technician')).toEqual([{ id: 'p', serviceOrderId: 'o', name: 'Tụ điện', status: 'installed', quantity: 1, source: 'technician_bought', referencePriceVnd: 250000, photos: { partOld: [], partNew: [], partInstalled: [], partReceipt: [] }, missing: [] }]);
   expect(() => normalizeOrderResource('parts', [{ id: 'p', serviceOrderId: 'o', status: 'received', items: [] }], 'o', 'customer')).toThrow();
+  expect(normalizeOrderResource('parts', [{ id: 'p', serviceOrderId: 'o', name: 'Tụ', status: 'replaced', photos: { partOld: [], partNew: [], partInstalled: [], partReceipt: [] }, missing: [] }], 'o', 'customer')).toHaveLength(1);
 });
 it('keeps the part declarations of a quotation without touching laborTotal, and defaults to none', () => {
   const base = { id: 'q-1', serviceOrderId: 'o', status: 'sent', technicianId: 't-1', version: 1, laborTotal: 100000, items: [{ description: 'Công', quantity: 1, unitPrice: 100000, type: 'labor' }] };

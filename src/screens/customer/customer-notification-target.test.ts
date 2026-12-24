@@ -103,6 +103,14 @@ describe('resolveCustomerNotificationTarget', () => {
     expect(getSupportCase).toHaveBeenCalledWith(CASE_ID);
   });
 
+  it('V4b M3: never opens a case other than the one the notice names', async () => {
+    const getSupportCase = jest.fn().mockResolvedValue(
+      supportCase({ id: '00000000-0000-4000-8000-000000000001', serviceOrderId: ORDER_ID, bookingId: BOOKING_ID }),
+    );
+    await expect(resolveCustomerNotificationTarget({ referenceType: 'SUPPORT_CASE', referenceId: CASE_ID }, { getSupportCase }))
+      .resolves.toBeNull();
+  });
+
   it('opens the case itself, not the booking page, when a SupportCase has no ServiceOrder yet (V3 S13)', async () => {
     const getSupportCase = jest.fn().mockResolvedValue(
       supportCase({ bookingId: BOOKING_ID }),
@@ -144,6 +152,12 @@ describe('resolveCustomerNotificationTarget', () => {
     }, { getSupportCase })).resolves.toBeNull();
   });
 
+  it('N01: opens a general case (no order, no booking) by its id', async () => {
+    const getSupportCase = jest.fn().mockResolvedValue(supportCase({ serviceOrderId: null, bookingId: null }));
+    await expect(resolveCustomerNotificationTarget({ referenceType: 'SUPPORT_CASE', referenceId: CASE_ID }, { getSupportCase }))
+      .resolves.toEqual({ name: 'SupportCaseStandalone', params: { caseId: CASE_ID } });
+  });
+
   it('propagates actor-safe SupportCase lookup failure so the screen can stay put', async () => {
     const getSupportCase = jest.fn().mockRejectedValue(new Error('forbidden'));
 
@@ -151,6 +165,12 @@ describe('resolveCustomerNotificationTarget', () => {
       referenceType: 'SUPPORT_CASE',
       referenceId: CASE_ID,
     }, { getSupportCase })).rejects.toThrow('forbidden');
+  });
+
+  it('INT-02: a missed call opens its chat, only with a real id', async () => {
+    const open = (referenceId: string) => resolveCustomerNotificationTarget({ type: 'CALL_MISSED', referenceType: 'conversation', referenceId }, { getSupportCase: jest.fn() });
+    await expect(open(CASE_ID)).resolves.toEqual({ name: 'ChatThread', params: { conversationId: CASE_ID, counterpartName: '' } });
+    await expect(open('x')).resolves.toBeNull();
   });
 
   it('opens the parent visit for a VISIT_GROUP reference', async () => {

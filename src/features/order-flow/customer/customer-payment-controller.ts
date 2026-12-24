@@ -142,6 +142,9 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
       return cash.status === 'confirmed' && invoice?.status === 'paid' ? 'resolved' : 'unresolved';
     }
     if (invoice?.id === marker.entityId && invoice.status === 'paid') return 'resolved';
+    // An attempt older than the current handover (the customer reported missing parts after it) is dead: reopening needs no payment in flight and the server refuses payments meanwhile.
+    const snap = snapshot(), handedOver = snap?.order.status === 'ready' ? Date.parse(String((snap.order.data as { completionRequestedAt?: string | null }).completionRequestedAt ?? '')) : NaN;
+    if (invoice?.id === marker.entityId && invoice.status === 'unpaid' && Number.isFinite(handedOver) && marker.dispatchedAt < handedOver) return 'failed-known';
     // A VNPay link only starts a payment and expires; once it has, an unpaid invoice proves nothing is in flight.
     if (marker.operation === 'vnpay-url' && invoice?.id === marker.entityId && invoice.status === 'unpaid'
       && (deps.now ?? Date.now)() - marker.dispatchedAt > VNPAY_LINK_TTL_MS) return 'failed-known';

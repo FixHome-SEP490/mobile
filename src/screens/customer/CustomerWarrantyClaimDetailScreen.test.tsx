@@ -17,16 +17,20 @@ jest.mock('@react-navigation/native', () => ({
 jest.mock('react-native-safe-area-context', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const Native = require('react-native');
-  return { SafeAreaView: Native.View };
+  return { SafeAreaView: Native.View, useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) };
 });
 
 jest.mock('lucide-react-native', () => {
   const Icon = () => null;
   return {
     CalendarClock: Icon,
+    LifeBuoy: Icon,
+    Camera: Icon,
     Check: Icon,
     CheckCircle2: Icon,
     ChevronDown: Icon,
+    ChevronRight: Icon,
+    Package: Icon,
     ChevronUp: Icon,
     Clock: Icon,
     ExternalLink: Icon,
@@ -37,6 +41,7 @@ jest.mock('lucide-react-native', () => {
     Info: Icon,
     Wrench: Icon,
     X: Icon,
+    XCircle: Icon,
     ZoomIn: Icon,
   };
 });
@@ -94,11 +99,18 @@ jest.mock('../../api/orders.api', () => ({
   },
 }));
 
-function renderScreen() {
-  const { default: CustomerWarrantyClaimDetailScreen } = jest.requireActual('./CustomerWarrantyClaimDetailScreen') as {
-    default: React.ComponentType;
-  };
-  return React.createElement(CustomerWarrantyClaimDetailScreen);
+type ScreenName = 'step' | 'detail';
+function renderScreen(name: ScreenName = 'step') {
+  const mod = jest.requireActual('./CustomerWarrantyClaimDetailScreen') as Record<string, React.ComponentType> & { default: React.ComponentType };
+  const screen = { step: mod.default, detail: mod.CustomerWarrantyDetailScreen }[name];
+  return React.createElement(screen);
+}
+/** The claim is read per screen; mount the screen and let the read settle. */
+async function mount(name: ScreenName): Promise<ReactTestRenderer> {
+  let t!: ReactTestRenderer;
+  await act(async () => { t = create(renderScreen(name)); });
+  await act(async () => {});
+  return t;
 }
 
 describe('CustomerWarrantyClaimDetailScreen UI polish', () => {
@@ -159,21 +171,21 @@ describe('CustomerWarrantyClaimDetailScreen UI polish', () => {
     await act(async () => { tree = create(renderScreen()); });
     await act(async () => {});
 
+    const detailTree = await mount('detail');
     try {
+      // The step shows the result and the question; the answer buttons are in the fixed footer.
+      expect(tree.root.findByProps({ testID: 'warranty-respond-agree' })).toBeTruthy();
+      expect(tree.root.findByProps({ testID: 'warranty-respond-dispute' })).toBeTruthy();
+      expect(tree.root.findAllByProps({ testID: 'warranty-timeline' })).toHaveLength(0);
       const inspectionCard = tree.root.findByProps({ testID: 'claim-inspection' });
       const respondCard = tree.root.findByProps({ testID: 'warranty-respond' });
       expect(StyleSheet.flatten(inspectionCard.props.style).backgroundColor).toBe('#FFFFFF');
       expect(StyleSheet.flatten(respondCard.props.style).backgroundColor).toBe('#FFFFFF');
 
-      // Timeline starts collapsed (steps hidden until expanded)
-      const timelineCard = tree.root.findByProps({ testID: 'warranty-timeline' });
-      expect(timelineCard.findAllByType(Text).some(t => String(t.props.children).includes('Đã gửi yêu cầu bảo hành'))).toBe(false);
-
-      const accordionBtn = timelineCard.findByProps({ accessibilityRole: 'button' });
-      await act(async () => { accordionBtn.props.onPress(); });
-      expect(timelineCard.findAllByType(Text).some(t => String(t.props.children).includes('Đã gửi yêu cầu bảo hành'))).toBe(true);
+      // The detail screen no longer carries a timeline; the step screen owns progress.
+      expect(detailTree.root.findAllByProps({ testID: 'warranty-timeline' })).toHaveLength(0);
     } finally {
-      act(() => tree.unmount());
+      act(() => { tree.unmount(); detailTree.unmount(); });
     }
   });
 
@@ -208,7 +220,7 @@ describe('CustomerWarrantyClaimDetailScreen UI polish', () => {
     });
 
     let tree!: ReactTestRenderer;
-    await act(async () => { tree = create(renderScreen()); });
+    await act(async () => { tree = create(renderScreen('detail')); });
     await act(async () => {});
 
     try {
@@ -219,11 +231,13 @@ describe('CustomerWarrantyClaimDetailScreen UI polish', () => {
       expect(allText.some((s) => s.includes('Sau hạn bảo hành'))).toBe(true);
       expect(tree.root.findByProps({ testID: 'warranty-order-link' })).toBeTruthy();
 
-      const photoBtn = tree.root.findByProps({ accessibilityLabel: 'Phóng to ảnh đính kèm 1' });
-      await act(async () => { photoBtn.props.onPress(); });
-      const closeBtn = tree.root.findByProps({ testID: 'warranty-photo-viewer-close' });
-      expect(closeBtn).toBeTruthy();
-      await act(async () => { closeBtn.props.onPress(); });
+      {
+        const photoBtn = tree.root.findByProps({ accessibilityLabel: 'Phóng to ảnh đính kèm 1' });
+        await act(async () => { photoBtn.props.onPress(); });
+        const closeBtn = tree.root.findByProps({ testID: 'warranty-photo-viewer-close' });
+        expect(closeBtn).toBeTruthy();
+        await act(async () => { closeBtn.props.onPress(); });
+      }
     } finally {
       act(() => tree.unmount());
     }
@@ -257,7 +271,7 @@ describe('CustomerWarrantyClaimDetailScreen UI polish', () => {
     });
 
     let tree!: ReactTestRenderer;
-    await act(async () => { tree = create(renderScreen()); });
+    await act(async () => { tree = create(renderScreen('detail')); });
     await act(async () => {});
 
     try {
@@ -314,7 +328,13 @@ describe('CustomerWarrantyClaimDetailScreen UI polish', () => {
     });
 
     let tree!: ReactTestRenderer;
-    await act(async () => { tree = create(renderScreen()); });
+    await act(async () => { tree = create(renderScreen('step')); });
+    await act(async () => {});
+    // The step only gives the verdict and a way to the details.
+    expect(tree.root.findAllByProps({ testID: 'claim-part-checks' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 'claim-inspection-details-link' }).length).toBeGreaterThan(0);
+    act(() => tree.unmount());
+    await act(async () => { tree = create(renderScreen('detail')); });
     await act(async () => {});
 
     try {
@@ -324,7 +344,8 @@ describe('CustomerWarrantyClaimDetailScreen UI polish', () => {
       expect(allText.some((s) => s.includes('Linh kiện lỗi do nhà sản xuất'))).toBe(true);
       const checksBlock = tree.root.findByProps({ testID: 'claim-part-checks' });
       expect(checksBlock).toBeTruthy();
-      expect(allText.some((s) => s.includes('Tem còn nguyên') && s.includes('Serial khớp'))).toBe(true);
+      expect(allText.some((s) => s.includes('Tem còn nguyên'))).toBe(true);
+      expect(allText.some((s) => s.includes('Serial khớp'))).toBe(false);
     } finally {
       act(() => tree.unmount());
     }

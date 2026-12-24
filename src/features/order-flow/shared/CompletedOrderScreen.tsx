@@ -15,7 +15,6 @@ import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { useLoadUnloadedResources } from './useLoadUnloadedResources';
-import { serialText } from './InstalledPartsList';
 import { HubSection, type HubLink } from './TechnicianOrderHub';
 import { Camera, Headset, History, Info, Package, ReceiptText, ShieldCheck, Star, Wrench } from 'lucide-react-native';
 import VisitTechnicianPanel from '../technician/VisitTechnicianPanel';
@@ -164,14 +163,8 @@ export default function CompletedOrderScreen({ role }: { role: 'customer' | 'tec
           <DetailRow label="Thực trả" value={formatVnd(invoice.amountDue)} />
         </> : null}
         <DetailRow label="Thanh toán" value={invoice ? paymentStatusLabel(invoice.paymentStatus) : 'Chưa có dữ liệu'} />
-        {installedParts.length > 0 ? (
-          <DetailRow
-            label="Linh kiện đã lắp"
-            value={installedParts.map(part => `${part.name} · Serial: ${serialText(part)}`).join('\n')}
-          />
-        ) : null}
       </View>
-      {role === 'customer' ? null : <ReadOnlyNotice>Tiền công đã được ghi nhận vào ví của bạn.</ReadOnlyNotice>}
+      {role === 'customer' ? null : <ReadOnlyNotice>Tiền bạn nhận (công và linh kiện, sau phí nền tảng) đã được ghi nhận vào ví của bạn.</ReadOnlyNotice>}
       {role === 'technician' && <VisitTechnicianPanel section="devices" />}
       <HubSection title="Chi tiết đơn" items={installedParts.length > 0 ? [DETAILS[0], DETAILS[1], PARTS_RECORD, ...DETAILS.slice(2)] : DETAILS} onOpen={open} />
       <HubSection title={role === 'customer' ? 'Sau dịch vụ' : 'Bảo hành và hỗ trợ'} items={role === 'customer' ? AFTER_CUSTOMER.map(l => l.screen === 'CustomerWarranty' && warrantySub ? { ...l, sub: warrantySub } : l) : AFTER_TECHNICIAN} onOpen={open} />

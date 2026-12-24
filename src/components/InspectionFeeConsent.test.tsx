@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { InspectionFeeConsent, INSPECTION_FEE_CHANGED_MESSAGE, useInspectionFeeConsent, type InspectionFeeConsentState } from './InspectionFeeConsent';
 
 const mockPolicy: jest.Mock = jest.fn();
-jest.mock('../api/inspection-fee.api', () => ({ inspectionFeeApi: { policy: () => mockPolicy() } }));
+jest.mock('../api/inspection-fee.api', () => ({ ...jest.requireActual('../api/inspection-fee.api'), inspectionFeeApi: { policy: () => mockPolicy() } }));
 
 let latest: InspectionFeeConsentState;
 // Kept outside the component: the hooks lint forbids reassigning an outer variable inside it.
@@ -61,15 +61,39 @@ it('a changed policy reloads, unticks and asks again', async () => {
   await act(async () => r.unmount());
 });
 
-it('a failed read shows a retry but never blocks: the server decides and asks again if needed', async () => {
+it('a failed read shows nothing and never blocks until the server asks; then the retry appears', async () => {
   mockPolicy.mockRejectedValueOnce(new Error('offline'));
   let r!: ReactTestRenderer;
   await act(async () => { r = create(<Harness />); });
-  expect(texts(r)).toMatch(/Chưa tải được phí kiểm tra/);
+  expect(r.toJSON()).toBeNull();
+  expect(texts(r)).not.toMatch(/Chưa tải được phí kiểm tra/);
   expect(latest.blocked(true)).toBe(false);
   expect(latest.consentFor(true)).toBeUndefined();
+  // The server refused without a readable policy and the read fails again: the block and its retry show.
+  mockPolicy.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => { await latest.onPolicyChanged(); });
+  expect(texts(r)).toMatch(/Chưa tải được phí kiểm tra/);
   await act(async () => { r.root.findByProps({ testID: 'inspection-fee-retry' }).props.onPress(); });
   expect(texts(r)).toMatch(/50\.000/);
+  await act(async () => r.unmount());
+});
+
+it('409 POLICY_CHANGED uses the policy the server sent, without reading it again', async () => {
+  let r!: ReactTestRenderer;
+  await act(async () => { r = create(<Harness />); });
+  await act(async () => { tick(r).props.onToggle(); });
+  mockPolicy.mockClear();
+  const error = { response: { status: 409, data: { error: { code: 'INSPECTION_FEE_POLICY_CHANGED', details: { policy: { enabled: true, amountVnd: 80000, policyVersion: 'IF1-80000' } } } } } };
+  await act(async () => { await latest.onPolicyChanged(error); });
+  expect(mockPolicy).not.toHaveBeenCalled();
+  expect(latest.accepted).toBe(false);
+  expect(texts(r)).toMatch(/80\.000/);
+  expect(texts(r)).toContain(INSPECTION_FEE_CHANGED_MESSAGE);
+  await act(async () => { tick(r).props.onToggle(); });
+  expect(latest.consentFor(true)).toEqual({ policyVersion: 'IF1-80000' });
+  // A refusal without a readable policy falls back to reading it.
+  await act(async () => { await latest.onPolicyChanged({ response: { status: 422, data: { error: { code: 'INSPECTION_FEE_CONSENT_REQUIRED' } } } }); });
+  expect(mockPolicy).toHaveBeenCalledTimes(1);
   await act(async () => r.unmount());
 });
 

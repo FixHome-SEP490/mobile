@@ -1,4 +1,4 @@
-import apiClient from './client';
+import apiClient, { type FreshReadConfig } from './client';
 
 /**
  * Chat with FixHome on one of the reader's own support cases (backend B7, SM 18/12/2026). The customer and the
@@ -21,6 +21,9 @@ export interface SupportChatChannelView {
   lastReadAt: string | null;
   /** When the manager holding the case last read this thread. */
   counterpartLastReadAt: string | null;
+  /** FINAL F06: the message each read mark stops at (server order); null from an older server or a time-only mark. */
+  lastReadMessageId: string | null;
+  counterpartLastReadMessageId: string | null;
 }
 
 export interface SupportChatMessage {
@@ -50,6 +53,8 @@ export interface SupportChatReadEvent {
   channel: SupportChatChannel;
   side: 'manager' | 'party';
   lastReadAt: string;
+  /** FINAL F06 (V6 backend): the message the mark stops at; null for a time-only mark. */
+  lastReadMessageId: string | null;
 }
 
 export const SUPPORT_CHAT_MAX_LENGTH = 2000;
@@ -104,13 +109,16 @@ export function normalizeSupportChatChannel(value: unknown): SupportChatChannelV
       : null,
     lastReadAt: optStr(raw.lastReadAt),
     counterpartLastReadAt: optStr(raw.counterpartLastReadAt),
+    lastReadMessageId: optStr(raw.lastReadMessageId),
+    counterpartLastReadMessageId: optStr(raw.counterpartLastReadMessageId),
   };
 }
 
 export function normalizeSupportChatReadEvent(value: unknown): SupportChatReadEvent | null {
   if (!isRecord(value) || typeof value.caseId !== 'string' || !CHANNELS.has(String(value.channel))) return null;
   if ((value.side !== 'manager' && value.side !== 'party') || typeof value.lastReadAt !== 'string') return null;
-  return { caseId: value.caseId, channel: value.channel as SupportChatChannel, side: value.side, lastReadAt: value.lastReadAt };
+  return { caseId: value.caseId, channel: value.channel as SupportChatChannel, side: value.side, lastReadAt: value.lastReadAt,
+    lastReadMessageId: typeof value.lastReadMessageId === 'string' && value.lastReadMessageId ? value.lastReadMessageId : null };
 }
 
 /** Same shape as the booking chat's ids; the server only asks for 1-64 letters, digits, dash or underscore. */
@@ -142,15 +150,19 @@ export function isSupportChatRateLimited(error: unknown): boolean {
 const base = (caseId: string) => `/support/cases/mine/${encodeURIComponent(caseId)}/chat`;
 
 export const supportChatApi = {
-  async getChannel(caseId: string): Promise<SupportChatChannelView> {
-    const response = await apiClient.get(base(caseId));
+  /** `fresh` skips the short GET cache: the right to send can change while the chat is open (V4 C1c). */
+  async getChannel(caseId: string, options: { fresh?: boolean } = {}): Promise<SupportChatChannelView> {
+    const config: FreshReadConfig = options.fresh ? { skipCache: true } : {};
+    const response = await apiClient.get(base(caseId), config);
     return normalizeSupportChatChannel(response.data);
   },
 
-  async listMessages(caseId: string, query: { before?: string; limit?: number } = {}): Promise<SupportChatPage> {
+  /** `fresh` skips the short GET cache for this read only (open, reconnect): the app-wide cache stays on (V4b M2). */
+  async listMessages(caseId: string, query: { before?: string; limit?: number } = {}, options: { fresh?: boolean } = {}): Promise<SupportChatPage> {
     const params: Record<string, unknown> = { limit: query.limit ?? 30 };
     if (query.before) params.before = query.before;
-    const response = await apiClient.get(`${base(caseId)}/messages`, { params });
+    const config: FreshReadConfig = options.fresh ? { skipCache: true } : {};
+    const response = await apiClient.get(`${base(caseId)}/messages`, { params, ...config });
     const body = response.data;
     if (!isRecord(body) || !Array.isArray(body.data)) throw new Error('Phản hồi tin nhắn hỗ trợ không hợp lệ.');
     const meta = isRecord(body.meta) ? body.meta : {};
@@ -165,7 +177,8 @@ export const supportChatApi = {
     return { message: normalizeSupportChatMessage(body), duplicate: meta.duplicate === true };
   },
 
-  async markRead(caseId: string): Promise<void> {
-    await apiClient.post(`${base(caseId)}/read`);
+  /** V5: the read mark moves up to `throughMessageId` (the newest message seen), not to the server's "now". */
+  async markRead(caseId: string, throughMessageId?: string): Promise<void> {
+    await apiClient.post(`${base(caseId)}/read`, throughMessageId ? { throughMessageId } : undefined);
   },
 };

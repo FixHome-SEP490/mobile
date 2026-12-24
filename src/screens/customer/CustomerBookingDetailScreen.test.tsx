@@ -46,6 +46,12 @@ jest.mock('../../constants/theme', () => ({
   }),
 }));
 jest.mock('../../components/customer/CustomerSkeleton', () => () => null);
+// V4: the booking's support card has its own tests; here only its place and scope matter.
+const mockSupportCardProps: Record<string, unknown>[] = [];
+jest.mock('../../features/order-flow/aftercare/ScopedSupportCasesCard', () => (props: Record<string, unknown>) => {
+  mockSupportCardProps.push(props);
+  return null;
+});
 jest.mock('../../store/auth.store', () => ({
   useAuthStore: {
     getState: () => ({ isAuthenticated: true, user: { id: 'customer-1', role: 'customer' } }),
@@ -193,6 +199,8 @@ describe('CustomerBookingDetail REAL read-only presentation', () => {
       expect(labels).not.toContain('Đơn sửa chữa chưa được tạo');
       expect(labels).not.toContain('Kỹ thuật viên đã nhận đơn');
       expect(mockGetBooking).not.toHaveBeenCalled();
+      // V4 C1: a booking without an order still has its support entry, scoped to this booking only.
+      expect(mockSupportCardProps.at(-1)).toMatchObject({ scope: { bookingId: BOOKING_ID }, testID: 'booking-support-card' });
     } finally { act(() => tree.unmount()); }
   });
 

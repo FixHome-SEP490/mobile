@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatVnd } from '../../../utils/format';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Info, Package, Trash2 } from 'lucide-react-native';
 import type { PartDeclarationInput, PartDeclarationSource, PartDeclarationView } from '../../../api/orders.api';
@@ -11,6 +12,7 @@ export const PART_QTY_MIN = 1;
 export const PART_QTY_MAX = 100;
 export const PART_PRICE_MAX = 999_999_999;
 export const PART_NOTE_MAX = 1000;
+export const PART_WARRANTY_DAYS_MAX = 3650;
 export const PART_MAX_ITEMS = 20;
 export const PART_RECEIPT_HINT_FROM_VND = 500_000;
 
@@ -21,6 +23,8 @@ export interface PartDeclarationRow {
   quantity: string;
   source: PartDeclarationSource;
   referencePriceVnd: string;
+  /** Days the technician promises for the part; "0" = no warranty. Blank until the technician answers. */
+  warrantyDays: string;
   note: string;
 }
 
@@ -29,6 +33,7 @@ export interface PartDeclarationFieldErrors {
   brandModel?: string;
   quantity?: string;
   referencePriceVnd?: string;
+  warrantyDays?: string;
   note?: string;
 }
 
@@ -43,18 +48,20 @@ export function createPartDeclarationRow(seed: Partial<PartDeclarationRow> = {})
     quantity: '1',
     source: 'technician_bought',
     referencePriceVnd: '',
+    warrantyDays: '',
     note: '',
     ...seed,
   };
 }
 
-export function partViewToRow(view: Pick<PartDeclarationView, 'name' | 'brandModel' | 'quantity' | 'source' | 'referencePriceVnd' | 'note'>): PartDeclarationRow {
+export function partViewToRow(view: Pick<PartDeclarationView, 'name' | 'brandModel' | 'quantity' | 'source' | 'referencePriceVnd' | 'note'> & { warrantyDays?: number | null }): PartDeclarationRow {
   return createPartDeclarationRow({
     name: view.name ?? '',
     brandModel: view.brandModel ?? '',
     quantity: String(view.quantity ?? 1),
     source: view.source === 'customer_supplied' ? 'customer_supplied' : 'technician_bought',
     referencePriceVnd: String(view.referencePriceVnd ?? 0),
+    warrantyDays: view.warrantyDays == null ? '' : String(view.warrantyDays),
     note: view.note ?? '',
   });
 }
@@ -82,7 +89,13 @@ export function validatePartDeclarationRows(rows: PartDeclarationRow[]): Record<
     const pStr = row.referencePriceVnd.trim();
     const p = DIGITS.test(pStr) ? Number(pStr) : NaN;
     if (row.source !== 'customer_supplied' && (!Number.isSafeInteger(p) || p < 0 || p > PART_PRICE_MAX)) {
-      e.referencePriceVnd = 'Nhập giá tham khảo (đ) từ 0 trở lên.';
+      e.referencePriceVnd = 'Nhập giá linh kiện (đ) từ 0 trở lên.';
+    }
+
+    const wStr = row.warrantyDays.trim();
+    const w = DIGITS.test(wStr) ? Number(wStr) : NaN;
+    if (row.source !== 'customer_supplied' && (!Number.isSafeInteger(w) || w < 0 || w > PART_WARRANTY_DAYS_MAX)) {
+      e.warrantyDays = `Nhập số ngày bạn bảo hành linh kiện (0 nếu không bảo hành, tối đa ${PART_WARRANTY_DAYS_MAX}).`;
     }
 
     if (row.note.trim().length > PART_NOTE_MAX) {
@@ -101,12 +114,42 @@ export function partRowsToInputs(rows: PartDeclarationRow[]): PartDeclarationInp
     quantity: Number(row.quantity.trim()),
     source: row.source,
     referencePriceVnd: row.source === 'customer_supplied' ? 0 : Number(row.referencePriceVnd.trim()),
+    ...(row.source === 'customer_supplied' ? {} : { warrantyDays: Number(row.warrantyDays.trim()) }),
     ...(row.note.trim() ? { note: row.note.trim() } : {}),
   }));
 }
 
+/** What the declared parts add to the customer's total: customer-supplied parts are free, a blank price counts as 0. */
+export const partRowsTotal = (rows: PartDeclarationRow[]): number =>
+  rows.reduce((sum, row) => sum + (row.source === 'customer_supplied' ? 0 : Number(row.referencePriceVnd.trim()) || 0), 0);
+
+/** What a technician needs to know before declaring parts: one place, so both forms say the same short thing. */
+/** Same as the backend default of `parts.warranty_ops_fee_bps` (1,5%); used only until the order carries the live rate. */
+const DEFAULT_OPS_FEE_BPS = 150;
+
+/** One clear sentence: how much is withheld, with a worked example. */
+export const partFeeNote = (feeBps?: number | null): string => {
+  const bps = typeof feeBps === 'number' ? feeBps : DEFAULT_OPS_FEE_BPS;
+  return `Phí vận hành bảo hành: trừ ${String(bps / 100).replace('.', ',')}% tiền linh kiện khỏi tiền bạn nhận (ví dụ linh kiện ${formatVnd(200000)} thì trừ ${formatVnd(Math.round(200000 * bps / 10000))}).`;
+};
+
+export const partPolicyHint = (feeBps?: number | null): string =>
+  `• Linh kiện khai ở đây được tính vào hóa đơn, khách trả qua FixHome.\n• ${partFeeNote(feeBps)}\n• Bạn ghi số ngày bảo hành linh kiện (0 nếu không bảo hành). FixHome không bảo hành linh kiện, số ngày này là cam kết của bạn để đối chiếu khi có tranh chấp.\n• Linh kiện không khai thì FixHome không chịu trách nhiệm.`;
+
 export const partSourceLabel = (source: PartDeclarationSource): string =>
   source === 'customer_supplied' ? 'Khách có sẵn' : 'Kỹ thuật viên mua';
+
+/** What the technician promised for a part, for display. Null for a customer-supplied part (nothing to promise). FixHome warrants labour only. */
+export const partWarrantyText = (part: { source: PartDeclarationSource; warrantyDays?: number | null }): string | null =>
+  part.source === 'customer_supplied' ? null
+    : part.warrantyDays == null ? 'Thợ chưa ghi thời hạn bảo hành'
+      : part.warrantyDays > 0 ? `Thợ bảo hành ${part.warrantyDays} ngày` : 'Thợ không bảo hành';
+
+/** Short value paired with the label "Bảo hành của thợ", avoiding repeating "Thợ bảo hành". */
+export const partWarrantyValue = (part: { source: PartDeclarationSource; warrantyDays?: number | null }): string | null =>
+  part.source === 'customer_supplied' ? null
+    : part.warrantyDays == null ? 'Chưa ghi thời hạn'
+      : part.warrantyDays > 0 ? `${part.warrantyDays} ngày` : 'Không bảo hành';
 
 export interface PartDeclarationEditorProps {
   rows: PartDeclarationRow[];
@@ -230,11 +273,11 @@ export default function PartDeclarationEditor({
               {row.source !== 'customer_supplied' && <View style={styles.col}>
                 <View style={styles.field}>
                   <Text style={styles.fieldLabel}>
-                    Giá tham khảo (đ) <Text style={styles.required}>*</Text>
+                    Giá linh kiện (đ) <Text style={styles.required}>*</Text>
                   </Text>
                   <TextInput
                     testID={id('price')}
-                    accessibilityLabel={`Giá tham khảo linh kiện ${index + 1}`}
+                    accessibilityLabel={`Giá linh kiện ${index + 1}`}
                     editable={!disabled}
                     value={row.referencePriceVnd}
                     keyboardType="number-pad"
@@ -256,6 +299,30 @@ export default function PartDeclarationEditor({
                 <View style={styles.col} />
               )}
             </View>
+
+            {row.source !== 'customer_supplied' ? (
+              <View style={styles.field}>
+                <Text style={styles.fieldLabel}>
+                  Bạn bảo hành linh kiện (ngày) <Text style={styles.required}>*</Text>
+                </Text>
+                <TextInput
+                  testID={id('warranty-days')}
+                  accessibilityLabel={`Số ngày bảo hành linh kiện ${index + 1}`}
+                  editable={!disabled}
+                  value={row.warrantyDays}
+                  keyboardType="number-pad"
+                  inputMode="numeric"
+                  maxLength={4}
+                  onChangeText={(warrantyDays) => update(row.key, { ...row, warrantyDays: warrantyDays.replace(/\D/g, '') })}
+                  placeholder="Ví dụ: 90 (nhập 0 nếu không bảo hành)"
+                  placeholderTextColor={colors.muted}
+                  style={[styles.input, !!rowErr?.warrantyDays && styles.inputError]}
+                />
+                {rowErr?.warrantyDays ? <Text accessibilityRole="alert" style={styles.error}>{rowErr.warrantyDays}</Text> : (
+                  <Text style={styles.fieldHelp}>Bạn bảo hành riêng; FixHome ghi lại để theo dõi.</Text>
+                )}
+              </View>
+            ) : null}
 
             <View style={styles.field}>
               <Text style={styles.fieldLabel}>Nguồn linh kiện</Text>
@@ -344,6 +411,7 @@ const styles = StyleSheet.create({
   field: { gap: 4 },
   fieldLabel: { color: colors.textSecondary, fontSize: 13, lineHeight: 18, fontWeight: '500' },
   required: { color: colors.error },
+  fieldHelp: { color: colors.muted, fontSize: 12, lineHeight: 17 },
   input: { minHeight: 46, borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 12, color: colors.text, fontSize: 16, backgroundColor: colors.background },
   inputError: { borderColor: colors.error, backgroundColor: colors.tone.danger.bg },
   twoCols: { flexDirection: 'row', gap: 10 },

@@ -82,6 +82,8 @@ jest.mock('../../api/cash-intents.api', () => ({
     cancel: (...args: unknown[]) => mockCash.cancel(...args),
   },
 }));
+const mockPreview = jest.fn(async (..._args: unknown[]): Promise<unknown> => null);
+jest.mock('../../api/cancel-preview.api', () => ({ ...jest.requireActual('../../api/cancel-preview.api'), fetchCancelPreview: (...args: unknown[]) => mockPreview(...args) }));
 jest.mock('../../api/orders.api', () => ({ ordersApi: { getOrder: (...args: unknown[]) => mockOrder(...args) } }));
 jest.mock('../../api/customer-wallet.api', () => ({
   customerWalletApi: { getSummary: (...args: unknown[]) => mockWallet(...args) },
@@ -223,9 +225,11 @@ it('asks before cancelling the whole visit and reads again if the cancel fails',
   mockVisit.getCheckout.mockResolvedValue(baseCheckout());
   mockVisit.cancel.mockRejectedValue(new Error('boom'));
   const tree = await mount();
-  act(() => { press(tree, 'visit-cancel').props.onPress(); });
+  await act(async () => { press(tree, 'visit-cancel').props.onPress(); });
   const buttons = alert.mock.calls[0][2]!;
   expect(alert.mock.calls[0][0]).toBe('Hủy cả lượt sửa?');
+  expect(mockPreview).toHaveBeenCalledWith('visit', 'v1');
+  expect(alert.mock.calls[0][1]).not.toContain('phí kiểm tra');
   expect(mockVisit.cancel).not.toHaveBeenCalled();
   const readsBefore = mockVisit.get.mock.calls.length;
   await act(async () => { buttons.find((b) => b.text === 'Hủy lượt sửa')!.onPress!(); });
@@ -233,6 +237,56 @@ it('asks before cancelling the whole visit and reads again if the cancel fails',
   expect(mockVisit.cancel).toHaveBeenCalledWith('v1', 'Khách hủy lượt sửa');
   expect(mockVisit.get.mock.calls.length).toBeGreaterThan(readsBefore);
   alert.mockRestore();
+});
+
+describe('L02 cancel preview of the visit', () => {
+  const preview = (over: object = {}) => ({
+    scope: 'visit_group', allowed: true, blockedReason: null, technicianHolds: true, orders: [], waivers: [], previewToken: 'a'.repeat(64),
+    penalty: { penaltyKnown: true, applies: true, rule: 'CUSTOMER_CANCEL_HELD_ORDER', pointsBefore: 90, delta: -10, pointsAfter: 80, consequence: null }, ...over,
+  });
+  let alert: jest.SpyInstance;
+  beforeEach(() => {
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    mockVisit.get.mockResolvedValue(baseVisit());
+    mockVisit.getCheckout.mockResolvedValue(baseCheckout());
+  });
+  afterEach(() => alert.mockRestore());
+  const confirm = async (call: number) => { await act(async () => { alert.mock.calls[call][2].find((b: { text: string }) => b.text === 'Hủy lượt sửa').onPress(); }); await act(async () => { await Promise.resolve(); }); };
+
+  it('shows the points and the fee, sends the token, and asks again after a stale refusal', async () => {
+    mockPreview.mockResolvedValueOnce(preview({ inspectionFee: { agreedAmountVnd: 50000 } })).mockResolvedValueOnce(preview({ previewToken: 'b'.repeat(64) }));
+    mockVisit.cancel.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'CANCEL_PREVIEW_STALE' } } } }).mockResolvedValueOnce(baseVisit());
+    const tree = await mount();
+    await act(async () => { press(tree, 'visit-cancel').props.onPress(); });
+    expect(alert.mock.calls[0][1]).toContain('Trừ 10 điểm uy tín: 90 → 80.');
+    expect(alert.mock.calls[0][1]).toContain('Hủy lịch không mất phí kiểm tra. Phí 50.000');
+    await confirm(0);
+    expect(mockVisit.cancel).toHaveBeenLastCalledWith('v1', 'Khách hủy lượt sửa', 'a'.repeat(64));
+    // Never sent again by itself: a new question, with the new preview.
+    expect(mockVisit.cancel).toHaveBeenCalledTimes(1);
+    expect(alert.mock.calls[1][1]).toContain('Thông tin vừa thay đổi');
+    await confirm(1);
+    expect(mockVisit.cancel).toHaveBeenLastCalledWith('v1', 'Khách hủy lượt sửa', 'b'.repeat(64));
+  });
+
+  it('a stale refusal whose preview cannot be read again asks nothing and sends nothing', async () => {
+    mockPreview.mockResolvedValueOnce(preview()).mockResolvedValueOnce(null);
+    mockVisit.cancel.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'CANCEL_PREVIEW_STALE' } } } });
+    const tree = await mount();
+    await act(async () => { press(tree, 'visit-cancel').props.onPress(); });
+    await confirm(0);
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(texts(tree).some((t) => t.includes('chưa tải lại được'))).toBe(true);
+  });
+
+  it('a refusal disables the button with its reason', async () => {
+    mockPreview.mockResolvedValueOnce(preview({ allowed: false, blockedReason: 'CUSTOMER_UNDER_REPAIR' }));
+    const tree = await mount();
+    await act(async () => { press(tree, 'visit-cancel').props.onPress(); });
+    expect(alert).not.toHaveBeenCalled();
+    expect(texts(tree)).toContain('Thợ đang sửa nên chưa hủy được. Vui lòng liên hệ hỗ trợ.');
+    expect(press(tree, 'visit-cancel').props.disabled).toBe(true);
+  });
 });
 
 it('shows the late notice of one device for the whole visit, and the ordinary cancel only once it is answered', async () => {

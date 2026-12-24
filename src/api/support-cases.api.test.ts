@@ -41,6 +41,19 @@ describe('Customer support-case API contract', () => {
     expect(result.data).toMatchObject([{ id: CASE_ID, serviceOrderId: ORDER_ID }]);
   });
 
+  it('V4: lists the actor cases of one booking that has no order yet, fresh, and sends nothing empty', async () => {
+    const BOOKING_ID = '33333333-3333-4333-8333-333333333333';
+    api.get.mockResolvedValue({
+      data: { data: [{ ...row, bookingId: BOOKING_ID, serviceOrderId: null }], meta: { page: 2, limit: 5, total: 6, totalPages: 2 } },
+    });
+    const result = await supportCasesApi.listMine({ page: 2, limit: 5, bookingId: BOOKING_ID, serviceOrderId: undefined }, { fresh: true });
+    expect(api.get).toHaveBeenCalledWith('/support/cases/mine', {
+      params: { page: 2, limit: 5, bookingId: BOOKING_ID },
+      skipCache: true,
+    });
+    expect(result).toMatchObject({ page: 2, limit: 5, total: 6, totalPages: 2, data: [{ bookingId: BOOKING_ID, serviceOrderId: null }] });
+  });
+
   it('loads actor-safe detail from mine/:id rather than the manager detail endpoint', async () => {
     api.get.mockResolvedValue({ data: { data: { ...row, status: 'in_review' } } });
     const result = await supportCasesApi.getMine(CASE_ID);
@@ -144,5 +157,54 @@ describe('V3 B01: consent contract (backend MySupportCaseDto at 07ec0f7)', () =>
     const created = await supportCasesApi.createFollowUp(CASE_ID, { commandId: COMMAND_ID, caseType: 'other', reason: '  Máy lại hỏng sau khi sửa  ' });
     expect(api.post).toHaveBeenLastCalledWith(`/support/cases/mine/${CASE_ID}/follow-up`, { commandId: COMMAND_ID, caseType: 'other', reason: 'Máy lại hỏng sau khi sửa' });
     expect(created).toMatchObject({ id: PROPOSAL_ID, parentCaseId: CASE_ID });
+  });
+});
+
+describe('N01 + L03 scoped support cases', () => {
+  const general = { ...row, caseType: 'other', serviceOrderId: null, scope: 'GENERAL', category: 'account_login' };
+
+  it('reads scope and category on a case, and drops unknown values instead of failing', async () => {
+    api.get.mockResolvedValue({ data: { data: general } });
+    await expect(supportCasesApi.getMine(CASE_ID)).resolves.toMatchObject({ scope: 'GENERAL', category: 'account_login' });
+    api.get.mockResolvedValue({ data: { data: { ...row, scope: 'LATER', category: 'x' } } });
+    await expect(supportCasesApi.getMine(CASE_ID)).resolves.toMatchObject({ scope: null, category: null });
+  });
+
+  it('lists the own threads uncached with the server unread count, dropping rows it cannot place', async () => {
+    api.get.mockResolvedValue({ data: {
+      data: [
+        { caseId: CASE_ID, caseType: 'other', scope: 'GENERAL', category: 'wallet_payment', caseStatus: 'open', channel: 'customer',
+          context: { serviceOrderId: null, orderCode: null, bookingId: null },
+          lastMessage: { id: 'm1', preview: 'Chào bạn', createdAt: '2026-12-24T03:00:00.000Z', senderRole: 'service_manager', mine: false },
+          unreadCount: 2, activityAt: '2026-12-24T03:00:00.000Z' },
+        { caseId: '', scope: 'GENERAL' },
+        { caseId: ORDER_ID, scope: 'UNKNOWN' },
+      ],
+      meta: { page: 1, limit: 20, total: 1, totalPages: 1, unreadThreads: 1 },
+    } });
+    const page = await supportCasesApi.listMyThreads({ page: 1, limit: 80 });
+    expect(api.get).toHaveBeenCalledWith('/support/cases/mine/threads', { params: { page: 1, limit: 50 }, skipCache: true });
+    expect(page.data).toHaveLength(1);
+    expect(page.data[0]).toMatchObject({ caseId: CASE_ID, scope: 'GENERAL', category: 'wallet_payment', unreadCount: 2,
+      lastMessage: { id: 'm1', preview: 'Chào bạn', mine: false } });
+    expect(page.unreadThreads).toBe(1);
+  });
+
+  it('creates a general case with only requestId, category and the trimmed message, and reports a replay', async () => {
+    api.post.mockResolvedValue({ data: { data: { ...general, firstMessageId: 'm1', reused: false }, meta: { replayed: true } } });
+    const result = await supportCasesApi.createGeneral({ requestId: ORDER_ID, category: 'account_login', message: '  Không đăng nhập được  ' });
+    expect(api.post).toHaveBeenCalledWith('/support/cases/general', { requestId: ORDER_ID, category: 'account_login', message: 'Không đăng nhập được' });
+    expect(result).toMatchObject({ replayed: true, reused: false, item: { id: CASE_ID, scope: 'GENERAL' } });
+  });
+
+  it('creates a historical appeal and reports the open one returned again', async () => {
+    api.post.mockResolvedValue({ data: { data: { ...row, caseType: 'cancellation_review', scope: 'HISTORICAL_APPEAL', reused: true } } });
+    const result = await supportCasesApi.createHistoricalAppeal({ requestId: CASE_ID, serviceOrderId: ORDER_ID, reason: 'Tôi đã đến đúng giờ ' });
+    expect(api.post).toHaveBeenCalledWith('/support/cases/historical-appeals', { requestId: CASE_ID, serviceOrderId: ORDER_ID, reason: 'Tôi đã đến đúng giờ' });
+    // Photos go along only when there are some: an older server refuses the field.
+    api.post.mockClear();
+    await supportCasesApi.createHistoricalAppeal({ requestId: CASE_ID, serviceOrderId: ORDER_ID, reason: 'Tôi đã đến đúng giờ', evidenceRefs: ['https://cdn.test/a.jpg'] });
+    expect(api.post.mock.calls[0][1]).toEqual({ requestId: CASE_ID, serviceOrderId: ORDER_ID, reason: 'Tôi đã đến đúng giờ', evidenceRefs: ['https://cdn.test/a.jpg'] });
+    expect(result).toMatchObject({ reused: true, replayed: false, item: { scope: 'HISTORICAL_APPEAL' } });
   });
 });

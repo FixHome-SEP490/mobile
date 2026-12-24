@@ -29,7 +29,8 @@ export function createCustomerAftercareController(deps: CustomerAftercareDepende
   const publish = (patch: Partial<CustomerAftercareState>) => { state = { ...state, ...patch }; listeners.forEach(f => f()); };
   const same = (key: OrderSessionKey) => deps.isActive() && key.role === 'customer' && sameOrderSession(deps.getKey(), key) && sameOrderSession(deps.coordinator.getSnapshot()?.key ?? null, key);
   const owned = (key: OrderSessionKey) => same(key) && !!m6Order(deps.coordinator.getSnapshot(), key);
-  function purge() { epoch++; seq++; presentationKey = null; uploaded = []; state = empty(); publish({ phase: 'denied', message: 'Bạn không còn quyền xem nội dung này.' }); }
+  /** `notify` is false for a screen merely losing focus: the data is cleared but no "no longer allowed" notice is raised. */
+  function purge(notify = true) { epoch++; seq++; presentationKey = null; uploaded = []; state = empty(); publish(notify ? { phase: 'denied', message: 'Bạn không còn quyền xem nội dung này.' } : {}); }
   const orderNotYetRead = (key: OrderSessionKey) => {
     const s = deps.coordinator.getSnapshot();
     return !!s && sameOrderSession(s.key, key) && (s.access === 'current' || s.access === 'unverified') && s.order.status !== 'ready';
@@ -136,7 +137,7 @@ export function createCustomerAftercareController(deps: CustomerAftercareDepende
     prepareResponse: (id: string, dto: ResponseDto) => prepare(dto.decision === 'agree' ? 'warranty-respond-agree' : 'warranty-respond-dispute', id, dto),
     registerUploadedPhotos(urls: readonly string[]) { uploaded = urls.filter(url => /^https:\/\//i.test(url)).slice(0, 10); },
     cancelConfirmation() { epoch++; publish({ confirmation: null, ...(busy ? {} : { phase: 'idle' as const }) }); },
-    invalidatePresentation: purge,
+    invalidatePresentation: () => purge(false),
     revalidateConfirmation() {
       const key = deps.getKey(), s = deps.coordinator.getSnapshot();
       // M-25: nothing of this order has been shown yet and its session is still opening (no snapshot, or the previous
@@ -158,13 +159,14 @@ export function createCustomerAftercareController(deps: CustomerAftercareDepende
       try {
         intentId = deps.newIntentId(); const allocatedId = intentId;
         const adapter = createOrderCommandAdapter(deps.journal, { isCurrent: owned, refresh: k => refresh(k, t.operation === 'review-create' ? 'review' : 'claims') });
-        await adapter.dispatch(key, { intentId, operation: t.operation, entityId: t.entityId }, async () => {
+        const refused = await adapter.dispatch(key, { intentId, operation: t.operation, entityId: t.entityId }, async () => {
           if (state.confirmation !== t || !matches(t)) return;
           sent = true; publish({ confirmation: null });
           const result = t.operation === 'review-create' ? await deps.transport.submitReview(key.serviceOrderId, t.dto) : t.operation === 'warranty-create'
             ? await deps.transport.createClaim(key.serviceOrderId, t.dto) : await deps.transport.respondClaim(key.serviceOrderId, t.entityId, t.dto);
           const id = record(result).id; if (uuid4(id)) await deps.journal.recordEntity(key.userId, allocatedId, id);
-        }, () => sent ? verdict(key, deps.journal.list(key.userId).find(m => m.intentId === allocatedId)!) : 'failed-known');
+        }, () => sent ? verdict(key, deps.journal.list(key.userId).find(m => m.intentId === allocatedId)!) : 'failed-known', { knownRejection: true });
+        if (refused) { if (same(key)) publish({ phase: 'failed-known', confirmation: null, message: refused }); return; }
         if (!sent) { const m = deps.journal.list(key.userId).find(m => m.intentId === intentId); if (m) await deps.journal.mark(key.userId, intentId, 'failed-known'); }
         finish(key, deps.journal.list(key.userId).find(m => m.intentId === intentId));
       } catch { if (same(key)) publish({ phase: intentId ? 'unknown' : 'failed-known', confirmation: null, message: intentId ? FINANCIAL_UNKNOWN : 'Chưa gửi được nội dung. Hãy xác nhận lại để tiếp tục.' }); }

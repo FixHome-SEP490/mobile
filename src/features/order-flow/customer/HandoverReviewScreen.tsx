@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { NOT_OPENABLE } from '../shared/notice-copy';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { isHistoricalOrder, ordersApi } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { hasCompletionRequest } from './payment-facts';
@@ -12,8 +12,8 @@ import VisitDevicesSummary from '../shared/VisitDevicesSummary';
 import { visitDeviceStateLabel } from '../../../screens/customer/customer-visit';
 import { HubSection, type HubLink } from '../shared/TechnicianOrderHub';
 import { InstalledPartsList } from '../shared/InstalledPartsList';
-import { Camera, CheckCircle2, Info, ReceiptText } from 'lucide-react-native';
-import { lightTheme as colors, spacing } from '../../../constants/theme';
+import { AlertCircle, Camera, Info, ReceiptText } from 'lucide-react-native';
+import { iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
 import { formatVnd } from '../../../utils/format';
 import { extractApiErrorMessage } from '../../../utils/input-validation';
 import { vnDateTimeString } from '../../../utils/vn-time';
@@ -32,6 +32,7 @@ const LINKS: HubLink[] = [
 export default function HandoverReviewScreen() {
   const { key, snapshot, refresh, loadResource } = useOrderSession();
   const navigation = useNavigation<any>();
+  const route = useRoute();
   useLoadUnloadedResources(snapshot, ['evidence', 'invoice', 'cash', 'parts'], loadResource);
 
   const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
@@ -47,32 +48,31 @@ export default function HandoverReviewScreen() {
   const installedParts = snapshot?.resources.parts.status === 'ready'
     ? snapshot.resources.parts.data.filter(p => p.status === 'installed')
     : [];
-  const defaultPaidVnd = order?.partRecord?.customerReportedPaidVnd
-    ?? order?.partRecord?.installedReferenceTotalVnd
-    ?? installedParts.reduce((sum, p) => sum + (Number.isFinite(p.referencePriceVnd) ? p.referencePriceVnd : 0), 0);
-  const [paidDraft, setPaidDraft] = useState<{ orderId: string; text: string } | null>(null);
-  const [paidSaving, setPaidSaving] = useState(false);
-  const [paidSaved, setPaidSaved] = useState(false);
-  const [paidError, setPaidError] = useState<string | null>(null);
-  const paidText = paidDraft && paidDraft.orderId === order?.id ? paidDraft.text : String(defaultPaidVnd);
+  const partsReady = snapshot?.resources.parts.status === 'ready';
+  const partsTotal = installedParts.reduce((sum, p) => sum + (p.source === 'customer_supplied' || p.billed === false || !Number.isFinite(p.referencePriceVnd) ? 0 : p.referencePriceVnd), 0);
+  const [complaintOpen, setComplaintOpen] = useState(false);
+  const [complaintNote, setComplaintNote] = useState('');
+  const [complaintSending, setComplaintSending] = useState(false);
+  const [complaintError, setComplaintError] = useState<string | null>(null);
 
-  const submitCustomerPaid = async () => {
-    if (!order || paidSaving) return;
-    const digits = paidText.trim();
-    if (!/^\d+$/.test(digits)) {
-      setPaidError('Vui lòng nhập số tiền hợp lệ (đ).');
+  const submitComplaint = async () => {
+    if (!order || complaintSending) return;
+    const note = complaintNote.trim();
+    if (note.length < 10) {
+      setComplaintError('Mô tả ít nhất 10 ký tự: linh kiện nào thiếu hoặc sai.');
       return;
     }
-    setPaidError(null);
-    setPaidSaving(true);
-    setPaidSaved(false);
+    setComplaintError(null);
+    setComplaintSending(true);
     try {
-      await ordersApi.reportCustomerPartsPaid(order.id, Number(digits));
-      setPaidSaved(true);
+      await ordersApi.requestHandoverUpdate(order.id, note);
+      await refresh('manual');
+      // Inline in the order task the refresh already switches to the waiting screen; leaving would drop the customer out of the order.
+      if (route.name === 'HandoverReview' && navigation.canGoBack()) navigation.goBack();
     } catch (err) {
-      setPaidError(extractApiErrorMessage(err, 'Không thể ghi nhận số tiền linh kiện. Vui lòng thử lại.'));
+      setComplaintError(extractApiErrorMessage(err, 'Không thể gửi yêu cầu. Vui lòng thử lại.'));
     } finally {
-      setPaidSaving(false);
+      setComplaintSending(false);
     }
   };
   const invoice = snapshot?.resources.invoice.status === 'ready' ? snapshot.resources.invoice.data : null;
@@ -133,52 +133,85 @@ export default function HandoverReviewScreen() {
           value={evidence === null ? 'Đang tải…' : evidence.length ? `${evidence.length} ảnh từ máy chủ` : 'Chưa có ảnh sau sửa chữa'}
         />
       </Section>
-      {installedParts.length > 0 ? (
+      {partsReady ? (
         <Section title="Linh kiện đã lắp">
           <View testID="handover-installed-parts" style={styles.partsWrap}>
-            <InstalledPartsList parts={installedParts} />
-            {order.status !== 'COMPLETED' && order.status !== 'CANCELLED' ? (
-              <View style={styles.paidBox}>
-                <Text style={styles.paidLabel}>Số tiền linh kiện bạn đã trả trực tiếp cho kỹ thuật viên</Text>
-                <View style={styles.paidRow}>
-                  <TextInput
-                    testID="handover-parts-paid-input"
-                    accessibilityLabel="Số tiền linh kiện bạn đã trả trực tiếp cho kỹ thuật viên"
-                    value={paidText}
-                    editable={!paidSaving}
-                    keyboardType="number-pad"
-                    inputMode="numeric"
-                    maxLength={9}
-                    onChangeText={(text) => {
-                      setPaidDraft({ orderId: order.id, text: text.replace(/\D/g, '') });
-                      setPaidSaved(false);
-                      if (paidError) setPaidError(null);
-                    }}
-                    placeholder="0"
-                    placeholderTextColor={colors.muted}
-                    style={styles.paidInput}
-                  />
-                  <Pressable
-                    testID="handover-parts-paid-submit"
-                    accessibilityRole="button"
-                    accessibilityLabel="Gửi số tiền linh kiện đã trả"
-                    disabled={paidSaving}
-                    onPress={() => void submitCustomerPaid()}
-                    style={({ pressed }) => [styles.paidBtn, pressed && !paidSaving && styles.pressed, paidSaving && styles.disabled]}
-                  >
-                    <Text style={styles.paidBtnText}>{paidSaving ? 'Đang gửi…' : 'Gửi'}</Text>
-                  </Pressable>
+            {installedParts.length > 0 ? (
+              <>
+                <View style={styles.partsList}>
+                  <InstalledPartsList parts={installedParts} />
                 </View>
-                {paidError ? <Text accessibilityRole="alert" style={styles.paidError}>{paidError}</Text> : null}
-                {paidSaved ? (
-                  <View testID="handover-parts-paid-saved" style={styles.savedRow}>
-                    <CheckCircle2 size={15} color={colors.tone.success.fg} />
-                    <Text style={styles.savedText}>Đã ghi nhận</Text>
-                  </View>
-                ) : null}
+                <View style={styles.totalBox}>
+                  <Text style={styles.totalLabel}>Tổng tiền linh kiện</Text>
+                  <Text style={styles.totalValue}>{formatVnd(partsTotal)}</Text>
+                </View>
+              </>
+            ) : (
+              <View testID="handover-no-parts" style={styles.infoBox}>
+                <Info size={14} strokeWidth={iconStroke} color={colors.tone.info.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                <Text style={styles.infoText}>Kỹ thuật viên không khai linh kiện nào cho đơn này. Hóa đơn chỉ gồm tiền công.</Text>
               </View>
-            ) : order.partRecord?.customerReportedPaidVnd != null ? (
-              <DetailRow label="Tiền linh kiện đã báo" value={formatVnd(order.partRecord.customerReportedPaidVnd)} />
+            )}
+            <View style={styles.infoBox}>
+              <Info size={14} strokeWidth={iconStroke} color={colors.tone.info.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+              <Text style={styles.infoText}>
+                {installedParts.length > 0 ? 'Tiền linh kiện đã nằm trong hóa đơn, bạn trả một lần cho FixHome. ' : ''}
+                Linh kiện không có trong danh sách này thì FixHome chỉ chịu trách nhiệm tiền công. Nếu thợ có thay linh kiện mà chưa khai, hãy báo trước khi thanh toán.
+              </Text>
+            </View>
+            {order.handoverUpdateExhausted ? (
+              <View testID="handover-update-exhausted" style={styles.warnBox}>
+                <AlertCircle size={14} strokeWidth={iconStroke} color={colors.tone.warning.fg} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                <Text style={styles.warnText}>Thợ chưa cập nhật trong 24 giờ nên hóa đơn được giữ như trên. Cần hỗ trợ thêm, vui lòng liên hệ FixHome.</Text>
+              </View>
+            ) : null}
+            {order.paymentStatus === 'UNPAID' && !visitGroupId && !order.handoverUpdateExhausted && snapshot?.resources.cash.status === 'ready' && snapshot.resources.cash.data === null ? (
+              <View style={styles.paidBox}>
+                {complaintOpen ? (
+                  <>
+                    <Text style={styles.partMeta}>Thanh toán tạm dừng cho đến khi thợ bàn giao lại. Voucher đang giữ sẽ được nhả, bạn áp lại sau. Chỉ báo được một lần.</Text>
+                    <TextInput
+                      testID="handover-update-note"
+                      accessibilityLabel="Linh kiện thiếu hoặc sai"
+                      value={complaintNote}
+                      editable={!complaintSending}
+                      multiline
+                      maxLength={1000}
+                      onChangeText={(text) => { setComplaintNote(text); if (complaintError) setComplaintError(null); }}
+                      placeholder="Linh kiện nào thiếu hoặc sai?"
+                      placeholderTextColor={colors.muted}
+                      style={[styles.paidInput, { minHeight: 80, paddingTop: 10, textAlignVertical: 'top' }]}
+                    />
+                    {complaintError ? <Text accessibilityRole="alert" style={styles.paidError}>{complaintError}</Text> : null}
+                    <View style={styles.actionRow}>
+                      <Pressable testID="handover-update-cancel" accessibilityRole="button" accessibilityLabel="Đóng" disabled={complaintSending} onPress={() => { setComplaintOpen(false); setComplaintError(null); }} style={({ pressed }) => [styles.secondaryBtn, styles.actionFlex, pressed && styles.pressed]}>
+                        <Text style={styles.secondaryBtnText}>Đóng</Text>
+                      </Pressable>
+                      <Pressable
+                        testID="handover-update-submit"
+                        accessibilityRole="button"
+                        accessibilityLabel="Gửi yêu cầu cập nhật linh kiện"
+                        disabled={complaintSending}
+                        onPress={() => void submitComplaint()}
+                        style={({ pressed }) => [styles.paidBtn, styles.actionFlex, pressed && !complaintSending && styles.pressed, complaintSending && styles.disabled]}
+                      >
+                        <Text style={styles.paidBtnText}>{complaintSending ? 'Đang gửi…' : 'Gửi yêu cầu'}</Text>
+                      </Pressable>
+                    </View>
+                  </>
+                ) : (
+                  <Pressable
+                    testID="handover-update-open"
+                    accessibilityRole="button"
+                    accessibilityLabel="Báo thiếu hoặc sai linh kiện"
+                    onPress={() => setComplaintOpen(true)}
+                    style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
+                  >
+                    <AlertCircle size={16} strokeWidth={iconStroke} color={colors.textSecondary} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+                    <Text style={styles.secondaryBtnText}>Báo thiếu hoặc sai linh kiện</Text>
+                  </Pressable>
+                )}
+              </View>
             ) : null}
           </View>
         </Section>
@@ -198,33 +231,72 @@ export default function HandoverReviewScreen() {
 }
 
 const styles = StyleSheet.create({
-  partsWrap: { paddingVertical: spacing.sm, gap: 10 },
-  partItem: { paddingVertical: 8, gap: 4 },
-  partDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 12 },
-  partHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
-  partName: { flex: 1, color: colors.text, fontSize: 15, lineHeight: 22, fontWeight: '600' },
-  partPrice: { color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  partsWrap: { paddingVertical: spacing.xs, gap: 10 },
+  partsList: { marginTop: -2 },
   partMeta: { color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
-  thumbRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
-  paidBox: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 12, gap: 8 },
-  paidLabel: { color: colors.text, fontSize: 13, lineHeight: 19, fontWeight: '600' },
-  paidRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  totalBox: {
+    backgroundColor: colors.primarySoft,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  totalLabel: { flex: 1, color: colors.primaryStrong, fontSize: 14, lineHeight: 20, fontWeight: '700' },
+  totalValue: { color: colors.primaryStrong, fontSize: 17, lineHeight: 24, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  infoBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: colors.tone.info.bg,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  infoText: { flex: 1, color: colors.tone.info.text, fontSize: 12, lineHeight: 17 },
+  warnBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: colors.tone.warning.bg,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  warnText: { flex: 1, color: colors.tone.warning.text, fontSize: 12, lineHeight: 17 },
+  paidBox: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 12, gap: 10 },
+  actionRow: { flexDirection: 'row', gap: 10 },
+  actionFlex: { flex: 1 },
   paidInput: {
-    flex: 1,
     minHeight: 46,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 10,
+    borderRadius: 12,
     paddingHorizontal: 12,
     color: colors.text,
-    fontSize: 16,
+    fontSize: 15,
     backgroundColor: colors.background,
     fontVariant: ['tabular-nums'],
   },
+  secondaryBtn: {
+    minHeight: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: spacing.md,
+  },
+  secondaryBtnText: { color: colors.text, fontSize: 14, fontWeight: '600' },
   paidBtn: {
     minHeight: 46,
     minWidth: 76,
-    borderRadius: 10,
+    borderRadius: 12,
     backgroundColor: colors.primaryStrong,
     alignItems: 'center',
     justifyContent: 'center',
@@ -232,8 +304,6 @@ const styles = StyleSheet.create({
   },
   paidBtnText: { color: colors.surface, fontSize: 14, fontWeight: '700' },
   paidError: { color: colors.error, fontSize: 13, lineHeight: 18 },
-  savedRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  savedText: { color: colors.tone.success.text, fontSize: 13, lineHeight: 18, fontWeight: '600' },
   pressed: { opacity: 0.75 },
   disabled: { opacity: 0.5 },
 });

@@ -21,15 +21,42 @@ export interface ExitReceipt {
   obligationsAtConfirm: Obligations | null;
   obligationsClearedAt: string | null;
   endedAt: string | null;
-  reserve: { state: ReserveState; amountVnd: number; live: boolean; quoteStatus: ReserveQuoteStatus; heldAt: string | null; releasedAt: string | null } | null;
+  reserve: { state: ReserveState; amountVnd: number; live: boolean; quoteStatus: ReserveQuoteStatus; heldAt: string | null; releasedAt: string | null;
+    /** FINAL F11: khoản giữ dùng chung của lần dừng này (sổ thử nghiệm), null nếu không có. */
+    holdId: string | null; sandbox: boolean } | null;
+}
+/** FINAL F11: lý do khoản bảo đảm chưa được trả, theo lần kiểm tra gần nhất của máy chủ. */
+export type HoldPendingReason = 'ACTIVE_ORDERS' | 'ACTIVE_WARRANTIES' | 'OPEN_CLAIMS' | 'READ_FAILED';
+/** FINAL F11: một khoản bảo đảm của kỹ thuật viên, dùng chung cho các lần dừng hợp tác. */
+export interface SecurityHold {
+  id: string;
+  ledger: 'SANDBOX' | 'LIVE';
+  state: 'HELD' | 'RELEASED';
+  amountVnd: number;
+  heldAt: string | null;
+  releasedAt: string | null;
+  pendingReason: HoldPendingReason | null;
+  lastCheckedAt: string | null;
+  reviewRequired: boolean;
 }
 export interface ReturnRequest {
   id: string; episodeId: string; status: ReturnStatus; reason: string; publicNote: string | null;
   createdAt: string; decidedAt: string | null; version: number;
 }
+/** V5: điều khoản dừng hợp tác có phiên bản, máy chủ trả nguyên văn; app chỉ hiển thị. */
+export interface CooperationTerms {
+  version: string;
+  /** Có giá trị khi là bản thử nghiệm, ví dụ "Môi trường kiểm thử". */
+  environmentLabel: string | null;
+  title: string;
+  sections: { title: string; body: string }[];
+  confirmStatement: string;
+}
 export interface CooperationMine {
   state: CooperationState;
   policyVersion: string;
+  /** null: máy chủ chưa gửi điều khoản dùng được, nên chưa cho xác nhận. */
+  terms: CooperationTerms | null;
   exitEnabled: boolean;
   canStartExit: boolean;
   canRequestReturn: boolean;
@@ -37,16 +64,38 @@ export interface CooperationMine {
   /** null: chưa đọc được (KHÔNG có nghĩa là đã xong). */
   currentObligations: Obligations | null;
   returnRequest: ReturnRequest | null;
+  /** FINAL F11: số dư cần giữ trong ví để nhận việc (khác khoản bảo đảm). null: máy chủ chưa gửi. */
+  jobMinimumBalanceVnd: number | null;
+  /** FINAL F11: khoản bảo đảm đang giữ, hoặc khoản gần nhất; null nếu chưa có. */
+  securityHold: SecurityHold | null;
   pastReceipts: { episodeId: string; receiptNo: string; confirmedAt: string; endedAt: string | null }[];
 }
 export interface ExitPreview {
   previewId: string;
   expiresAt: string;
   policyVersion: string;
+  terms: CooperationTerms | null;
   reasonCode: ExitReasonCode;
   reasonText: string | null;
   obligations: Obligations;
-  reserve: { status: ReserveQuoteStatus; amountVnd: number; live: boolean; sufficient: boolean | null };
+  reserve: {
+    status: ReserveQuoteStatus; amountVnd: number; live: boolean; sufficient: boolean | null; sandbox: boolean;
+    /** L06: an existing HELD amount this exit will share instead of holding more (only while live holds are off). */
+    sharedHold: { id: string; amountVnd: number } | null;
+  };
+}
+
+/**
+ * L06 (§1.3 of V3-C-HOP-TAC-KTV): what the screen showed when the technician pressed send, so a manager's decision in
+ * between is refused (409 COOPERATION_VERSION_CHANGED) instead of the answer landing on another request. First request of
+ * an exit: only `episodeId`; answering a shown request: its id and version as well.
+ */
+export interface ReturnGuards { episodeId: string | null; returnRequestId: string | null; expectedVersion: number | null }
+
+export function returnGuardsOf(mine: Pick<CooperationMine, 'currentReceipt' | 'returnRequest'> | null): ReturnGuards {
+  const episodeId = mine?.currentReceipt?.episodeId ?? null;
+  const request = mine?.returnRequest && mine.returnRequest.episodeId === episodeId ? mine.returnRequest : null;
+  return { episodeId, returnRequestId: request?.id ?? null, expectedVersion: request ? request.version : null };
 }
 
 type Rec = Record<string, unknown>;
@@ -62,11 +111,36 @@ const oneOf = <T extends string>(v: unknown, values: readonly T[]): T | null => 
 const RESERVE_STATES = ['NONE', 'HELD', 'RELEASED', 'OWNER_REVIEW'] as const;
 const QUOTE_STATUSES = ['NOT_APPLIED', 'QUOTED', 'UNKNOWN'] as const;
 const RETURN_STATUSES = ['REQUESTED', 'NEEDS_INFO', 'APPROVED', 'REJECTED'] as const;
+const PENDING_REASONS = ['ACTIVE_ORDERS', 'ACTIVE_WARRANTIES', 'OPEN_CLAIMS', 'READ_FAILED'] as const;
+
+/** FINAL F11: khoản bảo đảm; thiếu mã, trạng thái hay số tiền thì bỏ (không đoán). */
+export function normalizeSecurityHold(v: unknown): SecurityHold | null {
+  if (!isRec(v)) return null;
+  const hid = id(v.id); const ledger = oneOf(v.ledger, ['SANDBOX', 'LIVE'] as const);
+  const state = oneOf(v.state, ['HELD', 'RELEASED'] as const); const amountVnd = money(v.amountVnd);
+  if (!hid || !ledger || !state || amountVnd === null) return null;
+  return { id: hid, ledger, state, amountVnd, heldAt: date(v.heldAt), releasedAt: date(v.releasedAt),
+    pendingReason: state === 'HELD' ? oneOf(v.pendingReason, PENDING_REASONS) : null, lastCheckedAt: date(v.lastCheckedAt),
+    reviewRequired: v.reviewRequired === true };
+}
 
 function obligations(v: unknown): Obligations | null {
   if (!isRec(v)) return null;
   const o = count(v.activeOrders); const w = count(v.activeWarranties); const c = count(v.openClaims);
   return o === null || w === null || c === null ? null : { activeOrders: o, activeWarranties: w, openClaims: c, observedAt: date(v.observedAt) };
+}
+
+/** Điều khoản đủ phần mới dùng: thiếu phiên bản, mục hay câu xác nhận thì coi như chưa có (không cho xác nhận). */
+export function normalizeTerms(v: unknown): CooperationTerms | null {
+  if (!isRec(v)) return null;
+  const version = str(v.version); const title = str(v.title); const confirmStatement = str(v.confirmStatement);
+  const sections = Array.isArray(v.sections) ? v.sections.flatMap((x) => {
+    if (!isRec(x)) return [];
+    const t = str(x.title); const b = str(x.body);
+    return t && b ? [{ title: t, body: b }] : [];
+  }) : [];
+  if (!version || !title || !confirmStatement || !sections.length || sections.length !== (v.sections as unknown[]).length) return null;
+  return { version, environmentLabel: str(v.environmentLabel), title, sections, confirmStatement };
 }
 
 export function normalizeReceipt(v: unknown): ExitReceipt | null {
@@ -78,7 +152,7 @@ export function normalizeReceipt(v: unknown): ExitReceipt | null {
     const state = oneOf(v.reserve.state, RESERVE_STATES); const amountVnd = money(v.reserve.amountVnd);
     if (state && amountVnd !== null) {
       reserve = { state, amountVnd, live: v.reserve.live === true, quoteStatus: oneOf(v.reserve.quoteStatus, QUOTE_STATUSES) ?? 'UNKNOWN',
-        heldAt: date(v.reserve.heldAt), releasedAt: date(v.reserve.releasedAt) };
+        heldAt: date(v.reserve.heldAt), releasedAt: date(v.reserve.releasedAt), holdId: id(v.reserve.holdId), sandbox: v.reserve.sandbox === true };
     }
   }
   return { episodeId, receiptNo, confirmedAt, reasonCode: oneOf(v.reasonCode, EXIT_REASONS), reasonText: str(v.reasonText),
@@ -103,6 +177,7 @@ export function normalizeMine(body: unknown): CooperationMine {
   return {
     state,
     policyVersion: str(v.policyVersion) ?? '',
+    terms: normalizeTerms(v.terms),
     exitEnabled: v.exitEnabled === true,
     // Chỉ mở thao tác khi máy chủ nói rõ, và đúng trạng thái.
     canStartExit: v.canStartExit === true && state === 'ACTIVE',
@@ -110,6 +185,8 @@ export function normalizeMine(body: unknown): CooperationMine {
     currentReceipt: normalizeReceipt(v.currentReceipt),
     currentObligations: obligations(v.currentObligations),
     returnRequest: normalizeReturnRequest(v.returnRequest),
+    jobMinimumBalanceVnd: money(v.jobMinimumBalanceVnd),
+    securityHold: normalizeSecurityHold(v.securityHold),
     pastReceipts: Array.isArray(v.pastReceipts) ? v.pastReceipts.flatMap((r) => {
       if (!isRec(r)) return [];
       const episodeId = id(r.episodeId); const receiptNo = str(r.receiptNo); const confirmedAt = date(r.confirmedAt);
@@ -129,8 +206,16 @@ function normalizePreview(body: unknown): ExitPreview {
   if (!isRec(v) || !previewId || !reasonCode || !ob || !date(v.expiresAt) || !str(v.policyVersion) || !status || amountVnd === null) {
     throw new Error('Backend trả về bản xem trước không hợp lệ.');
   }
-  return { previewId, expiresAt: v.expiresAt as string, policyVersion: v.policyVersion as string, reasonCode, reasonText: str(v.reasonText),
-    obligations: ob, reserve: { status, amountVnd, live: r!.live === true, sufficient: typeof r!.sufficient === 'boolean' ? r!.sufficient : null } };
+  return { previewId, expiresAt: v.expiresAt as string, policyVersion: v.policyVersion as string,
+    terms: normalizeTerms(v.terms), reasonCode, reasonText: str(v.reasonText),
+    obligations: ob, reserve: { status, amountVnd, live: r!.live === true, sufficient: typeof r!.sufficient === 'boolean' ? r!.sufficient : null, sandbox: r!.sandbox === true,
+      sharedHold: sharedHoldOf(r!.sharedHold) } };
+}
+
+function sharedHoldOf(value: unknown): { id: string; amountVnd: number } | null {
+  if (!isRec(value)) return null;
+  const holdId = id(value.id); const amountVnd = money(value.amountVnd);
+  return holdId && amountVnd !== null ? { id: holdId, amountVnd } : null;
 }
 
 const replayedOf = (body: unknown) => isRec(body) && isRec(body.meta) && body.meta.replayed === true;
@@ -156,8 +241,13 @@ export const technicianCooperationApi = {
     if (!receipt) throw new Error('Backend trả về biên nhận không hợp lệ.');
     return receipt;
   },
-  async requestReturn(reason: string, requestId: string): Promise<{ request: ReturnRequest; replayed: boolean }> {
-    const body = (await apiClient.post('/technicians/me/cooperation/return-requests', { reason: reason.trim(), requestId })).data;
+  async requestReturn(reason: string, requestId: string, guards?: ReturnGuards): Promise<{ request: ReturnRequest; replayed: boolean }> {
+    // A guard is sent only when known; the id and the version always go together (a version alone can match another request).
+    const guard = guards?.episodeId ? {
+      episodeId: guards.episodeId,
+      ...(guards.returnRequestId && guards.expectedVersion !== null ? { returnRequestId: guards.returnRequestId, expectedVersion: guards.expectedVersion } : {}),
+    } : {};
+    const body = (await apiClient.post('/technicians/me/cooperation/return-requests', { reason: reason.trim(), requestId, ...guard })).data;
     const request = normalizeReturnRequest(unwrap(body));
     if (!request) throw new Error('Backend trả về yêu cầu không hợp lệ.');
     return { request, replayed: replayedOf(body) };
@@ -170,6 +260,7 @@ export const COOPERATION_ERROR_TEXT: Record<string, string> = {
   COOPERATION_PREVIEW_STALE: 'Thông tin đã thay đổi so với bản xem trước. Vui lòng xem lại trước khi xác nhận.',
   COOPERATION_ALREADY_EXITED: 'Bạn đã dừng hợp tác trước đó.',
   COOPERATION_RETURN_OPEN: 'Bạn đã có yêu cầu quay lại đang chờ xem xét.',
+  COOPERATION_VERSION_CHANGED: 'FixHome vừa cập nhật yêu cầu của bạn. Vui lòng xem trạng thái mới trước khi gửi.',
   COOPERATION_COMMAND_REUSED: 'Yêu cầu không hợp lệ. Vui lòng tải lại và thử lại.',
 };
 

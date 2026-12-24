@@ -44,6 +44,7 @@ import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { iconStroke, useAppTheme, type Tone, type ToneName } from '../../constants/theme';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { useScrollHideTabBar } from '../../hooks/useScrollHideTabBar';
+import { useAuthStore } from '../../store/auth.store';
 import { useBadgeStore } from '../../store/badge.store';
 import type { RootStackParamList } from '../../types';
 import { notificationKind, type NotificationIconKey } from '../../utils/notification-kind';
@@ -106,6 +107,11 @@ export default function CustomerNotificationsScreen() {
   const [markAllError, setMarkAllError] = useState<string | null>(null);
   const loadingMoreRef = useRef(false);
   const readRequestsRef = useRef(new Map<string, Promise<void>>());
+  // V4b M3: a tap is bound to its generation and account; a later tap or another account drops its late answer.
+  const tapRef = useRef(0);
+  const accountId = useAuthStore((state) => state.user?.id ?? null);
+  const accountRef = useRef(accountId);
+  useEffect(() => { accountRef.current = accountId; tapRef.current += 1; }, [accountId]);
 
   const toneOf = useCallback((name: ToneName): Tone => {
     const t = colors.tone?.[name];
@@ -185,6 +191,9 @@ export default function CustomerNotificationsScreen() {
 
     const mayNeedAsyncResolution = ['SUPPORT_CASE'].includes(item.referenceType?.trim().toUpperCase() ?? '');
     if (mayNeedAsyncResolution) setResolvingReferenceId(item.id);
+    const tap = ++tapRef.current;
+    const account = accountRef.current;
+    const current = () => tap === tapRef.current && account === accountRef.current;
 
     try {
       const target = await prepareCustomerNotificationAction(item, {
@@ -212,15 +221,24 @@ export default function CustomerNotificationsScreen() {
         },
         getSupportCase: (id: string) => supportCasesApi.getMine(id, { fresh: true }),
       });
-      if (!target) return;
+      if (!current()) return;
+      if (!target) {
+        // Never another case (for instance the newest one) in place of the one this notice names.
+        if (mayNeedAsyncResolution) setMarkAllError('Không mở được yêu cầu hỗ trợ này. Vui lòng thử lại.');
+        return;
+      }
 
       if (target.name === 'CustomerBookingDetail') {
         navigation.navigate('CustomerBookingDetail', target.params);
       } else if (target.name === 'CustomerWarranties') {
         const route = orderWarrantyRoute(target.params.orderId);
         navigation.navigate(route.name as any, route.params as any);
+      } else if (target.name === 'CustomerWarrantyClaimDetail') {
+        navigation.navigate('CustomerWarrantyClaimDetail', target.params);
       } else if (target.name === 'CustomerVisit') {
         navigation.navigate('CustomerVisit', target.params);
+      } else if (target.name === 'ChatThread') {
+        navigation.navigate('ChatThread', target.params);
       } else if (target.name === 'SupportCaseStandalone') {
         navigation.navigate('SupportCaseStandalone', target.params);
       } else {
@@ -229,6 +247,10 @@ export default function CustomerNotificationsScreen() {
     } catch (error) {
       // Never guess a destination from an inaccessible or stale reference.
       console.error('Không thể mở nội dung từ thông báo:', error);
+      if (current() && mayNeedAsyncResolution) {
+        const status = Number((error as { response?: { status?: number } })?.response?.status) || 0;
+        setMarkAllError([403, 404].includes(status) ? 'Bạn không có quyền xem nội dung này.' : 'Không mở được yêu cầu hỗ trợ này. Vui lòng thử lại.');
+      }
     } finally {
       if (mayNeedAsyncResolution) {
         setResolvingReferenceId((current) => (current === item.id ? null : current));

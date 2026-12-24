@@ -46,6 +46,7 @@ import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import StatusBadge from '../../components/StatusBadge';
 import BackButton from '../../components/BackButton';
 import InvitationJobDetails from '../../components/technician/InvitationJobDetails';
+import CustomerRiskBadge from '../../components/technician/CustomerRiskBadge';
 import InvitationDecisionView from '../../features/order-flow/technician/InvitationDecisionView';
 import PillText from '../../components/PillText';
 
@@ -242,6 +243,7 @@ export default function TechnicianInvitationsScreen() {
                 {serviceName}
               </Text>
             </View>
+            {inv.customerHighRisk ? <CustomerRiskBadge context="invitation" testID={`invitation-risk-${inv.id}`} /> : null}
             {devices ? (
               <View testID={`invitation-visit-${inv.id}`} style={[styles.visitNoteBox, { backgroundColor: colors.tone.info.bg }]}>
                 <Info size={16} color={colors.tone.info.fg} strokeWidth={1.75} style={styles.rowIcon} />
@@ -367,6 +369,7 @@ export default function TechnicianInvitationsScreen() {
             </View>
           ) : (
             <>
+              {inv.customerHighRisk ? <CustomerRiskBadge context="invitation" testID={`invitation-risk-${inv.id}`} /> : null}
               <View style={styles.metaRow}>
                 <MapPin size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
                 <Text style={styles.metaText}>{[location || 'Khu vực chưa xác định', distance].filter(Boolean).join(' · ')}</Text>

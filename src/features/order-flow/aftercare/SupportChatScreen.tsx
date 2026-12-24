@@ -19,6 +19,7 @@ import {
   type SupportChatChannelView,
   type SupportChatMessage,
 } from '../../../api/support-chat.api';
+import { useSupportCaseLive } from './useSupportCaseLive';
 
 /** A message typed here that the server has not confirmed yet. Retried with the same clientMessageId. */
 interface Pending {
@@ -32,11 +33,47 @@ type Row = { kind: 'message'; message: SupportChatMessage } | { kind: 'pending';
 
 const byNewest = (a: SupportChatMessage, b: SupportChatMessage) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || (b.id > a.id ? 1 : -1);
 
+/**
+ * FINAL F06: whether the other side has read up to `mine`. A mark that names a message is placed by that message in the
+ * timeline (the server's order), never by comparing clock times rounded to the millisecond; when that message is not loaded,
+ * only a mark strictly later than `mine` counts. A time-only mark (older server or app) keeps the old time rule.
+ */
+export function supportChatSeen(messages: readonly SupportChatMessage[], mine: SupportChatMessage | undefined,
+  mark: { at: string | null; messageId: string | null }): boolean {
+  if (!mine || !mark.at) return false;
+  if (!mark.messageId) return Date.parse(mark.at) >= Date.parse(mine.createdAt);
+  if (mark.messageId === mine.id) return true;
+  const readIndex = messages.findIndex(m => m.id === mark.messageId);
+  if (readIndex >= 0) return messages.findIndex(m => m.id === mine.id) >= readIndex;
+  return Date.parse(mark.at) > Date.parse(mine.createdAt);
+}
+
 /** Adds or replaces by id, newest first. */
 export function mergeSupportMessages(current: readonly SupportChatMessage[], incoming: readonly SupportChatMessage[]): SupportChatMessage[] {
   const map = new Map(current.map(m => [m.id, m]));
   incoming.forEach(m => map.set(m.id, m));
   return [...map.values()].sort(byNewest);
+}
+
+/**
+ * A fresh newest page joined to what is on screen (reconnect, reopen): merged by id when it reaches what is shown, so older
+ * pages and the scroll position stay; replaced when it does not (more was missed than one page), so no gap is hidden.
+ */
+export function joinNewestPage(current: readonly SupportChatMessage[], currentBefore: string | null,
+  page: { data: SupportChatMessage[]; nextBefore: string | null }): { messages: SupportChatMessage[]; nextBefore: string | null } {
+  if (!current.length) return { messages: [...page.data].sort(byNewest), nextBefore: page.nextBefore };
+  const newestShown = Math.max(...current.map(m => Date.parse(m.createdAt)));
+  const oldestFetched = page.data.length ? Math.min(...page.data.map(m => Date.parse(m.createdAt))) : -Infinity;
+  if (page.nextBefore && oldestFetched > newestShown) return { messages: [...page.data].sort(byNewest), nextBefore: page.nextBefore };
+  return { messages: mergeSupportMessages(current, page.data), nextBefore: currentBefore };
+}
+
+/**
+ * V4b M2: one rule for Gửi, Gửi lại and the handler behind them. Writing waits while the right to send is being read
+ * again, and stops when the thread is not ready or the server said read-only.
+ */
+export function supportChatCanWrite(phase: string, channel: Pick<SupportChatChannelView, 'canSend'> | null, checking: boolean): boolean {
+  return phase === 'ready' && !!channel?.canSend && !checking;
 }
 
 /** The note shown under a message that did not go out. */
@@ -67,35 +104,113 @@ export default function SupportChatScreen() {
   const [draft, setDraft] = useState('');
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   const generation = useRef(0);
+  // V4 C1c: while the right to send is being read again (case changed, technician replaced, back in the foreground),
+  // sending waits for the fresh answer. The draft stays.
+  const [checking, setChecking] = useState(false);
+  // A read failed for a network reason: what is shown may be old, writing stays locked until a read succeeds.
+  const [stale, setStale] = useState(false);
+  const channelToken = useRef(0);
+  // The latest values for async reads that finish later (merge on reconnect).
+  const messagesRef = useRef(messages);
+  const nextBeforeRef = useRef(nextBefore);
+  const phaseRef = useRef(phase);
+  useEffect(() => { messagesRef.current = messages; nextBeforeRef.current = nextBefore; phaseRef.current = phase; },
+    [messages, nextBefore, phase]);
+  // V6 CHAT-02: a full re-read (reconnect, foreground retry) is running: shown at once, writing waits for its answer.
+  const [reloading, setReloading] = useState(false);
+  const canWrite = supportChatCanWrite(phase, channel, checking || reloading);
+  const canWriteRef = useRef(canWrite);
+  useEffect(() => { canWriteRef.current = canWrite; }, [canWrite]);
 
   const load = useCallback(async () => {
     const mine = ++generation.current;
+    if (phaseRef.current === 'ready') setReloading(true);
     try {
-      const [view, page] = await Promise.all([supportChatApi.getChannel(caseId), supportChatApi.listMessages(caseId)]);
-      if (mine !== generation.current) return;
+      const [view, page] = await Promise.all([supportChatApi.getChannel(caseId, { fresh: true }),
+        supportChatApi.listMessages(caseId, {}, { fresh: true })]);
+      if (mine !== generation.current || view.caseId !== caseId) return;
       setChannel(view);
-      setMessages(page.data);
-      setNextBefore(page.nextBefore);
+      setStale(false);
+      // Keep older pages and the reading position; a message confirmed while away drops its pending copy.
+      const joined = joinNewestPage(messagesRef.current, nextBeforeRef.current, page);
+      setMessages(joined.messages);
+      setNextBefore(joined.nextBefore);
+      const confirmed = new Set(page.data.map(m => m.clientMessageId).filter(Boolean));
+      if (confirmed.size) setPending(current => current.filter(p => !confirmed.has(p.clientMessageId)));
       setPhase('ready');
     } catch (error) {
       if (mine !== generation.current) return;
-      setPhase((error as { response?: { status?: number } })?.response?.status === 404 ? 'missing' : 'error');
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      if (status === 403 || status === 404) { setPhase('missing'); setMessages([]); setPending([]); setChannel(null); }
+      // A network error after a first good read keeps the thread, read-only until the next answer.
+      else if (messagesRef.current.length || phaseRef.current === 'ready') {
+        setStale(true);
+        setChannel(current => (current ? { ...current, canSend: false } : current));
+      } else setPhase('error');
+    } finally {
+      if (mine === generation.current) setReloading(false);
     }
   }, [caseId]);
 
   useEffect(() => { void load(); }, [load]);
+
+  /** Reads only this thread's state (canSend, readOnlyReason) again, fresh; never the messages, never marks read. */
+  const refreshChannel = useCallback(async () => {
+    const mine = ++channelToken.current;
+    const forGeneration = generation.current;
+    setChecking(true);
+    try {
+      const view = await supportChatApi.getChannel(caseId, { fresh: true });
+      if (mine !== channelToken.current || forGeneration !== generation.current || view.caseId !== caseId) return;
+      setChannel(view);
+      setStale(false);
+    } catch (error) {
+      if (mine !== channelToken.current || forGeneration !== generation.current) return;
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      // Lost access: clear the thread from view. A network error keeps it, read-only until the next answer.
+      if (status === 403 || status === 404) { setPhase('missing'); setMessages([]); setPending([]); }
+      else { setStale(true); setChannel(current => (current ? { ...current, canSend: false } : current)); }
+    } finally {
+      if (mine === channelToken.current) setChecking(false);
+    }
+  }, [caseId]);
+
+  // The case's own update event, foreground and reconnect: the right to send may have changed while this screen is open.
+  useSupportCaseLive(caseId, () => { void refreshChannel(); }, phase === 'ready');
+  const wasFocused = useRef(focused);
+  useEffect(() => {
+    if (focused && !wasFocused.current && phase === 'ready') void refreshChannel();
+    wasFocused.current = focused;
+  }, [focused, phase, refreshChannel]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', state => setAppActive(state === 'active'));
     return () => sub.remove();
   }, []);
 
-  // Read only while the reader is actually looking: this screen focused and the app in the foreground.
-  const lastIncoming = messages.find(m => !m.mine)?.id ?? null;
+  // V4b M2 / V5: read only while the reader is actually looking: this screen focused, the app in the foreground, and only up
+  // to the newest message rendered inside the visible part of the list. The read mark goes to that message
+  // (throughMessageId), never to "now": what arrived after it, or sits above the scroll position, stays unread.
+  const [visibleIds, setVisibleIds] = useState<ReadonlySet<string>>(() => new Set());
+  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: { key: string; isViewable: boolean }[] }) => {
+    setVisibleIds(new Set(viewableItems.filter(v => v.isViewable).map(v => String(v.key))));
+  }).current;
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 60, minimumViewTime: 250 }).current;
+  // Newest first: the first visible one is the newest seen. Only worth sending when an incoming message is at or below it.
+  const seenIndex = messages.findIndex(m => visibleIds.has(m.id));
+  const throughId = seenIndex >= 0 && messages.slice(seenIndex).some(m => !m.mine) ? messages[seenIndex].id : null;
+  const acked = useRef<string | null>(null);
   useEffect(() => {
-    if (!focused || !appActive || phase !== 'ready' || !lastIncoming) return;
-    void supportChatApi.markRead(caseId).catch(() => { /* the next open reads again */ });
-  }, [caseId, focused, appActive, phase, lastIncoming]);
+    if (!focused || !appActive || phase !== 'ready' || !throughId || acked.current === throughId) return;
+    // The server mark only moves forward; an older message than the last one sent adds nothing.
+    const previous = acked.current ? messages.findIndex(m => m.id === acked.current) : -1;
+    if (previous >= 0 && previous <= messages.findIndex(m => m.id === throughId)) return;
+    acked.current = throughId;
+    void supportChatApi.markRead(caseId, throughId).catch(() => {
+      // Not recorded: the next time it is on screen asks again.
+      if (acked.current === throughId) acked.current = null;
+    });
+  }, [caseId, focused, appActive, phase, throughId, messages]);
 
   useEffect(() => {
     void chatSocketService.connect();
@@ -110,14 +225,18 @@ export default function SupportChatScreen() {
       onSupportChatRead: payload => {
         const event = normalizeSupportChatReadEvent(payload);
         if (!event || event.caseId !== caseId || event.side !== 'manager') return;
-        setChannel(current => (current ? { ...current, counterpartLastReadAt: event.lastReadAt } : current));
+        setChannel(current => (current ? { ...current, counterpartLastReadAt: event.lastReadAt, counterpartLastReadMessageId: event.lastReadMessageId } : current));
       },
       // Nothing was pushed while the socket was down.
       onReconnected: () => { void load(); },
     });
   }, [caseId, load]);
 
+  // One request per message at a time: a second tap or a retry while it is in flight sends nothing.
+  const inFlight = useRef(new Set<string>());
   const deliver = useCallback(async (item: Pending) => {
+    if (inFlight.current.has(item.clientMessageId)) return;
+    inFlight.current.add(item.clientMessageId);
     setPending(current => current.map(p => (p.clientMessageId === item.clientMessageId ? { ...p, status: 'sending', note: null } : p)));
     try {
       const { message } = await supportChatApi.send(caseId, { content: item.content, clientMessageId: item.clientMessageId });
@@ -132,12 +251,20 @@ export default function SupportChatScreen() {
         return;
       }
       setPending(current => current.map(p => (p.clientMessageId === item.clientMessageId ? { ...p, status: 'failed', note: failedSendNote(error) } : p)));
+    } finally {
+      inFlight.current.delete(item.clientMessageId);
     }
   }, [caseId, load]);
 
+  /** Gửi lại: the same guard as Gửi, checked again in the handler, with the same clientMessageId and text. */
+  const retry = (item: Pending) => {
+    if (!canWriteRef.current || item.status !== 'failed') return;
+    void deliver(item);
+  };
+
   const send = () => {
     const content = draft.trim();
-    if (!content || !channel?.canSend) return;
+    if (!content || !canWriteRef.current) return;
     const item: Pending = { clientMessageId: newSupportChatClientId(), content, status: 'sending', note: null };
     setPending(current => [item, ...current]);
     setDraft('');
@@ -147,8 +274,10 @@ export default function SupportChatScreen() {
   const loadOlder = async () => {
     if (!nextBefore || loadingOlder) return;
     setLoadingOlder(true);
+    const mine = generation.current;
     try {
       const page = await supportChatApi.listMessages(caseId, { before: nextBefore });
+      if (mine !== generation.current) return;
       setMessages(current => mergeSupportMessages(current, page.data));
       setNextBefore(page.nextBefore);
     } catch { /* keep what is shown; the user can scroll again */ }
@@ -161,7 +290,7 @@ export default function SupportChatScreen() {
   ], [pending, messages]);
 
   const lastMine = messages.find(m => m.mine);
-  const seen = !!lastMine && !!channel?.counterpartLastReadAt && Date.parse(channel.counterpartLastReadAt) >= Date.parse(lastMine.createdAt);
+  const seen = supportChatSeen(messages, lastMine, { at: channel?.counterpartLastReadAt ?? null, messageId: channel?.counterpartLastReadMessageId ?? null });
 
   const renderRow = ({ item }: { item: Row }) => {
     if (item.kind === 'pending') {
@@ -170,7 +299,8 @@ export default function SupportChatScreen() {
         <Text style={styles.mineText}>{p.content}</Text>
         {p.status === 'sending'
           ? <Text style={styles.mineMeta}>Đang gửi…</Text>
-          : <Pressable testID={`support-chat-retry-${p.clientMessageId}`} accessibilityRole="button" disabled={!channel?.canSend} onPress={() => void deliver(p)}>
+          : <Pressable testID={`support-chat-retry-${p.clientMessageId}`} accessibilityRole="button" disabled={!canWrite}
+            accessibilityState={{ disabled: !canWrite, busy: checking || reloading }} hitSlop={8} style={styles.retry} onPress={() => retry(p)}>
             <Text style={styles.failed}>{p.note ?? 'Chưa gửi được. Bấm để gửi lại.'}</Text>
           </Pressable>}
       </View>;
@@ -187,8 +317,10 @@ export default function SupportChatScreen() {
     <View style={styles.header}>
       <BackButton onPress={() => navigation.goBack()} />
       <View style={{ flex: 1 }}>
-        <Text accessibilityRole="header" style={styles.title}>Nhắn hỗ trợ</Text>
-        <Text style={styles.subtitle}>Trao đổi với FixHome về yêu cầu này</Text>
+        <Text accessibilityRole="header" style={styles.title}>Nhắn FixHome</Text>
+        <Text testID="support-chat-case-code" style={styles.subtitle}>
+          {caseId ? `Yêu cầu #${caseId.slice(0, 8).toUpperCase()}` : 'Trao đổi với FixHome về yêu cầu này'}
+        </Text>
       </View>
     </View>
     {phase === 'loading' ? <View style={styles.center}><ActivityIndicator color={colors.primaryStrong} /></View> : null}
@@ -202,6 +334,7 @@ export default function SupportChatScreen() {
         testID="support-chat-list"
         inverted
         data={rows}
+        extraData={canWrite}
         keyExtractor={row => (row.kind === 'pending' ? `p-${row.pending.clientMessageId}` : row.message.id)}
         renderItem={renderRow}
         onEndReached={() => void loadOlder()}
@@ -209,7 +342,19 @@ export default function SupportChatScreen() {
         contentContainerStyle={styles.list}
         ListEmptyComponent={<Text style={[styles.muted, styles.empty]}>Chưa có tin nhắn. Bạn có thể nhắn để FixHome hỗ trợ.</Text>}
         ListFooterComponent={loadingOlder ? <ActivityIndicator color={colors.primaryStrong} /> : undefined}
+        onViewableItemsChanged={onViewableItemsChanged}
+        viewabilityConfig={viewabilityConfig}
+        keyboardShouldPersistTaps="handled"
       />
+      {reloading && !stale ? <View testID="support-chat-checking" style={styles.staleRow} accessibilityLiveRegion="polite">
+        <Text style={[styles.muted, { flex: 1 }]}>Đang kiểm tra tin mới… Tạm khóa gửi, nội dung bạn đang soạn vẫn được giữ.</Text>
+      </View> : null}
+      {stale ? <View testID="support-chat-stale" style={styles.staleRow}>
+        <Text style={[styles.muted, { flex: 1 }]}>Dữ liệu có thể đã cũ. Tạm khóa gửi tin.</Text>
+        <Pressable testID="support-chat-stale-retry" accessibilityRole="button" onPress={() => void load()} style={styles.link}>
+          <Text style={styles.linkText}>Thử lại</Text>
+        </Pressable>
+      </View> : null}
       {seen ? <Text testID="support-chat-seen" style={styles.seen}>FixHome đã xem</Text> : null}
       {channel?.canSend
         ? <View style={[styles.composer, keyboardInset ? { paddingBottom: keyboardInset } : null]}>
@@ -224,7 +369,9 @@ export default function SupportChatScreen() {
             multiline
             style={styles.input}
           />
-          <Pressable testID="support-chat-send" accessibilityRole="button" disabled={!draft.trim()} onPress={send} style={[styles.send, !draft.trim() && styles.disabled]}>
+          <Pressable testID="support-chat-send" accessibilityRole="button" disabled={!draft.trim() || !canWrite}
+            accessibilityState={{ disabled: !draft.trim() || !canWrite, busy: checking || reloading }}
+            onPress={send} style={[styles.send, (!draft.trim() || !canWrite) && styles.disabled]}>
             <Text style={styles.sendText}>Gửi</Text>
           </Pressable>
         </View>
@@ -250,6 +397,8 @@ const styles = StyleSheet.create({
   mineMeta: { color: colors.surface, opacity: 0.8, fontSize: 11, alignSelf: 'flex-end' },
   meta: { color: colors.textSecondary, fontSize: 11, alignSelf: 'flex-end' },
   failed: { color: colors.surface, fontSize: 12, fontWeight: '700', textDecorationLine: 'underline' },
+  retry: { minHeight: 44, justifyContent: 'center' },
+  staleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, backgroundColor: colors.surface },
   seen: { color: colors.textSecondary, fontSize: 12, textAlign: 'right', paddingHorizontal: spacing.md },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm, padding: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, backgroundColor: colors.surface },
   input: { flex: 1, minHeight: 44, maxHeight: 120, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, color: colors.text, backgroundColor: colors.surface },

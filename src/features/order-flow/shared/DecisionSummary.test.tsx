@@ -55,6 +55,7 @@ it('keeps a declared part to its name and price on the row; the facts are in the
   await act(async () => { renderer = create(<DecisionSummary quotation={q} />); });
   const closed = JSON.stringify(renderer.toJSON());
   expect(closed).toMatch(/Tụ/);
+  expect(closed).toMatch(/1 × /);
   expect(closed).toMatch(/100\.000/);
   expect(closed).not.toMatch(/SL 1|Pana · /);
   const row = renderer.root.findAll(n => n.props?.accessibilityHint === 'Xem chi tiết' && typeof n.props.onPress === 'function')[0];
@@ -63,6 +64,17 @@ it('keeps a declared part to its name and price on the row; the facts are in the
   expect(open).toMatch(/Hãng \/ model/);
   expect(open).toMatch(/Pana/);
   expect(open).toMatch(/Mua ở đại lí A/);
+  await act(async () => renderer.unmount());
+});
+
+it('shows quantity without multiplying the line total when a part has quantity above 1', async () => {
+  const q = quote();
+  q.partDeclarations = [{ id: 'pd-2', name: 'Tụ đề', quantity: 2, source: 'technician_bought', referencePriceVnd: 550000, status: 'declared' } as never];
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<DecisionSummary quotation={q} />); });
+  const closed = JSON.stringify(renderer.toJSON());
+  expect(closed).toMatch(/Tụ đề \(×2\)/);
+  expect(closed).not.toMatch(/2 × /);
   await act(async () => renderer.unmount());
 });
 

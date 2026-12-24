@@ -8,13 +8,15 @@ import { AlertTriangle, Info } from 'lucide-react-native';
 import { useAppTheme } from '../../constants/theme';
 import BackButton from '../../components/BackButton';
 import ToneNote from '../../components/ToneNote';
+import { useKeyboardInset } from '../../hooks/useKeyboardInset';
 import {
-  COOPERATION_ERROR_TEXT, EXIT_REASONS, cooperationErrorCode, technicianCooperationApi,
-  type CooperationMine, type ExitPreview, type ExitReasonCode, type ExitReceipt,
+  COOPERATION_ERROR_TEXT, EXIT_REASONS, cooperationErrorCode, returnGuardsOf, technicianCooperationApi,
+  type CooperationMine, type ReturnGuards, type CooperationTerms, type ExitPreview, type ExitReasonCode, type ExitReceipt,
 } from '../../api/technician-cooperation.api';
 import { newCommandId } from '../../utils/command-id';
 import {
-  EXIT_REASON_LABEL, formatCooperationTime, obligationLines, obligationsDone, previewReserveText, receiptReserveText, returnStatusText,
+  EXIT_REASON_LABEL, formatCooperationTime, jobThresholdText, obligationLines, obligationsDone, previewReserveText, receiptReserveText,
+  returnStatusText, securityHoldLines, termsFor,
 } from './cooperation-view';
 
 type Step = 'overview' | 'reason' | 'confirm';
@@ -26,6 +28,8 @@ export default function TechnicianCooperationScreen() {
   const { colors } = useAppTheme();
   const s = makeStyles(colors);
   const navigation = useNavigation<any>();
+  // The return reason and "Lý do khác" fields sit low on the page: keep them above the keyboard (edge to edge Android).
+  const keyboardInset = useKeyboardInset();
   const [mine, setMine] = useState<CooperationMine | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [step, setStep] = useState<Step>('overview');
@@ -36,10 +40,30 @@ export default function TechnicianCooperationScreen() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [returnReason, setReturnReason] = useState('');
+  // V4 C2: the receipt the confirmation returned. Shown at once and kept until a fresh read of the state succeeds,
+  // so a failed reload never hides it or offers the exit again.
+  const [confirmed, setConfirmed] = useState<ExitReceipt | null>(null);
   // One user action = one request id; kept after an unclear result so a manual retry gets the same receipt.
   const confirmRequest = useRef<{ previewId: string; requestId: string } | null>(null);
-  const returnRequest = useRef<string | null>(null);
+  // L06: one press = one request id together with the guards shown at that moment; kept only for a retry of the same text
+  // after an unclear result (same id + same guards = replayed). Different text gets a new id and the guards read now.
+  const returnRequest = useRef<{ requestId: string; text: string; guards: ReturnGuards } | null>(null);
   const generation = useRef(0);
+  // V4b M4: one past receipt opened by its episode id, read fresh from the server.
+  const [pastOpen, setPastOpen] = useState<{ episodeId: string; status: 'loading' | 'error' } | { episodeId: string; status: 'ready'; receipt: ExitReceipt } | null>(null);
+  const pastAsk = useRef(0);
+  const openPast = useCallback(async (episodeId: string) => {
+    const mine = ++pastAsk.current;
+    setPastOpen({ episodeId, status: 'loading' });
+    try {
+      const receipt = await technicianCooperationApi.receipt(episodeId);
+      if (mine !== pastAsk.current) return;
+      // Only the episode asked for: an answer for another one is not shown.
+      setPastOpen(receipt.episodeId === episodeId ? { episodeId, status: 'ready', receipt } : { episodeId, status: 'error' });
+    } catch {
+      if (mine === pastAsk.current) setPastOpen({ episodeId, status: 'error' });
+    }
+  }, []);
 
   const load = useCallback(async () => {
     const run = ++generation.current;
@@ -55,30 +79,47 @@ export default function TechnicianCooperationScreen() {
   }, []);
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
-  const resetExit = () => { setStep('overview'); setReason(null); setReasonText(''); setPreview(null); setAccepted(false); confirmRequest.current = null; };
+  // V6 COOP-01: one preview session = the reason and text it was asked for. Any change ends it: a late answer for the old
+  // form is dropped, and the confirmation can only use the preview of the form on screen.
+  const previewAsk = useRef(0);
+  const dropPreview = () => { previewAsk.current += 1; setPreview(null); setAccepted(false); confirmRequest.current = null; setBusy(false); };
+  const resetExit = () => { setStep('overview'); setReason(null); setReasonText(''); dropPreview(); };
+  const samePreview = (p: ExitPreview | null): p is ExitPreview => !!p && p.reasonCode === reason
+    && (reason !== 'OTHER' || (p.reasonText ?? '') === reasonText.trim());
   const otherValid = reason !== 'OTHER' || reasonText.trim().length >= 5;
 
   const loadPreview = async () => {
     if (!reason || !otherValid || busy) return;
+    const ask = ++previewAsk.current;
+    const sentReason = reason; const sentText = reason === 'OTHER' ? reasonText.trim() : null;
     setBusy(true); setMessage(null);
     try {
-      setPreview(await technicianCooperationApi.preview(reason, reason === 'OTHER' ? reasonText : undefined));
+      const next = await technicianCooperationApi.preview(sentReason, sentText ?? undefined);
+      // The form changed while this was in flight, or the answer is for another reason: not this session's preview.
+      if (ask !== previewAsk.current) return;
+      if (next.reasonCode !== sentReason || (sentReason === 'OTHER' && (next.reasonText ?? '') !== sentText)) {
+        setMessage('Bản xem trước không khớp lý do đã chọn. Vui lòng xem trước lại.');
+        return;
+      }
+      setPreview(next);
+      // A new preview may carry another policy version: the tick never carries over.
+      setAccepted(false);
+      confirmRequest.current = null;
     } catch (error) {
+      if (ask !== previewAsk.current) return;
       const code = cooperationErrorCode(error);
       setMessage((code && COOPERATION_ERROR_TEXT[code]) || 'Chưa tạo được bản xem trước. Vui lòng thử lại.');
       if (code === 'COOPERATION_ALREADY_EXITED' || code === 'COOPERATION_EXIT_DISABLED') { resetExit(); void load(); }
-    } finally { setBusy(false); }
+    } finally { if (ask === previewAsk.current) setBusy(false); }
   };
 
   const confirm = async () => {
-    if (!preview || !accepted || busy) return;
+    if (!samePreview(preview) || !accepted || busy || !termsFor(preview.terms, preview.policyVersion)) return;
     if (confirmRequest.current?.previewId !== preview.previewId) confirmRequest.current = { previewId: preview.previewId, requestId: newCommandId() };
     setBusy(true); setMessage(null);
+    let receipt: ExitReceipt;
     try {
-      await technicianCooperationApi.confirm(preview.previewId, preview.policyVersion, confirmRequest.current.requestId);
-      resetExit();
-      setMessage('Đã ghi nhận bạn dừng hợp tác. Biên nhận ở bên dưới.');
-      await load();
+      ({ receipt } = await technicianCooperationApi.confirm(preview.previewId, preview.policyVersion, confirmRequest.current.requestId));
     } catch (error) {
       const code = cooperationErrorCode(error);
       if (unclear(error)) {
@@ -92,15 +133,34 @@ export default function TechnicianCooperationScreen() {
         else { resetExit(); void load(); }
         setMessage((code && COOPERATION_ERROR_TEXT[code]) || 'Chưa dừng hợp tác được. Vui lòng tải lại.');
       }
-    } finally { setBusy(false); }
+      setBusy(false);
+      return;
+    }
+    setConfirmed(receipt);
+    resetExit();
+    setMessage('Đã ghi nhận bạn dừng hợp tác. Biên nhận ở bên dưới.');
+    setBusy(false);
+    await reloadAfterConfirm();
+  };
+
+  /** Status and remaining work come from a fresh read; the receipt is already shown whatever that read does. */
+  const reloadAfterConfirm = async () => {
+    const next = await load();
+    if (next) { setConfirmed(null); return; }
+    setLoadError(null);
+    setMessage('Đã ghi nhận yêu cầu. Chưa tải lại được tình trạng.');
   };
 
   const sendReturn = async () => {
     if (returnReason.trim().length < 10 || busy) return;
-    returnRequest.current ??= newCommandId();
+    const text = returnReason.trim();
+    if (!returnRequest.current || returnRequest.current.text !== text) {
+      returnRequest.current = { requestId: newCommandId(), text, guards: returnGuardsOf(mine) };
+    }
+    const command = returnRequest.current;
     setBusy(true); setMessage(null);
     try {
-      await technicianCooperationApi.requestReturn(returnReason, returnRequest.current);
+      await technicianCooperationApi.requestReturn(returnReason, command.requestId, command.guards);
       returnRequest.current = null; setReturnReason('');
       setMessage('Đã gửi yêu cầu quay lại. FixHome sẽ xem xét và báo bạn.');
       await load();
@@ -120,6 +180,9 @@ export default function TechnicianCooperationScreen() {
       <Text style={s.text}>Mã: {r.receiptNo} · {formatCooperationTime(r.confirmedAt)}</Text>
       {r.reasonCode ? <Text style={s.text}>Lý do: {EXIT_REASON_LABEL[r.reasonCode]}{r.reasonText ? ` (${r.reasonText})` : ''}</Text> : null}
       {r.policyVersion ? <Text style={s.text}>Điều khoản: phiên bản {r.policyVersion}</Text> : null}
+      <Text testID="cooperation-receipt-intake" style={s.text}>
+        Nhận đơn mới: {r.endedAt ? 'đã mở lại sau khi được duyệt quay lại' : 'đã dừng từ lúc xác nhận'}
+      </Text>
       <Text style={s.text}>Khoản bảo đảm: {receiptReserveText(r.reserve)}</Text>
       {r.obligationsAtConfirm ? <Text style={s.muted}>Lúc xác nhận: {r.obligationsAtConfirm.activeOrders} đơn đang làm, {r.obligationsAtConfirm.activeWarranties} bảo hành, {r.obligationsAtConfirm.openClaims} yêu cầu bảo hành</Text> : null}
       {current ? <>
@@ -129,6 +192,10 @@ export default function TechnicianCooperationScreen() {
           : obligationLines(mine?.currentObligations ?? null).map((line) => <Text key={line} style={s.text}>• {line}</Text>)}
       </> : null}
       {r.endedAt ? <Text style={s.muted}>Đã quay lại hợp tác lúc {formatCooperationTime(r.endedAt)}</Text> : null}
+      {current ? <>
+        <CoopButton s={s} testID="cooperation-receipt-orders" label="Xem đơn đã nhận" onPress={() => navigation.navigate('TechnicianMain', { screen: 'Jobs' })} />
+        <Text style={s.muted}>Cần hỗ trợ một đơn: mở đơn đó trong Công việc rồi chọn Hỗ trợ. Muốn hợp tác lại: dùng mục Xin quay lại bên dưới.</Text>
+      </> : null}
     </View>
   );
 
@@ -140,7 +207,16 @@ export default function TechnicianCooperationScreen() {
         {m.state === 'EXITED' ? <Text style={s.muted}>Bạn không nhận đơn hoặc lời mời mới. Việc cũ và bảo hành của đơn cũ vẫn tiếp tục.</Text> : null}
         {m.canStartExit ? <CoopButton s={s} testID="cooperation-start-exit" label="Dừng hợp tác" onPress={() => { setMessage(null); setStep('reason'); }} /> : null}
       </View>
-      {m.state === 'EXITED' && m.currentReceipt ? receiptCard(m.currentReceipt, true) : null}
+      {/* FINAL F11: two different amounts, shown apart so neither is read as the other. */}
+      <View testID="cooperation-amounts" style={s.card}>
+        <Text style={s.title} accessibilityRole="header">Số tiền liên quan</Text>
+        <Text testID="cooperation-job-threshold" style={s.text}>{jobThresholdText(m.jobMinimumBalanceVnd)}</Text>
+        <Text style={s.muted}>Số dư cần có để nhận đơn mới. Không phải khoản bảo đảm và không bị giữ lại.</Text>
+        <View testID="cooperation-security-hold" style={s.stack}>
+          {securityHoldLines(m.securityHold).map((line, i) => <Text key={line} style={i === 0 ? s.text : s.muted}>{line}</Text>)}
+        </View>
+      </View>
+      {m.state === 'EXITED' && m.currentReceipt ? receiptCard(m.currentReceipt, !stale) : null}
       {m.state === 'EXITED' ? (
         <View testID="cooperation-return" style={s.card}>
           <Text style={s.title} accessibilityRole="header">Xin quay lại</Text>
@@ -157,13 +233,36 @@ export default function TechnicianCooperationScreen() {
         </View>
       ) : null}
       {m.pastReceipts.length ? (
-        <View style={s.card}>
+        <View testID="cooperation-past" style={s.card}>
           <Text style={s.title} accessibilityRole="header">Biên nhận trước đây</Text>
           {m.pastReceipts.map((r) => (
-            <Text key={r.episodeId} style={s.muted}>{r.receiptNo} · {formatCooperationTime(r.confirmedAt)}{r.endedAt ? ` · quay lại ${formatCooperationTime(r.endedAt)}` : ''}</Text>
+            <Pressable key={r.episodeId} testID={`cooperation-past-${r.episodeId}`} accessibilityRole="button"
+              accessibilityLabel={`Xem biên nhận ${r.receiptNo}`} onPress={() => void openPast(r.episodeId)} style={s.pastRow}>
+              <Text style={s.link}>{r.receiptNo} · {formatCooperationTime(r.confirmedAt)}{r.endedAt ? ` · quay lại ${formatCooperationTime(r.endedAt)}` : ''} ›</Text>
+            </Pressable>
           ))}
+          {pastOpen?.status === 'loading' ? <ActivityIndicator color={colors.primaryStrong} /> : null}
+          {pastOpen?.status === 'error' ? <View style={s.stack}>
+            <Text testID="cooperation-past-error" style={s.muted}>Chưa tải được biên nhận này.</Text>
+            <CoopButton s={s} testID="cooperation-past-retry" label="Thử lại" onPress={() => void openPast(pastOpen.episodeId)} />
+          </View> : null}
         </View>
       ) : null}
+      {pastOpen?.status === 'ready' ? receiptCard(pastOpen.receipt, false) : null}
+    </View>
+  );
+
+  const termsBlock = (t: CooperationTerms) => (
+    <View testID="cooperation-terms" style={s.card}>
+      {t.environmentLabel ? <Text testID="cooperation-terms-env" style={s.envLabel}>{t.environmentLabel}</Text> : null}
+      <Text style={s.title} accessibilityRole="header">{t.title}</Text>
+      {t.sections.map((section, i) => (
+        <View key={section.title} style={s.termSection}>
+          <Text style={s.strong}>{i + 1}. {section.title}</Text>
+          <Text style={s.text}>{section.body}</Text>
+        </View>
+      ))}
+      <Text style={s.muted}>Phiên bản {t.version}</Text>
     </View>
   );
 
@@ -175,13 +274,13 @@ export default function TechnicianCooperationScreen() {
         <View style={s.chipRow}>
           {EXIT_REASONS.map((code) => (
             <Pressable key={code} testID={`cooperation-reason-${code}`} accessibilityRole="radio" accessibilityState={{ checked: reason === code }}
-              onPress={() => { setReason(code); setPreview(null); setAccepted(false); }} style={[s.chip, reason === code && s.chipActive]}>
+              onPress={() => { if (code !== reason) dropPreview(); setReason(code); }} style={[s.chip, reason === code && s.chipActive]}>
               <Text style={[s.chipText, reason === code && s.chipTextActive]}>{EXIT_REASON_LABEL[code]}</Text>
             </Pressable>
           ))}
         </View>
         {reason === 'OTHER' ? <TextInput accessibilityLabel="Lý do khác" placeholder="Lý do (ít nhất 5 ký tự)" value={reasonText}
-          onChangeText={(t) => { setReasonText(t); setPreview(null); }} maxLength={500} multiline style={s.input} /> : null}
+          onChangeText={(t) => { setReasonText(t); if (preview || busy) dropPreview(); }} maxLength={500} multiline style={s.input} /> : null}
         {!preview ? <CoopButton s={s} testID="cooperation-preview" primary label={busy ? 'Đang kiểm tra…' : 'Xem trước'} disabled={busy || !reason || !otherValid} onPress={() => void loadPreview()} /> : null}
       </View>
       {preview ? (
@@ -191,30 +290,53 @@ export default function TechnicianCooperationScreen() {
           {obligationLines(preview.obligations).map((line) => <Text key={line} style={s.text}>• {line}</Text>)}
           <Text testID="cooperation-preview-reserve" style={s.text}>• {previewReserveText(preview.reserve)}</Text>
           <Text style={s.text}>• Không mất phí, không tự trừ tiền.</Text>
-          <Text style={s.muted}>Điều khoản phiên bản {preview.policyVersion}</Text>
         </View>
       ) : null}
+      {preview ? (termsFor(preview.terms, preview.policyVersion) ? termsBlock(preview.terms!) : (
+        <View testID="cooperation-term-blocked">
+          <ToneNote tone="warning" icon={AlertTriangle}>
+            Chưa tải được điều khoản phiên bản {preview.policyVersion}, nên chưa thể xác nhận dừng hợp tác. Vui lòng xem trước lại sau.
+          </ToneNote>
+        </View>
+      )) : null}
       <View style={s.row}>
         <CoopButton s={s} label="Quay lại" onPress={resetExit} disabled={busy} />
-        <CoopButton s={s} testID="cooperation-next" primary label="Tiếp tục" disabled={busy || !preview} onPress={() => { setMessage(null); setStep('confirm'); }} />
+        <CoopButton s={s} testID="cooperation-next" primary label="Tiếp tục" disabled={busy || !samePreview(preview)} onPress={() => { setMessage(null); setStep('confirm'); }} />
       </View>
     </View>
   );
 
+  const terms = termsFor(preview?.terms, preview?.policyVersion);
   const confirmStep = () => (
     <View testID="cooperation-step-2" style={s.card}>
       <Text style={s.title} accessibilityRole="header">Xác nhận dừng hợp tác · Bước 2/2</Text>
-      <Text style={s.text}>Bạn chắc chắn dừng hợp tác với FixHome?</Text>
-      <Pressable testID="cooperation-accept-policy" accessibilityRole="checkbox" accessibilityState={{ checked: accepted }} onPress={() => setAccepted((v) => !v)} style={s.checkRow}>
+      {preview ? <Text testID="cooperation-confirm-reason" style={s.text}>
+        Lý do: {EXIT_REASON_LABEL[preview.reasonCode]}{preview.reasonText ? ` (${preview.reasonText})` : ''}
+      </Text> : null}
+      {terms ? <Text style={s.muted}>Điều khoản phiên bản {terms.version}{terms.environmentLabel ? ` · ${terms.environmentLabel}` : ''}</Text> : <View testID="cooperation-term-blocked">
+        <ToneNote tone="warning" icon={AlertTriangle}>
+          Chưa tải được điều khoản phiên bản {preview?.policyVersion}, nên chưa thể xác nhận dừng hợp tác. Bạn vẫn xem được trạng thái và biên nhận.
+        </ToneNote>
+      </View>}
+      <Pressable testID="cooperation-accept-policy" accessibilityRole="checkbox" disabled={!terms}
+        accessibilityState={{ checked: accepted, disabled: !terms }} onPress={() => { if (terms) setAccepted((v) => !v); }}
+        style={[s.checkRow, !terms && s.disabled]}>
         <View style={[s.checkbox, accepted && s.checkboxOn]}>{accepted ? <Text style={s.checkMark}>✓</Text> : null}</View>
-        <Text style={s.text}>Tôi đã đọc điều khoản phiên bản {preview?.policyVersion}</Text>
+        <Text style={s.text}>{terms?.confirmStatement ?? 'Tôi đã đọc điều khoản và hiểu rằng tôi sẽ ngừng nhận đơn mới. Các đơn đã nhận vẫn cần hoàn thành.'}</Text>
       </Pressable>
       <View style={s.row}>
-        <CoopButton s={s} label="Giữ hợp tác" onPress={resetExit} disabled={busy} />
-        <CoopButton s={s} testID="cooperation-confirm" primary label={busy ? 'Đang gửi…' : 'Xác nhận dừng'} disabled={busy || !accepted} onPress={() => void confirm()} />
+        <CoopButton s={s} testID="cooperation-back" label="Quay lại" onPress={() => { setAccepted(false); setStep('reason'); }} disabled={busy} />
+        <CoopButton s={s} testID="cooperation-confirm" primary label={busy ? 'Đang gửi…' : 'Xác nhận dừng hợp tác'} disabled={busy || !accepted || !terms || !samePreview(preview)} onPress={() => void confirm()} />
       </View>
     </View>
   );
+
+  // Until a fresh read lands, the state shown is the one the confirmation proved: stopped, with this receipt, and no
+  // second exit or return request offered from older data.
+  const view: CooperationMine | null = confirmed && mine && !(mine.state === 'EXITED' && mine.currentReceipt)
+    ? { ...mine, state: 'EXITED', currentReceipt: confirmed, canStartExit: false, canRequestReturn: false, returnRequest: null }
+    : mine;
+  const stale = !!confirmed && view !== mine;
 
   const goBack = () => (step !== 'overview' ? resetExit() : navigation.canGoBack?.() ? navigation.goBack() : navigation.navigate('TechnicianMain'));
 
@@ -225,14 +347,15 @@ export default function TechnicianCooperationScreen() {
         <Text style={s.headerTitle} accessibilityRole="header">Hợp tác với FixHome</Text>
         <View style={{ width: 44, height: 44 }} />
       </View>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 48, gap: 12 }}>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 48 + keyboardInset, gap: 12 }} keyboardShouldPersistTaps="handled">
         {message ? <View testID="cooperation-message"><ToneNote tone="info" icon={Info} alert>{message}</ToneNote></View> : null}
         {!mine && !loadError ? <ActivityIndicator color={colors.primaryStrong} /> : null}
         {loadError ? <View style={s.stack}>
           <ToneNote tone="danger" icon={AlertTriangle} alert>{loadError}</ToneNote>
           <CoopButton s={s} testID="cooperation-retry" label="Thử lại" onPress={() => void load()} />
         </View> : null}
-        {mine && step === 'overview' ? overview(mine) : null}
+        {view && step === 'overview' ? overview(view) : null}
+        {confirmed && step === 'overview' ? <CoopButton s={s} testID="cooperation-reload" label="Thử lại" disabled={busy} onPress={() => void reloadAfterConfirm()} /> : null}
         {mine && step === 'reason' ? reasonStep() : null}
         {mine && step === 'confirm' ? confirmStep() : null}
       </ScrollView>
@@ -268,7 +391,9 @@ const makeStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleSh
   chipText: { fontSize: 14, fontWeight: '600', color: colors.text },
   chipTextActive: { color: '#FFFFFF' },
   input: { minHeight: 72, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.text, backgroundColor: colors.surface, textAlignVertical: 'top' },
-  checkRow: { flexDirection: 'row', gap: 10, alignItems: 'center', minHeight: 44 },
+  checkRow: { flexDirection: 'row', gap: 10, alignItems: 'center', minHeight: 44, paddingVertical: 6 },
+  termSection: { gap: 4 },
+  envLabel: { alignSelf: 'flex-start', fontSize: 13, fontWeight: '700', color: colors.tone.warning.text, backgroundColor: colors.tone.warning.bg, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, overflow: 'hidden' },
   checkbox: { width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   checkboxOn: { backgroundColor: colors.primaryStrong, borderColor: colors.primaryStrong },
   checkMark: { color: '#FFFFFF', fontWeight: '700' },
@@ -277,4 +402,6 @@ const makeStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleSh
   secondaryBtn: { flexGrow: 1, minHeight: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: 16 },
   secondaryText: { fontSize: 16, fontWeight: '600', color: colors.text },
   disabled: { opacity: 0.6 },
+  pastRow: { minHeight: 44, justifyContent: 'center' },
+  link: { fontSize: 15, lineHeight: 22, fontWeight: '600', color: colors.primaryStrong, flexShrink: 1 },
 });

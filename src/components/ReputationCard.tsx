@@ -27,6 +27,9 @@ export default function ReputationCard({ role }: { role: 'customer' | 'technicia
   useEffect(() => { void load(); }, [load]);
 
   const small = { fontSize: 12, lineHeight: 18, color: colors.textSecondary };
+  // The admin sets these (PO 23/12/2026); an older server sends none and the defaults are shown as before.
+  const rules = data?.rules ?? null;
+  const steps = rules?.steps;
 
   return (
     <>
@@ -88,14 +91,16 @@ export default function ReputationCard({ role }: { role: 'customer' | 'technicia
               <Ionicons name="close" size={24} color={colors.textSecondary} />
             </Pressable>
           </View>
-          <Text style={[small, { color: colors.text }]}>Quy định mặc định</Text>
+          <Text style={[small, { color: colors.text }]}>{rules ? 'Quy định đang áp dụng' : 'Quy định mặc định'}</Text>
           <View style={[styles.policy, { backgroundColor: colors.background, borderColor: colors.border }]}>
-            <Text style={[small, { color: colors.text }]}>Bắt đầu từ 100 điểm. {role === 'customer' ? 'Hủy lịch sau khi kỹ thuật viên đã nhận lời mời' : 'Hủy đơn khi đã có khách đặt'}: mức trừ mặc định là 10 điểm.</Text>
-            <Text style={[small, { color: colors.text }]}>Dưới 70 điểm: tạm khóa {banWhat} 72 giờ. Dưới 40 điểm: 7 ngày. Từ 20 điểm trở xuống: 30 ngày. Hết điểm: khóa tài khoản.</Text>
+            <Text style={[small, { color: colors.text }]}>Bắt đầu từ 100 điểm. {role === 'customer' ? 'Hủy lịch sau khi kỹ thuật viên đã nhận lời mời' : 'Hủy đơn khi đã có khách đặt'}: {rules ? `trừ ${rules.violationPoints} điểm.` : 'mức trừ mặc định là 10 điểm.'}</Text>
+            <Text style={[small, { color: colors.text }]}>{steps
+              ? `Dưới ${steps[0].below} điểm: tạm khóa ${banWhat} ${steps[0].label}. Dưới ${steps[1].below} điểm: ${steps[1].label}. Từ ${steps[2].atMost} điểm trở xuống: ${steps[2].label}. Hết điểm: khóa tài khoản.`
+              : `Dưới 70 điểm: tạm khóa ${banWhat} 72 giờ. Dưới 40 điểm: 7 ngày. Từ 20 điểm trở xuống: 30 ngày. Hết điểm: khóa tài khoản.`}</Text>
             {role === 'technician' && (
               <Text style={[small, { color: colors.text }]}>Kỹ thuật viên đã báo “Cần thay đổi thợ” cho đơn này không bị trừ điểm uy tín; quản lý dịch vụ xem xét trường hợp này.</Text>
             )}
-            <Text style={[small, { color: colors.text }]}>Chu kỳ mặc định là 2 tháng và điểm được làm mới về 100, trừ tài khoản đã bị khóa.{data?.resetsAt ? ` Lần làm mới tiếp theo: ${vnDateString(data.resetsAt)}.` : ''}</Text>
+            <Text style={[small, { color: colors.text }]}>{rules ? `Chu kỳ là ${rules.resetMonths} tháng` : 'Chu kỳ mặc định là 2 tháng'} và điểm được làm mới về 100, trừ tài khoản đã bị khóa.{data?.resetsAt ? ` Lần làm mới tiếp theo: ${vnDateString(data.resetsAt)}.` : ''}</Text>
           </View>
           <Text accessibilityRole="header" style={[styles.sheetSectionTitle, { color: colors.text }]}>Lịch sử điểm</Text>
           {data?.events.length ? data.events.map((event) => (

@@ -91,7 +91,7 @@ export default function EarningsPeriodPanel({ nowMs }: { nowMs?: number }) {
         <>
           <Text testID="earnings-net" style={[styles.big, { color: colors.text }]}>{formatVnd(summary.totalNet)}</Text>
           <Text style={small}>Thực nhận sau phí{summary.commissionRatePercent != null ? ` (phí ${summary.commissionRatePercent}%)` : ''} · {summary.totalCompletedOrders} đơn hoàn thành</Text>
-          <Text style={small}>Tiền công {formatVnd(summary.totalGross)} · Phí nền tảng {formatVnd(summary.totalCommission)}</Text>
+          <Text style={small}>Tổng đơn {formatVnd(summary.totalGross)} · Phí nền tảng {formatVnd(summary.totalCommission)}</Text>
           {travel && travel.trips > 0 ? (
             <View style={[styles.travelPill, { backgroundColor: colors.primarySoft }]}>
               <Navigation size={14} strokeWidth={iconStroke} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
