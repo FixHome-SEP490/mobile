@@ -17,6 +17,7 @@ import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import { iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
 import { backFromFlow } from '../navigation/resume-order';
+import QuoteDeclinedCard from './QuoteDeclinedCard';
 import PillText from '../../../components/PillText';
 
 function latestOwnQuote(quotations: OrderQuotation[] | undefined, serviceOrderId: string, technicianId: string): OrderQuotation | null {
@@ -80,14 +81,17 @@ export default function QuotationWaitingScreen() {
     navigation.navigate('OrderTask');
   };
 
+  // The refusal stays readable, with its two actions, after the order left the technician.
+  const declined = (snapshot?.access === 'current' || snapshot?.access === 'historical') && orderValue?.id === key?.serviceOrderId ? orderValue?.quoteDeclined : null;
+
   if (!current || !order) {
     return (
       <TaskScreenShell title="Chờ duyệt báo giá" onBack={() => backFromFlow(navigation)}>
-        <ReadOnlyNotice>
+        {declined ? <QuoteDeclinedCard orderCode={orderValue!.code} declined={declined} onChanged={() => void refresh('manual')} /> : <ReadOnlyNotice>
           {snapshot?.access === 'historical'
             ? 'Báo giá không được tải cho đơn lịch sử.'
             : NOT_OPENABLE}
-        </ReadOnlyNotice>
+        </ReadOnlyNotice>}
       </TaskScreenShell>
     );
   }
@@ -138,8 +142,8 @@ export default function QuotationWaitingScreen() {
                 <Clock size={18} strokeWidth={iconStroke} color={colors.tone.info.fg} />
               </View>
               <View style={styles.bannerText}>
-                <Text style={[styles.bannerTitle, { color: colors.tone.info.text }]}>Đang chờ khách hàng duyệt</Text>
-                <Text style={styles.meta}>Sau khi khách duyệt, bạn có thể bắt đầu sửa chữa.</Text>
+                <Text style={[styles.bannerTitle, { color: colors.tone.info.text }]}>{sentQuote.dispute && sentQuote.dispute.status !== 'REASONABLE' ? 'Báo giá đang được SM xem xét' : 'Đang chờ khách hàng duyệt'}</Text>
+                <Text style={styles.meta}>{sentQuote.dispute && sentQuote.dispute.status !== 'REASONABLE' ? 'Bạn sẽ nhận thông báo khi SM kết luận.' : 'Sau khi khách duyệt, bạn có thể bắt đầu sửa chữa.'}</Text>
               </View>
             </View>
 
@@ -183,6 +187,7 @@ export default function QuotationWaitingScreen() {
         <ReadOnlyNotice>Chưa có báo giá nào đang chờ duyệt cho đơn này.</ReadOnlyNotice>
       )}
 
+      {declined ? <QuoteDeclinedCard orderCode={order.code} declined={declined} onChanged={() => void refresh('manual')} /> : null}
       {serverNext && <ReadOnlyNotice>{serverNext}</ReadOnlyNotice>}
       {state.phase === 'unknown' && <ReadOnlyNotice>{state.message ?? UNKNOWN_RESULT}</ReadOnlyNotice>}
 

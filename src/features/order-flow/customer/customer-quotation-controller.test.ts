@@ -169,6 +169,30 @@ describe('createCustomerQuotationDecisionController', () => {
     expect(again.getState().phase).toBe('resolved');
   });
 
+  it('sends the optional reason with a refusal', async () => {
+    const ctrl = createCustomerQuotationDecisionController(deps);
+    expect(ctrl.confirm('REJECT')).toBe(true);
+    await ctrl.submit(false, ' Giá cao ');
+    expect(transport.rejectQuotation).toHaveBeenCalledWith(quoteId, false, 'Giá cao');
+  });
+
+  it.each([['OPEN', false], ['REVISION_REQUESTED', false], ['REASONABLE', true]])('report %s: decision allowed = %s', (status, allowed) => {
+    (snapshot.resources.quotations as any).data[0].dispute = { supportCaseId: 'c', caseCode: 'HS-1', status, conclusionText: null, decidedAt: null };
+    const ctrl = createCustomerQuotationDecisionController(deps);
+    expect(ctrl.confirm('APPROVE')).toBe(allowed);
+  });
+
+  it.each(['APPROVE', 'REJECT'] as const)('409 QUOTATION_UNDER_REVIEW on %s is a known refusal, not an unknown result', async (action) => {
+    const refuse = jest.fn(async () => { throw { response: { status: 409, data: { error: { code: 'QUOTATION_UNDER_REVIEW' } } } }; });
+    transport.approveQuotation = refuse; transport.rejectQuotation = refuse;
+    const ctrl = createCustomerQuotationDecisionController(deps);
+    expect(ctrl.confirm(action)).toBe(true);
+    await ctrl.submit();
+    expect(ctrl.getState().phase).toBe('denied');
+    expect(ctrl.getState().message).toContain('SM đang xem xét');
+    expect(journal.hasUnresolved(key)).toBe(false);
+  });
+
   it('any other reject error still ends unknown (no fee box invented)', async () => {
     const ctrl = createCustomerQuotationDecisionController(deps);
     expect(ctrl.confirm('REJECT')).toBe(true);

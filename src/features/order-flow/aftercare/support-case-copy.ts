@@ -1,7 +1,7 @@
 import type { MySupportCase, SupportCaseNextStep } from '../../../api/support-cases.api';
 
 /** Shared wording for support cases on the order screens (list, detail, the order's support card). */
-export const caseTypeLabel: Record<string, string> = { matching_exhausted: 'Chưa tìm được kỹ thuật viên', arrival_abnormal: 'Vấn đề khi kỹ thuật viên đến', cash_non_response: 'Chưa xác nhận tiền mặt', cash_mismatch: 'Sai lệch tiền mặt', cancellation_review: 'Xem xét hủy đơn', parts_dispute: 'Tranh chấp linh kiện', warranty_dispute: 'Vấn đề bảo hành', mid_job_interruption: 'Gián đoạn công việc', property_damage: 'Tài sản bị ảnh hưởng', quality: 'Chất lượng sửa chữa', pricing_dispute: 'Tranh chấp chi phí', conduct: 'Ứng xử', other: 'Nội dung khác', technician_replacement: 'Đổi kỹ thuật viên' };
+export const caseTypeLabel: Record<string, string> = { matching_exhausted: 'Chưa tìm được kỹ thuật viên', arrival_abnormal: 'Vấn đề khi kỹ thuật viên đến', cash_non_response: 'Chưa xác nhận tiền mặt', cash_mismatch: 'Sai lệch tiền mặt', cancellation_review: 'Xem xét hủy đơn', parts_dispute: 'Tranh chấp linh kiện', warranty_dispute: 'Vấn đề bảo hành', mid_job_interruption: 'Gián đoạn công việc', property_damage: 'Tài sản bị ảnh hưởng', quality: 'Chất lượng sửa chữa', pricing_dispute: 'Tranh chấp chi phí', conduct: 'Ứng xử', other: 'Nội dung khác', technician_replacement: 'Đổi kỹ thuật viên', quote_dispute: 'Tranh chấp báo giá' };
 export const caseStatusLabel: Record<string, string> = { open: 'Đang mở', in_review: 'Đang được xem xét', resolved: 'Đã xử lý', rejected: 'Không được chấp nhận' };
 
 const NEXT_STEP_TEXT: Record<SupportCaseNextStep, string> = {

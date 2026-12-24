@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { NOT_OPENABLE } from '../shared/notice-copy';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
@@ -14,6 +14,9 @@ import {
 } from '../customer/customer-quotation-controller';
 import type { OrderQuotation } from '../domain/order-session.types';
 import { ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
+import { readGuarantee } from '../../../api/booking-guarantee.api';
+import { quotationUnderReview } from '../domain/order-view-models';
+import QuoteReportSheet, { QuoteCaseCard, type QuoteReportReceipt } from '../shared/QuoteReportSheet';
 import { DecisionSummary } from '../shared/DecisionSummary';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import { iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
@@ -36,6 +39,16 @@ function latestSentQuote(quotations: OrderQuotation[] | undefined, serviceOrderI
   );
   if (!sent.length) return null;
   return [...sent].sort((a, b) => (b.version ?? 0) - (a.version ?? 0))[0];
+}
+
+const REVISION_TEXT = 'SM đã yêu cầu kỹ thuật viên gửi báo giá mới. Bạn sẽ xem và quyết định trên bản mới.';
+
+/** Lines of the quote the customer may point at: labour, then parts. */
+function reportItems(quote: OrderQuotation): { id: string; name: string }[] {
+  return [
+    ...quote.items.flatMap(item => (item.id ? [{ id: item.id, name: item.description }] : [])),
+    ...(quote.partDeclarations ?? []).flatMap(part => (part.id && part.name ? [{ id: part.id, name: part.name }] : [])),
+  ];
 }
 
 interface FrozenSheet {
@@ -88,9 +101,20 @@ export default function QuoteDecisionScreen() {
       .catch(() => { /* the refusal still asks for the tick through the server's 422 */ });
     return () => { live = false; };
   }, [bookingId]);
-  const feeAmount = (bookingFee && bookingFee.bookingId === bookingId ? bookingFee.amountVnd : null)
+  // With a guarantee the server never bills the inspection fee; only its own 422 still asks for the tick.
+  const feeAmount = (bookingFee && !readGuarantee(order?.guarantee) && bookingFee.bookingId === bookingId ? bookingFee.amountVnd : null)
     ?? state.inspectionFeeAck?.amountVnd ?? null;
   const isVisit = !!order?.visitGroupId;
+  const [reporting, setReporting] = useState(false);
+  const [reason, setReason] = useState('');
+  // Sent just now: decisions stay shut even before the quote is read again.
+  const [reported, setReported] = useState<({ quoteId: string } & QuoteReportReceipt) | null>(null);
+  const justReported = quote && reported?.quoteId === quote.id && quote.dispute?.status !== 'REASONABLE' ? reported : null;
+  const underReview = quotationUnderReview(quote) || !!justReported;
+  const guarantee = readGuarantee(order?.guarantee);
+  // A quote the manager asked to send again: said until the new version arrives.
+  const revisionAsked = current && !quote && quotationsReady && snapshot?.resources.quotations.status === 'ready'
+    && snapshot.resources.quotations.data.some(q => q.dispute?.status === 'REVISION_REQUESTED');
 
   const ownerKey = key ? `${key.userId}/${key.sessionGeneration}/${key.serviceOrderId}` : null;
   const targetKey = quote ? `${quote.id}/${quote.version}/${quote.technicianId}` : null;
@@ -111,7 +135,7 @@ export default function QuoteDecisionScreen() {
   // Unknown/restored pending freezes all selection, edits and destructive
   // confirms; GET-only verify stays usable.
   const frozen = busy || state.phase === 'unknown' || showRecovery;
-  const canDecide = current && !!quote && !frozen && state.phase !== 'resolved';
+  const canDecide = current && !!quote && !frozen && !underReview && state.phase !== 'resolved';
   const refreshing = snapshot?.order.status === 'loading' || snapshot?.resources.quotations.status === 'loading';
 
   // A decision whose read-back was cut short (the screen lost focus or the app
@@ -134,7 +158,7 @@ export default function QuoteDecisionScreen() {
 
   const openSheet = (action: DecisionAction) => {
     if (!canDecide) return;
-    setFeeTicked(false);
+    setFeeTicked(false); setReason('');
     if (!controller.confirm(action)) return;
     const draft = controller.getState().confirmDraft;
     if (!draft) return;
@@ -156,7 +180,8 @@ export default function QuoteDecisionScreen() {
     // Not ticked yet: the confirmation stays open with its box, nothing is sent.
     if (needsTick && !feeTicked) return;
     setSheet(null);
-    void controller.submit(needsTick && feeTicked);
+    const note = frozenDraft.action === 'REJECT' ? reason.trim() : '';
+    void (note ? controller.submit(needsTick && feeTicked, note) : controller.submit(needsTick && feeTicked));
   };
 
   const cancelSheet = () => {
@@ -216,6 +241,17 @@ export default function QuoteDecisionScreen() {
               {feeAmount !== null ? rejectInspectionFeeText(feeAmount, isVisit) : REJECT_WHOLE_ORDER_WARNING}
             </Text>
           </View>
+          {guarantee ? (
+            <Text testID="quote-reject-guarantee" style={styles.confirmMeta}>
+              {quote?.dispute?.status === 'REASONABLE'
+                ? `SM đã kết luận báo giá hợp lý. Nếu bạn từ chối, khoản đảm bảo ${formatVnd(guarantee.amountVnd)} sẽ được giữ lại.`
+                : 'Yêu cầu sẽ được kết thúc hoặc chuyển SM xem xét; khoản đảm bảo chưa tự động bị thu.'}
+            </Text>
+          ) : null}
+          {quote?.dispute !== undefined ? (
+            <TextInput testID="quote-reject-reason" accessibilityLabel="Lý do từ chối (không bắt buộc)" value={reason} onChangeText={setReason} editable={!busy}
+              maxLength={300} placeholder="Lý do từ chối (không bắt buộc)" placeholderTextColor={colors.muted} style={styles.reasonInput} />
+          ) : null}
           {feeAmount !== null && (
             <InspectionFeeCheckbox testID="quote-fee-ack" checked={feeTicked} disabled={busy}
               label="Tôi đồng ý thanh toán phí kiểm tra" onToggle={() => setFeeTicked(v => !v)} />
@@ -327,12 +363,29 @@ export default function QuoteDecisionScreen() {
 
       {!quotationsReady && <ReadOnlyNotice>Đang tải báo giá từ máy chủ.</ReadOnlyNotice>}
       {quotationsReady && !quote && state.phase !== 'resolved' && (
-        <ReadOnlyNotice>Chưa có báo giá nào đang chờ duyệt cho đơn này.</ReadOnlyNotice>
+        <ReadOnlyNotice>{revisionAsked ? REVISION_TEXT : 'Chưa có báo giá nào đang chờ duyệt cho đơn này.'}</ReadOnlyNotice>
       )}
 
       {quote && state.phase !== 'resolved' && (
         <>
+          {justReported || quote.dispute ? (
+            <QuoteCaseCard receipt={justReported ?? quote.dispute!}
+              text={!underReview ? 'SM đã kết luận: báo giá hợp lý. Bạn có thể duyệt hoặc từ chối.'
+                : quote.dispute?.status === 'UNREASONABLE' ? 'SM đã kết luận: báo giá không hợp lý.'
+                  : quote.dispute?.status === 'REVISION_REQUESTED' ? REVISION_TEXT : 'SM đang xem xét'} />
+          ) : null}
+          {quote.dispute?.conclusionText ? <ReadOnlyNotice>{`Kết luận của SM: ${quote.dispute.conclusionText}`}</ReadOnlyNotice> : null}
+          {quote.supersedesId ? <ReadOnlyNotice>{`Đây là báo giá mới (lần ${quote.version ?? '—'}), thay cho bản trước. Vui lòng xem và quyết định lại.`}</ReadOnlyNotice> : null}
           <DecisionSummary quotation={quote} />
+          {canDecide && quote.dispute === null ? (
+            <TouchableOpacity testID="quote-report" accessibilityRole="button" onPress={() => setReporting(true)} style={styles.reportButton}>
+              <Text style={styles.reportText}>Báo giá không hợp lý</Text>
+            </TouchableOpacity>
+          ) : null}
+          <QuoteReportSheet key={quote.id} quotationId={quote.id} title="Báo giá không hợp lý" visible={reporting && !underReview} onClose={() => setReporting(false)}
+            hint="SM sẽ xem lại báo giá này. Trong lúc chờ, đơn vẫn giữ nguyên và chưa bị thu tiền."
+            items={reportItems(quote)}
+            onReported={(receipt) => { setReported({ quoteId: quote.id, ...receipt }); if (sheet) cancelSheet(); void refresh('manual'); }} />
           <ReadOnlyNotice>{APPROVE_NOT_PAYMENT_NOTE}</ReadOnlyNotice>
         </>
       )}
@@ -352,6 +405,9 @@ export default function QuoteDecisionScreen() {
 }
 
 const styles = StyleSheet.create({
+  reportButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  reportText: { color: colors.text, fontSize: 15, lineHeight: 20, fontWeight: '600' },
+  reasonInput: { minHeight: 48, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 12, color: colors.text, fontSize: 15 },
   confirmBox: { gap: 6 },
   confirmHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   confirmTitle: { flex: 1, color: colors.text, fontSize: 16, lineHeight: 22, fontWeight: '700' },

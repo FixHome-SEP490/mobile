@@ -14,7 +14,8 @@ export type SupportCaseType =
   | 'pricing_dispute'
   | 'conduct'
   | 'other'
-  | 'technician_replacement';
+  | 'technician_replacement'
+  | 'quote_dispute';
 
 export type SupportCaseStatus = 'open' | 'in_review' | 'resolved' | 'rejected';
 
@@ -168,6 +169,7 @@ const CASE_TYPES = new Set<SupportCaseType>([
   'conduct',
   'other',
   'technician_replacement',
+  'quote_dispute',
 ]);
 
 const CASE_STATUSES = new Set<SupportCaseStatus>([

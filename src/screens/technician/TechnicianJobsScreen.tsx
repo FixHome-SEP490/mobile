@@ -595,6 +595,12 @@ export default function TechnicianJobsScreen() {
                         ? <Text style={styles.jobMeta}>Hủy lúc: {cancelledAt}</Text>
                         : !!dates.ended && <Text style={styles.jobMeta}>Kết thúc: {dates.ended}</Text>}
                       <Text style={styles.jobMeta}>{cancelNote ?? 'Bạn không còn phụ trách đơn này, chỉ xem được tóm tắt.'}</Text>
+                      {job.quoteDeclined && typeof job.id === 'string' && !!job.id ? (
+                        <TouchableOpacity testID={`quote-declined-${job.id}`} style={styles.appealLink} accessibilityRole="button" activeOpacity={0.7}
+                          onPress={() => navigation.navigate('TechnicianOrderDetail', { serviceOrderId: job.id })}>
+                          <Text style={styles.appealLinkText}>Khách đã từ chối báo giá · Xem đơn ›</Text>
+                        </TouchableOpacity>
+                      ) : null}
                       {/* L03: only a cancelled order offers an appeal; the server checks the technician took it and no longer handles it. */}
                       {job.status === 'CANCELLED' && typeof job.id === 'string' && !!job.id && (
                         <TouchableOpacity

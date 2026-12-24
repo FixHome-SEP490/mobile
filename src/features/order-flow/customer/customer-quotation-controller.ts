@@ -1,7 +1,7 @@
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { inspectionFeeAckRequired } from '../../../api/inspection-fee.api';
 import { sameOrderSession, type OrderSessionKey, type OrderResourceKind, type OrderQuotation } from '../domain/order-session.types';
-import { normalizeOrderResource } from '../domain/order-view-models';
+import { normalizeOrderResource, quotationUnderReview } from '../domain/order-view-models';
 import { createOrderCommandAdapter, type CommandReadbackVerdict } from '../runtime/order-controller-adapters';
 import type { OrderCommandJournal, OrderCommandOperation } from '../runtime/order-command-journal';
 import type { OrderReadCoordinator } from '../runtime/order-read-coordinator';
@@ -10,6 +10,12 @@ export const REJECT_WHOLE_ORDER_WARNING =
   'Từ chối báo giá sẽ hủy toàn bộ đơn dịch vụ, không chỉ báo giá';
 export const APPROVE_NOT_PAYMENT_NOTE =
   'Duyệt báo giá chưa phải thanh toán.';
+
+export const UNDER_REVIEW_MESSAGE = 'SM đang xem xét báo giá này nên chưa thể duyệt hoặc từ chối.';
+function isUnderReviewError(error: unknown): boolean {
+  const data = (error as { response?: { data?: { error?: { code?: unknown }; code?: unknown } } } | null)?.response?.data;
+  return (data?.error?.code ?? data?.code) === 'QUOTATION_UNDER_REVIEW';
+}
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export function isValidUuid(id: unknown): id is string {
@@ -57,7 +63,7 @@ export interface CustomerQuotationDecisionState {
 
 export interface CustomerQuotationDecisionTransport {
   approveQuotation: (quoteId: string) => Promise<unknown>;
-  rejectQuotation: (quoteId: string, inspectionFeeAcknowledged?: boolean) => Promise<unknown>;
+  rejectQuotation: (quoteId: string, inspectionFeeAcknowledged?: boolean, reason?: string) => Promise<unknown>;
   getQuotation?: (id: string) => Promise<unknown>;
 }
 
@@ -128,6 +134,7 @@ export function createCustomerQuotationDecisionController(deps: CustomerQuotatio
     if (String(order.pricingMode ?? '').toUpperCase() !== 'INSPECTION_REQUIRED') return false;
     const quote = currentQuote(key);
     if (!quote || String(quote.status).toUpperCase() !== 'SENT') return false;
+    if (quotationUnderReview(quote)) return false;
     return true;
   }
 
@@ -183,6 +190,7 @@ export function createCustomerQuotationDecisionController(deps: CustomerQuotatio
                 createdAt: r.createdAt,
                 updatedAt: r.updatedAt,
                 supersedesId: r.supersedesId,
+                dispute: r.dispute,
               };
               const normalized = normalizeOrderResource('quotations', [row], key.serviceOrderId, key.role);
               targetQuote = normalized[0] ?? null;
@@ -284,8 +292,8 @@ export function createCustomerQuotationDecisionController(deps: CustomerQuotatio
       publish({ ...state, confirmDraft: null, message: null });
     },
 
-    /** `inspectionFeeAcknowledged`: the customer ticked the inspection fee box (REJECT only). */
-    async submit(inspectionFeeAcknowledged = false): Promise<void> {
+    /** `inspectionFeeAcknowledged`: the customer ticked the inspection fee box; `reason`: optional words (both REJECT only). */
+    async submit(inspectionFeeAcknowledged = false, reason?: string): Promise<void> {
       const key = deps.getKey();
       if (busy || !key || !sameKey(key)) return;
       const draft = state.confirmDraft;
@@ -369,7 +377,7 @@ export function createCustomerQuotationDecisionController(deps: CustomerQuotatio
       publish({ ...state, phase: 'submitting', operation: 'quote-decision', message: null });
       let sent = false;
       let readbackResolvedQuotation: OrderQuotation | null = null;
-      const fee: { ack: { amountVnd: number } | null } = { ack: null };
+      const fee: { ack: { amountVnd: number } | null; underReview: boolean } = { ack: null, underReview: false };
 
       try {
         await adapter.dispatch(
@@ -394,21 +402,23 @@ export function createCustomerQuotationDecisionController(deps: CustomerQuotatio
             }
 
             sent = true;
-            if (draft.action === 'APPROVE') {
-              return deps.transport.approveQuotation(draft.target.quoteId);
-            }
             try {
-              return await deps.transport.rejectQuotation(draft.target.quoteId, inspectionFeeAcknowledged);
+              if (draft.action === 'APPROVE') return await deps.transport.approveQuotation(draft.target.quoteId);
+              return await (reason?.trim()
+                ? deps.transport.rejectQuotation(draft.target.quoteId, inspectionFeeAcknowledged, reason.trim())
+                : deps.transport.rejectQuotation(draft.target.quoteId, inspectionFeeAcknowledged));
             } catch (error) {
+              // A report on this quote is open: the server refused the decision and changed nothing.
+              if (isUnderReviewError(error)) { fee.underReview = true; return undefined; }
               // Refused inside the transaction before anything changed: the customer must tick the fee first.
-              const need = inspectionFeeAckRequired(error);
+              const need = draft.action === 'REJECT' ? inspectionFeeAckRequired(error) : null;
               if (!need) throw error;
               fee.ack = { amountVnd: need.amountVnd };
               return undefined;
             }
           },
           async () => {
-            if (!sent || fee.ack) return 'failed-known';
+            if (!sent || fee.ack || fee.underReview) return 'failed-known';
             if (!sameKey(key)) return 'unresolved';
             const { verdict, quotation } = await checkVerdict(
               key,
@@ -427,6 +437,10 @@ export function createCustomerQuotationDecisionController(deps: CustomerQuotatio
         if (!sameKey(key)) return;
         if (fee.ack) {
           publish({ ...state, phase: 'idle', operation: 'quote-decision', message: null, confirmDraft: draft, inspectionFeeAck: fee.ack });
+          return;
+        }
+        if (fee.underReview) {
+          publish({ ...state, phase: 'denied', operation: 'quote-decision', message: UNDER_REVIEW_MESSAGE, confirmDraft: null });
           return;
         }
         const marker = deps.journal.list(key.userId).find(m => m.intentId === intentId);
@@ -499,6 +513,7 @@ export function createCustomerQuotationDecisionController(deps: CustomerQuotatio
                         createdAt: r.createdAt,
                         updatedAt: r.updatedAt,
                         supersedesId: r.supersedesId,
+                dispute: r.dispute,
                       };
                       const normalized = normalizeOrderResource('quotations', [row], key.serviceOrderId, key.role);
                       q = normalized[0] ?? null;
