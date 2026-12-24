@@ -791,8 +791,9 @@ export const ordersApi = {
     return post(`/service-orders/${id}/complete`, body);
   },
 
-  async cancelOrder(id: string, reason: string) {
-    return post(`/service-orders/${id}/cancel`, { reason });
+  /** `previewToken`: what the person confirmed (L02); the server answers 409 CANCEL_PREVIEW_STALE when that has changed. */
+  async cancelOrder(id: string, reason: string, previewToken?: string) {
+    return post(`/service-orders/${id}/cancel`, { reason, ...(previewToken ? { previewToken } : {}) });
   },
 
   /** BE 20/10/2026: may this upcoming order be released because the current job overruns (no reputation penalty)? */

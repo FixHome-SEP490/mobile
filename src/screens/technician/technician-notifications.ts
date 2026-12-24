@@ -73,3 +73,17 @@ export function technicianNotificationOpensInvitations(
   const referenceType = item.referenceType?.trim().toUpperCase() ?? '';
   return referenceType === 'BOOKING' || type.includes('INVITATION');
 }
+
+/** The chat a missed call (`CALL_MISSED`, reference `conversation`) came from, or null. */
+export function technicianNotificationConversationId(
+  item: Pick<NotificationItem, 'referenceId' | 'referenceType'>,
+): string | null {
+  if (item.referenceType?.trim().toUpperCase() !== 'CONVERSATION') return null;
+  const id = item.referenceId?.trim() ?? '';
+  return UUID.test(id) ? id : null;
+}
+
+/** A new review of the technician (reference `review`): it is read on the reviews screen, which has no single-review page. */
+export function technicianNotificationOpensReviews(item: Pick<NotificationItem, 'referenceType'>): boolean {
+  return item.referenceType?.trim().toUpperCase() === 'REVIEW';
+}

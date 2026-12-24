@@ -199,7 +199,7 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
   const commands = controller.availableCommands();
   // A step screen has nothing left to do once the claim waits on someone else: go back to the hub that shows the result.
   const [slot, setSlot] = useState<string | null>(null); const [slotSummary, setSlotSummary] = useState(''); const [moving, setMoving] = useState(false); const [moveError, setMoveError] = useState<string | null>(null); const [note, setNote] = useState('');
-  const [decision, setDecision] = useState<'covered' | 'not_covered' | null>(null); const [faultyPartIds, setFaultyPartIds] = useState<string[]>([]); const [findings, setFindings] = useState(''); const [notCoveredReasonCode, setNotCoveredReasonCode] = useState('customer_misuse'); const [photos, setPhotos] = useState<string[]>([]); const [coveredIds, setCoveredIds] = useState<string[]>([]); const [doneData, setDoneData] = useState<Record<string, { notes: string; photos: string[] }>>({}); const [lineData, setLineData] = useState<Record<string, { reason: string; photos: string[] }>>({});
+  const [pickedDecision, setPickedDecision] = useState<'covered' | 'not_covered' | null>(null); const [faultyPartIds, setFaultyPartIds] = useState<string[]>([]); const [findings, setFindings] = useState(''); const [notCoveredReasonCode, setNotCoveredReasonCode] = useState('customer_misuse'); const [photos, setPhotos] = useState<string[]>([]); const [coveredIds, setCoveredIds] = useState<string[]>([]); const [doneData, setDoneData] = useState<Record<string, { notes: string; photos: string[] }>>({}); const [lineData, setLineData] = useState<Record<string, { reason: string; photos: string[] }>>({});
   const [partChecksMap, setPartChecksMap] = useState<Record<string, { sealStatus?: PartSealStatus; observedSerial?: string; photoRef?: string; previewUri?: string }>>({});
   // The seal photos are already uploaded: keep the checks on the phone so leaving the app does not ask for them again.
   // Keyed by visit too: a claim handed to another technician starts a new visit and must not inherit the previous checks.
@@ -246,6 +246,10 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
   // Warranty covers workmanship only: the technician ticks which labor lines are faulty.
   const warrantyLines = (claim?.order.warrantyLines ?? []).filter(line => line.eligible && line.kind !== 'part');
   const useLines = warrantyLines.length > 0;
+  // The backend refuses every covered conclusion, a part fault included, when no labour line was in warranty on the day the
+  // customer filed. An older server sends no line list: nothing is known then, so nothing is locked.
+  const coveredLocked = Array.isArray(claim?.order.warrantyLines) && !useLines;
+  const decision = coveredLocked && pickedDecision === 'covered' ? null : pickedDecision;
   const originalParts = useMemo(() => claim?.originalPartRecords ?? [], [claim?.originalPartRecords]);
   // One choice for the technician (covered or not); what is sent follows from what was ticked: any labour line means a workmanship
   // fault, only parts means a part fault. Nothing is ticked for them.
@@ -287,7 +291,7 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
   });
   
   const pickResult = (value: 'covered' | 'not_covered') => {
-    setDecision(value);
+    setPickedDecision(value);
     setCoveredIds([]); setFaultyPartIds([]); setLineData({}); setDoneData({});
   };
   const applyMismatchSuggestion = (nextDrafts: typeof partChecksMap) => {
@@ -603,7 +607,7 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
     : task === 'TW02' ? (!slot && !claim?.preferredSlot ? 'Chọn ngày và buổi kiểm tra để bật nút nhận yêu cầu' : null)
     : task === 'TW04' ? (
       showSeal ? (allPartsChecked ? null : 'Hãy kiểm tra đủ tem và chụp ảnh cho mọi linh kiện đã lắp')
-        : !decision ? 'Hãy chọn Được bảo hành hoặc Không được bảo hành'
+        : !decision ? (coveredLocked ? 'Hãy chọn Không được bảo hành và lý do phù hợp' : 'Hãy chọn Được bảo hành hoặc Không được bảo hành')
           : needTick ? 'Hãy chọn ít nhất 1 hạng mục bị lỗi (công hoặc linh kiện)'
             : lineMissing ? (lineMissing.kind === 'part' ? `Hãy ghi lý do (từ 10 ký tự) và chụp ít nhất 1 ảnh cho: ${lineMissing.name}` : `Hãy ghi lý do (từ 10 ký tự) cho: ${lineMissing.name}`)
             : !noGeneral && findings.trim().length < 10 ? `Mô tả phát hiện tối thiểu 10 ký tự (${findings.trim().length}/10)`
@@ -946,14 +950,15 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
         <Text style={{ ...choiceText, fontWeight: '600' }}>Kết luận của bạn là gì?</Text>
         {(['covered', 'not_covered'] as const).map(value => {
           const selected = decision === value;
+          const blocked = value === 'covered' && coveredLocked;
           return (
             <Pressable
               key={value}
-              disabled={locked}
+              disabled={locked || blocked}
               accessibilityRole="radio"
-              accessibilityState={{ disabled: locked, checked: selected }}
+              accessibilityState={{ disabled: locked || blocked, checked: selected }}
               onPress={() => pickResult(value)}
-              style={[choice, ui.radioRow, selected && ui.radioRowSelected]}
+              style={[choice, ui.radioRow, selected && ui.radioRowSelected, blocked && { opacity: 0.5 }]}
             >
               {selected ? <CircleDot size={18} strokeWidth={2} color={colors.primaryStrong} /> : <Circle size={18} strokeWidth={1.75} color={colors.muted} />}
               <View style={{ flex: 1, gap: 2 }}>
@@ -963,6 +968,7 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
             </Pressable>
           );
         })}
+        {coveredLocked ? <View testID="warranty-covered-locked"><ReadOnlyNotice tone="warning">{COVERED_LOCKED_TEXT}</ReadOnlyNotice></View> : null}
         {decision === 'covered' && tickable ? <View testID="covered-lines" style={{ gap: 12 }}>
           <Text style={{ ...choiceText, fontWeight: '600' }}>Hạng mục nào bị lỗi? (chọn ít nhất 1)</Text>
           {useLines ? (
@@ -1542,6 +1548,7 @@ function PhotoRow({ urls, name, onPressPhoto }: { urls?: string[] | null; name: 
   </View> : null;
 }
 const reasonCodes = ['customer_misuse', 'normal_wear', 'other_component', 'not_workmanship_related', 'expired', 'cannot_reproduce', 'customer_unavailable', 'third_party_repair', 'force_majeure', 'transport_damage', 'other'];
+const COVERED_LOCKED_TEXT = 'Đơn gốc không còn hạng mục công nào trong hạn bảo hành vào ngày khách gửi yêu cầu, nên hệ thống không nhận kết luận "Được bảo hành", kể cả khi lỗi ở linh kiện. Hãy chọn "Không được bảo hành" với lý do phù hợp, ví dụ "Đã hết hạn".';
 const DECISION_CHOICE = {
   covered: { title: 'Được bảo hành', hint: 'Lỗi không do khách. Chọn công hoặc linh kiện bị lỗi bên dưới.' },
   not_covered: { title: 'Không được bảo hành', hint: 'Khách dùng sai, hao mòn... Chọn lý do và chụp ảnh bằng chứng.' },

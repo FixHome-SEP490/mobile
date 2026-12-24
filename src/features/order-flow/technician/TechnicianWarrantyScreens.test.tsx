@@ -548,6 +548,53 @@ const installedPart = (id: string, name = 'Tụ đề 35uF') => ({
   receiptAmountVnd: null, notUsedReason: null, installedAt: '2026-12-10T00:00:00.000Z', photos: { partOld: [], partNew: [], partInstalled: [], partReceipt: [] }, missing: [],
 });
 
+describe('covered conclusion without a labour line in warranty', () => {
+  const LABOR = '22222222-2222-4222-8222-222222222222';
+  const line = (eligible: boolean) => ({ id: LABOR, kind: 'labor', name: 'Việc 1', invoiceItemId: null, quantity: 1, warrantyDays: 30, expiresAt: '2026-01-01T00:00:00.000Z', status: eligible ? 'active' : 'expired', eligible });
+  const radio = (renderer: ReturnType<typeof create>, needle: string) => renderer.root.findAll(n => n.props.accessibilityRole === 'radio' && n.findAllByType(Text).some(t => String(t.props.children).includes(needle)))[0];
+  const open = async (warrantyLines: unknown) => {
+    mockState.claim.data.status = 'accepted';
+    mockState.claim.data.visit = { id: 'visit-1', status: 'checked_in', proof: null };
+    mockState.claim.data.originalPartRecords = [];
+    mockState.claim.data.order.warrantyLines = warrantyLines;
+    mockState.task = 'TW04'; mockState.phase = 'idle'; mockState.confirmation = null;
+    mockController.availableCommands.mockReturnValue(['propose']); mockController.prepare.mockClear();
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(frameOf(<TechnicianWarrantyStepScreen />)); });
+    return renderer;
+  };
+
+  it.each([['no line at all', () => []], ['only an expired line', () => [line(false)]]])('locks it with a reason and keeps "not covered": %s', async (_name, lines) => {
+    const renderer = await open(lines());
+    expect(radio(renderer, 'Được bảo hành').props.accessibilityState).toEqual({ disabled: true, checked: false });
+    const reason = renderer.root.findByProps({ testID: 'warranty-covered-locked' }).findAllByType(Text).map(t => String(t.props.children)).join(' ');
+    expect(reason).toContain('không còn hạng mục công nào trong hạn bảo hành');
+    expect(radio(renderer, 'Không được bảo hành').props.accessibilityState.disabled).toBe(false);
+    await act(async () => { radio(renderer, 'Không được bảo hành').props.onPress(); });
+    expect(radio(renderer, 'Không được bảo hành').props.accessibilityState.checked).toBe(true);
+    act(() => renderer.unmount());
+  });
+
+  it('drops a covered choice when a refresh shows the line is no longer in warranty', async () => {
+    const renderer = await open([line(true)]);
+    expect(renderer.root.findAllByProps({ testID: 'warranty-covered-locked' })).toHaveLength(0);
+    await act(async () => { radio(renderer, 'Được bảo hành').props.onPress(); });
+    expect(radio(renderer, 'Được bảo hành').props.accessibilityState.checked).toBe(true);
+    mockState.claim.data.order.warrantyLines = [line(false)];
+    await act(async () => { renderer.update(frameOf(<TechnicianWarrantyStepScreen />)); });
+    expect(radio(renderer, 'Được bảo hành').props.accessibilityState).toEqual({ disabled: true, checked: false });
+    expect(renderer.root.findByProps({ testID: 'technician-warranty-primary-action' }).props.disabled).toBe(true);
+    act(() => renderer.unmount());
+  });
+
+  it('locks nothing when an older server sends no line list', async () => {
+    const renderer = await open(undefined);
+    expect(radio(renderer, 'Được bảo hành').props.accessibilityState.disabled).toBe(false);
+    expect(renderer.root.findAllByProps({ testID: 'warranty-covered-locked' })).toHaveLength(0);
+    act(() => renderer.unmount());
+  });
+});
+
 it('covers a part fault when only a part is ticked: the result follows from what was ticked, and no labour line is sent', async () => {
   const PART_ID = '77777777-7777-4777-8777-777777777777', LABOR = '22222222-2222-4222-8222-222222222222';
   mockState.claim.data.status = 'accepted';

@@ -201,6 +201,10 @@ describe('N01 + L03 scoped support cases', () => {
     api.post.mockResolvedValue({ data: { data: { ...row, caseType: 'cancellation_review', scope: 'HISTORICAL_APPEAL', reused: true } } });
     const result = await supportCasesApi.createHistoricalAppeal({ requestId: CASE_ID, serviceOrderId: ORDER_ID, reason: 'Tôi đã đến đúng giờ ' });
     expect(api.post).toHaveBeenCalledWith('/support/cases/historical-appeals', { requestId: CASE_ID, serviceOrderId: ORDER_ID, reason: 'Tôi đã đến đúng giờ' });
+    // Photos go along only when there are some: an older server refuses the field.
+    api.post.mockClear();
+    await supportCasesApi.createHistoricalAppeal({ requestId: CASE_ID, serviceOrderId: ORDER_ID, reason: 'Tôi đã đến đúng giờ', evidenceRefs: ['https://cdn.test/a.jpg'] });
+    expect(api.post.mock.calls[0][1]).toEqual({ requestId: CASE_ID, serviceOrderId: ORDER_ID, reason: 'Tôi đã đến đúng giờ', evidenceRefs: ['https://cdn.test/a.jpg'] });
     expect(result).toMatchObject({ reused: true, replayed: false, item: { scope: 'HISTORICAL_APPEAL' } });
   });
 });

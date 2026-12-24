@@ -167,6 +167,12 @@ describe('resolveCustomerNotificationTarget', () => {
     }, { getSupportCase })).rejects.toThrow('forbidden');
   });
 
+  it('INT-02: a missed call opens its chat, only with a real id', async () => {
+    const open = (referenceId: string) => resolveCustomerNotificationTarget({ type: 'CALL_MISSED', referenceType: 'conversation', referenceId }, { getSupportCase: jest.fn() });
+    await expect(open(CASE_ID)).resolves.toEqual({ name: 'ChatThread', params: { conversationId: CASE_ID, counterpartName: '' } });
+    await expect(open('x')).resolves.toBeNull();
+  });
+
   it('opens the parent visit for a VISIT_GROUP reference', async () => {
     await expect(resolveCustomerNotificationTarget(
       { type: 'VISIT_CASH_DECLARED', referenceType: 'VISIT_GROUP', referenceId: BOOKING_ID },
