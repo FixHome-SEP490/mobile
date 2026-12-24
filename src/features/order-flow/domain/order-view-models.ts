@@ -38,6 +38,7 @@ export function normalizeSessionOrder(payload: unknown, orderId: string): Techni
       cancelledAt: typeof row.cancelledAt === 'string' ? row.cancelledAt : null, historical: true,
       ...(row.workStopped === true ? { workStopped: true } : {}),
       ...(typeof row.operationalDisposition === 'string' ? { operationalDisposition: row.operationalDisposition } : {}),
+      ...(typeof row.inspectionVisitGroupId === 'string' && row.inspectionVisitGroupId ? { inspectionVisitGroupId: row.inspectionVisitGroupId } : {}),
       ...(readQuoteDeclined(row.quoteDeclined) ? { quoteDeclined: readQuoteDeclined(row.quoteDeclined) } : {}) };
   }
   return { ...row, status } as unknown as TechnicianOrderItem;

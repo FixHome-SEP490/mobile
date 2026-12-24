@@ -677,6 +677,7 @@ function normalizeTechnicianOrder(order: TechnicianOrderItem): TechnicianOrderIt
       ...(order.serviceName ? { serviceName: order.serviceName } : {}),
       ...(order.workStopped === true ? { workStopped: true } : {}),
       ...(typeof order.operationalDisposition === 'string' ? { operationalDisposition: order.operationalDisposition } : {}),
+      ...(typeof order.inspectionVisitGroupId === 'string' && order.inspectionVisitGroupId ? { inspectionVisitGroupId: order.inspectionVisitGroupId } : {}),
       ...(readQuoteDeclined(order.quoteDeclined) ? { quoteDeclined: readQuoteDeclined(order.quoteDeclined) } : {}),
     };
   }

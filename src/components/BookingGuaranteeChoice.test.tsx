@@ -59,6 +59,40 @@ it('a refused send keeps its own words when the terms are read again after it', 
   expect(state.notice).toContain('yêu cầu chưa được gửi');
 });
 
+it('refused for a short wallet with the amount missing: shows it without another read', async () => {
+  const r = await open(answer(policy));
+  await act(async () => { state.choose(true); });
+  await act(async () => { state.onRefused({ kind: 'insufficient', availableVnd: 20000, shortfallVnd: 30000 }); });
+  expect(mockPolicy).toHaveBeenCalledTimes(1);
+  expect(state.policy).toMatchObject({ availableBalanceVnd: 20000, shortfallVnd: 30000 });
+  expect(words(r)).toContain('yêu cầu chưa được gửi');
+});
+
+it('refused for a short wallet without the amount missing: reads the policy again instead of guessing', async () => {
+  const r = await open(answer(policy));
+  await act(async () => { state.choose(true); });
+  mockPolicy.mockResolvedValueOnce(answer({ ...policy, availableBalanceVnd: 20000, shortfallVnd: 30000 }));
+  await act(async () => { state.onRefused({ kind: 'insufficient', availableVnd: null, shortfallVnd: null }); });
+  expect(mockPolicy).toHaveBeenCalledTimes(2);
+  expect(state.policy).toMatchObject({ availableBalanceVnd: 20000, shortfallVnd: 30000 });
+  expect(state.chosen).toBe(true);
+  expect(state.blocked).toBe(true);
+  expect(words(r)).toContain('yêu cầu chưa được gửi');
+});
+
+it('that read fails: says the balance is unknown and lets the customer check again', async () => {
+  const r = await open(answer(policy));
+  await act(async () => { state.choose(true); });
+  mockPolicy.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => { state.onRefused({ kind: 'insufficient', availableVnd: null, shortfallVnd: null }); });
+  expect(state.policy?.shortfallVnd).toBe(0);
+  expect(words(r)).toContain('Chưa đọc được số dư. Vui lòng thử lại.');
+  mockPolicy.mockResolvedValueOnce(answer({ ...policy, availableBalanceVnd: 20000, shortfallVnd: 30000 }));
+  await act(async () => { r.root.findByProps({ testID: 'guarantee-recheck' }).props.onPress(); });
+  expect(state.policy?.shortfallVnd).toBe(30000);
+  expect(words(r)).not.toContain('Chưa đọc được số dư');
+});
+
 it('the help sheet: its text and button are reachable, not wrapped in one big button', async () => {
   const r = await open(answer(policy));
   await act(async () => { r.root.findByProps({ testID: 'guarantee-help' }).props.onPress(); });

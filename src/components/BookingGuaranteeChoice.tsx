@@ -63,12 +63,11 @@ export function useBookingGuarantee() {
     onRefused: (refusal: GuaranteeRefusal) => {
       if (refusal.kind === 'insufficient') {
         const current = seen.current;
-        if (current) {
-          const availableBalanceVnd = refusal.availableVnd ?? current.availableBalanceVnd;
+        if (current && refusal.shortfallVnd !== null) {
           seq.current += 1;
           setRefreshing(false);
-          adopt({ ...current, availableBalanceVnd, shortfallVnd: refusal.shortfallVnd ?? Math.max(1, current.amountVnd - availableBalanceVnd) });
-        }
+          adopt({ ...current, availableBalanceVnd: refusal.availableVnd ?? current.availableBalanceVnd, shortfallVnd: refusal.shortfallVnd });
+        } else void reload(); // The refusal does not say how much is missing: read it, never guess it.
         setNotice('Số dư ví không đủ nên yêu cầu chưa được gửi. Bạn nạp thêm hoặc đặt không cần đảm bảo.');
         return;
       }
@@ -159,6 +158,10 @@ export function BookingGuaranteeChoice({ state, disabled = false, onTopUp }: { s
           <Pressable testID="guarantee-continue-without" accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={() => state.choose(false)} style={[styles.button, styles.buttonPlain, disabled && styles.dim]}>
             <Text style={styles.link}>Tiếp tục đặt không đảm bảo</Text>
           </Pressable>
+        </View>
+      ) : null}
+      {state.chosen && (state.short || state.refreshFailed) ? (
+        <View style={styles.choices}>
           <Pressable testID="guarantee-recheck" accessibilityRole="button" accessibilityState={{ busy: state.refreshing, disabled: state.refreshing || disabled }} disabled={state.refreshing || disabled} onPress={() => void state.reload()} style={styles.linkRow}>
             <Text style={styles.link}>{state.refreshing ? 'Đang kiểm tra số dư…' : 'Kiểm tra lại số dư'}</Text>
           </Pressable>
