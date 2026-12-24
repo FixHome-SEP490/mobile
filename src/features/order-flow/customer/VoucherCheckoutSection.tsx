@@ -317,7 +317,7 @@ export default function VoucherCheckoutSection({
                 <View style={styles.card} testID="voucher-preview">
                   <Text style={styles.cardTitle}>Giá với voucher này</Text>
                   <DetailRow label="Tổng gốc" value={formatVnd(preview.originalGrossVnd)} />
-                  <DetailRow label="Voucher giảm" value={`- ${formatVnd(preview.originalGrossVnd - preview.customerDueVnd)}`} />
+                  <DetailRow label="Voucher giảm" value={`- ${formatVnd(preview.fixHomeDiscountSubsidyVnd)}`} />
                   <DetailRow label="Bạn trả" value={formatVnd(preview.customerDueVnd)} />
                   {block ? <Text style={styles.error} accessibilityRole="alert">{block}</Text> : null}
                   <TouchableOpacity

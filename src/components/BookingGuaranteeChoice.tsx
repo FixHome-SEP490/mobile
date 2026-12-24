@@ -14,22 +14,35 @@ export function useBookingGuarantee() {
   const [notice, setNotice] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [refreshFailed, setRefreshFailed] = useState(false);
+  const [contactNotice, setContactNotice] = useState(false);
   const seq = useRef(0);
   const seen = useRef<BookingGuaranteePolicy | null>(null);
+  const chosenRef = useRef(false);
 
-  const adopt = useCallback((next: BookingGuaranteePolicy | null) => {
+  const pick = useCallback((value: boolean) => { chosenRef.current = value; setChosen(value); }, []);
+  /** True when a choice already made was undone because the terms are no longer the ones chosen. */
+  const adopt = useCallback((next: BookingGuaranteePolicy | null): boolean => {
     const before = seen.current;
     seen.current = next;
     setPolicy(next);
+    if (!before || (next && next.policyVersion === before.policyVersion && next.amountVnd === before.amountVnd)) return false;
     // Other terms than the ones chosen: the customer chooses again.
-    if (before && (!next || next.policyVersion !== before.policyVersion || next.amountVnd !== before.amountVnd)) setChosen(false);
-  }, []);
+    const dropped = chosenRef.current;
+    pick(false);
+    return dropped;
+  }, [pick]);
   const reload = useCallback(async () => {
     const mine = ++seq.current;
     setRefreshing(true); setRefreshFailed(false);
     try {
       const next = await bookingGuaranteeApi.policy();
-      if (mine === seq.current) adopt(next);
+      if (mine !== seq.current) return;
+      setContactNotice(next.invitedContact);
+      if (adopt(next.policy)) {
+        setNotice(next.policy
+          ? 'Khoản đảm bảo vừa thay đổi. Vui lòng xem và chọn lại.'
+          : 'Khoản đảm bảo hiện không áp dụng. Bạn vẫn đặt lịch bình thường.');
+      }
     } catch {
       if (mine === seq.current) setRefreshFailed(true);
     } finally {
@@ -42,10 +55,10 @@ export function useBookingGuarantee() {
   const short = !!policy && policy.shortfallVnd > 0;
   const consent: GuaranteeConsent | undefined = chosen && policy && !short ? { policyVersion: policy.policyVersion } : undefined;
   return {
-    policy, chosen, notice, refreshing, refreshFailed, short, consent, reload,
+    policy, chosen, notice, refreshing, refreshFailed, short, consent, reload, contactNotice,
     /** Chosen but the wallet is short: top up or go on without it. Booking without the guarantee is never blocked. */
     blocked: chosen && short,
-    choose: (value: boolean) => { setNotice(''); setChosen(value); },
+    choose: (value: boolean) => { setNotice(''); pick(value); },
     /** The server refused the guarantee, so nothing was booked: show the new facts and let the customer decide again. */
     onRefused: (refusal: GuaranteeRefusal) => {
       if (refusal.kind === 'insufficient') {
@@ -59,7 +72,7 @@ export function useBookingGuarantee() {
         setNotice('Số dư ví không đủ nên yêu cầu chưa được gửi. Bạn nạp thêm hoặc đặt không cần đảm bảo.');
         return;
       }
-      setChosen(false);
+      pick(false);
       if (refusal.kind === 'not_offered') {
         seq.current += 1;
         setRefreshing(false);
@@ -75,7 +88,7 @@ export function useBookingGuarantee() {
 }
 export type BookingGuaranteeState = ReturnType<typeof useBookingGuarantee>;
 
-/** Shown on every booking confirmation, with or without a guarantee. */
+/** Shown on the booking confirmation, with or without a guarantee, only when the server allows that contact (`contactNotice`). */
 export function InvitedContactNote() {
   return <Text testID="booking-contact-note" style={styles.body}>Kỹ thuật viên được mời có thể gọi hoặc nhắn tin để xác nhận lịch với bạn.</Text>;
 }
@@ -153,15 +166,17 @@ export function BookingGuaranteeChoice({ state, disabled = false, onTopUp }: { s
         </View>
       ) : null}
       <Modal visible={helpOpen} transparent animationType="fade" onRequestClose={() => setHelpOpen(false)}>
-        <Pressable style={styles.backdrop} accessibilityLabel="Đóng" onPress={() => setHelpOpen(false)}>
-          <Pressable style={styles.sheet} accessible={false} onPress={() => undefined}>
+        {/* The backdrop is next to the sheet, not around it: a pressable parent would swallow the text and the button for screen readers. */}
+        <View style={styles.backdrop}>
+          <Pressable testID="guarantee-help-backdrop" style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="Đóng" onPress={() => setHelpOpen(false)} />
+          <View testID="guarantee-help-sheet" accessibilityViewIsModal style={styles.sheet}>
             <Text accessibilityRole="header" style={styles.title}>Cách sử dụng khoản đảm bảo</Text>
             {HOW_IT_WORKS.map(line => <Text key={line} style={styles.body}>{`• ${line}`}</Text>)}
             <Pressable testID="guarantee-help-close" accessibilityRole="button" onPress={() => setHelpOpen(false)} style={[styles.button, styles.buttonPlain]}>
               <Text style={styles.link}>Đã hiểu</Text>
             </Pressable>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </Modal>
     </View>
   );

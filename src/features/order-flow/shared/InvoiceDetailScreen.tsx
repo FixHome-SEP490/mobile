@@ -142,7 +142,8 @@ export default function InvoiceDetailScreen() {
         const hasVoucher = invoice.voucherDiscount !== undefined && invoice.amountDue !== undefined;
         const applied = invoice.guaranteeAppliedVnd;
         // Only while unpaid does the server's amount left to pay differ from what the bill shows.
-        const guaranteeDue = applied && !isPaid ? invoice.amountDueVnd : undefined;
+        const unpaid = String(state.paymentStatus).toUpperCase() === 'UNPAID';
+        const guaranteeDue = applied && unpaid ? invoice.amountDueVnd : undefined;
         const hasMeta = !!invoice.issuedAt || !!invoice.paidAt;
         const isLabor = (type?: string) => String(type ?? '').toLowerCase() === 'labor';
         const toDisplayItem = (item: NonNullable<OrderInvoice['items']>[number]): DisplayItem => {
@@ -227,12 +228,15 @@ export default function InvoiceDetailScreen() {
               {(hasVoucher || hasMeta || applied) ? (
                 <View style={styles.metaWrap}>
                   {hasVoucher || applied ? <SummaryRow label="Tổng hóa đơn" value={money(state.total)} divider /> : null}
-                  {applied ? <SummaryRow label="Đã trừ khoản đảm bảo" value={`-${formatVnd(applied)}`} tone="success" divider={hasVoucher || hasMeta} /> : null}
                   {hasVoucher ? (
                     <>
-                      <SummaryRow label="Giảm voucher" value={`-${formatVnd(invoice.voucherDiscount!)}`} tone="success" divider={hasMeta} />
+                      <SummaryRow label="Giảm voucher" value={`-${formatVnd(invoice.voucherDiscount!)}`} tone="success" divider={hasMeta || !!applied} />
                     </>
                   ) : null}
+                  {/* Paid: the guarantee is part of the amount above, so taking it off again would not add up. */}
+                  {applied ? (unpaid
+                    ? <SummaryRow label="Đã trừ khoản đảm bảo" value={`-${formatVnd(applied)}`} tone="success" divider={hasMeta} />
+                    : <SummaryRow label="Trong đó từ khoản đảm bảo" value={formatVnd(applied)} divider={hasMeta} />) : null}
                   {invoice.issuedAt ? (
                     <SummaryRow label="Ngày xuất" value={vnDateTimeString(invoice.issuedAt)} divider={!!invoice.paidAt} />
                   ) : null}

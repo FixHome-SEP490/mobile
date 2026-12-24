@@ -222,6 +222,15 @@ function VisitPanelBody({ section }: { section: 'devices' | 'cash' }) {
             <PanelRow testID="visit-cash-total" Icon={Wallet} readOnly label="Tổng cả lượt"
               sub={state === 'waiting' ? 'Chờ kết quả các máy' : formatVnd(visitGrandTotal(checkout))} />
           )}
+          {!!checkout?.guaranteeAppliedVnd && state !== 'waiting' && (
+            <View testID="visit-cash-guarantee" style={styles.divider}>
+              <Text style={styles.note}>{[
+                `Đã trừ khoản đảm bảo: -${formatVnd(checkout.guaranteeAppliedVnd)}`,
+                // A cash request already carries the server's amount to collect (a voucher may lower it further).
+                checkout.paid ? '' : `Còn phải thu: ${formatVnd(cashIntent.cashFirst && cashIntent.intent && cashIntent.intent.status !== 'cancelled' ? cashIntent.intent.customerDueVnd : visitDue(checkout))}`,
+              ].filter(Boolean).join('\n')}</Text>
+            </View>
+          )}
           {!!feeLine && (
             <View style={styles.divider}>
               <Text testID="visit-cash-inspection-fee" style={styles.note}>{feeLine}</Text>

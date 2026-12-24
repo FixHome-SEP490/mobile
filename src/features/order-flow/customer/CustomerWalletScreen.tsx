@@ -68,7 +68,8 @@ interface FrozenTopUpSheet {
  */
 export default function CustomerWalletScreen({ route }: { route?: { params?: RootStackParamList['CustomerWallet'] } }) {
   // Opened from a booking that needs more money for its guarantee: the amount is filled in, never sent by itself.
-  const suggested = route?.params?.topUpAmount;
+  // Kept from when the wallet opened: the VNPay return link opens this same screen without the amount.
+  const [suggested] = useState(route?.params?.topUpAmount);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const authenticated = useAuthStore(s => s.isAuthenticated);
   const role = useAuthStore(s => s.user?.role ?? null);

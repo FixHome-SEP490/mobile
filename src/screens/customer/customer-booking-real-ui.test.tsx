@@ -69,7 +69,7 @@ jest.mock('../../components/InspectionFeeConsent', () => ({
 }));
 
 // The optional guarantee is not offered here, so the screen stays as it was.
-jest.mock('../../api/booking-guarantee.api', () => ({ ...jest.requireActual('../../api/booking-guarantee.api'), bookingGuaranteeApi: { policy: async () => null } }));
+jest.mock('../../api/booking-guarantee.api', () => ({ ...jest.requireActual('../../api/booking-guarantee.api'), bookingGuaranteeApi: { policy: async () => ({ policy: null, invitedContact: false }) } }));
 
 jest.mock('../../api/media.api', () => ({
   mediaApi: {

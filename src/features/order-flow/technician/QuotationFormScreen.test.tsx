@@ -249,3 +249,22 @@ it('declares parts separately without adding to labor estimate, shows receipt hi
   expect(r.root.findByProps({ testID: 'quote-labor-minimum-error' })).toBeTruthy();
   await act(async () => r.unmount());
 });
+
+it('a quote the manager asked to send again: says so with the conclusion, and only while a new one can be sent', async () => {
+  const old = { id: 'q1', serviceOrderId: 'order-1', technicianId: 'tech-1', status: 'SUPERSEDED', version: 1, items: [],
+    dispute: { supportCaseId: 'c', caseCode: 'HS-1', status: 'REVISION_REQUESTED', conclusionText: 'Tiền công cao hơn mức chung', decidedAt: null } };
+  const text = async (quotes: unknown[]) => {
+    const fixture = formSnapshot(quotes);
+    mockKey = fixture.key; mockSnapshot = fixture.snapshot;
+    const r = await render();
+    const shown = JSON.stringify(r.toJSON());
+    await act(async () => r.unmount());
+    return shown;
+  };
+  const asked = await text([old]);
+  expect(asked).toContain('SM yêu cầu bạn gửi báo giá mới cho đơn này.');
+  expect(asked).toContain('Tiền công cao hơn mức chung');
+  expect(await text([{ ...old, technicianId: 'tech-0' }])).not.toContain('SM yêu cầu bạn gửi báo giá mới');
+  expect(await text([old, { ...old, id: 'q2', version: 2, status: 'APPROVED', dispute: null }])).not.toContain('SM yêu cầu bạn gửi báo giá mới');
+  expect(await text([])).not.toContain('SM yêu cầu bạn gửi báo giá mới');
+});

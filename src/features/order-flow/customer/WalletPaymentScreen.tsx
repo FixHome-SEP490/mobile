@@ -136,7 +136,7 @@ export default function WalletPaymentScreen() {
           <Text style={{ color: colors.primaryStrong, fontSize: 26, lineHeight: 34, fontWeight: '700' }}>{voucher ? formatVnd(voucher.customerDueVnd) : invoice ? quoteMoneyText(invoice.guaranteeAppliedVnd ? invoice.amount : invoice.grandTotal) : 'Chưa có dữ liệu'}</Text>
           {voucher ? <Text style={{ color: colors.textSecondary, fontSize: 13 }}>Đã giảm {formatVnd(voucher.discountVnd)} từ tổng gốc {formatVnd(voucher.originalGrossVnd)} bằng voucher.</Text> : null}
         </View>
-        <GuaranteeInvoiceRows invoice={invoice} />
+        <GuaranteeInvoiceRows invoice={invoice} dueVnd={voucher?.customerDueVnd} />
         <DetailRow
           label="Số dư ví"
           value={balance !== null ? formatVnd(balance) : walletError ? 'Chưa tải được số dư' : 'Đang tải…'}

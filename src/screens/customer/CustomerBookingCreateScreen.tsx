@@ -72,7 +72,7 @@ import { confirmAction } from '../../utils/confirm-action';
 import { devicePrice, deviceProblem, duplicatePhoto, photoKey, visitProblem, type VisitDeviceDraft } from './customer-visit-draft';
 import { formatVnd } from '../../utils/format';
 import { summarizeVisitDevicePrices, visitPriceText, type SummaryPrice } from '../../utils/visit-device-pricing';
-import { sendVisit } from './customer-visit-send';
+import { VISIT_SEND_UNCLEAR, sendVisit, visitMayExist } from './customer-visit-send';
 import { pickVisitPhotos } from './customer-visit-photos';
 import { useAuthStore } from '../../store';
 import { UserRole, type RootStackParamList } from '../../types';
@@ -287,6 +287,8 @@ export default function CustomerBookingCreateScreen() {
   const inspectionFee = useInspectionFeeConsent();
   const guarantee = useBookingGuarantee();
   const [visitUnknown, setVisitUnknown] = useState(false);
+  // The server failed while saving the visit: sending again is safe with the same key, so the guarantee choice must stay the one already sent.
+  const [visitUnclear, setVisitUnclear] = useState(false);
   // Several devices: last look at the whole visit before it is sent (single booking has its own review snapshot).
   const [visitReview, setVisitReview] = useState(false);
   const visitKey = useRef(createIdempotencyKey('visit'));
@@ -453,8 +455,11 @@ export default function CustomerBookingCreateScreen() {
       return;
     }
     try {
-      const catalog = catalogResult.status === 'fulfilled' ? catalogResult.value : { data: [] };
-      const saved = savedResult.status === 'fulfilled' ? savedResult.value : [];
+      // Read again on every return to this screen: a list that could not be read says nothing, so what is chosen stays.
+      const catalogOk = catalogResult.status === 'fulfilled';
+      const savedOk = savedResult.status === 'fulfilled';
+      const catalog = catalogOk ? catalogResult.value : { data: [] };
+      const saved = savedOk ? savedResult.value : [];
 
       const activeServices = catalog.data.filter((service) => service.isActive);
       const wantedId = serviceDetailTarget(prefillServiceId);
@@ -475,13 +480,13 @@ export default function CustomerBookingCreateScreen() {
       }
       if (!isCurrentLoad()) return;
 
-      setServices(activeServices);
-      setAddresses(saved);
+      setServices((known) => (catalogOk ? activeServices : [...known, ...activeServices.filter((service) => !known.some((k) => k.id === service.id))]));
+      if (savedOk) setAddresses(saved);
       setServiceId((existing) => {
-        if (activeServices.some((service) => service.id === existing)) return existing;
+        if ((!catalogOk && existing) || activeServices.some((service) => service.id === existing)) return existing;
         return activeServices.find((service) => service.id === prefillServiceId)?.id ?? '';
       });
-      setAddressId((existing) => {
+      if (savedOk) setAddressId((existing) => {
         if (saved.some((address) => address.id === existing)) return existing;
         return saved.find((address) => address.isDefault)?.id ?? saved[0]?.id ?? '';
       });
@@ -1230,7 +1235,7 @@ export default function CustomerBookingCreateScreen() {
     });
   }, [route.params?.resumeDraft, loading, loadError, services, addresses, flowId, deviceLimit]);
 
-  const writeDraft = async (expectedVersion: number | null) => {
+  const writeDraft = async (expectedVersion: number | null, quiet = false) => {
     setDraftBusy(true);
     try {
       const saved = await bookingDraftsApi.save(buildDraftSnapshot({
@@ -1240,10 +1245,27 @@ export default function CustomerBookingCreateScreen() {
       draftKey.current = newUuidV4();
       setDraftNotice(`Đã lưu bản nháp. Bản nháp hết hạn ${formatDraftExpiry(saved.expiresAt)}.`);
     } catch (e) {
-      if (isDraftConflict(e)) { setDraft(null); setDraftNotice(DRAFT_CHANGED); }
-      else setDraftNotice(extractApiErrorMessage(e, 'Chưa lưu được bản nháp. Vui lòng thử lại.'));
+      if (isDraftConflict(e)) { setDraft(null); if (!quiet || expectedVersion !== null) setDraftNotice(DRAFT_CHANGED); }
+      else if (!quiet) setDraftNotice(extractApiErrorMessage(e, 'Chưa lưu được bản nháp. Vui lòng thử lại.'));
     } finally { setDraftBusy(false); }
   };
+
+  /**
+   * Paying at VNPay leaves the app and the system may close it meanwhile, so the form is kept as a draft on the way out.
+   * In the background: a failed save never stops the top-up, and a different draft already waiting is never replaced.
+   */
+  const keepDraftForTopUp = async () => {
+    const devices = visitDevices();
+    if (draftBusy || !hasDraftInput(devices, customerNote) || draftTextProblem([...devices.map((d) => d.description), customerNote].join('\n'))) return;
+    if (draft) { await writeDraft(draft.version, true); return; }
+    setDraftBusy(true);
+    const existing = await fetchCurrentBookingDraft();
+    if (existing || !mountedRef.current) { setDraftBusy(false); return; }
+    await writeDraft(null, true);
+  };
+  const topUpGuarantee = () => { void keepDraftForTopUp(); openGuaranteeTopUp(navigation, guarantee); };
+  // While that save runs its draft version is not known yet; sending waits for it. Never true without a guarantee.
+  const keepingDraft = draftBusy && !!guarantee.policy;
 
   const saveDraft = async () => {
     if (draftBusy) return;
@@ -1284,15 +1306,19 @@ export default function CustomerBookingCreateScreen() {
   };
 
   const sendVisitNow = async () => {
-    if (visitBusy || !schedule || !selectedAddress || inspectionFee.blocked(visitNeedsInspectionFee()) || guarantee.blocked) return;
+    if (visitBusy || keepingDraft || !schedule || !selectedAddress || inspectionFee.blocked(visitNeedsInspectionFee()) || guarantee.blocked) return;
+    // The lists are read again on every return to this screen, so what was checked before the review may be gone by now.
+    const problem = !selectedService ? 'Vui lòng chọn lại dịch vụ của máy 1.' : visitProblem(visitDevices(), selectedAddressReady, schedule, deviceLimit);
+    if (problem) { setReviewError(problem); return; }
     setVisitBusy(true); setReviewError('');
+    let dispatched = false;
     try {
       const visit = await sendVisit({
         devices: visitDevices(), addressId: selectedAddress.id, schedule, note: customerNote, idempotencyKey: visitKey.current, aiSessionId: prefill?.aiSessionId,
         inspectionFeeConsent: inspectionFee.consentFor(visitNeedsInspectionFee()),
         guaranteeConsent: guarantee.consent,
         ...(draft ? { draft: { id: draft.id, version: draft.version, operationKey: draftKey.current } } : {}),
-        onUploaded: (uploaded) => setExtras(uploaded.filter((d) => d.key !== 'main')),
+        onUploaded: (uploaded) => { dispatched = true; setExtras(uploaded.filter((d) => d.key !== 'main')); },
       });
       // Like a single booking: Home underneath, then the technician list for the whole visit.
       leavingRef.current = true;
@@ -1306,6 +1332,8 @@ export default function CustomerBookingCreateScreen() {
         ],
       });
     } catch (e) {
+      const mayExist = dispatched ? visitMayExist(e) : null;
+      if (mayExist !== null) setVisitUnclear(mayExist);
       // The fee changed or was not agreed: nothing was saved, so the customer reads it again and ticks again.
       // Checked before the draft conflict (also a 409): the draft stays, only its operation key is renewed.
       if (isInspectionFeeConsentError(e)) {
@@ -1329,6 +1357,7 @@ export default function CustomerBookingCreateScreen() {
         setReviewError('Chưa xác nhận được kết quả gửi yêu cầu. Vui lòng kiểm tra Hoạt động của bạn trước khi gửi lại.');
       } else if (isServiceAreaPausedError(e)) setAreaPaused({ addressId: selectedAddress.id, message: serviceAreaPausedMessage(e) });
       else if (isPendingVisitLimitError(e)) setPendingLimit(pendingVisitLimitMessage(e));
+      else if (mayExist && guarantee.policy) setReviewError(VISIT_SEND_UNCLEAR);
       else setReviewError(extractApiErrorMessage(e, 'Chưa gửi được lượt sửa. Vui lòng kiểm tra thông tin rồi thử lại.'));
     } finally { setVisitBusy(false); }
   };
@@ -2202,8 +2231,8 @@ export default function CustomerBookingCreateScreen() {
               )}
               <InspectionFeeConsent state={inspectionFee} required={isVisit ? visitNeedsInspectionFee() : singleNeedsInspectionFee}
                 disabled={isVisit ? visitBusy : isSubmitting} />
-              <BookingGuaranteeChoice state={guarantee} disabled={isVisit ? visitBusy : isSubmitting} onTopUp={() => openGuaranteeTopUp(navigation, guarantee)} />
-              <InvitedContactNote />
+              <BookingGuaranteeChoice state={guarantee} disabled={isVisit ? visitBusy || visitUnclear : isSubmitting} onTopUp={topUpGuarantee} />
+              {guarantee.contactNotice ? <InvitedContactNote /> : null}
               {!!errorDisplay && (
                 <View accessibilityRole="alert" style={[styles.reviewInfoNote, { backgroundColor: colors.tone.danger?.bg ?? '#FEECEB' }]}>
                   <Text style={{ color: colors.tone.danger?.text ?? colors.error, fontSize: 13, lineHeight: 19 }}>{errorDisplay}</Text>
@@ -2295,7 +2324,7 @@ export default function CustomerBookingCreateScreen() {
                 <Text style={{ color: colors.primary, fontWeight: '600' }}>Chỉnh sửa</Text>
               </TouchableOpacity>
               <BookingPrimaryAction label={visitBusy ? 'Đang gửi yêu cầu...' : 'Xác nhận đặt lịch'} onPress={() => void sendVisitNow()}
-                disabled={visitBusy || visitUnknown || guarantee.blocked || inspectionFee.blocked(visitNeedsInspectionFee())} colors={colors} accessibilityLabel="Xác nhận đặt lịch" />
+                disabled={visitBusy || visitUnknown || keepingDraft || guarantee.blocked || inspectionFee.blocked(visitNeedsInspectionFee())} colors={colors} accessibilityLabel="Xác nhận đặt lịch" />
             </>
           )}
           {!visibleReviewSnapshot && !visitReview && !visibleCreatedBookingId && (
@@ -2316,9 +2345,9 @@ export default function CustomerBookingCreateScreen() {
                 <Text style={{ color: colors.primary, fontWeight: '600' }}>Chỉnh sửa</Text>
               </TouchableOpacity>
               <BookingPrimaryAction label={isSubmitting ? 'Đang gửi yêu cầu...' : 'Xác nhận đặt lịch'} onPress={() => {
-                if (isSubmitting || hasUncertainReviewPhoto || guarantee.blocked || inspectionFee.blocked(singleNeedsInspectionFee)) return;
+                if (isSubmitting || keepingDraft || hasUncertainReviewPhoto || guarantee.blocked || inspectionFee.blocked(singleNeedsInspectionFee)) return;
                 void submit(visibleReviewSnapshot);
-              }} disabled={isSubmitting || hasUncertainReviewPhoto || guarantee.blocked || inspectionFee.blocked(singleNeedsInspectionFee)} colors={colors} accessibilityLabel="Xác nhận đặt lịch" />
+              }} disabled={isSubmitting || keepingDraft || hasUncertainReviewPhoto || guarantee.blocked || inspectionFee.blocked(singleNeedsInspectionFee)} colors={colors} accessibilityLabel="Xác nhận đặt lịch" />
             </>
           )}
           {showReceipt && (

@@ -142,7 +142,7 @@ export default function CashConfirmationScreen() {
         <DetailRow label="Số tiền kỹ thuật viên khai báo" value={cash ? quoteMoneyText(cash.declaredAmount) : 'Chưa có dữ liệu'} />
         <DetailRow label="Thời điểm khai báo" value={cash?.declaredAt ? vnDateTimeString(cash.declaredAt) : 'Chưa có dữ liệu'} />
         <DetailRow label="Tổng hóa đơn" value={invoice ? quoteMoneyText(invoice.grandTotal) : 'Chưa có dữ liệu'} />
-        <GuaranteeInvoiceRows invoice={invoice} />
+        <GuaranteeInvoiceRows invoice={invoice} dueVnd={state.voucher?.customerDueVnd} />
         {cash?.technicianNotes ? <DetailRow label="Ghi chú của kỹ thuật viên" value={cash.technicianNotes} /> : null}
       </View>
       {!awaiting && !disputed ? (

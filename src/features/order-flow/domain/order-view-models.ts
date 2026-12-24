@@ -71,6 +71,11 @@ export function readQuotationDispute(value: unknown): { dispute?: QuotationDispu
 export function quotationUnderReview(q: { dispute?: QuotationDispute | null } | null | undefined): boolean {
   return !!q?.dispute && q.dispute.status !== 'REASONABLE';
 }
+/** The quote the manager asked to send again, until a newer version is there. */
+export function quotationToResend<Q extends { version?: number; dispute?: QuotationDispute | null }>(quotes: readonly Q[]): Q | null {
+  const latest = [...quotes].sort((a, b) => (b.version ?? 0) - (a.version ?? 0))[0];
+  return latest?.dispute?.status === 'REVISION_REQUESTED' ? latest : null;
+}
 export function normalizeOrderResource<K extends OrderResourceKind>(kind: K, payload: unknown, orderId: string, role: OrderRole): OrderResourceData[K] {
   if (kind === 'invoice' || kind === 'cash') {
     if (payload === null) return null as OrderResourceData[K];

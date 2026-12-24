@@ -120,7 +120,7 @@ export default function AssistedBookingConfirmScreen() {
         {expiry ? <Text style={{ color: colors.textSecondary, fontSize: 14 }}>{expiry}</Text> : null}
       </Section>
       {draft.status === 'PENDING' ? <ReadOnlyNotice>Chưa tạo đơn, chưa thu tiền, chưa giao thợ. Bấm “Xác nhận đặt lịch” để gửi yêu cầu đặt lịch theo nội dung trên.</ReadOnlyNotice> : null}
-      {draft.status === 'PENDING' ? <InvitedContactNote /> : null}
+      {draft.status === 'PENDING' && guarantee.contactNotice ? <InvitedContactNote /> : null}
       {canSend ? <BookingGuaranteeChoice state={guarantee} disabled={busy || unclear} onTopUp={() => openGuaranteeTopUp(navigation, guarantee)} /> : null}
       {block ? <ReadOnlyNotice tone="warning">{block}</ReadOnlyNotice> : null}
       {failure ? <ReadOnlyNotice tone="error">{failure}</ReadOnlyNotice> : null}

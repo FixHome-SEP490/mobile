@@ -109,3 +109,33 @@ it('shows voucher breakdown and inspection fee heading when present', async () =
   expect(text).toContain('Hóa đơn không có dòng hàng chi tiết.');
   await act(async () => renderer.unmount());
 });
+
+describe('voucher and guarantee on one invoice', () => {
+  const open = async (over: object) => {
+    mockSnapshot = buildSnapshot({
+      id: 'ab12cd34-0000-0000-0000-000000000000', serviceOrderId: 'order-1', paymentStatus: 'PAID', grandTotal: 200000, items: [],
+      voucherDiscount: 30000, amountDue: 170000, guaranteeAppliedVnd: 50000, amountDueVnd: 0, ...over,
+    } as OrderInvoice);
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<InvoiceDetailScreen />); });
+    const text = getText(renderer).replace(/\s/g, ' ');
+    await act(async () => renderer.unmount());
+    return text;
+  };
+
+  it('paid: total, voucher, then the part that came from the guarantee', async () => {
+    const text = await open({});
+    expect(text).toMatch(/Thực trả 170\.000/);
+    expect(text).toMatch(/Tổng hóa đơn 200\.000.*Giảm voucher -30\.000.*Trong đó từ khoản đảm bảo 50\.000/);
+    expect(text).not.toMatch(/Đã trừ khoản đảm bảo|Còn phải trả/);
+  });
+  it('unpaid: the guarantee is taken off and the server says what is left', async () => {
+    const text = await open({ paymentStatus: 'UNPAID', amountDueVnd: 120000 });
+    expect(text).toMatch(/Còn phải trả 120\.000/);
+    expect(text).toMatch(/Giảm voucher -30\.000.*Đã trừ khoản đảm bảo -50\.000/);
+    expect(text).not.toContain('Trong đó từ khoản đảm bảo');
+  });
+  it('refunded: nothing is left to pay', async () => {
+    expect(await open({ paymentStatus: 'REFUNDED', amountDueVnd: 120000 })).not.toContain('Còn phải trả');
+  });
+});

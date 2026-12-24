@@ -84,7 +84,7 @@ export default function PaymentResultScreen() {
       <View style={{ backgroundColor: colors.surface, borderRadius: 14, paddingHorizontal: spacing.md }}>
         <DetailRow label="Mã hóa đơn" value={invoice ? `#${invoice.id.slice(0, 8).toUpperCase()}` : undefined} />
         <DetailRow label="Tổng tiền" value={invoice ? quoteMoneyText(invoice.grandTotal) : 'Chưa có dữ liệu'} />
-        <GuaranteeInvoiceRows invoice={invoice} />
+        <GuaranteeInvoiceRows invoice={invoice} dueVnd={state.voucher?.customerDueVnd} />
         <DetailRow
           label="Trạng thái hóa đơn"
           value={!invoice ? 'Chưa có dữ liệu' : invoice.status === 'paid' ? 'Đã thanh toán' : invoice.status === 'refunded' ? 'Đã hoàn tiền' : 'Chưa thanh toán'}

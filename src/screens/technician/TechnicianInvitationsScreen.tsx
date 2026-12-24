@@ -36,6 +36,7 @@ import { invitationClosedLabel, invitationCountdown, invitationDistanceText, sor
 import { type StatusView } from './technician-status';
 import { bookingsApi, type InvitationItem } from '../../api/bookings.api';
 import { ordersApi } from '../../api/orders.api';
+import { clearApiCache } from '../../api/client';
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
 import { useReduceMotion } from '../../hooks/useReduceMotion';
 import { useScrollHideTabBar } from '../../hooks/useScrollHideTabBar';
@@ -190,13 +191,20 @@ export default function TechnicianInvitationsScreen() {
 
   // One sheet before every accept: what is known about the guarantee, and a way to reach the customer. Once confirmed it is
   // not repeated for the same facts; a change of risk, guarantee or invitation shows it again.
-  const [preAcceptId, setPreAcceptId] = useState<string | null>(null);
+  const [sheetInvitation, setSheetInvitation] = useState<InvitationItem | null>(null);
   const confirmedPrints = useRef(new Set<string>());
-  const preAccept = preAcceptId ? sorted.find((inv) => inv.id === preAcceptId && isActionable(inv)) ?? null : null;
+  // The sheet keeps the invitation it was opened for. A read that failed empties the list but says nothing about the
+  // invitation, so the sheet stays (with the last facts); a good read without it, or its deadline, closes it for good.
+  const listUnread = !!error || ((loading || state.refreshing) && invitations.length === 0);
+  const liveSheetInvitation = sheetInvitation ? sorted.find((inv) => inv.id === sheetInvitation.id) ?? null : null;
+  const shownInvitation = liveSheetInvitation ?? (listUnread ? sheetInvitation : null);
+  const preAccept = shownInvitation && isActionable(shownInvitation) ? shownInvitation : null;
+  if (preAccept !== sheetInvitation) setSheetInvitation(preAccept);
   const requestAccept = (inv: InvitationItem) => {
     if (needsPreAccept(inv) && !confirmedPrints.current.has(preAcceptPrint(inv))) {
-      setPreAcceptId(inv.id);
-      if (inv.guaranteeStatus === 'UNKNOWN') void controller.load();
+      setSheetInvitation(inv);
+      // Asked again from the server: the cached answer would only repeat "unknown".
+      if (inv.guaranteeStatus === 'UNKNOWN') { clearApiCache(); void controller.load(); }
       return;
     }
     respond(inv, 'ACCEPT');
@@ -447,7 +455,7 @@ export default function TechnicianInvitationsScreen() {
               countdownUrgent={countdown?.urgent ?? false}
               inFlight={inFlight ?? null}
               onAccept={() => requestAccept(inv)}
-              onContact={inv.contactAvailable ? () => setPreAcceptId(inv.id) : undefined}
+              onContact={inv.contactAvailable ? () => setSheetInvitation(inv) : undefined}
               onDecline={() => respond(inv, 'DECLINE')}
             />
           )}
@@ -481,20 +489,21 @@ export default function TechnicianInvitationsScreen() {
       <PreAcceptSheet
         invitation={preAccept}
         busy={!!preAccept && !!actionInFlight[preAccept.id]}
-        onClose={() => setPreAcceptId(null)}
+        stale={!liveSheetInvitation}
+        onClose={() => setSheetInvitation(null)}
         onAccept={() => {
           if (!preAccept) return;
           confirmedPrints.current.add(preAcceptPrint(preAccept));
-          setPreAcceptId(null);
+          setSheetInvitation(null);
           respond(preAccept, 'ACCEPT');
         }}
         onDecline={() => {
           if (!preAccept) return;
-          setPreAcceptId(null);
+          setSheetInvitation(null);
           respond(preAccept, 'DECLINE');
         }}
         onOpenChat={(conversationId) => {
-          setPreAcceptId(null);
+          setSheetInvitation(null);
           navigation.navigate('ChatThread', { conversationId, counterpartName: 'Khách hàng', serviceName: preAccept?.booking?.serviceName ?? undefined });
         }}
       />

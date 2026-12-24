@@ -432,6 +432,31 @@ it('a 422 INSPECTION_FEE_ACK_REQUIRED reopens the refusal with the fee box and t
   await act(async () => renderer.unmount());
 });
 
+it('the reason typed before that 422 is still there and goes with the second confirm', async () => {
+  (mockSnapshot.resources.quotations as any).data[0].dispute = null;
+  const redraw = async () => { await act(async () => { renderer.update(<QuoteDecisionScreen />); }); };
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<QuoteDecisionScreen />); });
+  await act(async () => { renderer.root.findByProps({ testID: 'quote-reject' }).props.onPress(); });
+  await redraw();
+  await act(async () => { renderer.root.findByProps({ testID: 'quote-reject-reason' }).props.onChangeText('Giá cao'); });
+  await act(async () => { renderer.root.findByProps({ testID: 'quote-confirm-submit' }).props.onPress(); });
+  expect(mockSubmit).toHaveBeenLastCalledWith(false, 'Giá cao');
+  mockState = { ...idleState(), inspectionFeeAck: { amountVnd: 70000 } };
+  await redraw(); await redraw();
+  expect(renderer.root.findByProps({ testID: 'quote-reject-reason' }).props.value).toBe('Giá cao');
+  await act(async () => { renderer.root.findByProps({ testID: 'quote-fee-ack' }).props.onToggle(); });
+  await act(async () => { renderer.root.findByProps({ testID: 'quote-confirm-submit' }).props.onPress(); });
+  expect(mockSubmit).toHaveBeenLastCalledWith(true, 'Giá cao');
+  // Opening the refusal again by hand starts with an empty reason.
+  mockState = idleState();
+  await redraw();
+  await act(async () => { renderer.root.findByProps({ testID: 'quote-reject' }).props.onPress(); });
+  await redraw();
+  expect(renderer.root.findByProps({ testID: 'quote-reject-reason' }).props.value).toBe('');
+  await act(async () => renderer.unmount());
+});
+
 it('visit refusal copy names the one fee for the whole visit', () => {
   expect(rejectInspectionFeeText(50000, true)).toMatch(/tối đa .* cho cả lượt/);
   expect(rejectInspectionFeeText(50000, false)).toMatch(/Đơn sẽ được hủy/);
@@ -467,6 +492,20 @@ describe('unreasonable quote and guarantee', () => {
     expect(mockSubmit).toHaveBeenCalledWith(false, 'Giá cao');
     await act(async () => r.unmount());
   });
+
+  it.each([[false, 'sẽ được giữ lại.'], [true, 'chỉ có thể được giữ lại khi không thiết bị nào trong lượt được sửa']])(
+    'after "hợp lý" the refusal says what happens to the guarantee (visit: %s)', async (visit, words) => {
+      quote().dispute = { supportCaseId: 'c', caseCode: 'HS-1', status: 'REASONABLE', conclusionText: null, decidedAt: null };
+      Object.assign((mockSnapshot.order as any).data, { guarantee: { id: 'g', status: 'REVIEW_PENDING', amountVnd: 50000 }, ...(visit ? { visitGroupId: 'v-1' } : {}) });
+      const r = await mountScreen();
+      await act(async () => { r.root.findByProps({ testID: 'quote-reject' }).props.onPress(); });
+      await act(async () => { r.update(<QuoteDecisionScreen />); });
+      const text = String([r.root.findByProps({ testID: 'quote-reject-guarantee' }).props.children].flat().join(''));
+      expect(text).toContain(words);
+      // One refused device of a visit does not lose the money of the whole visit.
+      if (visit) expect(text).not.toContain('Nếu bạn từ chối, khoản đảm bảo');
+      await act(async () => r.unmount());
+    });
 
   it('reports the quote with chosen items, shows the case code and shuts both decisions at once', async () => {
     quote().dispute = null;

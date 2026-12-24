@@ -35,8 +35,10 @@ export function contactErrorText(error: unknown): string {
  * The phone is asked for only on that tap and lives only in this component: closing the sheet, another invitation,
  * signing out or changing role drops it.
  */
-export default function PreAcceptSheet({ invitation, busy, onAccept, onDecline, onClose, onOpenChat }: {
+export default function PreAcceptSheet({ invitation, busy, stale = false, onAccept, onDecline, onClose, onOpenChat }: {
   invitation: InvitationItem | null; busy: boolean;
+  /** The inbox could not be read just now: what is shown is the last read, so it is not answered until the next one. */
+  stale?: boolean;
   onAccept: () => void; onDecline: () => void; onClose: () => void; onOpenChat: (conversationId: string) => void;
 }) {
   const reduceMotion = useReduceMotion();
@@ -47,7 +49,7 @@ export default function PreAcceptSheet({ invitation, busy, onAccept, onDecline, 
         <View style={styles.root}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Đóng" />
           <View testID="pre-accept-sheet" style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-            <SheetBody key={invitation.id} invitation={invitation} busy={busy} onAccept={onAccept} onDecline={onDecline} onOpenChat={onOpenChat} />
+            <SheetBody key={invitation.id} invitation={invitation} busy={busy} stale={stale} onAccept={onAccept} onDecline={onDecline} onClose={onClose} onOpenChat={onOpenChat} />
           </View>
         </View>
       ) : null}
@@ -55,9 +57,10 @@ export default function PreAcceptSheet({ invitation, busy, onAccept, onDecline, 
   );
 }
 
-function SheetBody({ invitation: inv, busy, onAccept, onDecline, onOpenChat }: {
-  invitation: InvitationItem; busy: boolean; onAccept: () => void; onDecline: () => void; onOpenChat: (conversationId: string) => void;
+function SheetBody({ invitation: inv, busy, stale, onAccept, onDecline, onClose, onOpenChat }: {
+  invitation: InvitationItem; busy: boolean; stale: boolean; onAccept: () => void; onDecline: () => void; onClose: () => void; onOpenChat: (conversationId: string) => void;
 }) {
+  const [confirmingDecline, setConfirmingDecline] = useState(false);
   const [contact, setContact] = useState<{ customerName: string | null; phone: string | null } | null>(null);
   const [asking, setAsking] = useState<'call' | 'chat' | null>(null);
   const [error, setError] = useState('');
@@ -101,6 +104,7 @@ function SheetBody({ invitation: inv, busy, onAccept, onDecline, onOpenChat }: {
   };
 
   const off = busy || asking !== null;
+  const answerOff = off || stale;
   return (
     <ScrollView contentContainerStyle={styles.body}>
       <Text accessibilityRole="header" style={styles.title}>Trước khi nhận đơn</Text>
@@ -133,14 +137,34 @@ function SheetBody({ invitation: inv, busy, onAccept, onDecline, onOpenChat }: {
         </>
       ) : null}
       {error ? <Text testID="pre-accept-error" accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-      <Pressable testID="pre-accept-confirm" accessibilityRole="button" accessibilityState={{ disabled: off, busy }} disabled={off} onPress={onAccept}
-        style={[styles.button, styles.primary, off && styles.dim]}>
-        <Text style={styles.primaryText}>Nhận đơn</Text>
-      </Pressable>
-      <Pressable testID="pre-accept-decline" accessibilityRole="button" accessibilityState={{ disabled: off }} disabled={off} onPress={onDecline}
-        style={[styles.button, off && styles.dim]}>
-        <Text style={styles.plainText}>Không nhận</Text>
-      </Pressable>
+      {stale ? <Text testID="pre-accept-stale" accessibilityLiveRegion="polite" style={styles.text}>Chưa tải lại được lời mời. Bạn có thể nhận hoặc từ chối khi có mạng trở lại.</Text> : null}
+      {confirmingDecline ? (
+        <>
+          <Text accessibilityRole="alert" style={styles.strong}>Bạn chắc chắn muốn từ chối lời mời này?</Text>
+          <Pressable testID="pre-accept-decline-confirm" accessibilityRole="button" accessibilityLabel="Xác nhận từ chối lời mời" accessibilityState={{ disabled: answerOff, busy }} disabled={answerOff} onPress={onDecline}
+            style={[styles.button, styles.danger, answerOff && styles.dim]}>
+            <Text style={styles.dangerText}>Xác nhận từ chối</Text>
+          </Pressable>
+          <Pressable testID="pre-accept-decline-cancel" accessibilityRole="button" onPress={() => setConfirmingDecline(false)} style={styles.button}>
+            <Text style={styles.plainText}>Giữ lại lời mời</Text>
+          </Pressable>
+        </>
+      ) : (
+        <>
+          <Pressable testID="pre-accept-confirm" accessibilityRole="button" accessibilityState={{ disabled: answerOff, busy }} disabled={answerOff} onPress={onAccept}
+            style={[styles.button, styles.primary, answerOff && styles.dim]}>
+            <Text style={styles.primaryText}>Nhận đơn</Text>
+          </Pressable>
+          {/* Declining cannot be undone, so it is asked once more; "Để sau" only closes the sheet. */}
+          <Pressable testID="pre-accept-decline" accessibilityRole="button" accessibilityState={{ disabled: answerOff }} disabled={answerOff} onPress={() => setConfirmingDecline(true)}
+            style={[styles.button, answerOff && styles.dim]}>
+            <Text style={styles.plainText}>Không nhận</Text>
+          </Pressable>
+          <Pressable testID="pre-accept-close" accessibilityRole="button" accessibilityHint="Đóng bảng này, lời mời vẫn chờ bạn trả lời" onPress={onClose} style={styles.button}>
+            <Text style={styles.plainText}>Để sau</Text>
+          </Pressable>
+        </>
+      )}
     </ScrollView>
   );
 }
@@ -156,6 +180,8 @@ const styles = StyleSheet.create({
   button: { minHeight: 48, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.md, borderRadius: 14 },
   plain: { backgroundColor: colors.primarySoft },
   plainText: { color: colors.primaryStrong, fontSize: 15, lineHeight: 20, fontWeight: '700', textAlign: 'center' },
+  danger: { backgroundColor: colors.tone.danger.bg },
+  dangerText: { color: colors.tone.danger.text, fontSize: 15, lineHeight: 20, fontWeight: '700', textAlign: 'center' },
   primary: { backgroundColor: colors.primaryStrong },
   primaryText: { color: colors.surface, fontSize: 15, lineHeight: 20, fontWeight: '700', textAlign: 'center' },
   dim: { opacity: 0.5 },

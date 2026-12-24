@@ -2,6 +2,7 @@ import React from 'react';
 import { act, create } from 'react-test-renderer';
 import type { OrderSessionSnapshot } from '../domain/order-session.types';
 import { createOrderSessionSnapshot, readyResource } from '../domain/order-session.types';
+import { DetailRow } from '../shared/TaskScreenShell';
 import PaymentResultScreen from './PaymentResultScreen';
 
 let mockSnapshot: OrderSessionSnapshot;
@@ -141,4 +142,21 @@ it('when the open VNPay link expires the screen checks once by itself', async ()
   } finally {
     jest.useRealTimers();
   }
+});
+
+// The invoice's own amount (70.000) knows the guarantee but not the voucher.
+const withGuarantee = (snapshot: OrderSessionSnapshot) => {
+  const invoice = snapshot.resources.invoice as { data?: object };
+  Object.assign(invoice.data!, { guaranteeAppliedVnd: 50000, amountDueVnd: 70000 });
+  return snapshot;
+};
+const rows = (r: ReturnType<typeof create>, label: string) => r.root.findAllByType(DetailRow).filter((n) => n.props.label === label).map((n) => String(n.props.value).replace(/\s/g, ' '));
+
+it('guarantee and voucher together: "Còn phải trả" is what the server charges with both', async () => {
+  mockSnapshot = withGuarantee(snapshotWith('unpaid'));
+  mockPaymentState = { ...baseState, phase: 'pending', voucher: { reservationId: 'hold-1', claimId: 'claim-1', scopeId: 'order-1', expiresAt: new Date(Date.now() + 600_000).toISOString(), originalGrossVnd: 120000, discountVnd: 30000, customerDueVnd: 40000 } };
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<PaymentResultScreen />); });
+  expect(rows(renderer, 'Còn phải trả')).toEqual([expect.stringMatching(/^40\.000/)]);
+  await act(async () => renderer.unmount());
 });

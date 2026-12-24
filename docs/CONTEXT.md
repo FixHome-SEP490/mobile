@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-24 23:02 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_booking_guarantee_mobile
+> Cập nhật lần cuối: 2026-12-24 23:30 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_booking_guarantee_mobile
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -493,9 +493,13 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 ### Khoản đảm bảo tùy chọn, tranh chấp báo giá, liên hệ trước khi nhận (24/12/2026, nhánh `hoang_booking_guarantee_mobile`)
 
 - Đặt lịch (đơn lẻ, nhiều thiết bị, bản đề xuất của SM): `BookingGuaranteeChoice` đọc `GET /booking-guarantee/policy`. Không `offered`, thiếu trường hoặc lỗi đọc thì màn như cũ. Mặc định "Đặt lịch không cần đảm bảo"; chọn đảm bảo mới gửi `guaranteeConsent.policyVersion`. Thiếu số dư thì mở Ví để nạp VNPay, quay lại đúng bước, không tự đặt.
-- Khách xem trạng thái khoản đảm bảo ở yêu cầu, đơn, lượt; hóa đơn trừ `guaranteeAppliedVnd` và thu `amountDueVnd`; Ví có tiền đang giữ và hai loại giao dịch `guarantee_hold`, `guarantee_release`; xem trước khi hủy nói tiền được trả về ví hay chờ xem xét.
+  - Trước khi mở Ví, `CustomerBookingCreateScreen` lưu nháp và chờ lưu xong mới cho gửi; `CustomerVisitCreateScreen` chưa có nháp nên chỉ giữ được khi app còn mở. Đọc lại danh sách dịch vụ, địa chỉ bị lỗi thì giữ lựa chọn cũ.
+  - Gửi lượt gặp 5xx: khóa lựa chọn đảm bảo, gửi lại cùng khóa chống trùng và cùng lựa chọn (`visitMayExist`). Đọc lại chính sách mà điều khoản đổi hoặc không còn áp dụng thì bỏ chọn và báo khách.
+  - Câu "Kỹ thuật viên được mời có thể gọi hoặc nhắn tin…" chỉ hiện khi `GET /booking-guarantee/policy` trả `invitedContact: true`. CHƯA KIỂM CHỨNG backend có trả trường này; phải có trước khi bật `invitation_contact.enabled`.
+- Khách xem trạng thái khoản đảm bảo ở yêu cầu, đơn, lượt; hóa đơn trừ `guaranteeAppliedVnd` và thu `amountDueVnd` (có voucher thì "Còn phải trả" là `customerDueVnd` của máy chủ, "Voucher giảm" là `fixHomeDiscountSubsidyVnd`); Ví có tiền đang giữ và hai loại giao dịch `guarantee_hold`, `guarantee_release`; xem trước khi hủy nói tiền được trả về ví hay chờ xem xét.
 - Báo giá: lý do từ chối (không bắt buộc) và nút "Báo giá không hợp lý" chỉ hiện khi báo giá có trường `dispute` (kể cả `null`). Đang xem xét hoặc 409 `QUOTATION_UNDER_REVIEW` thì khóa duyệt và từ chối; bản báo giá mới phải quyết định lại.
-- Thợ: `GuaranteeIndicator` tách khỏi nhãn rủi ro; `PreAcceptSheet` hiện trước khi nhận nếu chưa có khoản đảm bảo hoặc khách rủi ro cao, không lặp lại khi thông tin không đổi. Số điện thoại chỉ xin khi bấm "Gọi khách", chỉ nằm trong bộ nhớ của bảng đó, mất khi đóng, đăng xuất hoặc đổi vai trò. Gọi hay nhắn tin không phải là nhận đơn.
+  - SM yêu cầu báo giá mới (`REVISION_REQUESTED`, bản cũ `SUPERSEDED`): màn chờ của khách và màn soạn báo giá của thợ nói rõ (`quotationToResend`) đến khi có bản mới. Với lượt nhiều thiết bị, từ chối một máy không nói là mất khoản đảm bảo của cả lượt.
+- Thợ: `GuaranteeIndicator` tách khỏi nhãn rủi ro; `PreAcceptSheet` hiện trước khi nhận nếu chưa có khoản đảm bảo hoặc khách rủi ro cao, không lặp lại khi thông tin không đổi. "Không nhận" hỏi lại một lần, "Để sau" chỉ đóng bảng. Tải lại lời mời lỗi thì bảng vẫn mở với thông tin cũ nhưng khóa nhận và từ chối. Máy chủ gửi `guaranteeStatus` là bảng hiện, nên khi tắt cờ mà không giữ tiền thì backend cần bỏ trường này. Số điện thoại chỉ xin khi bấm "Gọi khách", chỉ nằm trong bộ nhớ của bảng đó, mất khi đóng, đăng xuất hoặc đổi vai trò. Gọi hay nhắn tin không phải là nhận đơn.
 - Khách từ chối báo giá: `QuoteDeclinedCard` ở màn chờ báo giá, thông tin đơn và lịch sử có "Kết thúc đơn" và "Báo SM xem xét".
 - Trường mới đều tùy chọn. CHƯA KIỂM CHỨNG với backend thật và trên thiết bị.
 
@@ -606,6 +610,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-24 23:30 (UTC+7) | hoangtruong01 | hoang_booking_guarantee_mobile | Sửa sau rà soát khoản đảm bảo: giữ nháp khi nạp tiền, khóa lựa chọn khi 5xx, số tiền khi có voucher, báo giá phải gửi lại, bảng xem trước khi nhận; ghi §3.
 - 2026-12-24 23:02 (UTC+7) | hoangtruong01 | hoang_booking_guarantee_mobile | Khoản đảm bảo tùy chọn khi đặt lịch, báo giá không hợp lý, bảng xem trước khi thợ nhận đơn có gọi/nhắn khách; ghi §3.
 - 2026-12-24 20:47 (UTC+7) | hoangtruong01 | hoang_cancel_preview_mobile | Thợ kết luận bảo hành: khóa "Được bảo hành" khi đơn gốc không còn dòng công trong hạn, hiện lý do; ghi §3.
 - 2026-12-24 20:45 (UTC+7) | hoangtruong01 | hoang_cancel_preview_mobile | Hủy đơn/lượt hiện hệ quả từ cancel-preview và gửi `previewToken`, xử lý 409 `CANCEL_PREVIEW_STALE`; thông báo cuộc gọi nhỡ mở đoạn chat, đánh giá mới mở màn Đánh giá (INT-02); khiếu nại sau hủy có ảnh không bắt buộc.
@@ -670,4 +675,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-15 17:13 (UTC+7) | Hgnv11 | dev | Bản đồ thợ gần bạn: chạm ghim mở thẻ thợ (xem hồ sơ, chọn/bỏ chọn) thay vì chọn ngầm; chạm vào bản đồ thì khóa cuộn trang để kéo bản đồ (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-15 15:47 (UTC+7) | Hgnv11 | dev | Gộp theo dõi thợ realtime vào dev; màn chọn thợ có bản đồ gần bạn, nơi không có bản đồ native (web, Expo Go, thiếu khóa MapTiler) hiện thẻ "Bản đồ chưa khả dụng" thay vì để trống (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-15 00:25 (UTC+7) | hoangtruong01 | feat/inspection-fee | Ghi lại phí kiểm tra sau khi gộp dev: đồng ý khi đặt, xác nhận khi từ chối báo giá, hóa đơn phí trên đơn đã hủy, thu tiền mặt của thợ.
-- 2026-12-14 13:29 (UTC+7) | Hgnv11 | feat/live-tracking | Thêm theo dõi thợ realtime có ETA/lộ trình, vị trí nền cho thợ, check-in trên bản đồ, xem đường trước khi đi, thống kê km, bản đồ thợ gần bạn.

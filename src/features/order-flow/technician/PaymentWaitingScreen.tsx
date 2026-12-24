@@ -95,7 +95,7 @@ export default function PaymentWaitingScreen() {
         <DetailRow label="Đang chờ" value="Khách hàng thanh toán" />
         <DetailRow label="Mã hóa đơn" value={invoice ? `#${invoice.id.slice(0, 8).toUpperCase()}` : undefined} />
         <DetailRow label="Tổng tiền" value={invoice ? quoteMoneyText(invoice.grandTotal) : 'Chưa có dữ liệu'} />
-        <GuaranteeInvoiceRows invoice={invoice} />
+        <GuaranteeInvoiceRows invoice={invoice} dueVnd={intent && intent.status !== 'cancelled' ? intent.customerDueVnd : undefined} />
         <DetailRow
           label="Trạng thái thanh toán"
           value={!invoice ? 'Chưa có dữ liệu' : invoice.status === 'paid' ? 'Đã thanh toán' : invoice.status === 'refunded' ? 'Đã hoàn tiền' : 'Chưa thanh toán'}

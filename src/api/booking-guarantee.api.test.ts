@@ -12,10 +12,18 @@ const policy = { offered: true, amountVnd: 50000, policyVersion: 'BG1-50000', av
 
 it('reads the policy; not offered or missing fields mean no guarantee at all', async () => {
   api.get.mockResolvedValueOnce({ data: { data: policy } });
-  expect(await bookingGuaranteeApi.policy()).toEqual(policy);
+  expect((await bookingGuaranteeApi.policy()).policy).toEqual(policy);
   for (const data of [{ ...policy, offered: false }, { offered: true }, { ...policy, policyVersion: null }, null]) {
     api.get.mockResolvedValueOnce({ data: { data } });
-    expect(await bookingGuaranteeApi.policy()).toBeNull();
+    expect((await bookingGuaranteeApi.policy()).policy).toBeNull();
+  }
+});
+
+it('contact before accepting is announced only on an explicit true, with or without a guarantee on offer', async () => {
+  const read = async (data: unknown) => { api.get.mockResolvedValueOnce({ data: { data } }); return bookingGuaranteeApi.policy(); };
+  expect(await read({ offered: false, invitedContact: true })).toEqual({ policy: null, invitedContact: true });
+  for (const data of [policy, { ...policy, invitedContact: 'true' }, { offered: false, invitedContact: false }, null]) {
+    expect((await read(data)).invitedContact).toBe(false);
   }
 });
 

@@ -32,11 +32,16 @@ export default function GuaranteeCard({ value }: { value: unknown }) {
   );
 }
 
-/** The guarantee taken off an invoice and what is left to pay. Nothing without a guarantee or from an older server. */
-export function GuaranteeInvoiceRows({ invoice }: { invoice: { guaranteeAppliedVnd?: number; amountDueVnd?: number; paymentStatus?: string } | null | undefined }) {
+/**
+ * The guarantee taken off an invoice and what is left to pay. Nothing without a guarantee or from an older server.
+ * `dueVnd` is the server's amount due when something else also lowers it (a held voucher, a cash request): the invoice's own
+ * amount does not know about it. Once paid the money is part of what was paid, so it is no longer shown as a deduction.
+ */
+export function GuaranteeInvoiceRows({ invoice, dueVnd }: { invoice: { guaranteeAppliedVnd?: number; amountDueVnd?: number; paymentStatus?: string } | null | undefined; dueVnd?: number }) {
   if (!invoice?.guaranteeAppliedVnd || invoice.amountDueVnd === undefined) return null;
+  if (String(invoice.paymentStatus).toUpperCase() !== 'UNPAID') return <DetailRow label="Trong đó từ khoản đảm bảo" value={formatVnd(invoice.guaranteeAppliedVnd)} />;
   return <>
     <DetailRow label="Đã trừ khoản đảm bảo" value={`-${formatVnd(invoice.guaranteeAppliedVnd)}`} />
-    {String(invoice.paymentStatus).toUpperCase() === 'UNPAID' ? <DetailRow label="Còn phải trả" value={formatVnd(invoice.amountDueVnd)} /> : null}
+    <DetailRow label="Còn phải trả" value={formatVnd(dueVnd ?? invoice.amountDueVnd)} />
   </>;
 }

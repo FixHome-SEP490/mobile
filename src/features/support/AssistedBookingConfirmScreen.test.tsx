@@ -6,7 +6,8 @@ import { assistedBookingDraftsApi } from '../../api/assisted-booking-drafts.api'
 const mockReplace = jest.fn();
 // The optional guarantee: null = not offered, as on an older server.
 let mockGuaranteePolicy: unknown = null;
-jest.mock('../../api/booking-guarantee.api', () => ({ ...jest.requireActual('../../api/booking-guarantee.api'), bookingGuaranteeApi: { policy: async () => mockGuaranteePolicy } }));
+let mockInvitedContact = false;
+jest.mock('../../api/booking-guarantee.api', () => ({ ...jest.requireActual('../../api/booking-guarantee.api'), bookingGuaranteeApi: { policy: async () => ({ policy: mockGuaranteePolicy, invitedContact: mockInvitedContact }) } }));
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ replace: mockReplace, goBack: jest.fn(), navigate: jest.fn() }),
   useRoute: () => ({ params: { draftId: 'd-1' } }),
@@ -95,4 +96,17 @@ it('a guarantee chosen on a draft is sent as consent; left alone nothing is adde
   await press();
   expect(api.accept.mock.calls[0][1]).toMatchObject({ guaranteeConsent: { policyVersion: 'BG1-50000' } });
   mockGuaranteePolicy = null;
+});
+
+it('says an invited technician may call only when the server allows it', async () => {
+  const note = (r: ReactTestRenderer) => r.root.findAllByProps({ testID: 'booking-contact-note' }).length > 0;
+  for (const allowed of [false, true]) {
+    mockInvitedContact = allowed;
+    api.detail.mockResolvedValueOnce(draft());
+    let r!: ReactTestRenderer;
+    await act(async () => { r = create(<AssistedBookingConfirmScreen />); });
+    expect(note(r)).toBe(allowed);
+    await act(async () => r.unmount());
+  }
+  mockInvitedContact = false;
 });

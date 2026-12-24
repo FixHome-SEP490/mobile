@@ -204,7 +204,7 @@ export default function PaymentMethodScreen() {
       ) : unknown ? (
         <ReadOnlyNotice>Có thao tác thanh toán chưa rõ kết quả. Bạn không thể đổi phương thức để bỏ qua; hãy kiểm tra kết quả từ máy chủ trước.</ReadOnlyNotice>
       ) : null}
-      {invoice && inspectionFee ? <InspectionFeeInvoiceCard invoice={invoice} /> : invoice ? <M6InvoiceSummary invoice={{ id: invoice.id, grandTotal: invoice.grandTotal, paymentStatus: invoice.paymentStatus, items: invoice.items, guaranteeAppliedVnd: invoice.guaranteeAppliedVnd, amountDueVnd: invoice.amountDueVnd }} /> : (
+      {invoice && inspectionFee ? <InspectionFeeInvoiceCard invoice={invoice} /> : invoice ? <M6InvoiceSummary invoice={{ id: invoice.id, grandTotal: invoice.grandTotal, paymentStatus: invoice.paymentStatus, items: invoice.items, guaranteeAppliedVnd: invoice.guaranteeAppliedVnd, amountDueVnd: voucher ? voucher.customerDueVnd : invoice.amountDueVnd }} /> : (
         <ReadOnlyNotice>Đang chờ hóa đơn từ máy chủ. Tổng tiền do máy chủ trả về; ứng dụng không tự tính lại.</ReadOnlyNotice>
       )}
       {cashAsk && cashIntent.cashFirst && !cashIntent.active ? (

@@ -92,10 +92,18 @@ export function guaranteeRefusal(error: unknown): GuaranteeRefusal | null {
   return null;
 }
 
+export interface BookingGuaranteeRead {
+  /** Null = not offered (or not usable): show nothing. */
+  policy: BookingGuaranteePolicy | null;
+  /** The server lets an invited technician contact the customer before accepting. Only an explicit true counts. */
+  invitedContact: boolean;
+}
+
 export const bookingGuaranteeApi = {
-  /** Read fresh: the balance in it must be the one of now. Null = not offered (or not usable): show nothing. */
-  async policy(): Promise<BookingGuaranteePolicy | null> {
+  /** Read fresh: the balance in it must be the one of now. */
+  async policy(): Promise<BookingGuaranteeRead> {
     const config: FreshReadConfig = { skipCache: true };
-    return readGuaranteePolicy(rec((await apiClient.get('/booking-guarantee/policy', config)).data)?.data);
+    const data = rec((await apiClient.get('/booking-guarantee/policy', config)).data)?.data;
+    return { policy: readGuaranteePolicy(data), invitedContact: rec(data)?.invitedContact === true };
   },
 };

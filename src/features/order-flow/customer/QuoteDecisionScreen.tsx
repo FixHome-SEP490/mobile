@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { NOT_OPENABLE } from '../shared/notice-copy';
+import { NOT_OPENABLE, REVISION_TEXT } from '../shared/notice-copy';
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -40,8 +40,6 @@ function latestSentQuote(quotations: OrderQuotation[] | undefined, serviceOrderI
   if (!sent.length) return null;
   return [...sent].sort((a, b) => (b.version ?? 0) - (a.version ?? 0))[0];
 }
-
-const REVISION_TEXT = 'SM đã yêu cầu kỹ thuật viên gửi báo giá mới. Bạn sẽ xem và quyết định trên bản mới.';
 
 /** Lines of the quote the customer may point at: labour, then parts. */
 function reportItems(quote: OrderQuotation): { id: string; name: string }[] {
@@ -156,9 +154,10 @@ export default function QuoteDecisionScreen() {
     void controller.verify();
   }, [active, recoveryIntentId, busy, state.phase, controller]);
 
-  const openSheet = (action: DecisionAction) => {
+  const openSheet = (action: DecisionAction, keepReason = false) => {
     if (!canDecide) return;
-    setFeeTicked(false); setReason('');
+    setFeeTicked(false);
+    if (!keepReason) setReason('');
     if (!controller.confirm(action)) return;
     const draft = controller.getState().confirmDraft;
     if (!draft) return;
@@ -189,11 +188,11 @@ export default function QuoteDecisionScreen() {
     setSheet(null);
   };
 
-  // The server asked for the fee tick: open the same refusal confirmation again, now with the box.
+  // The server asked for the fee tick: open the same refusal confirmation again, now with the box and the reason already typed.
   const ackSignal = state.inspectionFeeAck;
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reopens the confirmation when the server answers 422
-    if (ackSignal && !sheet) openSheet('REJECT');
+    if (ackSignal && !sheet) openSheet('REJECT', true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ackSignal]);
 
@@ -244,7 +243,10 @@ export default function QuoteDecisionScreen() {
           {guarantee ? (
             <Text testID="quote-reject-guarantee" style={styles.confirmMeta}>
               {quote?.dispute?.status === 'REASONABLE'
-                ? `SM đã kết luận báo giá hợp lý. Nếu bạn từ chối, khoản đảm bảo ${formatVnd(guarantee.amountVnd)} sẽ được giữ lại.`
+                // One guarantee covers the whole visit: refusing one device decides nothing while another may still be repaired.
+                ? isVisit
+                  ? `SM đã kết luận báo giá hợp lý. Khoản đảm bảo ${formatVnd(guarantee.amountVnd)} chỉ có thể được giữ lại khi không thiết bị nào trong lượt được sửa; nếu có thiết bị được sửa, tiền được trừ vào hóa đơn của lượt, phần dư trả về ví.`
+                  : `SM đã kết luận báo giá hợp lý. Nếu bạn từ chối, khoản đảm bảo ${formatVnd(guarantee.amountVnd)} sẽ được giữ lại.`
                 : 'Yêu cầu sẽ được kết thúc hoặc chuyển SM xem xét; khoản đảm bảo chưa tự động bị thu.'}
             </Text>
           ) : null}

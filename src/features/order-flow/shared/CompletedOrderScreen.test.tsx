@@ -4,6 +4,7 @@ import { act, create } from 'react-test-renderer';
 import type { OrderSessionSnapshot } from '../domain/order-session.types';
 import { createOrderSessionSnapshot, readyResource } from '../domain/order-session.types';
 import CompletedOrderScreen from './CompletedOrderScreen';
+import { DetailRow } from './TaskScreenShell';
 
 let mockSnapshot: OrderSessionSnapshot;
 const mockNavigate: jest.Mock = jest.fn();
@@ -149,4 +150,15 @@ describe('technician warranty link from the order', () => {
     await press();
     expect(mockNavigate).toHaveBeenCalledWith('TechnicianOrderWarranty', { serviceOrderId: 'order-1' });
   });
+});
+
+it('paid with a voucher and a guarantee: the guarantee is part of what was paid, not taken off again', async () => {
+  mockSnapshot = snapshotFor('customer', 'COMPLETED');
+  Object.assign((mockSnapshot.resources.invoice as { data?: object }).data!, { voucherDiscount: 30000, amountDue: 90000, guaranteeAppliedVnd: 50000, amountDueVnd: 0 });
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<CompletedOrderScreen role="customer" />); });
+  const rows = renderer.root.findAllByType(DetailRow).map((n) => `${n.props.label}: ${String(n.props.value).replace(/\s/g, ' ')}`);
+  expect(rows).toEqual(expect.arrayContaining([expect.stringMatching(/^Thực trả: 90\.000/), expect.stringMatching(/^Trong đó từ khoản đảm bảo: 50\.000/)]));
+  expect(rows.join('\n')).not.toMatch(/Đã trừ khoản đảm bảo|Còn phải trả/);
+  await act(async () => renderer.unmount());
 });

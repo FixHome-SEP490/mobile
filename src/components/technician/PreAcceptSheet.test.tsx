@@ -93,3 +93,36 @@ it('has no contact buttons when the server does not allow it', async () => {
   await press(r, 'pre-accept-confirm');
   expect(on.onAccept).toHaveBeenCalledTimes(1);
 });
+
+it('"Không nhận" asks once more: one tap declines nothing, and the invitation can be kept', async () => {
+  const r = await open();
+  await press(r, 'pre-accept-decline');
+  expect(on.onDecline).not.toHaveBeenCalled();
+  expect(text(r)).toContain('Bạn chắc chắn muốn từ chối lời mời này?');
+  expect(r.root.findAllByProps({ testID: 'pre-accept-confirm' })).toHaveLength(0);
+  await press(r, 'pre-accept-decline-cancel');
+  expect(on.onDecline).not.toHaveBeenCalled();
+  expect(r.root.findAllByProps({ testID: 'pre-accept-confirm' }).length).toBeGreaterThan(0);
+  await press(r, 'pre-accept-decline');
+  await press(r, 'pre-accept-decline-confirm');
+  expect(on.onDecline).toHaveBeenCalledTimes(1);
+  expect(on.onAccept).not.toHaveBeenCalled();
+});
+
+it('"Để sau" closes the sheet and answers nothing', async () => {
+  const r = await open();
+  await press(r, 'pre-accept-close');
+  expect(on.onClose).toHaveBeenCalledTimes(1);
+  expect(on.onDecline).not.toHaveBeenCalled();
+  expect(on.onAccept).not.toHaveBeenCalled();
+});
+
+it('while the inbox cannot be read nothing is answered; closing still works', async () => {
+  let r!: ReactTestRenderer;
+  await act(async () => { r = create(<PreAcceptSheet invitation={inv()} busy={false} stale {...on} />); });
+  expect(text(r)).toContain('Chưa tải lại được lời mời.');
+  expect(r.root.findByProps({ testID: 'pre-accept-confirm' }).props.disabled).toBe(true);
+  expect(r.root.findByProps({ testID: 'pre-accept-decline' }).props.disabled).toBe(true);
+  await press(r, 'pre-accept-close');
+  expect(on.onClose).toHaveBeenCalledTimes(1);
+});

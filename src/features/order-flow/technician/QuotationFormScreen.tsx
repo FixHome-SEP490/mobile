@@ -18,6 +18,7 @@ import {
 } from '../shared/CostItemEditor';
 import { ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import VisitTechnicianPanel from './VisitTechnicianPanel';
+import { quotationToResend } from '../domain/order-view-models';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import PartDeclarationEditor, {
   partPolicyHint,
@@ -66,6 +67,8 @@ export default function QuotationFormScreen() {
     ? snapshot.resources.quotations.data.filter(q => q.serviceOrderId === key!.serviceOrderId)
     : [];
   const hasApproved = quotations.some(q => String(q.status).toUpperCase() === 'APPROVED');
+  // The manager closed the last quote and asked for another one.
+  const resend = quotationToResend(quotations.filter(q => q.technicianId === key?.userId));
   const gateOk = current && !!order && order.status === 'EN_ROUTE' && order.arrivalVerified === true && inspection && !fixedPrice;
 
   const [draftOwner, setDraftOwner] = useState<string | null>(() => ownerKey);
@@ -404,6 +407,10 @@ export default function QuotationFormScreen() {
       {state.phase === 'resolved' && (
         <ReadOnlyNotice>Đã gửi báo giá, đang chờ khách duyệt.</ReadOnlyNotice>
       )}
+
+      {canEdit && resend ? (
+        <ReadOnlyNotice>{['SM yêu cầu bạn gửi báo giá mới cho đơn này.', resend.dispute?.conclusionText].filter(Boolean).join('\n')}</ReadOnlyNotice>
+      ) : null}
 
       {canEdit && (
         <>
