@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-24 11:29 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_inspection_fee_mobile
+> Cập nhật lần cuối: 2026-12-24 13:15 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_customer_risk_badge
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -93,6 +93,11 @@ Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức c
 ## 3. Trạng thái hiện tại
 
 - Bảo hành ngoại lệ (17/12/2026, lead đã duyệt; CHƯA KIỂM CHỨNG trên thiết bị và với backend thật): kỹ thuật viên có hàng "Báo không đến được" ở cuối màn bước khi claim `submitted`/`accepted` và chưa xuất phát, mở `ReportUnavailableSheet` (busy, sick, on_leave, other; bắt buộc ghi chú tối thiểu 10 ký tự và 1 đến 3 ảnh bằng chứng như giấy khám, đơn nghỉ) gọi `POST /warranty-claims/:id/report-unavailable` (không qua command journal, gửi lại trả 409). Có `unavailableReview` thì thợ thấy "đang chờ quản lý xem xét" và các nút khoá; có `customerSlotRequired` thì thợ chờ khách. Khách thấy banner "Đang xem xét lịch của kỹ thuật viên" hoặc "Hãy chọn buổi hẹn mới" kèm nút `warranty-choose-slot` mở `WarrantySlotSheet` (cùng endpoint đổi lịch, không tốn lượt). Khi quản lý giao lại, khách chọn lại buổi theo lịch thợ mới; thợ cũ mở claim sẽ báo không còn được phân công. Chưa làm: dòng nhắc "linh kiện do thợ tự cung cấp" ở màn kết quả của khách và duyệt giá linh kiện (cần backend khai linh kiện gắn vào lượt bảo hành, chưa xác minh).
+### Nhãn "Khách có rủi ro cao" trên app thợ (24/12/2026, nhánh `hoang_customer_risk_badge`, PO đã duyệt)
+
+- `components/technician/CustomerRiskBadge.tsx`: một thẻ nền cam nhạt "⚠ Khách có rủi ro cao", dòng phụ "Bạn cân nhắc trước khi nhận việc." (lời mời) hoặc "Lưu ý khi làm việc với khách này." (đơn đã nhận). Không số lần, không lý do, không chặn nút nhận.
+- Chỉ hiện khi backend gửi `customerHighRisk === true`: lời mời (`GET /invitations/my`, trường ở lời mời hoặc ở `booking`) hiện ở thẻ thu gọn và phần xem chi tiết; đơn của thợ hiện ở đầu các màn đơn (`TaskScreenShell`, qua `TechnicianCustomerRiskNotice`, chỉ role thợ, đơn đang giữ). Thiếu trường hoặc khác `true` thì không hiện. Endpoint chính xác của backend chưa chốt: đối chiếu lại khi backend báo. Thiết bị thật NOT VERIFIED.
+
 ### Đề xuất đặt dịch vụ từ FixHome D2 (24/12/2026, nhánh `hoang_sm_r4_d2`, BE `hoang_sm_r4` cf443ad + 7e3d06a)
 
 - Case hỗ trợ chung nhóm "Đặt dịch vụ" (`booking_help`) của khách có thẻ "Đề xuất đặt dịch vụ từ FixHome" trong `SupportCaseStandalone` (`features/support/AssistedDraftCard.tsx`). Thẻ đọc bản nháp mới nhất của case qua `GET /assisted-booking-drafts/mine?caseId=` (server cũ trả 400 thì đọc 50 bản mới nhất và lọc theo `caseId` ở máy); bản đang chờ thì đọc thêm `GET /mine/:id` (giá tính lại, địa chỉ, `availability`). Đọc lại khi case được đọc lại (focus, làm mới, `support-case:updated` sẵn có) và khi nhận `notification:new` loại `ASSISTED_BOOKING_DRAFT_PROPOSED/REVISED/WITHDRAWN` có `referenceId` là case này (backend không phát `support-case:updated` cho D2).
@@ -592,6 +597,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-24 13:15 (UTC+7) | hoangtruong01 | hoang_customer_risk_badge | Nhãn "Khách có rủi ro cao" cho thợ ở lời mời và đầu màn đơn, đọc `customerHighRisk` (tùy chọn, chỉ `true`); chờ backend chốt endpoint; ghi §3.
 - 2026-12-24 11:29 (UTC+7) | hoangtruong01 | hoang_inspection_fee_mobile | Phí kiểm tra 2e: khách hủy đơn/lượt đọc cancel-preview (tối đa 3 giây, không gửi previewToken, thợ không gọi) và thêm dòng "Hủy lịch không mất phí kiểm tra…" khi có `inspectionFee`; ghi §3, §8.
 - 2026-12-24 11:26 (UTC+7) | hoangtruong01 | hoang_inspection_fee_mobile | Phí kiểm tra: ẩn khối khi chưa đọc được chính sách mà máy chủ chưa đòi, dùng `details.policy` khi 422/409, thợ thu tiền lượt cash-first chỉ còn phí kiểm tra báo trả qua hóa đơn FixHome, câu tiếng Việt cho voucher không áp dụng; ghi §3, §8.
 - 2026-12-24 10:03 (UTC+7) | hoangtruong01 | hoang_sm_r4_d2 | D2: thẻ "Đề xuất đặt dịch vụ từ FixHome" trong case Đặt dịch vụ, màn "Xác nhận đặt lịch" (409 đổi giá bắt xác nhận lại), từ chối kèm ghi chú; ghi §3, §8.
@@ -656,4 +662,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-13 17:34 (UTC+7) | Hgnv11 | dev | Thẻ báo giá của khách gọn lại: tiền công không còn số lượng/đơn giá/mũi tên, linh kiện bỏ dòng tóm tắt nối, dòng thụt vào và số tiền thẳng cột (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-13 17:07 (UTC+7) | Hgnv11 | dev | Đặt 1 thiết bị: màn chờ chuyển sang chọn thợ thay cho thẻ "Đã gửi yêu cầu" nháy ra; thẻ chỉ còn là dự phòng sau 2,5 giây (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-13 11:05 (UTC+7) | hoangtruong01 | hoang_ĐKT | Siết truy cập workspace kỹ thuật viên theo duyệt hồ sơ cuối, giữ nguyên đăng ký và xét duyệt.
-- 2026-12-12 22:50 (UTC+7) | Hgnv11 | dev | Phát sinh: thợ chụp ảnh ADDITIONAL ngay trong đề xuất, khách xem ảnh đính kèm (CHƯA KIỂM CHỨNG trên thiết bị và với Backend thật).

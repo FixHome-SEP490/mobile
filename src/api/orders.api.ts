@@ -158,6 +158,8 @@ export function normalizeRoutePreview(value: unknown): RoutePreview | null {
 }
 
 export interface ServiceOrderItem {
+  /** Technician views only: the server flags the customer as high risk. Shown only when exactly true. */
+  customerHighRisk?: boolean;
   id: string;
   code: string;
   bookingId: string;
