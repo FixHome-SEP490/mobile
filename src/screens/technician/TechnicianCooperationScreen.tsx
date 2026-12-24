@@ -10,8 +10,8 @@ import BackButton from '../../components/BackButton';
 import ToneNote from '../../components/ToneNote';
 import { useKeyboardInset } from '../../hooks/useKeyboardInset';
 import {
-  COOPERATION_ERROR_TEXT, EXIT_REASONS, cooperationErrorCode, technicianCooperationApi,
-  type CooperationMine, type CooperationTerms, type ExitPreview, type ExitReasonCode, type ExitReceipt,
+  COOPERATION_ERROR_TEXT, EXIT_REASONS, cooperationErrorCode, returnGuardsOf, technicianCooperationApi,
+  type CooperationMine, type ReturnGuards, type CooperationTerms, type ExitPreview, type ExitReasonCode, type ExitReceipt,
 } from '../../api/technician-cooperation.api';
 import { newCommandId } from '../../utils/command-id';
 import {
@@ -45,7 +45,9 @@ export default function TechnicianCooperationScreen() {
   const [confirmed, setConfirmed] = useState<ExitReceipt | null>(null);
   // One user action = one request id; kept after an unclear result so a manual retry gets the same receipt.
   const confirmRequest = useRef<{ previewId: string; requestId: string } | null>(null);
-  const returnRequest = useRef<string | null>(null);
+  // L06: one press = one request id together with the guards shown at that moment; kept only for a retry of the same text
+  // after an unclear result (same id + same guards = replayed). Different text gets a new id and the guards read now.
+  const returnRequest = useRef<{ requestId: string; text: string; guards: ReturnGuards } | null>(null);
   const generation = useRef(0);
   // V4b M4: one past receipt opened by its episode id, read fresh from the server.
   const [pastOpen, setPastOpen] = useState<{ episodeId: string; status: 'loading' | 'error' } | { episodeId: string; status: 'ready'; receipt: ExitReceipt } | null>(null);
@@ -151,10 +153,14 @@ export default function TechnicianCooperationScreen() {
 
   const sendReturn = async () => {
     if (returnReason.trim().length < 10 || busy) return;
-    returnRequest.current ??= newCommandId();
+    const text = returnReason.trim();
+    if (!returnRequest.current || returnRequest.current.text !== text) {
+      returnRequest.current = { requestId: newCommandId(), text, guards: returnGuardsOf(mine) };
+    }
+    const command = returnRequest.current;
     setBusy(true); setMessage(null);
     try {
-      await technicianCooperationApi.requestReturn(returnReason, returnRequest.current);
+      await technicianCooperationApi.requestReturn(returnReason, command.requestId, command.guards);
       returnRequest.current = null; setReturnReason('');
       setMessage('Đã gửi yêu cầu quay lại. FixHome sẽ xem xét và báo bạn.');
       await load();
