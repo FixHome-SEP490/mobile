@@ -46,6 +46,7 @@ import ChatThreadScreen from '../screens/chat/ChatThreadScreen';
 import SupportCaseStandaloneScreen from '../features/order-flow/aftercare/SupportCaseStandaloneScreen';
 import SupportChatScreen from '../features/order-flow/aftercare/SupportChatScreen';
 import SupportGeneralCreateScreen from '../features/support/SupportGeneralCreateScreen';
+import AssistedBookingConfirmScreen from '../features/support/AssistedBookingConfirmScreen';
 import TechnicianHistoricalAppealScreen from '../features/support/TechnicianHistoricalAppealScreen';
 import CallOverlay from '../components/call/CallOverlay';
 
@@ -254,6 +255,7 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
             <Stack.Screen name="SupportCaseStandalone" component={SupportCaseStandaloneScreen} />
             <Stack.Screen name="SupportCaseChat" component={SupportChatScreen} />
             <Stack.Screen name="SupportGeneralCreate" component={SupportGeneralCreateScreen} />
+            <Stack.Screen name="AssistedBookingConfirm" component={AssistedBookingConfirmScreen} />
             </>}
           </>
         )}

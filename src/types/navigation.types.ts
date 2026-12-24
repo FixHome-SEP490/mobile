@@ -132,6 +132,8 @@ export type RootStackParamList = {
   SupportCaseStandalone: { caseId: string; notice?: 'created' | 'replayed' | 'reused' };
   /** N01: a general support request; `category` prefilled when it follows a closed general case. */
   SupportGeneralCreate: { category?: import('../api/support-cases.api').SupportGeneralCategory } | undefined;
+  /** D2: the customer reviews and accepts a booking draft FixHome prepared in a support case. */
+  AssistedBookingConfirm: { draftId: string };
   /** L03: a technician's appeal about a cancelled order he no longer handles. */
   TechnicianHistoricalAppeal: { serviceOrderId: string; orderCode?: string };
   /** The reader's support chat of one case, reachable outside the order stack (same screen as inside it). */

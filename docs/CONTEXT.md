@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-24 09:43 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_r4_n01
+> Cập nhật lần cuối: 2026-12-24 10:03 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_r4_d2
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -93,6 +93,13 @@ Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức c
 ## 3. Trạng thái hiện tại
 
 - Bảo hành ngoại lệ (17/12/2026, lead đã duyệt; CHƯA KIỂM CHỨNG trên thiết bị và với backend thật): kỹ thuật viên có hàng "Báo không đến được" ở cuối màn bước khi claim `submitted`/`accepted` và chưa xuất phát, mở `ReportUnavailableSheet` (busy, sick, on_leave, other; bắt buộc ghi chú tối thiểu 10 ký tự và 1 đến 3 ảnh bằng chứng như giấy khám, đơn nghỉ) gọi `POST /warranty-claims/:id/report-unavailable` (không qua command journal, gửi lại trả 409). Có `unavailableReview` thì thợ thấy "đang chờ quản lý xem xét" và các nút khoá; có `customerSlotRequired` thì thợ chờ khách. Khách thấy banner "Đang xem xét lịch của kỹ thuật viên" hoặc "Hãy chọn buổi hẹn mới" kèm nút `warranty-choose-slot` mở `WarrantySlotSheet` (cùng endpoint đổi lịch, không tốn lượt). Khi quản lý giao lại, khách chọn lại buổi theo lịch thợ mới; thợ cũ mở claim sẽ báo không còn được phân công. Chưa làm: dòng nhắc "linh kiện do thợ tự cung cấp" ở màn kết quả của khách và duyệt giá linh kiện (cần backend khai linh kiện gắn vào lượt bảo hành, chưa xác minh).
+### Đề xuất đặt dịch vụ từ FixHome D2 (24/12/2026, nhánh `hoang_sm_r4_d2`, BE `hoang_sm_r4` cf443ad + 7e3d06a)
+
+- Case hỗ trợ chung nhóm "Đặt dịch vụ" (`booking_help`) của khách có thẻ "Đề xuất đặt dịch vụ từ FixHome" trong `SupportCaseStandalone` (`features/support/AssistedDraftCard.tsx`). Thẻ đọc bản nháp mới nhất của case qua `GET /assisted-booking-drafts/mine?caseId=` (server cũ trả 400 thì đọc 50 bản mới nhất và lọc theo `caseId` ở máy); bản đang chờ thì đọc thêm `GET /mine/:id` (giá tính lại, địa chỉ, `availability`). Đọc lại khi case được đọc lại (focus, làm mới, `support-case:updated` sẵn có) và khi nhận `notification:new` loại `ASSISTED_BOOKING_DRAFT_PROPOSED/REVISED/WITHDRAWN` có `referenceId` là case này (backend không phát `support-case:updated` cho D2).
+- Bản đang chờ có "Xem và xác nhận" (mở `AssistedBookingConfirm { draftId }`) và "Từ chối" (ghi chú không bắt buộc, tối đa 500 ký tự, `POST /mine/:id/decline` với `operationKey` và `expectedVersion`). Thay đổi nội dung chỉ đi qua "Từ chối" kèm ghi chú. Bản đã nhận có "Xem yêu cầu đặt lịch ›" mở `CustomerBookingDetail` hoặc `CustomerVisit` (nhiều thiết bị); trạng thái khác chỉ đọc.
+- Màn `AssistedBookingConfirm`: đọc mới khi mở, ghi rõ chưa tạo đơn, chưa thu tiền, chưa giao thợ; nút "Xác nhận đặt lịch" gọi `POST /mine/:id/accept` với `operationKey`, `expectedVersion`, `quoteFingerprint` của giá đang hiện. 409 `ASSISTED_DRAFT_QUOTE_CHANGED`: không đặt gì, đọc lại, hiện "Giá đã thay đổi" (giá cũ → mới), nút thành "Xác nhận với giá mới" và dùng khóa mới. 409 `SUPPORT_ACTION_UNAVAILABLE`: báo hết hạn/không còn hiệu lực. Lỗi mạng/5xx/429 giữ khóa để gửi lại không tạo trùng. Thành công (kể cả gửi lại) thay màn bằng chi tiết yêu cầu đặt lịch vừa tạo.
+- Thiết bị thật và chạy với backend thật NOT VERIFIED. Cần backend D2 lên dev trước khi merge mobile.
+
 ### Hỗ trợ chung và khiếu nại sau hủy N01 + L03 (24/12/2026, nhánh `hoang_sm_r4_n01`, BE dev 123187d)
 
 - Màn Tin nhắn (`ChatList`, nhận `{ tab: 'support' }`) có hai tab "Đơn hàng" và "Hỗ trợ FixHome". Tab hỗ trợ (`features/support/SupportThreadsPanel.tsx`) đọc `GET /support/cases/mine/threads` (không cache): nhãn theo `scope` (case chung "Hỗ trợ chung · <nhóm>", khiếu nại "Khiếu nại sau hủy" không kèm mã đơn, case theo đơn "Đơn #mã · loại"), tin mới nhất, số chưa đọc của server, mã #8 ký tự và trạng thái; "Xem thêm" theo trang 20; đọc lại khi focus, khi có tin hỗ trợ mới và khi socket nối lại. Danh sách không đánh dấu đã đọc; chạm dòng mở `SupportCaseStandalone`, chat vẫn chỉ đánh dấu tin đã hiện trên màn.
@@ -544,6 +551,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 
 ## 8. Việc đang dở và rủi ro đã biết
 
+- D2: chỉ tìm bản nháp mới nhất của case (không liệt kê lịch sử nhiều bản); `?caseId=` cần backend 7e3d06a, server cũ dùng đường lọc ở máy trên 50 bản mới nhất. Chưa có thông báo đẩy mở thẳng màn xác nhận (thông báo mở case).
 - N01: form hỗ trợ chung chưa có ảnh (backend `POST /support/cases/general` chỉ nhận `requestId`, `category`, `message`; chat hỗ trợ chỉ chữ). Chưa có ô tìm kiếm, lọc theo `scope` và badge tổng trên lối vào Tin nhắn; app khách không có tab Tin nhắn ở thanh dưới, lối vào là biểu tượng ở Trang chủ và dòng ở Tài khoản.
 - Theo dõi thợ (14/12/2026): luồng bảo hành (`warranty-location-tracker`) chưa chạy nền và chưa lưu lộ trình; web chưa vẽ đường đi và lộ trình; hạn giữ điểm GPS chưa chốt (đề xuất 90 ngày, cần PO); bản đồ thợ gần bạn chưa có cho đặt lịch theo lượt. Thợ vuốt tắt app thì không còn gửi vị trí (task không có phiên). CHƯA KIỂM CHỨNG trên thiết bị thật.
 - Phí kiểm tra: Backend áp dụng chính sách phí cả khi gửi qua bản nháp (`booking-drafts`, đơn lẻ và lượt). Bản tóm tắt đơn lịch sử của thợ không có `visitGroupId` nhưng có `inspectionVisitGroupId` cho thợ báo giá khi phí lượt còn nợ. Khi bật thanh toán tiền mặt theo bước mới mà không bật tương thích cũ, thợ không báo nhận tiền mặt phí kiểm tra được (409) và khách cũng không có bước chọn tiền mặt cho hoá đơn phí; chỉ còn ví/VNPay. Mobile không có màn cấu hình phí cho admin. CHƯA KIỂM CHỨNG.
@@ -582,6 +590,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-24 10:03 (UTC+7) | hoangtruong01 | hoang_sm_r4_d2 | D2: thẻ "Đề xuất đặt dịch vụ từ FixHome" trong case Đặt dịch vụ, màn "Xác nhận đặt lịch" (409 đổi giá bắt xác nhận lại), từ chối kèm ghi chú; ghi §3, §8.
 - 2026-12-24 09:43 (UTC+7) | hoangtruong01 | hoang_sm_r4_n01 | L06 hợp tác của thợ: guard episodeId/returnRequestId/expectedVersion khi xin quay lại, câu cho COOPERATION_VERSION_CHANGED, hiện sharedHold ở bản xem trước.
 - 2026-12-24 09:38 (UTC+7) | hoangtruong01 | hoang_sm_r4_n01 | N01 + L03: tab "Hỗ trợ FixHome" trong Tin nhắn, form hỗ trợ chung, khiếu nại sau hủy của thợ, thông báo case chung mở đúng case; ghi mục §3, nợ ảnh/tìm kiếm/badge ở §8.
 - 2026-12-24 00:18 (UTC+7) | hoangtruong01 | hoang_sm_r4_warranty | Thợ kết luận bảo hành: dòng công chỉ bắt buộc lý do (ảnh 0–3 tùy chọn), linh kiện giữ lý do và 1–3 ảnh; payload phải có đúng tập `lineFindings` khớp `coveredCoverageIds` và `faultyPartIds`, mọi ảnh phải là ảnh đã tải lên, thiếu `lineFindings` thì báo cập nhật ứng dụng. Cần backend mới (nhận `evidenceRefs: []` cho dòng công) nên merge sau backend.
@@ -646,4 +655,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-12 22:50 (UTC+7) | Hgnv11 | dev | Phát sinh: thợ chụp ảnh ADDITIONAL ngay trong đề xuất, khách xem ảnh đính kèm (CHƯA KIỂM CHỨNG trên thiết bị và với Backend thật).
 - 2026-12-12 19:33 (UTC+7) | Hgnv11 | dev | Phát sinh chọn từ danh mục giá cố định hoặc tự nhập giá (không bắt buộc ảnh); nhãn giá cho khách (CHƯA KIỂM CHỨNG trên thiết bị và với Backend thật).
 - 2026-12-12 00:05 (UTC+7) | truonghoang_11 | hoang_ĐKT | Hoàn thiện giới hạn kinh nghiệm, cam kết thông tin và điểm khởi tạo; thêm kiểm thử hồi quy, chưa chạy migration hay triển khai.
-- 2026-12-11 08:53 (UTC+7) | Hgnv11 | feat/part-records | Triển khai Hồ sơ linh kiện (Part Records) trên mobile: khai báo trong báo giá/phát sinh, khách duyệt/bàn giao, màn chụp hồ sơ PartRecordsScreen, chặn bàn giao khi còn approved, và kiểm tra tem/serial khi bảo hành (CHƯA KIỂM CHỨNG trên thiết bị thật).
