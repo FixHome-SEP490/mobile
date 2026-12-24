@@ -10,6 +10,7 @@ export type CustomerNotificationTarget =
   | { name: 'CustomerVisit'; params: { visitGroupId: string } }
   | { name: 'CustomerWarranties'; params: { orderId: string } }
   | { name: 'CustomerWarrantyClaimDetail'; params: { claimId: string } }
+  | { name: 'ChatThread'; params: { conversationId: string; counterpartName: string } }
   | { name: 'SupportCaseStandalone'; params: { caseId: string } };
 
 export interface CustomerNotificationTargetDeps {
@@ -39,6 +40,9 @@ export async function resolveCustomerNotificationTarget(
       params: released ? { bookingId: referenceId, released: true } : { bookingId: referenceId },
     };
   }
+
+  // A missed call opens the chat it came from; the thread reads the other person's name itself.
+  if (type === 'CONVERSATION') return { name: 'ChatThread', params: { conversationId: referenceId, counterpartName: '' } };
 
   // Multi-device visits, including VISIT_CASH_DECLARED, open the parent visit.
   if (type === 'VISIT_GROUP') return { name: 'CustomerVisit', params: { visitGroupId: referenceId } };

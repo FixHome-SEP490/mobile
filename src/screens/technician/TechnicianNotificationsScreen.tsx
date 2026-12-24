@@ -49,6 +49,8 @@ import {
   formatNotificationTime,
   groupNotificationsByDay,
   mergeNotificationPage,
+  technicianNotificationConversationId,
+  technicianNotificationOpensReviews,
   technicianNotificationOrderId,
   technicianNotificationOpensInvitations,
   technicianNotificationSupportCaseId,
@@ -317,6 +319,15 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
         })
         .catch((error: unknown) => current() && setLoadError([403, 404].includes(Number((error as { response?: { status?: number } })?.response?.status))
           ? 'Bạn không có quyền xem nội dung này.' : 'Không mở được yêu cầu hỗ trợ này. Vui lòng thử lại.'));
+      return;
+    }
+    const conversationId = technicianNotificationConversationId(item);
+    if (conversationId) {
+      navigation.navigate('ChatThread', { conversationId, counterpartName: '' });
+      return;
+    }
+    if (technicianNotificationOpensReviews(item)) {
+      navigation.navigate('TechnicianReviews');
       return;
     }
     // A new invitation (booking or new warranty claim) lives on the Invitations tab (web bell: /tech/invitations).
