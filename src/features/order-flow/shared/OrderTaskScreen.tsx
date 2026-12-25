@@ -46,6 +46,7 @@ import CashDeclarationScreen, { InspectionFeeCashCard } from '../technician/Cash
 import { getRestoredExtraRecovery } from '../domain/extra-and-parts-recovery';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from './TaskScreenShell';
 import GuaranteeCard from './GuaranteeCard';
+import OrderCancellationCard from './OrderCancellationCard';
 import QuoteDeclinedCard from '../technician/QuoteDeclinedCard';
 import { serviceOrderDisplayView } from '../../../screens/technician/technician-status';
 import { isOrderWorkStopped, STOPPED_WORK_TITLE } from '../../../api/order-work-stopped';
@@ -169,6 +170,7 @@ export default function OrderTaskScreen({ role }: { role: 'customer' | 'technici
             : stopped ? `Bạn đã dừng công việc đơn #${gone.code}, phân công đã được nhả. Tiền cũ do FixHome đối soát riêng.`
               : `Đơn #${gone.code} không còn do bạn phụ trách.`}
         </ReadOnlyNotice>
+        {cancelled ? <OrderCancellationCard value={gone.cancellation} reader="technician" /> : null}
         {gone.quoteDeclined ? <QuoteDeclinedCard orderCode={gone.code} declined={gone.quoteDeclined} onChanged={() => void refresh('manual')} /> : null}
         <VisitTechnicianPanel section="devices" />
         {/* A refused quote may still owe its inspection fee: one collection block only. The visit's cash panel when the server
@@ -294,6 +296,7 @@ export default function OrderTaskScreen({ role }: { role: 'customer' | 'technici
             : 'Đơn đang được cập nhật.'}
       </ReadOnlyNotice>
       {inspectionFeePaid && <ReadOnlyNotice tone="success">Đã thanh toán phí kiểm tra</ReadOnlyNotice>}
+      {cancelled || technicianCancelled ? <OrderCancellationCard value={currentOrder?.cancellation} reader={cancelled ? 'customer' : 'technician'} /> : null}
       {technicianCancelled && currentOrder?.quoteDeclined ? <QuoteDeclinedCard orderCode={currentOrder.code} declined={currentOrder.quoteDeclined} onChanged={() => void refresh('manual')} /> : null}
       {cancelled ? <GuaranteeCard value={currentOrder?.guarantee} /> : null}
       {role === 'technician' && <VisitTechnicianPanel section="devices" />}

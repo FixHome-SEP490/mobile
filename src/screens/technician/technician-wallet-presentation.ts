@@ -6,15 +6,21 @@ export type WalletSummaryDisplayRow = {
   value: number | undefined;
 };
 
+/** Real money held after the technician stopped cooperating (never the test ledger); 0 when none or unknown. */
+export function heldReserveOf(summary: Partial<Pick<WalletSummary, 'securityReserveHeld' | 'securityHold'>> | null | undefined): number {
+  const held = Number(summary?.securityHold?.heldVnd ?? summary?.securityReserveHeld);
+  return Number.isSafeInteger(held) && held > 0 ? held : 0;
+}
+
 export function getWalletSummaryDisplayRows(
   summary: Pick<
     WalletSummary,
     'availableBalance' | 'withdrawableBalance' | 'pendingWithdrawal' | 'processingWithdrawal'
-  > & Partial<Pick<WalletSummary, 'securityReserveHeld'>>,
+  > & Partial<Pick<WalletSummary, 'securityReserveHeld' | 'securityHold'>>,
 ): WalletSummaryDisplayRow[] {
   // V3 C03: a held security reserve is its own line, only when there is one; it is never folded into the job minimum.
-  const reserve = typeof summary.securityReserveHeld === 'number' && summary.securityReserveHeld > 0
-    ? [{ key: 'securityReserveHeld' as const, label: 'Khoản bảo đảm đang giữ', value: summary.securityReserveHeld }] : [];
+  const held = heldReserveOf(summary);
+  const reserve = held > 0 ? [{ key: 'securityReserveHeld' as const, label: 'Khoản bảo đảm đang giữ', value: held }] : [];
   return [
     { key: 'availableBalance', label: 'Số dư khả dụng', value: summary.availableBalance },
     ...reserve,

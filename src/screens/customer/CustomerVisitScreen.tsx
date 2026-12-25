@@ -46,6 +46,7 @@ import {
   visitPayMethods,
   type VisitPayMethod,
 } from './customer-visit';
+import InvitedTechnicians from './InvitedTechnicians';
 import GuaranteeCard from '../../features/order-flow/shared/GuaranteeCard';
 import PillText from '../../components/PillText';
 
@@ -411,6 +412,8 @@ export default function CustomerVisitScreen() {
                 </View>
               )}
           </View>
+
+          {visit.status !== 'cancelled' && !technician && !!lead && !lead.serviceOrderId && <InvitedTechnicians invitations={lead.invitations} />}
 
           <Text style={styles.section}>Thiết bị trong lượt ({devices.length})</Text>
           {devices.map((item) => {

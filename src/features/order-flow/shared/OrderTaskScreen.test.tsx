@@ -28,8 +28,9 @@ jest.mock('../runtime/OrderSessionProvider', () => ({
     journal: mockJournal ?? { list: () => [] },
   }),
 }));
+const mockNavigate = jest.fn();
 jest.mock('@react-navigation/native', () => ({
-  useNavigation: () => ({ navigate: jest.fn(), goBack: jest.fn(), setParams: (...args: unknown[]) => mockSetParams(...args) }),
+  useNavigation: () => ({ navigate: (...args: unknown[]) => mockNavigate(...args), goBack: jest.fn(), setParams: (...args: unknown[]) => mockSetParams(...args) }),
   useRoute: () => ({ name: mockRouteName, params: mockParams }),
   useIsFocused: () => true,
   useFocusEffect: () => undefined,
@@ -216,6 +217,18 @@ describe('an order that is no longer the technician\'s', () => {
     // A cancelled order may still owe the refused quote's inspection fee: the cash card checks it.
     expect(mockFeeCardOrders).toContain('order-1');
     await act(async () => renderer.unmount());
+  });
+
+  it('tells the released technician why the order was cancelled and opens the case they may read', async () => {
+    mockRole = 'technician';
+    mockSnapshot = historical('CANCELLED', { cancellation: { by: 'service_manager', reason: null, at: null,
+      quoteDispute: { decision: 'UNREASONABLE', decidedAt: '2026-10-31T07:45:00.000Z', caseId: 'case-1' } } });
+    let r!: ReturnType<typeof create>;
+    await act(async () => { r = create(<OrderTaskScreen role={mockRole} />); });
+    expect(JSON.stringify(r.toJSON())).toContain('Quản lý dịch vụ kết luận báo giá không hợp lý.');
+    await act(async () => { r.root.findAllByProps({ testID: 'order-cancellation-case' })[0].props.onPress(); });
+    expect(mockNavigate).toHaveBeenCalledWith('SupportCaseStandalone', { caseId: 'case-1' });
+    await act(async () => r.unmount());
   });
 
   it('collects the fee of a visit device through the visit named by the server, never through the single-order card', async () => {

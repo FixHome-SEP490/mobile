@@ -8,6 +8,8 @@ jest.mock('../../api/technician-cooperation.api', () => ({
   ...jest.requireActual('../../api/technician-cooperation.api'),
   technicianCooperationApi: { getMine: jest.fn(), preview: jest.fn(), confirm: jest.fn(), receipt: jest.fn(), requestReturn: jest.fn() },
 }));
+const mockWallet = jest.fn();
+jest.mock('../../api/wallet.api', () => ({ walletApi: { getMyWallet: () => mockWallet() } }));
 let mockSeq = 0;
 jest.mock('../../utils/command-id', () => ({ newCommandId: () => `req-${++mockSeq}` }));
 jest.mock('@react-navigation/native', () => {
@@ -309,4 +311,29 @@ it('L06: answers a shown request with its id and version, keeps id and guards fo
   api.requestReturn.mockResolvedValueOnce({ request: {}, replayed: false });
   await press(r, 'cooperation-return-submit');
   expect(api.requestReturn.mock.calls[2]).toEqual(['Tôi đã bổ sung giấy tờ theo yêu cầu', 'req-2', { episodeId: EP, returnRequestId: 'rr-1', expectedVersion: 3 }]);
+});
+
+describe('FH-13: a real hold', () => {
+  const hold = { id: '55555555-5555-4555-8555-555555555555', ledger: 'LIVE' as const, state: 'HELD' as const, amountVnd: 100000, heldAt: null, releasedAt: null,
+    pendingReason: 'ACTIVE_WARRANTIES' as const, lastCheckedAt: null, reviewRequired: false };
+  it('shows the amount, why it is still held and what can be withdrawn', async () => {
+    api.getMine.mockResolvedValue({ ...exited, securityHold: hold });
+    mockWallet.mockResolvedValue({ withdrawableBalance: 250000, securityHold: { heldVnd: 100000, withdrawableVnd: 250000 } });
+    const text = texts(await render());
+    expect(text).toMatch(/100[.,]000 đ · Đang giữ/);
+    expect(text).toContain('Chưa trả vì còn đơn trong thời hạn bảo hành.');
+    expect(text).toContain('Có thể rút: 250.000');
+    expect(text).not.toContain('sổ thử nghiệm');
+  });
+  it('a wallet that cannot be read hides only that line; the test ledger never asks the wallet', async () => {
+    api.getMine.mockResolvedValue({ ...exited, securityHold: hold });
+    mockWallet.mockRejectedValue(new Error('offline'));
+    const r = await render();
+    expect(texts(r)).toContain('Đang giữ');
+    expect(has(r, 'cooperation-withdrawable')).toBe(false);
+    mockWallet.mockClear();
+    api.getMine.mockResolvedValue({ ...exited, securityHold: { ...hold, ledger: 'SANDBOX' } });
+    expect(texts(await render())).toContain('sổ thử nghiệm, ví không bị trừ');
+    expect(mockWallet).not.toHaveBeenCalled();
+  });
 });

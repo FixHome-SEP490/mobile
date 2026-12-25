@@ -106,3 +106,22 @@ it('the help sheet: its text and button are reachable, not wrapped in one big bu
   await act(async () => { modal.findByProps({ testID: 'guarantee-help-backdrop' }).props.onPress(); });
   expect(r.root.findByType(Modal).props.visible).toBe(false);
 });
+
+it('a policy that cannot be read says so with a retry and never blocks; the retry brings both choices back', async () => {
+  mockPolicy.mockRejectedValueOnce(new Error('Network Error'));
+  let r!: ReactTestRenderer;
+  await act(async () => { r = create(<Host />); });
+  expect(words(r)).toContain('Chưa tải được lựa chọn đảm bảo. Bạn vẫn đặt lịch bình thường');
+  expect(state.blocked).toBe(false);
+  expect(state.consent).toBeUndefined();
+  mockPolicy.mockResolvedValueOnce(answer(policy));
+  await act(async () => { r.root.findAllByProps({ testID: 'guarantee-load-retry' })[0].props.onPress(); });
+  expect(r.root.findAllByProps({ testID: 'guarantee-load-error' })).toHaveLength(0);
+  expect(r.root.findAllByProps({ testID: 'guarantee-none' }).length).toBeGreaterThan(0);
+  expect(r.root.findAllByProps({ testID: 'guarantee-hold' }).length).toBeGreaterThan(0);
+});
+
+it('a policy that is simply not offered shows nothing', async () => {
+  const r = await open(answer(null));
+  expect(r.toJSON()).toBeNull();
+});

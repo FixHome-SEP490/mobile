@@ -51,6 +51,7 @@ import {
   mergeNotificationPage,
   technicianNotificationConversationId,
   technicianNotificationOpensReviews,
+  technicianNotificationClaimId,
   technicianNotificationOrderId,
   technicianNotificationOpensInvitations,
   technicianNotificationSupportCaseId,
@@ -330,13 +331,15 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
       navigation.navigate('TechnicianReviews');
       return;
     }
-    // A new invitation (booking or new warranty claim) lives on the Invitations tab (web bell: /tech/invitations).
-    if (technicianNotificationOpensInvitations(item)) {
-      navigation.navigate('TechnicianMain', { screen: 'Invitations' });
+    // A warranty notice opens the very claim it is about, a new one included.
+    const claimId = technicianNotificationClaimId(item);
+    if (claimId) {
+      navigation.navigate('TechnicianWarrantyTask', { claimId });
       return;
     }
-    if (item.referenceType === 'WARRANTY_CLAIM' && item.referenceId) {
-      navigation.navigate('TechnicianWarrantyTask', { claimId: item.referenceId });
+    // A new invitation (booking, or a warranty claim an older server named by its order) lives on the Invitations tab (web bell: /tech/invitations).
+    if (technicianNotificationOpensInvitations(item)) {
+      navigation.navigate('TechnicianMain', { screen: 'Invitations' });
       return;
     }
     // Other warranty notices open the warranty part of the Jobs tab, where the claims are managed, not the original order.

@@ -28,6 +28,7 @@ import {
 } from './customer-booking-detail';
 import { vnDateTimeString, vnTimeString } from '../../utils/vn-time';
 import BackButton from '../../components/BackButton';
+import InvitedTechnicians from './InvitedTechnicians';
 import RebookSheet from '../../components/RebookSheet';
 import { useRebookAction } from '../../hooks/useRebookAction';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
@@ -287,6 +288,9 @@ export default function CustomerBookingDetailScreen() {
               </View>
             </View>
           </View>
+
+          {/* Once there is an order, the order says who comes. */}
+          {!booking.serviceOrderId && booking.status !== 'CANCELLED' && <InvitedTechnicians invitations={booking.invitations} />}
 
           <GuaranteeCard value={booking.guarantee} />
 

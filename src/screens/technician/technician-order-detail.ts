@@ -1,4 +1,5 @@
 import { isHistoricalOrder, type TechnicianOrderItem } from '../../api/orders.api';
+import { cancellationLines, readCancellation } from '../../utils/order-cancellation';
 import {
   initialOrderDetailState,
   orderDetailTarget,
@@ -39,6 +40,10 @@ export function historicalSummaryDates(order: unknown): { created: string | null
 /** One line telling a technician why a historical order ended; null when nothing is known. */
 export function historicalCancelNote(order: unknown): string | null {
   const o = (typeof order === 'object' && order !== null ? order : {}) as Record<string, unknown>;
+  const own = o.cancelledBy === 'technician';
+  // The full explanation, when the server sends it; the older fields below stay for older servers.
+  const lines = own ? [] : cancellationLines(readCancellation(o.cancellation), 'technician');
+  if (lines.length) return lines.join(' ');
   switch (o.cancelledBy) {
     case 'system': return 'Hệ thống tự hủy vì bạn chưa bấm "Bắt đầu di chuyển" sau khi được nhắc.';
     case 'customer': return 'Khách hàng đã hủy đơn.';

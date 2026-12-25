@@ -60,6 +60,15 @@ export function technicianNotificationSupportCaseId(
   return UUID.test(id) ? id : null;
 }
 
+/** The warranty claim a notification is about (reference WARRANTY_CLAIM), or null. An order id is never used as a claim id. */
+export function technicianNotificationClaimId(
+  item: Pick<NotificationItem, 'referenceId' | 'referenceType'>,
+): string | null {
+  if (item.referenceType?.trim().toUpperCase() !== 'WARRANTY_CLAIM') return null;
+  const id = item.referenceId?.trim() ?? '';
+  return UUID.test(id) ? id : null;
+}
+
 /**
  * A new invitation (`BOOKING_INVITATION`, reference BOOKING) has no order yet, so it opens the Invitations tab,
  * as the web bell does. A notification that names a real order still opens that order first.

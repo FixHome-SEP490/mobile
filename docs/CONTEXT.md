@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-25 22:16 (UTC+7) · Người cập nhật (git): Hgnv11 · Nhánh: chore/apk-size-reduction
+> Cập nhật lần cuối: 2026-12-25 22:36 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_uat25_mobile
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -490,9 +490,15 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - Giao diện bước 3 làm lại (25/11/2026): bốn phần (`OnboardingSection`): Dịch vụ bạn nhận làm, Cấp độ tay nghề, Kinh nghiệm, Giấy tờ chứng minh, mỗi phần có tiêu đề và mô tả riêng, cách nhau 24; phần không có khung riêng vì wizard đã bọc mỗi bước trong một khung (khung thứ hai và thứ ba lồng nhau làm nội dung bị hẹp, đã bỏ ngày 25/11). Dịch vụ chọn theo 12 nhóm gập mở (`SkillCategoryCard`): danh sách phẳng, các nhóm cách nhau bằng đường kẻ mảnh, không khung riêng cho từng nhóm; hàng đầu có tên nhóm, dòng "x/y dịch vụ" (xanh khi đã chọn) và mũi tên; mở ra là hàng 48 với ô tick đặc khi chọn cho từng dịch vụ và dòng "Chọn cả nhóm"; mặc định gập, nhóm đã có dịch vụ chọn từ hồ sơ đã lưu được mở sẵn (`initialExpandedGroups`); đầu thẻ có "Đã chọn n dịch vụ trong m nhóm" (`summarizeSkillSelection`). Cấp độ là bốn hàng radio dọc, vẫn có "Chỉnh riêng từng dịch vụ". Logic chọn, lưu và gửi giấy tờ không đổi. Icon Lucide. Web chưa đổi nên bước 3 lệch web. CHƯA KIỂM CHỨNG bằng mắt trên thiết bị hay emulator (không dựng được bản xem thử trên máy này).
 - CHƯA KIỂM CHỨNG trên máy thật hay backend thật: lưu, tiếp tục và gửi qua nháp (đơn lẻ và nhiều máy), tải chứng chỉ lên storage.
 
+### UAT 25/12 (nhánh `hoang_uat25_mobile`; backend làm song song, trường mới thiếu thì màn như cũ; thiết bị thật NOT VERIFIED)
+
+- Hủy đơn: `cancellation { by, reason, at, quoteDispute { decision, decidedAt, caseId } }` đọc ở `utils/order-cancellation.ts` (yêu cầu báo giá mới: backend gửi `REVISION_REQUESTED`, vẫn nhận `NEW_QUOTE_REQUIRED`), hiện ở thẻ lịch sử của thợ và `OrderCancellationCard` trong chi tiết đơn hai vai trò; nút mở hồ sơ chỉ khi có `caseId`.
+- Lời mời của khách: `invitations[].technician` hiện ở `InvitedTechnicians` (màn chọn thợ, chi tiết yêu cầu, lượt nhiều thiết bị); đang chờ ghi "Đang chờ [tên] xác nhận", không ghi đã phân công. Chi tiết yêu cầu ẩn thẻ khi đã có đơn.
+- Thông báo có `referenceType` `WARRANTY_CLAIM` luôn mở đúng yêu cầu bảo hành theo mã, kể cả yêu cầu mới của thợ. Khoản bảo đảm thật của thợ: ví hiện đủ năm ô và lý do, màn Hợp tác hiện thêm "Có thể rút" (từ `securityHold` của ví).
+
 ### Khoản đảm bảo tùy chọn, tranh chấp báo giá, liên hệ trước khi nhận (24/12/2026, nhánh `hoang_booking_guarantee_mobile`)
 
-- Đặt lịch (đơn lẻ, nhiều thiết bị, bản đề xuất của SM): `BookingGuaranteeChoice` đọc `GET /booking-guarantee/policy`. Không `offered`, thiếu trường hoặc lỗi đọc thì màn như cũ. Mặc định "Đặt lịch không cần đảm bảo"; chọn đảm bảo mới gửi `guaranteeConsent.policyVersion`. Thiếu số dư thì mở Ví để nạp VNPay, quay lại đúng bước, không tự đặt.
+- Đặt lịch (đơn lẻ, nhiều thiết bị, bản đề xuất của SM): `BookingGuaranteeChoice` đọc `GET /booking-guarantee/policy`. Không `offered` hoặc thiếu trường thì màn như cũ; lỗi đọc thì hiện câu ngắn kèm "Thử lại", vẫn đặt được. Mặc định "Đặt lịch không cần đảm bảo"; chọn đảm bảo mới gửi `guaranteeConsent.policyVersion`. Thiếu số dư thì mở Ví để nạp VNPay, quay lại đúng bước, không tự đặt.
   - Trước khi mở Ví, `CustomerBookingCreateScreen` lưu nháp và chờ lưu xong mới cho gửi; `CustomerVisitCreateScreen` chưa có nháp nên chỉ giữ được khi app còn mở. Đọc lại danh sách dịch vụ, địa chỉ bị lỗi thì giữ lựa chọn cũ.
   - Gửi lượt gặp 5xx: khóa lựa chọn đảm bảo, gửi lại cùng khóa chống trùng và cùng lựa chọn (`visitMayExist`). Đọc lại chính sách mà điều khoản đổi hoặc không còn áp dụng thì bỏ chọn và báo khách.
   - Câu "Kỹ thuật viên được mời có thể gọi hoặc nhắn tin…" chỉ hiện khi `GET /booking-guarantee/policy` trả `invitedContact: true`. CHƯA KIỂM CHỨNG backend có trả trường này; phải có trước khi bật `invitation_contact.enabled`.
@@ -611,6 +617,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-25 22:36 (UTC+7) | hoangtruong01 | hoang_uat25_mobile | UAT 25/12: lý do hủy, thợ được mời, thông báo bảo hành, khoản bảo đảm của thợ, báo lỗi tải khoản đảm bảo; ghi §3.
 - 2026-12-25 22:16 (UTC+7) | Hgnv11 | chore/apk-size-reduction | Giảm APK: bỏ ABI x86, nén .so; ghi §6.
 - 2026-12-24 23:30 (UTC+7) | hoangtruong01 | hoang_booking_guarantee_mobile | Sửa sau rà soát khoản đảm bảo: giữ nháp khi nạp tiền, khóa lựa chọn khi 5xx, số tiền khi có voucher, báo giá phải gửi lại, bảng xem trước khi nhận; ghi §3.
 - 2026-12-24 23:02 (UTC+7) | hoangtruong01 | hoang_booking_guarantee_mobile | Khoản đảm bảo tùy chọn khi đặt lịch, báo giá không hợp lý, bảng xem trước khi thợ nhận đơn có gọi/nhắn khách; ghi §3.
@@ -675,4 +682,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-16 00:27 (UTC+7) | Hgnv11 | dev | Bản đồ theo dõi thợ: chạm mở toàn màn hình để kéo và phóng to (bản nhỏ chỉ xem, trang cuộn bình thường); "Xem hồ sơ" từ bản đồ chọn thợ mở hồ sơ ngay trên bản đồ; thẻ chỉ đường của thợ có nút "Cho phép vị trí" khi chưa có quyền (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-15 19:37 (UTC+7) | Hgnv11 | dev | Bản đồ: chọn thợ mở toàn màn hình và chạm ghim hiện thẻ thợ; bản đồ chỉ xem không còn nhận cử chỉ (trang cuộn bình thường); thợ không còn bản đồ ở thẻ chỉ đường và check-in (chỉ số liệu + Google Maps); "Lấy vị trí mới" dùng ngay vị trí OS dưới 10 giây nếu sai số ≤100 m (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-15 17:13 (UTC+7) | Hgnv11 | dev | Bản đồ thợ gần bạn: chạm ghim mở thẻ thợ (xem hồ sơ, chọn/bỏ chọn) thay vì chọn ngầm; chạm vào bản đồ thì khóa cuộn trang để kéo bản đồ (CHƯA KIỂM CHỨNG trên thiết bị).
-- 2026-12-15 15:47 (UTC+7) | Hgnv11 | dev | Gộp theo dõi thợ realtime vào dev; màn chọn thợ có bản đồ gần bạn, nơi không có bản đồ native (web, Expo Go, thiếu khóa MapTiler) hiện thẻ "Bản đồ chưa khả dụng" thay vì để trống (CHƯA KIỂM CHỨNG trên thiết bị).

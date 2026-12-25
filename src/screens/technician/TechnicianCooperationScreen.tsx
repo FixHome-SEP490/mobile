@@ -13,6 +13,8 @@ import {
   COOPERATION_ERROR_TEXT, EXIT_REASONS, cooperationErrorCode, returnGuardsOf, technicianCooperationApi,
   type CooperationMine, type ReturnGuards, type CooperationTerms, type ExitPreview, type ExitReasonCode, type ExitReceipt,
 } from '../../api/technician-cooperation.api';
+import { walletApi } from '../../api/wallet.api';
+import { formatVnd } from '../../utils/format';
 import { newCommandId } from '../../utils/command-id';
 import {
   EXIT_REASON_LABEL, formatCooperationTime, jobThresholdText, obligationLines, obligationsDone, previewReserveText, receiptReserveText,
@@ -31,6 +33,8 @@ export default function TechnicianCooperationScreen() {
   // The return reason and "Lý do khác" fields sit low on the page: keep them above the keyboard (edge to edge Android).
   const keyboardInset = useKeyboardInset();
   const [mine, setMine] = useState<CooperationMine | null>(null);
+  /** What the wallet still lets out while a real hold is on; null = not read, then nothing is said about it. */
+  const [withdrawable, setWithdrawable] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [step, setStep] = useState<Step>('overview');
   const [reason, setReason] = useState<ExitReasonCode | null>(null);
@@ -70,7 +74,13 @@ export default function TechnicianCooperationScreen() {
     try {
       const next = await technicianCooperationApi.getMine();
       if (run !== generation.current) return null;
-      setMine(next); setLoadError(null);
+      setMine(next); setLoadError(null); setWithdrawable(null);
+      if (next.securityHold?.ledger === 'LIVE' && next.securityHold.state === 'HELD') {
+        walletApi.getMyWallet().then((wallet) => {
+          const left = Number(wallet?.securityHold?.withdrawableVnd ?? wallet?.withdrawableBalance ?? NaN);
+          if (run === generation.current && Number.isFinite(left)) setWithdrawable(left);
+        }).catch(() => undefined);
+      }
       return next;
     } catch {
       if (run === generation.current) setLoadError('Không tải được trạng thái hợp tác. Vui lòng thử lại.');
@@ -214,6 +224,7 @@ export default function TechnicianCooperationScreen() {
         <Text style={s.muted}>Số dư cần có để nhận đơn mới. Không phải khoản bảo đảm và không bị giữ lại.</Text>
         <View testID="cooperation-security-hold" style={s.stack}>
           {securityHoldLines(m.securityHold).map((line, i) => <Text key={line} style={i === 0 ? s.text : s.muted}>{line}</Text>)}
+          {withdrawable !== null ? <Text testID="cooperation-withdrawable" style={s.text}>Có thể rút: {formatVnd(withdrawable)}</Text> : null}
         </View>
       </View>
       {m.state === 'EXITED' && m.currentReceipt ? receiptCard(m.currentReceipt, !stale) : null}

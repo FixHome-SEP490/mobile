@@ -2,6 +2,7 @@ import {
   formatNotificationTime,
   groupNotificationsByDay,
   mergeNotificationPage,
+  technicianNotificationClaimId,
   technicianNotificationOrderId,
   technicianNotificationOpensInvitations,
   technicianNotificationSupportCaseId,
@@ -105,5 +106,14 @@ describe('INT-02: missed calls and reviews', () => {
     expect(technicianNotificationConversationId({ referenceType: 'SERVICE_ORDER', referenceId: id })).toBeNull();
     expect(technicianNotificationOpensReviews({ referenceType: 'review' })).toBe(true);
     expect(technicianNotificationOpensReviews({ referenceType: null })).toBe(false);
+  });
+});
+
+describe('technicianNotificationClaimId (FH-07)', () => {
+  const id = '44444444-4444-4444-8444-444444444444';
+  it('opens the claim by its own id and never takes an order id for one', () => {
+    expect(technicianNotificationClaimId({ referenceType: 'warranty_claim', referenceId: id })).toBe(id);
+    expect(technicianNotificationClaimId({ referenceType: 'SERVICE_ORDER', referenceId: id })).toBeNull();
+    expect(technicianNotificationClaimId({ referenceType: 'WARRANTY_CLAIM', referenceId: 'x' })).toBeNull();
   });
 });

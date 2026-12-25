@@ -47,7 +47,7 @@ import {
   openWithdrawalOf,
   type WalletUiState,
 } from './technician-wallet';
-import { getWalletSummaryDisplayRows, maskAccountNumber } from './technician-wallet-presentation';
+import { getWalletSummaryDisplayRows, heldReserveOf, maskAccountNumber } from './technician-wallet-presentation';
 import { vnDateTimeString } from '../../utils/vn-time';
 import BackButton from '../../components/BackButton';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
@@ -390,7 +390,7 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
             )}
 
             <View style={styles.statGrid}>
-              {[summaryMetrics.slice(0, 2), summaryMetrics.slice(2, 4)].map((row, index) => (
+              {[summaryMetrics.slice(0, 2), summaryMetrics.slice(2, 4), summaryMetrics.slice(4)].filter((row) => row.length > 0).map((row, index) => (
                 <View key={index} style={styles.statRow}>
                   {row.map((metric) => {
                     const value = metric.value === undefined ? 'Chưa xác định' : formatVnd(metric.value);
@@ -410,6 +410,16 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
               ))}
             </View>
             <Text style={styles.bodySmall}>Khoản đang chuyển đã được trừ khỏi số dư ví.</Text>
+            {heldReserveOf(summary) > 0 && (
+              <View testID="wallet-security-hold">
+                <Text style={styles.bodySmall}>
+                  Khoản bảo đảm vẫn là tiền của bạn trong ví, chỉ tạm thời chưa rút được. FixHome trả lại khi đơn và bảo hành cũ đã xong.
+                </Text>
+                <TouchableOpacity style={styles.textBtn} testID="wallet-security-hold-link" accessibilityRole="button" onPress={() => navigation.navigate('TechnicianCooperation')}>
+                  <Text style={styles.textBtnLabel}>Xem vì sao đang giữ</Text>
+                </TouchableOpacity>
+              </View>
+            )}
 
             {/* Receiving bank account */}
             <View style={styles.bankCard}>

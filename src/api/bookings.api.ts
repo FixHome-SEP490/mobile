@@ -33,11 +33,36 @@ function unwrap<T>(payload: { data: T } | T): T {
   return payload as T;
 }
 
+/** Public facts of an invited technician; never a phone, an email or an address. */
+export interface InvitedTechnician {
+  id: string;
+  fullName: string;
+  avatarUrl: string | null;
+  ratingAverage: number | null;
+  ratingCount: number;
+  trades: string[];
+}
+export function readInvitedTechnician(value: unknown): InvitedTechnician | null {
+  if (!value || typeof value !== 'object') return null;
+  const t = value as Record<string, unknown>;
+  const fullName = typeof t.fullName === 'string' ? t.fullName.trim() : '';
+  if (!fullName) return null;
+  return {
+    id: typeof t.id === 'string' ? t.id : '', fullName,
+    avatarUrl: typeof t.avatarUrl === 'string' && t.avatarUrl ? t.avatarUrl : null,
+    ratingAverage: typeof t.ratingAverage === 'number' && Number.isFinite(t.ratingAverage) ? t.ratingAverage : null,
+    ratingCount: typeof t.ratingCount === 'number' && Number.isInteger(t.ratingCount) && t.ratingCount > 0 ? t.ratingCount : 0,
+    trades: Array.isArray(t.trades) ? t.trades.filter((x): x is string => typeof x === 'string' && !!x.trim()) : [],
+  };
+}
+
 export interface CustomerBookingInvitation {
   id: string;
   bookingId: string;
   /** User id of the invited technician (matches TechnicianCandidate.userId). */
   technicianId?: string;
+  /** Who was invited, from the server; absent on an older one. */
+  technician?: InvitedTechnician | null;
   priorityOrder: number;
   status: 'PENDING' | 'STANDBY' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED' | 'CANCELLED';
   invitedAt: string;
@@ -308,6 +333,7 @@ export const normalizeBooking = (booking: RawBooking): BookingItem => ({
   invitations: booking.invitations?.map((invitation) => ({
     ...invitation,
     status: invitation.status?.toUpperCase() as CustomerBookingInvitation['status'],
+    ...(invitation.technician !== undefined ? { technician: readInvitedTechnician(invitation.technician) } : {}),
   })) ?? booking.invitations,
   mediaUrls: booking.mediaUrls?.length
     ? booking.mediaUrls

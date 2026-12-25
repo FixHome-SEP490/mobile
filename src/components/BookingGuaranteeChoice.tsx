@@ -6,7 +6,7 @@ import { formatVnd } from '../utils/format';
 
 /**
  * The optional guarantee on the last step of a booking. "Không cần đảm bảo" is always the default and never waits for
- * anything. A policy that cannot be read or is not offered leaves the screen as it was.
+ * anything. A policy that is not offered leaves the screen as it was; one that cannot be read says so with a retry.
  */
 export function useBookingGuarantee() {
   const [policy, setPolicy] = useState<BookingGuaranteePolicy | null>(null);
@@ -25,6 +25,7 @@ export function useBookingGuarantee() {
     const before = seen.current;
     seen.current = next;
     setPolicy(next);
+    setRefreshFailed(false);
     if (!before || (next && next.policyVersion === before.policyVersion && next.amountVnd === before.amountVnd)) return false;
     // Other terms than the ones chosen: the customer chooses again.
     const dropped = chosenRef.current;
@@ -33,7 +34,7 @@ export function useBookingGuarantee() {
   }, [pick]);
   const reload = useCallback(async () => {
     const mine = ++seq.current;
-    setRefreshing(true); setRefreshFailed(false);
+    setRefreshing(true);
     try {
       const next = await bookingGuaranteeApi.policy();
       if (mine !== seq.current) return;
@@ -127,7 +128,17 @@ const HOW_IT_WORKS = [
 export function BookingGuaranteeChoice({ state, disabled = false, onTopUp }: { state: BookingGuaranteeState; disabled?: boolean; onTopUp: () => void }) {
   const [helpOpen, setHelpOpen] = useState(false);
   const { policy } = state;
-  if (!policy) return state.notice ? <View style={styles.card}><Text testID="guarantee-notice" accessibilityLiveRegion="polite" style={styles.strong}>{state.notice}</Text></View> : null;
+  if (!policy && state.notice) return <View style={styles.card}><Text testID="guarantee-notice" accessibilityLiveRegion="polite" style={styles.strong}>{state.notice}</Text></View>;
+  // Never a blocker: the booking goes on without the guarantee while this is unread.
+  if (!policy) return state.refreshFailed ? (
+    <View testID="guarantee-load-error" style={styles.card}>
+      <Text accessibilityRole="alert" style={styles.body}>Chưa tải được lựa chọn đảm bảo. Bạn vẫn đặt lịch bình thường, chưa có khoản tiền nào bị giữ.</Text>
+      <Pressable testID="guarantee-load-retry" accessibilityRole="button" accessibilityState={{ busy: state.refreshing, disabled: state.refreshing || disabled }} disabled={state.refreshing || disabled}
+        onPress={() => void state.reload()} style={styles.linkRow}>
+        <Text style={styles.link}>{state.refreshing ? 'Đang tải lại…' : 'Thử lại'}</Text>
+      </Pressable>
+    </View>
+  ) : null;
   const amount = formatVnd(policy.amountVnd);
   return (
     <View testID="booking-guarantee" style={styles.card}>
@@ -165,7 +176,7 @@ export function BookingGuaranteeChoice({ state, disabled = false, onTopUp }: { s
           <Pressable testID="guarantee-recheck" accessibilityRole="button" accessibilityState={{ busy: state.refreshing, disabled: state.refreshing || disabled }} disabled={state.refreshing || disabled} onPress={() => void state.reload()} style={styles.linkRow}>
             <Text style={styles.link}>{state.refreshing ? 'Đang kiểm tra số dư…' : 'Kiểm tra lại số dư'}</Text>
           </Pressable>
-          {state.refreshFailed ? <Text accessibilityRole="alert" style={styles.strong}>Chưa đọc được số dư. Vui lòng thử lại.</Text> : null}
+          {state.refreshFailed && !state.refreshing ? <Text accessibilityRole="alert" style={styles.strong}>Chưa đọc được số dư. Vui lòng thử lại.</Text> : null}
         </View>
       ) : null}
       <Modal visible={helpOpen} transparent animationType="fade" onRequestClose={() => setHelpOpen(false)}>

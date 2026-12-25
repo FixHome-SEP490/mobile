@@ -121,6 +121,19 @@ describe('CustomerBookingDetail REAL read-only presentation', () => {
     } finally { act(() => tree.unmount()); }
   });
 
+  it('names the technician awaited from the booking, and leaves it to the order once there is one', async () => {
+    const invitations = [{ id: 'i1', bookingId: BOOKING_ID, priorityOrder: 1, status: 'PENDING', invitedAt: '2030-10-21T08:00:00.000Z', expiresAt: null,
+      technician: { id: 't1', fullName: 'Trần Lan', avatarUrl: null, ratingAverage: null, ratingCount: 0, trades: [] } }];
+    Object.assign(mockState, { error: null, booking: { id: BOOKING_ID, status: 'MATCHING', urgency: 'NORMAL', invitations } });
+    const tree = await mount();
+    expect(textValues(tree).join('\n')).toContain('Đang chờ Trần Lan xác nhận');
+    act(() => tree.unmount());
+    Object.assign(mockState, { booking: { id: BOOKING_ID, status: 'MATCHED', urgency: 'NORMAL', invitations, serviceOrderId: ORDER_ID } });
+    const linked = await mount();
+    expect(textValues(linked).join('\n')).not.toContain('Trần Lan');
+    act(() => linked.unmount());
+  });
+
   it('keeps loading distinct from an empty or denied Booking', async () => {
     Object.assign(mockState, { loading: true, error: null });
     const tree = await mount();

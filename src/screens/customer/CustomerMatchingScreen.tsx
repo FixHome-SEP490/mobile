@@ -51,6 +51,7 @@ import {
 import { vnDateTimeString } from '../../utils/vn-time';
 import CustomerMatchingAcceptedScene from './CustomerMatchingAcceptedScene';
 import BackButton from '../../components/BackButton';
+import InvitedTechnicians, { invitedName } from './InvitedTechnicians';
 import CustomerMatchingRadar from './CustomerMatchingRadar';
 import { canShowCustomerMatchingRadar } from './customer-matching-radar-state';
 import PillText from '../../components/PillText';
@@ -95,7 +96,7 @@ function isTransientMatchingReadFailure(problem: unknown): boolean {
     || ['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN'].includes(String(failure.code));
 }
 
-function describeBooking(booking: BookingItem): string {
+function describeBooking(booking: BookingItem, knownNames: Record<string, string>): string {
   if (booking.serviceOrderId && booking.status === 'CLOSED') return 'Lượt mời trước đã kết thúc. Thử yêu cầu chọn kỹ thuật viên mới; hệ thống kiểm tra trước khi gửi.';
   if (booking.serviceOrderId && booking.status === 'MATCHING') return 'Đang tìm kỹ thuật viên thay thế; đơn vẫn chờ kỹ thuật viên phản hồi lời mời còn lại.';
   if (booking.serviceOrderId && booking.status === 'MATCHED') return 'Đã ghép kỹ thuật viên. Xem đơn sửa chữa liên kết để theo dõi trạng thái thực hiện.';
@@ -103,7 +104,7 @@ function describeBooking(booking: BookingItem): string {
   if (booking.status === 'MATCHING') {
     const pending = (booking.invitations ?? []).find((invitation) => invitation.status === 'PENDING');
     return pending
-      ? `Đang chờ phản hồi từ kỹ thuật viên ưu tiên số ${pending.priorityOrder}. Kỹ thuật viên dự phòng chỉ được mời khi người trước từ chối hoặc hết hạn.`
+      ? `Đang chờ ${invitedName(pending, knownNames) ?? `kỹ thuật viên ưu tiên số ${pending.priorityOrder}`} xác nhận. Kỹ thuật viên dự phòng chỉ được mời khi người trước từ chối hoặc hết hạn.`
       : 'Đang xử lý lời mời kỹ thuật viên.';
   }
   if (booking.status === 'CANCELLED') return 'Yêu cầu đặt lịch này đã bị hủy.';
@@ -1160,7 +1161,7 @@ export default function CustomerMatchingScreen() {
                     Thợ cũ không rảnh buổi bạn chọn. Vui lòng chọn thợ khác cho yêu cầu mới.
                   </Text>
                 )}
-                <Text style={[styles.note, { color: colors.textSecondary }]}>{describeBooking(booking)}</Text>
+                <Text style={[styles.note, { color: colors.textSecondary }]}>{describeBooking(booking, techNames)}</Text>
                 {verifiedOrderId && (
                   <View style={[styles.orderReference, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                     <Text style={[styles.eyebrow, { color: colors.textSecondary }]}>ĐƠN SỬA CHỮA</Text>
@@ -1169,67 +1170,7 @@ export default function CustomerMatchingScreen() {
                 )}
               </View>
             )}
-            {!!booking &&
-              ownsVisibleBooking &&
-              Array.isArray(booking.invitations) &&
-              booking.invitations.length > 0 && (
-                <View
-                  style={[
-                    styles.card,
-                    { backgroundColor: colors.surface, borderColor: colors.border },
-                  ]}
-                >
-                  <Text accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>
-                    Trạng thái lời mời
-                  </Text>
-                  {[...booking.invitations]
-                    .sort((a, b) => a.priorityOrder - b.priorityOrder)
-                    .map((invitation) => {
-                      const status = invitation.status;
-                      const statusText =
-                        status === 'PENDING'
-                          ? 'Đang chờ phản hồi'
-                          : status === 'STANDBY'
-                            ? 'Dự phòng · chưa được mời'
-                            : status === 'ACCEPTED'
-                              ? 'Đã nhận'
-                              : status === 'DECLINED'
-                                ? 'Đã từ chối'
-                                : status === 'EXPIRED'
-                                  ? 'Đã hết hạn'
-                                  : 'Đã kết thúc';
-                      const tone = status === 'ACCEPTED' ? colors.tone.success
-                        : status === 'DECLINED' || status === 'EXPIRED' ? colors.tone.warning
-                          : status === 'PENDING' ? { bg: colors.primarySoft, text: colors.primaryStrong }
-                            : null;
-                      const expiresAt =
-                        status === 'PENDING' && invitation.expiresAt
-                          ? Date.parse(invitation.expiresAt)
-                          : Number.NaN;
-                      return (
-                        <View key={invitation.id} style={[styles.invitationRow, { borderColor: colors.border }]}>
-                          <View style={[styles.invitationRank, { backgroundColor: tone?.bg ?? colors.divider }]}>
-                            <Text style={[styles.eyebrow, { color: tone?.text ?? colors.textSecondary }]}>#{invitation.priorityOrder}</Text>
-                          </View>
-                          <View style={styles.visualCopy}>
-                          <Text style={[styles.invitationText, { color: tone?.text ?? colors.text }]}>
-                            {(invitation.technicianId && techNames[invitation.technicianId]) || `Thợ ưu tiên ${invitation.priorityOrder}`}
-                          </Text>
-                          <Text style={[styles.note, { color: colors.textSecondary }]}>
-                            Ưu tiên {invitation.priorityOrder}: {statusText}
-                          </Text>
-                          {Number.isFinite(expiresAt) && (
-                            <Text style={[styles.note, { color: colors.textSecondary }]}>
-                              Hết hạn dự kiến:{' '}
-                              {vnDateTimeString(expiresAt)}
-                            </Text>
-                          )}
-                          </View>
-                        </View>
-                      );
-                    })}
-                </View>
-              )}
+            {!!booking && ownsVisibleBooking && <InvitedTechnicians invitations={booking.invitations} knownNames={techNames} />}
             {!!booking && loadedContextKey === currentContextKey && !ownsVisibleBooking && (
               <Text style={[styles.note, { color: colors.textSecondary }]}>Tài khoản hiện tại không sở hữu yêu cầu này. Hãy đăng nhập đúng tài khoản khách hàng.</Text>
             )}
@@ -1495,9 +1436,6 @@ const styles = StyleSheet.create({
   acceptedMark: { width: 100, height: 100, borderRadius: 50, alignItems: 'center', justifyContent: 'center' },
   orderReference: { borderWidth: 1, borderRadius: 16, padding: 16, gap: 8 },
   card: { padding: 16, borderWidth: 1, borderRadius: 16, gap: 12 },
-  invitationRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingTop: 12, borderTopWidth: 1 },
-  invitationRank: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  invitationText: { fontSize: 14, lineHeight: 22, fontWeight: '600' },
   footer: { padding: 16, gap: 8, borderTopWidth: 1 },
   action: { minHeight: 52, padding: 15, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   secondaryAction: { minHeight: 48, padding: 12, borderWidth: 1, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },

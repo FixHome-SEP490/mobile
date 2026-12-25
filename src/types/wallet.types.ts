@@ -12,6 +12,8 @@ export interface WalletSummary {
   availableBalance: number;
   /** V3 C03: security reserve held after the technician stopped cooperating; lowers withdrawable only. Absent on older servers. */
   securityReserveHeld?: number;
+  /** The live hold and what is left to withdraw; null or absent when nothing is held. */
+  securityHold?: { heldVnd: number; withdrawableVnd: number } | null;
   withdrawableBalance: number;
   eligibleForJobs: boolean;
 }

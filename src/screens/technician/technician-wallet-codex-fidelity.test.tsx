@@ -234,6 +234,14 @@ describe('technician wallet Codex fidelity (T-NATIVE-11A)', () => {
     await act(async () => renderer.unmount());
   });
 
+  it('keeps every amount when a security hold adds a fifth one, and says the money is still theirs', async () => {
+    mockWalletApi.getMyWallet.mockResolvedValue({ ...summary, securityHold: { heldVnd: 100_000, withdrawableVnd: 480_000 }, withdrawableBalance: 480_000 });
+    const renderer = await renderScreen();
+    const text = visibleText(renderer);
+    for (const label of ['Số dư khả dụng', 'Khoản bảo đảm đang giữ', 'Có thể rút', 'Chờ rút', 'Đang chuyển', 'Xem vì sao đang giữ']) expect(text).toContain(label);
+    await act(async () => renderer.unmount());
+  });
+
   it('does NOT duplicate or recompute availableBalance', async () => {
     const renderer = await renderScreen();
     const text = visibleText(renderer);

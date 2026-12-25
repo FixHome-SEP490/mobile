@@ -2,6 +2,7 @@
 import { Platform } from 'react-native';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import apiClient from './client';
+import { readCancellation, type OrderCancellation } from '../utils/order-cancellation';
 import type { SessionOption } from './bookings.api';
 import { readFailedWorkFinance, type FailedWorkFinance } from './order-work-stopped';
 import type { CheckInDto, UpdateLocationDto, EvidenceUploadMetadata, CompletionRequestDto, OrderStatusHistoryResponse } from '../types/api.types';
@@ -116,6 +117,7 @@ export interface HistoricalOrderItem {
   /** Set by the server only for the quoting technician while the visit's inspection fee is due: the visit that collects it. */
   inspectionVisitGroupId?: string;
   quoteDeclined?: QuoteDeclined | null;
+  cancellation?: OrderCancellation | null;
 }
 
 /** Technician only: the customer refused this technician's quote, so the order ended. */
@@ -183,6 +185,8 @@ export interface ServiceOrderItem {
   /** Technician: whether the customer's guarantee is held. Read with readTechnicianGuarantee. */
   guaranteeStatus?: unknown;
   guaranteeAmountVnd?: unknown;
+  /** Set on a cancelled order. Read with readCancellation. */
+  cancellation?: unknown;
   quoteDeclined?: QuoteDeclined | null;
   /** Technician views only: the server flags the customer as high risk. Shown only when exactly true. */
   customerHighRisk?: boolean;
@@ -679,6 +683,7 @@ function normalizeTechnicianOrder(order: TechnicianOrderItem): TechnicianOrderIt
       ...(typeof order.operationalDisposition === 'string' ? { operationalDisposition: order.operationalDisposition } : {}),
       ...(typeof order.inspectionVisitGroupId === 'string' && order.inspectionVisitGroupId ? { inspectionVisitGroupId: order.inspectionVisitGroupId } : {}),
       ...(readQuoteDeclined(order.quoteDeclined) ? { quoteDeclined: readQuoteDeclined(order.quoteDeclined) } : {}),
+      ...(readCancellation(order.cancellation) ? { cancellation: readCancellation(order.cancellation) } : {}),
     };
   }
   return normalizeOrder(order);
