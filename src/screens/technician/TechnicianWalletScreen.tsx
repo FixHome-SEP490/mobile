@@ -72,6 +72,7 @@ const TX_TYPE_LABELS: Record<WalletTxType, string> = {
   WITHDRAW_REFUND: 'Hoàn tiền rút không thành công',
   ONLINE_EARNING: 'Thu nhập đơn online',
   PLATFORM_FEE: 'Phí nền tảng (đơn tiền mặt)',
+  GUARANTEE_COMPENSATION: 'Bù từ khoản đảm bảo của khách',
   ADJUSTMENT: 'Điều chỉnh bởi Admin',
 };
 
@@ -503,10 +504,10 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
                         accessibilityRole={hasDetail ? 'button' : undefined}
                         accessibilityHint={hasDetail ? 'Xem chi tiết khoản thu nhập' : undefined}
                         accessible
-                        accessibilityLabel={`${TX_TYPE_LABELS[tx.type] ?? tx.type}, ${isCredit ? 'cộng' : 'trừ'} ${formatVnd(tx.amount)}, ${vnDateTimeString(tx.createdAt, VN_DATETIME)}`}
+                        accessibilityLabel={`${TX_TYPE_LABELS[String(tx.type).toUpperCase() as WalletTxType] ?? 'Giao dịch khác'}, ${isCredit ? 'cộng' : 'trừ'} ${formatVnd(tx.amount)}, ${vnDateTimeString(tx.createdAt, VN_DATETIME)}`}
                       >
                         <View style={styles.flex1}>
-                          <Text style={styles.rowTitle}>{TX_TYPE_LABELS[tx.type] ?? tx.type}</Text>
+                          <Text style={styles.rowTitle}>{TX_TYPE_LABELS[String(tx.type).toUpperCase() as WalletTxType] ?? 'Giao dịch khác'}</Text>
                           {!!tx.description && <Text style={styles.bodySmall}>{tx.description}</Text>}
                           <Text style={styles.caption}>{vnDateTimeString(tx.createdAt, VN_DATETIME)}</Text>
                         </View>

@@ -113,6 +113,10 @@ jest.mock('../../api/inspection-fee.api', () => ({
   inspectionFeePolicyFromError: () => null,
 }));
 
+// The optional guarantee: null = not offered, as on an older server.
+let mockGuaranteePolicy: unknown = null;
+let mockInvitedContact = false;
+jest.mock('../../api/booking-guarantee.api', () => ({ ...jest.requireActual('../../api/booking-guarantee.api'), bookingGuaranteeApi: { policy: async () => ({ policy: mockGuaranteePolicy, invitedContact: mockInvitedContact }) } }));
 jest.mock('../../api/media.api', () => ({
   mediaApi: {
     uploadBookingPhoto: (...args: unknown[]) => mockUploadBookingPhoto(...args),
@@ -1780,3 +1784,32 @@ it('FINAL F05: a paused service area shows the reason, opens the address sheet, 
   }
 });
 
+
+it('single booking: the guarantee is optional, and choosing it sends its policy version', async () => {
+  mockGuaranteePolicy = { offered: true, amountVnd: 50000, policyVersion: 'BG1-50000', availableBalanceVnd: 80000, shortfallVnd: 0, minTopUpVnd: 10000 };
+  const renderer = await renderScreen();
+  await act(async () => { (findDescriptionInput(renderer)!.props.onChangeText as (value: string) => void)('Máy lạnh chảy nước'); });
+  await advanceToSchedule(renderer);
+  await act(async () => { (findActions(renderer, 'Xem lại yêu cầu')[0].props.onPress as () => void)(); await flushPromises(); });
+  expect(textContent(renderer.root)).toContain('Đặt lịch không cần đảm bảo');
+  // The server does not say an invited technician may call: nothing is announced.
+  expect(textContent(renderer.root)).not.toContain('Kỹ thuật viên được mời có thể gọi hoặc nhắn tin');
+  await act(async () => { (renderer.root.findByProps({ testID: 'guarantee-hold' }).props.onPress as () => void)(); });
+  await act(async () => { (findActions(renderer, 'Xác nhận đặt lịch')[0].props.onPress as () => void)(); await flushPromises(); });
+  expect(mockCreateBooking).toHaveBeenCalledTimes(1);
+  expect(mockCreateBooking.mock.calls[0][0]).toMatchObject({ guaranteeConsent: { policyVersion: 'BG1-50000' } });
+  mockGuaranteePolicy = null;
+  await act(async () => renderer.unmount());
+});
+
+it('says an invited technician may call when the server allows it, also without a guarantee on offer', async () => {
+  mockInvitedContact = true;
+  const renderer = await renderScreen();
+  await act(async () => { (findDescriptionInput(renderer)!.props.onChangeText as (value: string) => void)('Máy lạnh chảy nước'); });
+  await advanceToSchedule(renderer);
+  await act(async () => { (findActions(renderer, 'Xem lại yêu cầu')[0].props.onPress as () => void)(); await flushPromises(); });
+  expect(textContent(renderer.root)).toContain('Kỹ thuật viên được mời có thể gọi hoặc nhắn tin');
+  expect(textContent(renderer.root)).not.toContain('Đặt lịch không cần đảm bảo');
+  mockInvitedContact = false;
+  await act(async () => renderer.unmount());
+});

@@ -7,6 +7,7 @@ import { supportCasesApi } from '../../api/support-cases.api';
 import { newCommandId } from '../../utils/command-id';
 import { lightTheme as colors, spacing } from '../../constants/theme';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../order-flow/shared/TaskScreenShell';
+import { WarrantyPhotos } from '../order-flow/aftercare/WarrantyPhotos';
 import { SUPPORT_MESSAGE_MAX, createFailure, supportMessageError } from './support-general';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -22,6 +23,8 @@ export default function TechnicianHistoricalAppealScreen() {
   const serviceOrderId = route.params.serviceOrderId;
   const code = route.params.orderCode || serviceOrderId.slice(0, 8).toUpperCase();
   const [reason, setReason] = useState('');
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
   const [touched, setTouched] = useState(false);
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -29,9 +32,10 @@ export default function TechnicianHistoricalAppealScreen() {
   const command = useRef<{ print: string; id: string } | null>(null);
   const done = useRef(false);
 
-  const print = reason.trim();
+  const text = reason.trim();
+  const print = JSON.stringify([text, ...photos]); // the photos are part of what a repeated send must match
   const reasonError = supportMessageError(reason);
-  const dirty = print.length > 0;
+  const dirty = text.length > 0 || photos.length > 0;
 
   useEffect(() => navigation.addListener('beforeRemove', (event) => {
     if (done.current || !dirty || sending) return;
@@ -44,12 +48,12 @@ export default function TechnicianHistoricalAppealScreen() {
 
   const submit = async () => {
     setTouched(true);
-    if (sending || blocked === print || reasonError) return;
+    if (sending || uploading || blocked === print || reasonError) return;
     if (!command.current || command.current.print !== print) command.current = { print, id: newCommandId() };
     setSending(true);
     setFailure(null);
     try {
-      const result = await supportCasesApi.createHistoricalAppeal({ requestId: command.current.id, serviceOrderId, reason });
+      const result = await supportCasesApi.createHistoricalAppeal({ requestId: command.current.id, serviceOrderId, reason, ...(photos.length ? { evidenceRefs: photos } : {}) });
       done.current = true;
       navigation.replace('SupportCaseStandalone', {
         caseId: result.item.id, notice: result.reused ? 'reused' : result.replayed ? 'replayed' : 'created',
@@ -65,8 +69,8 @@ export default function TechnicianHistoricalAppealScreen() {
   };
 
   return <TaskScreenShell title="Khiếu nại sau hủy" onBack={() => navigation.goBack()} hideVisitPanel
-    primary={{ label: sending ? 'Đang gửi yêu cầu…' : failure ? 'Gửi lại' : 'Gửi khiếu nại', loading: sending,
-      disabled: sending || blocked === print, onPress: submit, testID: 'historical-appeal-submit' }}>
+    primary={{ label: sending ? 'Đang gửi yêu cầu…' : uploading ? 'Đang tải ảnh…' : failure ? 'Gửi lại' : 'Gửi khiếu nại', loading: sending,
+      disabled: sending || uploading || blocked === print, onPress: submit, testID: 'historical-appeal-submit' }}>
     <Section title="Đơn đã hủy">
       <DetailRow label="Mã đơn" value={`#${code}`} />
     </Section>
@@ -77,12 +81,15 @@ export default function TechnicianHistoricalAppealScreen() {
         accessibilityLabel="Lý do khiếu nại" />
       <View style={styles.counterRow}>
         <Text style={styles.hint}>Nội dung chỉ gửi tới FixHome, khách hàng không xem được.</Text>
-        <Text style={styles.hint}>{print.length}/{SUPPORT_MESSAGE_MAX}</Text>
+        <Text style={styles.hint}>{text.length}/{SUPPORT_MESSAGE_MAX}</Text>
       </View>
+    </Section>
+    <Section title="Ảnh minh chứng (không bắt buộc)">
+      <WarrantyPhotos urls={photos} onChange={setPhotos} onUploaded={() => undefined} onBusy={setUploading} disabled={sending} max={3} />
     </Section>
     {touched && reasonError ? <Text style={styles.fieldError} accessibilityRole="alert">{reasonError}</Text> : null}
     {failure ? <ReadOnlyNotice tone="error">{failure}</ReadOnlyNotice> : null}
-    <ReadOnlyNotice>Mỗi đơn chỉ có một khiếu nại đang mở. Nếu bạn đã gửi trước đó, ứng dụng mở lại khiếu nại đó.</ReadOnlyNotice>
+    <ReadOnlyNotice>Mỗi đơn chỉ có một khiếu nại đang mở. Nếu bạn đã gửi trước đó, ứng dụng mở lại khiếu nại đó{photos.length ? ' và không thêm ảnh ở đây vào' : ''}.</ReadOnlyNotice>
   </TaskScreenShell>;
 }
 

@@ -2,6 +2,7 @@ import React from 'react';
 import { act, create } from 'react-test-renderer';
 import type { OrderSessionSnapshot } from '../domain/order-session.types';
 import { createOrderSessionSnapshot, readyResource } from '../domain/order-session.types';
+import { DetailRow } from '../shared/TaskScreenShell';
 import PaymentWaitingScreen from './PaymentWaitingScreen';
 
 let mockSnapshot: OrderSessionSnapshot;
@@ -127,4 +128,21 @@ describe('cash first (web #184)', () => {
     expect(renderer.root.findAllByProps({ testID: 'task-link-CashDeclaration' })).toHaveLength(0);
     await act(async () => renderer.unmount());
   });
+});
+
+// The invoice's own amount (70.000) knows the guarantee but not the voucher.
+const withGuarantee = (snapshot: OrderSessionSnapshot) => {
+  const invoice = snapshot.resources.invoice as { data?: object };
+  Object.assign(invoice.data!, { guaranteeAppliedVnd: 50000, amountDueVnd: 70000 });
+  return snapshot;
+};
+const rows = (r: ReturnType<typeof create>, label: string) => r.root.findAllByType(DetailRow).filter((n) => n.props.label === label).map((n) => String(n.props.value).replace(/\s/g, ' '));
+
+it('guarantee and voucher together: "Còn phải trả" matches the customer\'s cash request', async () => {
+  mockCashGet.mockResolvedValue({ cashFirstEnabled: true, intent: { ...intent('pending'), customerDueVnd: 40000 } });
+  mockSnapshot = withGuarantee(snapshotWith('unpaid', null));
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<PaymentWaitingScreen />); });
+  expect(rows(renderer, 'Còn phải trả')).toEqual([expect.stringMatching(/^40\.000/)]);
+  await act(async () => renderer.unmount());
 });

@@ -49,6 +49,15 @@ it('lists the saved vouchers, reads the server price and holds the voucher', asy
   expect(onApplied).toHaveBeenCalledWith(expect.objectContaining({ reservationId: 'hold', customerDueVnd: 70000, discountVnd: 50000, scopeId: 'order' }));
 });
 
+it('the preview shows the voucher\'s own discount when a guarantee is taken off the same bill', async () => {
+  mockFunded.preview.mockResolvedValue(preview({ fixHomeDiscountSubsidyVnd: 30000, customerDueVnd: 40000 }));
+  const { tree } = await mount();
+  await act(async () => { find(tree, 'voucher-checkout-toggle').props.onPress(); });
+  await act(async () => { find(tree, `voucher-option-${CLAIM}`).props.onPress(); });
+  expect(text(tree)).toContain('- 30.000');
+  expect(text(tree)).not.toContain('80.000');
+});
+
 it('does not hold when the server does not allow it', async () => {
   mockFunded.preview.mockResolvedValue(preview({ paymentAvailable: false, reason: 'VOUCHER_FUNDING_NOT_READY' }));
   const { tree, onApplied } = await mount();

@@ -35,6 +35,7 @@ jest.mock('@expo/vector-icons', () => {
   return { Ionicons: ({ name }: { name: string }) => ReactModule.createElement(Native.Text, null, name) };
 });
 jest.mock('../../constants/theme', () => ({
+  ...jest.requireActual('../../constants/theme'),
   useAppTheme: () => ({
     isDark: false,
     colors: {

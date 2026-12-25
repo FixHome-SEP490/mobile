@@ -4,13 +4,15 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import CustomerVisitCreateScreen from './CustomerVisitCreateScreen';
 
 const mockReplace = jest.fn();
+const mockNavigate = jest.fn();
+const mockAddListener = jest.fn();
 const mockVisit = { contact: jest.fn(), create: jest.fn(), consultation: jest.fn() };
 const mockServices = jest.fn();
 const mockAddresses = jest.fn();
 let mockParams: unknown;
 
 jest.mock('@react-navigation/native', () => ({
-  useNavigation: () => ({ replace: (...a: unknown[]) => mockReplace(...a), goBack: jest.fn() }),
+  useNavigation: () => ({ replace: (...a: unknown[]) => mockReplace(...a), goBack: jest.fn(), navigate: (...a: unknown[]) => mockNavigate(...a), addListener: (...a: unknown[]) => mockAddListener(...a) }),
   useRoute: () => ({ params: mockParams }),
   useFocusEffect: jest.fn(),
 }));
@@ -32,7 +34,7 @@ jest.mock('../../components/BookingSessionPicker', () => ({
 }));
 jest.mock('../../constants/theme', () => {
   const tone = { bg: '#eee', fg: '#111', text: '#222' };
-  return { iconSize: { sm: 16, md: 20, lg: 24 }, iconStroke: 1.75, useAppTheme: () => ({ colors: { primary: '#2563EB', primaryStrong: '#1D4ED8', primarySoft: '#EFF6FF', background: '#fff', surface: '#fff', text: '#000', textSecondary: '#666', muted: '#999', border: '#ddd', tone: { danger: tone, success: tone, warning: tone } } }) };
+  return { ...jest.requireActual('../../constants/theme'), iconSize: { sm: 16, md: 20, lg: 24 }, iconStroke: 1.75, useAppTheme: () => ({ colors: { primary: '#2563EB', primaryStrong: '#1D4ED8', primarySoft: '#EFF6FF', background: '#fff', surface: '#fff', text: '#000', textSecondary: '#666', muted: '#999', border: '#ddd', tone: { danger: tone, success: tone, warning: tone } } }) };
 });
 jest.mock('../../api/visit-groups.api', () => ({
   VISIT_DEVICE_LIMIT: 3,
@@ -40,6 +42,10 @@ jest.mock('../../api/visit-groups.api', () => ({
 }));
 jest.mock('../../api/services.api', () => ({ servicesApi: { getServices: (...a: unknown[]) => mockServices(...a) } }));
 jest.mock('../../api/users.api', () => ({ usersApi: { getAddresses: (...a: unknown[]) => mockAddresses(...a) } }));
+// The optional guarantee: null = not offered, as on an older server.
+let mockGuaranteePolicy: unknown = null;
+let mockInvitedContact = false;
+jest.mock('../../api/booking-guarantee.api', () => ({ ...jest.requireActual('../../api/booking-guarantee.api'), bookingGuaranteeApi: { policy: async () => ({ policy: mockGuaranteePolicy, invitedContact: mockInvitedContact }) } }));
 jest.mock('../../api/media.api', () => ({ mediaApi: { uploadBookingPhoto: jest.fn() } }));
 // The fee consent block reads the server policy; here its answer is set per test.
 const mockFee = { blocked: false, consent: undefined as { policyVersion: string } | undefined, changed: 0 };
@@ -212,3 +218,120 @@ it('FINAL F05: a paused area keeps every device, marks the address and lets the 
   expect(mockReplace).toHaveBeenCalledWith('CustomerVisit', { visitGroupId: 'v7' });
 });
 
+
+describe('optional guarantee', () => {
+  const policy = { offered: true, amountVnd: 50000, policyVersion: 'BG1-50000', availableBalanceVnd: 80000, shortfallVnd: 0, minTopUpVnd: 10000 };
+  const CONTACT = 'Kỹ thuật viên được mời có thể gọi hoặc nhắn tin để xác nhận lịch với bạn.';
+  const tap = (tree: ReactTestRenderer, id: string) => act(async () => { byId(tree, id).props.onPress(); });
+  const httpError = (status: number, code?: string) => ({ response: { status, data: { error: { code } } } });
+  afterEach(() => { mockGuaranteePolicy = null; mockInvitedContact = false; });
+  async function toReview() {
+    const tree = await mount();
+    await addDevice(tree, 's1', 'không lạnh');
+    await addDevice(tree, 's2', 'đóng tuyết');
+    await act(async () => { byId(tree, 'pick-session').props.onPress(); });
+    await act(async () => { byId(tree, 'visit-submit').props.onPress(); });
+    return tree;
+  }
+  it('not offered: no block and nothing sent; without that permission no contact line either', async () => {
+    mockVisit.create.mockResolvedValue({ id: 'v9' });
+    const tree = await toReview();
+    expect(byId(tree, 'booking-guarantee')).toBeUndefined();
+    expect(texts(tree)).not.toContain(CONTACT);
+    await act(async () => { byId(tree, 'visit-review-send').props.onPress(); });
+    expect(mockVisit.create.mock.calls[0][0].guaranteeConsent).toBeUndefined();
+  });
+  it('the contact line follows the server, also when no guarantee is offered', async () => {
+    mockInvitedContact = true;
+    const tree = await toReview();
+    expect(byId(tree, 'booking-guarantee')).toBeUndefined();
+    expect(texts(tree)).toContain(CONTACT);
+  });
+  it('offered: without it is the default; choosing it shows the money and sends one consent', async () => {
+    mockGuaranteePolicy = policy;
+    mockVisit.create.mockResolvedValue({ id: 'v9' });
+    const tree = await toReview();
+    expect(tree.root.findAll((n) => n.props.testID === 'guarantee-none' && n.props.accessibilityState?.checked === true).length).toBeGreaterThan(0);
+    expect(texts(tree).join(' ')).not.toMatch(/rủi ro/i);
+    await act(async () => { byId(tree, 'guarantee-hold').props.onPress(); });
+    expect(texts(tree).join(' ')).toMatch(/Còn lại sau khi giữ 30\.000/);
+    await act(async () => { const { onPress } = byId(tree, 'visit-review-send').props; onPress(); onPress(); });
+    expect(mockVisit.create).toHaveBeenCalledTimes(1);
+    expect(mockVisit.create.mock.calls[0][0].guaranteeConsent).toEqual({ policyVersion: 'BG1-50000' });
+  });
+  it('short wallet: sending waits, and going on without the guarantee always works', async () => {
+    mockGuaranteePolicy = { ...policy, availableBalanceVnd: 20000, shortfallVnd: 30000 };
+    mockVisit.create.mockResolvedValue({ id: 'v9' });
+    const tree = await toReview();
+    await act(async () => { byId(tree, 'guarantee-hold').props.onPress(); });
+    expect(byId(tree, 'visit-review-send').props.disabled).toBe(true);
+    expect(byId(tree, 'guarantee-top-up')).toBeDefined();
+    await act(async () => { byId(tree, 'guarantee-continue-without').props.onPress(); });
+    await act(async () => { byId(tree, 'visit-review-send').props.onPress(); });
+    expect(mockVisit.create.mock.calls[0][0].guaranteeConsent).toBeUndefined();
+  });
+  it('refused by the server: nothing was booked, the customer chooses again', async () => {
+    mockGuaranteePolicy = policy;
+    mockVisit.create.mockRejectedValue({ response: { status: 409, data: { error: { code: 'GUARANTEE_NOT_OFFERED' } } } });
+    const tree = await toReview();
+    await act(async () => { byId(tree, 'guarantee-hold').props.onPress(); });
+    await act(async () => { byId(tree, 'visit-review-send').props.onPress(); });
+    expect(texts(tree).join(' ')).toContain('yêu cầu chưa được gửi');
+    expect(byId(tree, 'visit-review-send').props.disabled).toBe(false);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+  it('a 5xx may have booked it: the choice stays as sent and the retry carries the same key and consent', async () => {
+    mockGuaranteePolicy = policy;
+    mockVisit.create.mockRejectedValueOnce(httpError(503)).mockResolvedValueOnce({ id: 'v9' });
+    const tree = await toReview();
+    await tap(tree, 'guarantee-hold');
+    await tap(tree, 'visit-review-send');
+    expect(byId(tree, 'guarantee-none').props.disabled).toBe(true);
+    expect(byId(tree, 'guarantee-hold').props.disabled).toBe(true);
+    expect(texts(tree).join(' ')).toContain('Chưa chắc đã gửi được. Bấm gửi lại, hệ thống sẽ không tạo trùng yêu cầu.');
+    expect(byId(tree, 'visit-review-send').props.disabled).toBe(false);
+    await tap(tree, 'visit-review-send');
+    const [first, second] = mockVisit.create.mock.calls.map((c) => c[0]);
+    expect(second.idempotencyKey).toBe(first.idempotencyKey);
+    expect(second.guaranteeConsent).toEqual({ policyVersion: 'BG1-50000' });
+    expect(mockReplace).toHaveBeenCalledWith('CustomerVisit', { visitGroupId: 'v9' });
+  });
+  it('an answer that proves nothing was booked opens the choice again', async () => {
+    mockGuaranteePolicy = policy;
+    mockVisit.create.mockRejectedValueOnce(httpError(500)).mockRejectedValueOnce(httpError(400, 'VALIDATION_ERROR'));
+    const tree = await toReview();
+    await tap(tree, 'visit-review-send');
+    expect(byId(tree, 'guarantee-hold').props.disabled).toBe(true);
+    await tap(tree, 'visit-review-send');
+    expect(byId(tree, 'guarantee-hold').props.disabled).toBe(false);
+  });
+  it('a 5xx without a guarantee on offer reads as before', async () => {
+    mockVisit.create.mockRejectedValueOnce(httpError(503));
+    const tree = await toReview();
+    await tap(tree, 'visit-review-send');
+    expect(texts(tree).join(' ')).toContain('Chưa gửi được lượt sửa');
+    expect(texts(tree).join(' ')).not.toContain('Chưa chắc đã gửi được');
+  });
+  it('top-up and back: the wallet opens with the missing amount, the balance is read again and the same review is still there', async () => {
+    mockGuaranteePolicy = { ...policy, availableBalanceVnd: 45000, shortfallVnd: 5000 };
+    mockVisit.create.mockResolvedValue({ id: 'v9' });
+    const off = jest.fn();
+    mockAddListener.mockReturnValue(off);
+    const tree = await toReview();
+    await tap(tree, 'guarantee-hold');
+    await tap(tree, 'guarantee-top-up');
+    expect(mockNavigate).toHaveBeenCalledWith('CustomerWallet', { topUpAmount: 10000 });
+    const [event, onFocus] = mockAddListener.mock.calls[0];
+    expect(event).toBe('focus');
+    mockGuaranteePolicy = { ...policy, availableBalanceVnd: 55000, shortfallVnd: 0 };
+    await act(async () => { onFocus(); });
+    expect(off).toHaveBeenCalledTimes(1);
+    expect(tree.root.findAllByProps({ testID: 'visit-review' }).length).toBeGreaterThan(0);
+    expect(texts(tree)).toEqual(expect.arrayContaining(['không lạnh', 'đóng tuyết']));
+    expect(mockVisit.create).not.toHaveBeenCalled();
+    expect(byId(tree, 'visit-review-send').props.disabled).toBe(false);
+    await tap(tree, 'visit-review-send');
+    expect(mockVisit.create).toHaveBeenCalledTimes(1);
+    expect(mockVisit.create.mock.calls[0][0].guaranteeConsent).toEqual({ policyVersion: 'BG1-50000' });
+  });
+});

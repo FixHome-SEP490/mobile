@@ -5,6 +5,7 @@ import { VISIT_DEVICE_LIMIT, type CreateVisitDto, type VisitDeviceInput } from '
 import type { BookingSchedule } from '../../utils/booking-session';
 import type { BookingDeviceAttributes, CatalogPricingPreview } from '../../api/catalog-pricing.api';
 import type { InspectionFeeConsent } from '../../api/inspection-fee.api';
+import type { GuaranteeConsent } from '../../api/booking-guarantee.api';
 
 export const VISIT_DESCRIPTION_MAX = 5000;
 export const VISIT_PHOTOS_PER_DEVICE = 5;
@@ -88,8 +89,10 @@ export function buildVisitDto(args: {
   aiSessionId?: string;
   /** Only when a device is quoted on site and the customer agreed to the current fee. */
   inspectionFeeConsent?: InspectionFeeConsent;
+  /** Only when the customer chose the optional guarantee. */
+  guaranteeConsent?: GuaranteeConsent;
 }): CreateVisitDto {
-  const { devices, addressId, schedule, note, idempotencyKey, aiSessionId, inspectionFeeConsent } = args;
+  const { devices, addressId, schedule, note, idempotencyKey, aiSessionId, inspectionFeeConsent, guaranteeConsent } = args;
   const items: VisitDeviceInput[] = devices.map((d, i) => ({
     serviceId: d.serviceId,
     deviceLabel: `Máy ${i + 1}`,
@@ -107,6 +110,7 @@ export function buildVisitDto(args: {
     idempotencyKey,
     ...(aiSessionId ? { aiSessionId } : {}),
     ...(inspectionFeeConsent ? { inspectionFeeConsent: { policyVersion: inspectionFeeConsent.policyVersion } } : {}),
+    ...(guaranteeConsent ? { guaranteeConsent: { policyVersion: guaranteeConsent.policyVersion } } : {}),
     items,
   };
 }

@@ -166,3 +166,9 @@ describe('invoice voucher lines (PO 22/11/2026: bill showed 445.000, customer pa
     }
   });
 });
+
+it('a withdrawn order keeps the visit that collects its inspection fee, only when the server names one', () => {
+  const row = { id: 'o', code: 'SO-1', status: 'cancelled', createdAt: '2026-10-13T00:00:00Z', historical: true };
+  expect(normalizeSessionOrder({ ...row, inspectionVisitGroupId: 'visit-1' }, 'o')).toMatchObject({ inspectionVisitGroupId: 'visit-1' });
+  for (const bad of [undefined, null, '', 5]) expect(normalizeSessionOrder({ ...row, inspectionVisitGroupId: bad }, 'o')).not.toHaveProperty('inspectionVisitGroupId');
+});

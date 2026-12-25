@@ -14,7 +14,8 @@ import BookingRescheduleSheet from '../../components/BookingRescheduleSheet';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { confirmAction } from '../../utils/confirm-action';
 import { customerWalletApi, wholeVnd } from '../../api/customer-wallet.api';
-import { cancelPreviewInspectionNote } from '../../api/inspection-fee.api';
+import { cancelPreviewLocks, cancelPreviewToken, fetchCancelPreview, isCancelPreviewStale } from '../../api/cancel-preview.api';
+import { CANCEL_STALE_TEXT, cancelBlockedText, cancelPreviewLines } from '../../features/order-flow/shared/cancel-preview-text';
 import { ordersApi, type ServiceOrderItem } from '../../api/orders.api';
 import { visitGroupsApi, type Visit, type VisitCheckout, type VisitDeviceState } from '../../api/visit-groups.api';
 import { useAppTheme, type ToneName } from '../../constants/theme';
@@ -37,6 +38,7 @@ import {
   resolveVisitCheckoutState,
   visitActions,
   visitStep,
+  visitDue,
   visitGrandTotal,
   visitDeviceStatusText,
   visitDeviceStateLabel,
@@ -44,6 +46,7 @@ import {
   visitPayMethods,
   type VisitPayMethod,
 } from './customer-visit';
+import GuaranteeCard from '../../features/order-flow/shared/GuaranteeCard';
 import PillText from '../../components/PillText';
 
 type VisitRoute = RouteProp<RootStackParamList, 'CustomerVisit'>;
@@ -164,10 +167,10 @@ export default function CustomerVisitScreen() {
   const resolved = checkout ? checkout.devices.filter((d) => d.state !== 'open').length : 0;
   // With a held voucher the visit is paid at the server-calculated due; a cash declaration made against it keeps the hold past the 15 minutes.
   const held = voucher && voucher.scopeId === visitGroupId && !checkout?.paid && (!!checkout?.pendingCash || secondsLeft(voucher) > 0) ? voucher : null;
-  const payable = held ? held.customerDueVnd : checkout?.total ?? 0;
+  const payable = held ? held.customerDueVnd : checkout ? visitDue(checkout) : 0;
   const methods = visitPayMethods(payable);
   const method = methods.includes(payMethod) ? payMethod : 'wallet';
-  const baseState = resolveVisitCheckoutState(checkout, method, walletBalance);
+  const baseState = resolveVisitCheckoutState(checkout ? { ...checkout, total: visitDue(checkout) } : checkout, method, walletBalance);
   const payState = held && checkout && ['ready', 'vnpay', 'wallet_short'].includes(baseState)
     ? (payable <= 0 ? 'ready' : resolveVisitCheckoutState({ ...checkout, total: payable }, method, walletBalance))
     : baseState;
@@ -221,24 +224,46 @@ export default function CustomerVisitScreen() {
     }
   };
 
-  // L02: the cancel preview is read first, only for its inspection fee line (at most 3 s, no overlay; the button just waits).
-  // An error, a slow answer or no fee field opens the same confirmation as before. No preview token is sent.
+  // L02: the server says what cancelling costs before the person confirms (at most 3 s; without an answer the confirmation
+  // opens as it did before previews). What was shown is what is confirmed: its token goes with the cancel, and when that has
+  // changed (409) nothing was cancelled, so the preview is read again and the person is asked again.
   const [previewing, setPreviewing] = useState(false);
-  const confirmCancel = async () => {
+  const visitKey = JSON.stringify([visit?.status, visit?.items.map((i) => i.booking?.status), orderStatuses]);
+  const [cancelBlocked, setCancelBlocked] = useState<{ key: string; text: string } | null>(null);
+  const blockedNow = cancelBlocked?.key === visitKey ? cancelBlocked.text : null; // asked again once the visit has changed
+  const confirmCancel = async (staleToken?: string) => {
     if (previewing) return;
     setPreviewing(true);
-    const feeNote = await cancelPreviewInspectionNote('visit', visitGroupId);
+    const preview = await fetchCancelPreview('visit', visitGroupId);
     setPreviewing(false);
-    openCancelConfirm(feeNote);
+    if (staleToken && !preview) { setMessage({ type: 'error', text: CANCEL_STALE_TEXT.reload_failed }); return; }
+    if (cancelPreviewLocks(preview, !!staleToken)) { setCancelBlocked({ key: visitKey, text: cancelBlockedText(preview) }); return; }
+    const token = cancelPreviewToken(preview);
+    const lines = cancelPreviewLines(preview, 'customer');
+    const notice = staleToken ? `${CANCEL_STALE_TEXT[staleToken === token ? 'unchanged' : 'changed']}\n\n` : '';
+    confirmAction({
+      title: 'Hủy cả lượt sửa?',
+      message: `${notice}Tất cả ${devices.length} thiết bị trong lượt này sẽ bị hủy cùng lúc. ${lines.length ? `\n\n${lines.join('\n')}` : 'Nếu thợ đã nhận lịch, điểm uy tín của bạn có thể bị trừ.'}`,
+      cancelLabel: 'Giữ lại lượt sửa',
+      confirmLabel: 'Hủy lượt sửa',
+      destructive: true,
+      onConfirm: () => void cancelVisit(token),
+    });
   };
-  const openCancelConfirm = (feeNote: string | null) => confirmAction({
-    title: 'Hủy cả lượt sửa?',
-    message: `Tất cả ${devices.length} thiết bị trong lượt này sẽ bị hủy cùng lúc. Nếu thợ đã nhận lịch, điểm uy tín của bạn có thể bị trừ.${feeNote ? `\n\n${feeNote}` : ''}`,
-    cancelLabel: 'Giữ lại lượt sửa',
-    confirmLabel: 'Hủy lượt sửa',
-    destructive: true,
-    onConfirm: () => void run(async () => { await visitGroupsApi.cancel(visitGroupId, 'Khách hủy lượt sửa'); return 'Đã hủy lượt sửa.'; }, 'Chưa hủy được lượt sửa.'),
-  });
+  const cancelVisit = async (token?: string) => {
+    let stale = false;
+    await run(async () => {
+      try {
+        await (token ? visitGroupsApi.cancel(visitGroupId, 'Khách hủy lượt sửa', token) : visitGroupsApi.cancel(visitGroupId, 'Khách hủy lượt sửa'));
+      } catch (error) {
+        if (!token || !isCancelPreviewStale(error)) throw error;
+        stale = true;
+        return;
+      }
+      return 'Đã hủy lượt sửa.';
+    }, 'Chưa hủy được lượt sửa.');
+    if (stale) await confirmCancel(token);
+  };
 
   const pay = () => {
     if (!checkout || !canStartVisitPayment(payState) || cashIntent.busy) return;
@@ -490,6 +515,8 @@ export default function CustomerVisitScreen() {
             </TouchableOpacity>
           )}
 
+          <GuaranteeCard value={visit.guarantee} />
+
           {/* A visit whose every device was refused may be cancelled yet still owe its one inspection fee. */}
           {checkout && (visit.status !== 'cancelled' || checkout.inspectionFee?.status === 'due' || checkout.inspectionFee?.status === 'paid') && (
             <View style={styles.card} testID="visit-payment">
@@ -509,6 +536,12 @@ export default function CustomerVisitScreen() {
                   <Text style={styles.cardTitle}>{held ? 'Tổng gốc' : 'Tổng cộng'}</Text>
                   <Text style={styles.cardTitle} testID="visit-total">{payState === 'waiting' ? '—' : formatVnd(visitGrandTotal(checkout))}</Text>
                 </View>
+                {checkout.guaranteeAppliedVnd ? (
+                  <View testID="visit-guarantee-applied">
+                    <View style={styles.row}><Text style={styles.hint}>Đã trừ khoản đảm bảo</Text><Text style={styles.value}>{`- ${formatVnd(checkout.guaranteeAppliedVnd)}`}</Text></View>
+                    {!checkout.paid && !held ? <View style={styles.row}><Text style={styles.cardTitle}>Còn phải trả</Text><Text style={styles.cardTitle}>{formatVnd(visitDue(checkout))}</Text></View> : null}
+                  </View>
+                ) : null}
                 {held ? (
                   <>
                     <View style={styles.row}><Text style={styles.hint}>Voucher giảm</Text><Text style={styles.value}>{`- ${formatVnd(held.discountVnd)}`}</Text></View>
@@ -584,12 +617,13 @@ export default function CustomerVisitScreen() {
                 </TouchableOpacity>
               )}
               {canCancelVisit && (
-                <TouchableOpacity style={[styles.secondaryBtn, styles.flex]} onPress={() => void confirmCancel()} disabled={busy || previewing} accessibilityRole="button" testID="visit-cancel">
+                <TouchableOpacity style={[styles.secondaryBtn, styles.flex, blockedNow ? { opacity: 0.5 } : null]} onPress={() => void confirmCancel()} disabled={busy || previewing || !!blockedNow} accessibilityRole="button" accessibilityState={{ disabled: busy || previewing || !!blockedNow }} accessibilityHint={blockedNow ?? undefined} testID="visit-cancel">
                   <Text style={[styles.secondaryText, { color: tone('danger').text }]}>Hủy lượt sửa</Text>
                 </TouchableOpacity>
               )}
             </View>
           )}
+          {canCancelVisit && blockedNow ? <Text style={styles.hint} accessibilityRole="alert" testID="visit-cancel-blocked">{blockedNow}</Text> : null}
           {actions && !actions.canReschedule && visit.status !== 'cancelled' && visit.items.some((i) => (i.booking?.rescheduleCount ?? 0) >= 1) && (
             <Text style={styles.hint}>Đã đổi lịch một lần. Mỗi lượt sửa chỉ đổi lịch được một lần, mọi thiết bị đổi cùng nhau.</Text>
           )}

@@ -263,3 +263,15 @@ it('confirming the top-up opens the payment gateway once, even when the button i
   expect(mockOpenPaymentUrl.mock.invocationCallOrder[0]).toBeGreaterThan(mockSubmitConfirmation.mock.invocationCallOrder[0]);
   await act(async () => renderer.unmount());
 });
+
+it('opened from a booking: fills the amount in and keeps saying how to go back after the VNPay return drops it', async () => {
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<CustomerWalletScreen route={{ params: { topUpAmount: 30000 } }} />); });
+  expect(renderer.root.findByProps({ testID: 'wallet-topup-amount' }).props.value).toBe('30000');
+  expect(dump(renderer)).toContain('Nạp xong, bấm quay lại để tiếp tục đặt lịch.');
+  // The return link opens this same screen again without params.
+  await act(async () => { renderer.update(<CustomerWalletScreen route={{ params: undefined }} />); });
+  expect(dump(renderer)).toContain('Nạp xong, bấm quay lại để tiếp tục đặt lịch.');
+  expect(mockRequestTopUp).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});

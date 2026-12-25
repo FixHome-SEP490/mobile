@@ -3,6 +3,7 @@
 // skill takes them all and the customer pays once for the devices repaired.
 import apiClient from './client';
 import type { InspectionFeeConsent } from './inspection-fee.api';
+import type { GuaranteeConsent } from './booking-guarantee.api';
 import { CANDIDATES_TIMEOUT_MS } from '../constants/config';
 import type { BookingDeviceAttributes } from './catalog-pricing.api';
 import { normalizeBooking, readCandidateEmptyReason, USER_UUID_REGEX } from './bookings.api';
@@ -34,6 +35,8 @@ export interface CreateVisitDto {
   aiSessionId?: string;
   /** Required by the server while the inspection fee is on and a device is quoted on site. */
   inspectionFeeConsent?: InspectionFeeConsent;
+  /** Only when the customer chose the optional guarantee; one for the whole visit. */
+  guaranteeConsent?: GuaranteeConsent;
   items: VisitDeviceInput[];
 }
 
@@ -54,6 +57,8 @@ export interface Visit {
   preferredEndAt: string;
   leadBookingId: string | null;
   items: VisitItem[];
+  /** The optional guarantee of the whole visit. Read with readGuarantee. */
+  guarantee?: unknown;
 }
 
 export type VisitGroupReadStatus =
@@ -133,6 +138,9 @@ export interface VisitCheckout {
   pendingCash: { id: string; amount: number; declaredAt: string } | null;
   /** The visit's one inspection fee; null/absent when no device agreed to it. `total` already includes a due fee. */
   inspectionFee?: VisitInspectionFee | null;
+  /** The guarantee taken off the visit's bill and what is left to pay; absent on an older server. */
+  guaranteeAppliedVnd?: number;
+  amountDueVnd?: number;
 }
 
 export type VisitDeviceCharge = 'repair' | 'inspection' | 'none';
@@ -241,8 +249,8 @@ export const visitGroupsApi = {
     return data?.sessions ?? [];
   },
 
-  async cancel(id: string, reason: string): Promise<Visit> {
-    return normalizeVisit(unwrap<Visit>((await apiClient.post(`/visit-groups/${id}/cancel`, { reason })).data));
+  async cancel(id: string, reason: string, previewToken?: string): Promise<Visit> {
+    return normalizeVisit(unwrap<Visit>((await apiClient.post(`/visit-groups/${id}/cancel`, { reason, ...(previewToken ? { previewToken } : {}) })).data));
   },
 
   /** Technician leaves the whole visit; every order goes back to matching. */

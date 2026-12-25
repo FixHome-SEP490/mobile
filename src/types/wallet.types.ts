@@ -22,7 +22,8 @@ export type WalletTxType =
   | 'WITHDRAW_REFUND'
   | 'ONLINE_EARNING'
   | 'PLATFORM_FEE'
-  | 'ADJUSTMENT';
+  | 'ADJUSTMENT'
+  | 'GUARANTEE_COMPENSATION';
 
 export interface WalletTransaction {
   id: string;

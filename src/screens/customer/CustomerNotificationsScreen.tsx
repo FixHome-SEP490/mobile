@@ -237,6 +237,8 @@ export default function CustomerNotificationsScreen() {
         navigation.navigate('CustomerWarrantyClaimDetail', target.params);
       } else if (target.name === 'CustomerVisit') {
         navigation.navigate('CustomerVisit', target.params);
+      } else if (target.name === 'ChatThread') {
+        navigation.navigate('ChatThread', target.params);
       } else if (target.name === 'SupportCaseStandalone') {
         navigation.navigate('SupportCaseStandalone', target.params);
       } else {

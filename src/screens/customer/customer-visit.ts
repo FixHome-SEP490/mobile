@@ -146,6 +146,10 @@ export type VisitCheckoutState = 'waiting' | 'paid' | 'pending_cash' | 'zero_due
 
 /** VNPay takes at least 5.000 ₫. */
 export const VNPAY_MIN_VND = 5000;
+/** What is still to pay for the visit: the server's amount due once a guarantee was taken off, else its `total`. */
+export const visitDue = (checkout: Pick<VisitCheckout, 'total' | 'guaranteeAppliedVnd' | 'amountDueVnd'>): number =>
+  checkout.guaranteeAppliedVnd && checkout.amountDueVnd !== undefined ? checkout.amountDueVnd : checkout.total;
+
 export const vnpayAllowed = (total: number): boolean => total >= VNPAY_MIN_VND;
 
 export function visitPayMethods(total: number): VisitPayMethod[] {

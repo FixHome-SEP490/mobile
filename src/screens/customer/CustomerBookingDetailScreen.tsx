@@ -34,6 +34,7 @@ import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { sessionLabel } from '../../utils/booking-session';
 import PillText from '../../components/PillText';
 import { canCancelBookingConservative, cancelBookingConservative } from './customer-booking-manage';
+import GuaranteeCard from '../../features/order-flow/shared/GuaranteeCard';
 import ScopedSupportCasesCard from '../../features/order-flow/aftercare/ScopedSupportCasesCard';
 
 const MATCH_POLL_MS = 5000;
@@ -286,6 +287,8 @@ export default function CustomerBookingDetailScreen() {
               </View>
             </View>
           </View>
+
+          <GuaranteeCard value={booking.guarantee} />
 
           <ScopedSupportCasesCard
             scope={{ bookingId: booking.id }}

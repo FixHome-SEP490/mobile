@@ -5,6 +5,8 @@ import {
   technicianNotificationOrderId,
   technicianNotificationOpensInvitations,
   technicianNotificationSupportCaseId,
+  technicianNotificationConversationId,
+  technicianNotificationOpensReviews,
 } from './technician-notifications';
 
 const NOW = Date.parse('2026-09-30T07:00:00Z'); // 14:00 30/09/2026 VN
@@ -92,5 +94,16 @@ describe('technicianNotificationSupportCaseId', () => {
   });
   it('does not send a support case notice to the invitations tab', () => {
     expect(technicianNotificationOpensInvitations({ referenceType: 'SUPPORT_CASE', referenceId: id, type: 'SUPPORT_CHAT_MESSAGE' })).toBe(false);
+  });
+});
+
+describe('INT-02: missed calls and reviews', () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  it('reads the chat of a missed call and recognises a review', () => {
+    expect(technicianNotificationConversationId({ referenceType: 'conversation', referenceId: id })).toBe(id);
+    expect(technicianNotificationConversationId({ referenceType: 'conversation', referenceId: 'x' })).toBeNull();
+    expect(technicianNotificationConversationId({ referenceType: 'SERVICE_ORDER', referenceId: id })).toBeNull();
+    expect(technicianNotificationOpensReviews({ referenceType: 'review' })).toBe(true);
+    expect(technicianNotificationOpensReviews({ referenceType: null })).toBe(false);
   });
 });

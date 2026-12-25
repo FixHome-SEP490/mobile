@@ -10,6 +10,7 @@ import { warrantyClaimDisplayMeta } from '../../../screens/customer/customer-war
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { goHome } from '../../../components/BackButton';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from './TaskScreenShell';
+import GuaranteeCard, { GuaranteeInvoiceRows } from './GuaranteeCard';
 import { quoteMoneyText } from './DecisionSummary';
 import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
@@ -162,8 +163,10 @@ export default function CompletedOrderScreen({ role }: { role: 'customer' | 'tec
           <DetailRow label="Giảm voucher" value={`-${formatVnd(invoice.voucherDiscount)}`} />
           <DetailRow label="Thực trả" value={formatVnd(invoice.amountDue)} />
         </> : null}
+        <GuaranteeInvoiceRows invoice={invoice} />
         <DetailRow label="Thanh toán" value={invoice ? paymentStatusLabel(invoice.paymentStatus) : 'Chưa có dữ liệu'} />
       </View>
+      {role === 'customer' ? <GuaranteeCard value={order.guarantee} /> : null}
       {role === 'customer' ? null : <ReadOnlyNotice>Tiền bạn nhận (công và linh kiện, sau phí nền tảng) đã được ghi nhận vào ví của bạn.</ReadOnlyNotice>}
       {role === 'technician' && <VisitTechnicianPanel section="devices" />}
       <HubSection title="Chi tiết đơn" items={installedParts.length > 0 ? [DETAILS[0], DETAILS[1], PARTS_RECORD, ...DETAILS.slice(2)] : DETAILS} onOpen={open} />

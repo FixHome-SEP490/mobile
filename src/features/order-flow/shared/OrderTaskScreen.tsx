@@ -45,6 +45,8 @@ import CompletionRequestScreen from '../technician/CompletionRequestScreen';
 import CashDeclarationScreen, { InspectionFeeCashCard } from '../technician/CashDeclarationScreen';
 import { getRestoredExtraRecovery } from '../domain/extra-and-parts-recovery';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from './TaskScreenShell';
+import GuaranteeCard from './GuaranteeCard';
+import QuoteDeclinedCard from '../technician/QuoteDeclinedCard';
 import { serviceOrderDisplayView } from '../../../screens/technician/technician-status';
 import { isOrderWorkStopped, STOPPED_WORK_TITLE } from '../../../api/order-work-stopped';
 import { vnDateTimeString } from '../../../utils/vn-time';
@@ -167,6 +169,7 @@ export default function OrderTaskScreen({ role }: { role: 'customer' | 'technici
             : stopped ? `Bạn đã dừng công việc đơn #${gone.code}, phân công đã được nhả. Tiền cũ do FixHome đối soát riêng.`
               : `Đơn #${gone.code} không còn do bạn phụ trách.`}
         </ReadOnlyNotice>
+        {gone.quoteDeclined ? <QuoteDeclinedCard orderCode={gone.code} declined={gone.quoteDeclined} onChanged={() => void refresh('manual')} /> : null}
         <VisitTechnicianPanel section="devices" />
         {/* A refused quote may still owe its inspection fee: one collection block only. The visit's cash panel when the server
             names the visit, otherwise (a single order) the order's own card. */}
@@ -269,6 +272,7 @@ export default function OrderTaskScreen({ role }: { role: 'customer' | 'technici
   if (role === 'technician' && resolution.taskId === 'TR') return <RepairRecoveryScreen />;
 
   // A cancelled order (including one cancelled by rejecting its quotation) is not a dead end: say so and give the way out.
+  const currentOrder = snapshot.order.status === 'ready' && !isHistoricalOrder(snapshot.order.data) ? snapshot.order.data : null;
   const cancelled = role === 'customer' && snapshot.order.status === 'ready' && !isHistoricalOrder(snapshot.order.data) && snapshot.order.data.status === 'CANCELLED';
   // The refused quote's inspection fee, already paid: the order stays cancelled, no warranty or review.
   const inspectionFeePaid = cancelled && inspectionFeeSession(snapshot) && snapshot.resources.invoice.status === 'ready'
@@ -290,6 +294,8 @@ export default function OrderTaskScreen({ role }: { role: 'customer' | 'technici
             : 'Đơn đang được cập nhật.'}
       </ReadOnlyNotice>
       {inspectionFeePaid && <ReadOnlyNotice tone="success">Đã thanh toán phí kiểm tra</ReadOnlyNotice>}
+      {technicianCancelled && currentOrder?.quoteDeclined ? <QuoteDeclinedCard orderCode={currentOrder.code} declined={currentOrder.quoteDeclined} onChanged={() => void refresh('manual')} /> : null}
+      {cancelled ? <GuaranteeCard value={currentOrder?.guarantee} /> : null}
       {role === 'technician' && <VisitTechnicianPanel section="devices" />}
     </TaskScreenShell>
   );

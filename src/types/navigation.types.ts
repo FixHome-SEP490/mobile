@@ -91,7 +91,7 @@ export type RootStackParamList = {
   CustomerWarrantyClaimDetail: { claimId: string };
   CustomerSecurity: undefined;
   /** Customer-only FixHome wallet (overview + top-up). No Technician equivalent at this route. */
-  CustomerWallet: undefined;
+  CustomerWallet: { topUpAmount?: number } | undefined;
   CustomerVouchers: undefined;
   /** Customer-only identity verification; never exposed to guests or Technicians. */
   CustomerKyc: undefined;

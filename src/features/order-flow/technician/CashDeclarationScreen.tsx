@@ -7,6 +7,7 @@ import { useTechnicianCashDeclaration } from './useTechnicianCashDeclaration';
 import { hasCompletionRequest, invoiceFact, cashFact } from '../customer/payment-facts';
 import { sameOrderSession } from '../domain/order-session.types';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/TaskScreenShell';
+import { GuaranteeInvoiceRows } from '../shared/GuaranteeCard';
 import { quoteMoneyText } from '../shared/DecisionSummary';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
@@ -77,6 +78,8 @@ export default function CashDeclarationScreen() {
   const legacy = !checkingCash && !cashIntent.cashFirst;
   const intent = cashIntent.intent;
   const pendingIntent = cashIntent.cashFirst && intent?.status === 'pending';
+  // What the customer really owes once a cash request or a held voucher fixed it; the invoice's own amount does not know a voucher.
+  const cashDue = cashIntent.cashFirst && intent && intent.status !== 'cancelled' ? intent.customerDueVnd : voucher.status === 'held' ? voucher.dueVnd : undefined;
   useEffect(() => { if (current && eligible && !frozen && legacy) void checkVoucher(); }, [current, eligible, frozen, legacy, checkVoucher]);
 
   const openConfirm = () => {
@@ -158,6 +161,7 @@ export default function CashDeclarationScreen() {
       <View style={{ backgroundColor: colors.surface, borderRadius: 14, paddingHorizontal: spacing.md }}>
         <DetailRow label="Mã hóa đơn" value={invoice ? `#${invoice.id.slice(0, 8).toUpperCase()}` : undefined} />
         <DetailRow label="Tổng hóa đơn (tham khảo)" value={invoice ? quoteMoneyText(invoice.grandTotal) : 'Chưa có dữ liệu'} />
+        <GuaranteeInvoiceRows invoice={invoice} dueVnd={cashDue} />
         {existingCash ? (
           <DetailRow label="Khai báo hiện có" value={cash ? `${quoteMoneyText(cash.declaredAmount)} · ${cash.status === 'disputed' ? 'Đang chênh lệch' : cash.status === 'confirmed' ? 'Đã xác nhận' : 'Chờ khách xác nhận'}` : undefined} />
         ) : null}

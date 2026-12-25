@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { assistedBookingDraftsApi, quoteChangedDetails, type AssistedDraft } from '../../api/assisted-booking-drafts.api';
+import { BookingGuaranteeChoice, InvitedContactNote, openGuaranteeTopUp, useBookingGuarantee } from '../../components/BookingGuaranteeChoice';
+import { guaranteeRefusal } from '../../api/booking-guarantee.api';
 import { newCommandId } from '../../utils/command-id';
 import { lightTheme as colors } from '../../constants/theme';
 import { ReadOnlyNotice, Section, TaskScreenShell } from '../order-flow/shared/TaskScreenShell';
@@ -34,6 +36,7 @@ export default function AssistedBookingConfirmScreen() {
   const [failure, setFailure] = useState<string | null>(null);
   /** The last send may have reached the server (no reply): the button says "Gửi lại" and keeps the key. */
   const [unclear, setUnclear] = useState(false);
+  const guarantee = useBookingGuarantee();
   const asked = useRef(0);
   const command = useRef<{ key: string; print: string } | null>(null);
 
@@ -67,12 +70,13 @@ export default function AssistedBookingConfirmScreen() {
   };
 
   const accept = async () => {
-    if (!draft || !canSend || busy) return;
-    const print = `${draft.version}|${fingerprint}`;
+    if (!draft || !canSend || busy || guarantee.blocked) return;
+    const consent = guarantee.consent;
+    const print = `${draft.version}|${fingerprint}|${consent?.policyVersion ?? ''}`;
     if (!command.current || command.current.print !== print) command.current = { key: newCommandId(), print };
     setBusy(true); setFailure(null); setUnclear(false);
     try {
-      const result = await assistedBookingDraftsApi.accept(draft.id, { operationKey: command.current.key, expectedVersion: draft.version, quoteFingerprint: fingerprint });
+      const result = await assistedBookingDraftsApi.accept(draft.id, { operationKey: command.current.key, expectedVersion: draft.version, quoteFingerprint: fingerprint, ...(consent ? { guaranteeConsent: consent } : {}) });
       command.current = null;
       if (!openResult(result.bookingId ?? result.draft?.bookingId ?? null, result.visitGroupId ?? result.draft?.visitGroupId ?? null)) await reload();
     } catch (error) {
@@ -80,6 +84,8 @@ export default function AssistedBookingConfirmScreen() {
       if (status === 0 || status >= 500) { setUnclear(true); setFailure('Chưa chắc đã gửi được. Bấm gửi lại, hệ thống sẽ không tạo trùng yêu cầu.'); return; }
       if (status === 429) { setFailure('Bạn thao tác hơi nhanh. Đợi một chút rồi thử lại.'); return; }
       command.current = null;
+      const refusal = guaranteeRefusal(error);
+      if (refusal) { guarantee.onRefused(refusal); return; }
       const quoteChange = quoteChangedDetails(error);
       if (quoteChange) {
         const before = draft.currentQuote;
@@ -99,7 +105,7 @@ export default function AssistedBookingConfirmScreen() {
   const expiry = draft && draft.status === 'PENDING' ? assistedExpiryText(draft) : null;
 
   return <TaskScreenShell title={ASSISTED_DRAFT_TITLE} onBack={() => navigation.goBack()} hideVisitPanel
-    primary={draft && draft.status === 'PENDING' ? { label, onPress: () => void accept(), disabled: !canSend, loading: busy, testID: 'assisted-confirm-submit' } : undefined}>
+    primary={draft && draft.status === 'PENDING' ? { label, onPress: () => void accept(), disabled: !canSend || guarantee.blocked, loading: busy, testID: 'assisted-confirm-submit' } : undefined}>
     {load.status === 'loading' ? <ReadOnlyNotice>Đang tải đề xuất…</ReadOnlyNotice> : null}
     {load.status === 'denied' ? <ReadOnlyNotice>Bạn không có quyền xem đề xuất này.</ReadOnlyNotice> : null}
     {load.status === 'error' ? <ReadOnlyNotice tone="error">{draft ? 'Chưa cập nhật được. Đang hiện nội dung lần đọc trước.' : 'Không thể tải đề xuất. Vui lòng thử lại.'}</ReadOnlyNotice> : null}
@@ -114,6 +120,8 @@ export default function AssistedBookingConfirmScreen() {
         {expiry ? <Text style={{ color: colors.textSecondary, fontSize: 14 }}>{expiry}</Text> : null}
       </Section>
       {draft.status === 'PENDING' ? <ReadOnlyNotice>Chưa tạo đơn, chưa thu tiền, chưa giao thợ. Bấm “Xác nhận đặt lịch” để gửi yêu cầu đặt lịch theo nội dung trên.</ReadOnlyNotice> : null}
+      {draft.status === 'PENDING' && guarantee.contactNotice ? <InvitedContactNote /> : null}
+      {canSend ? <BookingGuaranteeChoice state={guarantee} disabled={busy || unclear} onTopUp={() => openGuaranteeTopUp(navigation, guarantee)} /> : null}
       {block ? <ReadOnlyNotice tone="warning">{block}</ReadOnlyNotice> : null}
       {failure ? <ReadOnlyNotice tone="error">{failure}</ReadOnlyNotice> : null}
     </> : null}

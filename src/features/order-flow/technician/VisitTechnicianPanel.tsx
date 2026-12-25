@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { visitGrandTotal, visitInspectionFeeLine } from '../../../screens/customer/customer-visit';
+import { visitDue, visitGrandTotal, visitInspectionFeeLine } from '../../../screens/customer/customer-visit';
 import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { AlertTriangle, ArrowRight, CheckCircle2, ChevronDown, ChevronUp, Clock, HandCoins, Layers, LogOut, Wallet, Wrench } from 'lucide-react-native';
@@ -137,7 +137,7 @@ function VisitPanelBody({ section }: { section: 'devices' | 'cash' }) {
     // Ask the server whether the customer holds a voucher before anything is said about the amount. Only an explicit "none"
     // allows the full total; a failed lookup collects nothing.
     setBusy(true); setMessage('');
-    let due = checkout.total;
+    let due = visitDue(checkout);
     let reservationId: string | null = null;
     try {
       const held = await fundedCheckoutApi.cashReservation({ kind: 'VISIT_GROUP', id: groupId });
@@ -221,6 +221,15 @@ function VisitPanelBody({ section }: { section: 'devices' | 'cash' }) {
           {checkout && (
             <PanelRow testID="visit-cash-total" Icon={Wallet} readOnly label="Tổng cả lượt"
               sub={state === 'waiting' ? 'Chờ kết quả các máy' : formatVnd(visitGrandTotal(checkout))} />
+          )}
+          {!!checkout?.guaranteeAppliedVnd && state !== 'waiting' && (
+            <View testID="visit-cash-guarantee" style={styles.divider}>
+              <Text style={styles.note}>{[
+                `Đã trừ khoản đảm bảo: -${formatVnd(checkout.guaranteeAppliedVnd)}`,
+                // A cash request already carries the server's amount to collect (a voucher may lower it further).
+                checkout.paid ? '' : `Còn phải thu: ${formatVnd(cashIntent.cashFirst && cashIntent.intent && cashIntent.intent.status !== 'cancelled' ? cashIntent.intent.customerDueVnd : visitDue(checkout))}`,
+              ].filter(Boolean).join('\n')}</Text>
+            </View>
           )}
           {!!feeLine && (
             <View style={styles.divider}>

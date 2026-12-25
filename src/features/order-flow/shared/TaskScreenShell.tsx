@@ -6,6 +6,7 @@ import BackButton, { HomeButton } from '../../../components/BackButton';
 import { backOrJobs } from './double-back';
 import { leaveFlowToHome } from '../navigation/resume-order';
 import VisitCustomerPanel from '../customer/VisitCustomerPanel';
+import TechnicianCustomerRiskNotice from '../technician/TechnicianCustomerRiskNotice';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { OrderContextSlot, SheetCloseContext } from './order-context-slot';
 
@@ -99,6 +100,8 @@ export function TaskScreenShell({ title, progress, stage, children, primary, sec
     {progress && !closeSheet ? <StepProgressBar total={progress.total} reached={progress.reached} /> : null}
     <ScrollView ref={scrollRef} style={styles.scroll} contentContainerStyle={[styles.scrollContent, contentStyle]} keyboardShouldPersistTaps="handled">
       {stage !== undefined && !closeSheet && slot && <slot.Summary />}
+      {/* Technician only: the server's "high-risk customer" flag of this order (PO 24/12/2026). */}
+      {hideVisitPanel || closeSheet ? null : <TechnicianCustomerRiskNotice />}
       {children}
       {hideVisitPanel ? null : <VisitCustomerPanel />}
     </ScrollView>

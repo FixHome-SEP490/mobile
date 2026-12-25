@@ -30,6 +30,7 @@ export const complaintTypeLabels: Record<SupportCaseType, string> = {
   conduct: 'Thái độ hoặc hành vi của kỹ thuật viên',
   other: 'Vấn đề khác',
   technician_replacement: 'Cần thay đổi thợ (ngoài kỹ năng)',
+  quote_dispute: 'Tranh chấp báo giá',
 };
 
 const CUSTOMER_TYPES: Record<string, SupportCaseType[]> = {

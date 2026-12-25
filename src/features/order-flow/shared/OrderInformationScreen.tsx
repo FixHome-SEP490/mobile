@@ -30,6 +30,8 @@ import { AiSummaryCard } from '../../../components/technician/InvitationJobDetai
 import { bookingsApi, type AiBookingSummary } from '../../../api/bookings.api';
 import TravelRouteSection from './TravelRouteSection';
 import OrderSupportCard from '../aftercare/OrderSupportCard';
+import GuaranteeCard from './GuaranteeCard';
+import QuoteDeclinedCard from '../technician/QuoteDeclinedCard';
 import ScopedSupportCasesCard from '../aftercare/ScopedSupportCasesCard';
 
 const PRICING_LABELS: Record<string, string> = {
@@ -211,6 +213,8 @@ export default function OrderInformationScreen() {
       {aiSummary ? <AiSummaryCard ai={aiSummary} /> : null}
       {order.scopeDescription ? <Section title="Phạm vi ban đầu"><Text selectable style={styles.bodyText}>{order.scopeDescription}</Text></Section> : null}
     </>}
+    {order && !history && !isTech ? <GuaranteeCard value={order.guarantee} /> : null}
+    {isTech && (order ?? historicalOrder)?.quoteDeclined ? <QuoteDeclinedCard orderCode={(order ?? historicalOrder)!.code} declined={(order ?? historicalOrder)!.quoteDeclined!} onChanged={() => void refresh('manual')} /> : null}
     {order && !history ? <OrderCostHistory /> : null}
     {order && !history ? <OrderSupportCard rebook={canRebook ? rebook : null} /> : null}
     {order && !history ? <HubSection title="Thao tác" items={actions} onOpen={screen => navigation.navigate(screen as never)} /> : null}

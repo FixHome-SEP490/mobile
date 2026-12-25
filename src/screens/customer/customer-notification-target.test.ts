@@ -28,6 +28,12 @@ function supportCase(
 }
 
 describe('resolveCustomerNotificationTarget', () => {
+  it('opens the order for a guarantee or quote notice', async () => {
+    for (const type of ['GUARANTEE_RELEASED', 'QUOTE_DISPUTE_DECIDED']) {
+      await expect(resolveCustomerNotificationTarget({ referenceId: ORDER_ID, referenceType: 'SERVICE_ORDER', type }, { getSupportCase: jest.fn() }))
+        .resolves.toMatchObject({ name: 'CustomerOrderDetail', params: { serviceOrderId: ORDER_ID } });
+    }
+  });
   it('opens the warranty page for a warranty notice on a ServiceOrder', async () => {
     await expect(resolveCustomerNotificationTarget({ referenceId: ORDER_ID, referenceType: 'SERVICE_ORDER', type: 'WARRANTY_CUSTOMER_RESPONSE_NEEDED' }, { getSupportCase: jest.fn() })).resolves.toEqual({ name: 'CustomerWarranties', params: { orderId: ORDER_ID } });
   });
@@ -165,6 +171,12 @@ describe('resolveCustomerNotificationTarget', () => {
       referenceType: 'SUPPORT_CASE',
       referenceId: CASE_ID,
     }, { getSupportCase })).rejects.toThrow('forbidden');
+  });
+
+  it('INT-02: a missed call opens its chat, only with a real id', async () => {
+    const open = (referenceId: string) => resolveCustomerNotificationTarget({ type: 'CALL_MISSED', referenceType: 'conversation', referenceId }, { getSupportCase: jest.fn() });
+    await expect(open(CASE_ID)).resolves.toEqual({ name: 'ChatThread', params: { conversationId: CASE_ID, counterpartName: '' } });
+    await expect(open('x')).resolves.toBeNull();
   });
 
   it('opens the parent visit for a VISIT_GROUP reference', async () => {

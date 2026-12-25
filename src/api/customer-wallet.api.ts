@@ -3,7 +3,7 @@ import apiClient from './client';
 export type WalletMoney = number | string;
 export interface CustomerWalletTransaction {
   id: string;
-  type: 'top_up' | 'invoice_payment' | 'refund' | 'adjustment_credit' | 'adjustment_debit' | 'withdrawal' | 'withdrawal_refund';
+  type: 'top_up' | 'invoice_payment' | 'refund' | 'adjustment_credit' | 'adjustment_debit' | 'withdrawal' | 'withdrawal_refund' | 'guarantee_hold' | 'guarantee_release';
   amount: WalletMoney;
   balanceAfter: WalletMoney;
   description: string | null;
@@ -12,7 +12,10 @@ export interface CustomerWalletTransaction {
   createdAt: string;
 }
 export interface CustomerWalletSummary {
+  /** What can be spent; money held as a booking guarantee is not in it. */
   balance: WalletMoney;
+  /** Held as booking guarantees; absent on an older server. */
+  heldVnd?: number;
   transactions: CustomerWalletTransaction[];
   meta: { page: number; limit: number; total: number; totalPages: number };
 }
@@ -53,7 +56,7 @@ export function normalizeCustomerWalletSummary(value: unknown): CustomerWalletSu
   const transactions = row.transactions.map(value => {
     const tx = financialRecord(value);
     const balanceAfter = wholeVnd(tx?.balanceAfter);
-    if (!tx || typeof tx.id !== 'string' || !tx.id || typeof tx.type !== 'string' || !['top_up', 'invoice_payment', 'refund', 'adjustment_credit', 'adjustment_debit', 'withdrawal', 'withdrawal_refund'].includes(tx.type)
+    if (!tx || typeof tx.id !== 'string' || !tx.id || typeof tx.type !== 'string' || !['top_up', 'invoice_payment', 'refund', 'adjustment_credit', 'adjustment_debit', 'withdrawal', 'withdrawal_refund', 'guarantee_hold', 'guarantee_release'].includes(tx.type)
       || wholeVnd(tx.amount) === null || wholeVnd(tx.amount) === 0 || balanceAfter === null || balanceAfter < 0
       || !['description', 'referenceType', 'referenceId'].every(k => tx[k] === null || typeof tx[k] === 'string')
       || typeof tx.createdAt !== 'string' || !Number.isFinite(Date.parse(tx.createdAt))) throw Error('Dữ liệu giao dịch chưa xác định.');
@@ -62,7 +65,8 @@ export function normalizeCustomerWalletSummary(value: unknown): CustomerWalletSu
   });
   const expected = Math.min(Number(meta.limit), Math.max(0, Number(meta.total) - (Number(meta.page) - 1) * Number(meta.limit)));
   if (transactions.length !== expected || new Set(transactions.map(tx => tx.id)).size !== transactions.length) throw Error('Danh sách giao dịch chưa xác định.');
-  return { balance: row.balance as WalletMoney, transactions, meta: meta as CustomerWalletSummary['meta'] };
+  const held = wholeVnd(row.heldVnd);
+  return { balance: row.balance as WalletMoney, ...(held === null ? {} : { heldVnd: held }), transactions, meta: meta as CustomerWalletSummary['meta'] };
 }
 export const customerWalletApi = {
   async getSummary({ page = 1, pageSize = 20 }: { page?: number; pageSize?: number } = {}): Promise<CustomerWalletSummary> {

@@ -45,7 +45,9 @@ export function invoiceFact(s: OrderSessionSnapshot | null, key: OrderSessionKey
   if (!invoice.id || invoice.serviceOrderId !== key.serviceOrderId || amount === null || !['unpaid', 'paid', 'refunded'].includes(status)
     || [invoice.laborTotal, invoice.partsTotal].some(v => v !== undefined && wholeVnd(v) === null)
     || invoice.items?.some(i => wholeVnd(i.lineTotal) === null)) return null;
-  return { ...invoice, amount, status };
+  // With a guarantee taken off, what the customer still pays is the server's amount due, not the invoice total.
+  const due = status === 'unpaid' && invoice.guaranteeAppliedVnd ? invoice.amountDueVnd ?? amount : amount;
+  return { ...invoice, amount: due, status };
 }
 export function cashFact(s: OrderSessionSnapshot | null, key: OrderSessionKey) {
   const resource = s?.resources.cash;

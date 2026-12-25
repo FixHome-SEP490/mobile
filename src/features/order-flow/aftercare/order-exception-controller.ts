@@ -5,6 +5,7 @@ import { createOrderCommandAdapter, type CommandReadbackVerdict } from '../runti
 import { FINANCIAL_UNKNOWN, m6Order, type M6Phase } from '../customer/payment-facts';
 import { boundedText } from './aftercare-contracts';
 import { isHistoricalOrder } from '../../../api/orders.api';
+import { isCancelPreviewStale } from '../../../api/cancel-preview.api';
 
 /** Historical permission grants precisely this summary, never original booking/contact/evidence. */
 export function orderExceptionView(s: OrderSessionSnapshot | null) {
@@ -14,13 +15,15 @@ export function orderExceptionView(s: OrderSessionSnapshot | null) {
 }
 export interface OrderExceptionDependencies {
   coordinator: OrderReadCoordinator; journal: OrderCommandJournal; getKey: () => OrderSessionKey | null;
-  isActive: () => boolean; newIntentId: () => string; cancel: (id: string, reason: string) => Promise<unknown>;
+  isActive: () => boolean; newIntentId: () => string; cancel: (id: string, reason: string, previewToken?: string) => Promise<unknown>;
 }
 export interface CancellationConfirmation { key: OrderSessionKey; reason: string; signature: string }
-export interface OrderExceptionState { phase: M6Phase; result: 'unverified' | 'cancelled' | 'no-longer-assigned'; confirmation: CancellationConfirmation | null; message: string | null }
+export interface OrderExceptionState { phase: M6Phase; result: 'unverified' | 'cancelled' | 'no-longer-assigned'; confirmation: CancellationConfirmation | null; message: string | null;
+  /** How many confirms the server refused because the preview had changed, and the token of the last one (null once the person asks again). */
+  stale: { count: number; token: string | null } }
 export function createOrderExceptionController(deps: OrderExceptionDependencies) {
   let busy = false, epoch = 0;
-  let state: OrderExceptionState = { phase: 'idle', result: 'unverified', confirmation: null, message: null };
+  let state: OrderExceptionState = { phase: 'idle', result: 'unverified', confirmation: null, message: null, stale: { count: 0, token: null } };
   const listeners = new Set<() => void>();
   const publish = (patch: Partial<OrderExceptionState>) => { state = { ...state, ...patch }; listeners.forEach(f => f()); };
   const same = (key: OrderSessionKey) => deps.isActive() && sameOrderSession(deps.getKey(), key) && sameOrderSession(deps.coordinator.getSnapshot()?.key ?? null, key);
@@ -49,7 +52,7 @@ export function createOrderExceptionController(deps: OrderExceptionDependencies)
     cancelConfirmation() { epoch++; publish({ confirmation: null, ...(busy ? {} : { phase: 'idle' as const }) }); },
     revalidateConfirmation() { if (state.confirmation && !matches(state.confirmation)) { epoch++; publish({ confirmation: null, ...(busy ? {} : { phase: 'idle' as const }) }); } },
     async prepareCancellation(reason: string) {
-      const key = deps.getKey(); if (!key || !same(key) || busy) return; busy = true; const generation = ++epoch; publish({ phase: 'verifying', confirmation: null, result: 'unverified' });
+      const key = deps.getKey(); if (!key || !same(key) || busy) return; busy = true; const generation = ++epoch; publish({ phase: 'verifying', confirmation: null, result: 'unverified', stale: { ...state.stale, token: null } });
       try {
         await deps.journal.restore(); if (!same(key) || generation !== epoch) return;
         if (deps.journal.hasUnresolved(key)) { finish(key, pending(key)[0]); return; }
@@ -59,15 +62,20 @@ export function createOrderExceptionController(deps: OrderExceptionDependencies)
       } catch { if (same(key)) publish({ phase: 'denied', confirmation: null, message: 'Hãy kiểm tra đơn và lý do hủy.' }); }
       finally { busy = false; }
     },
-    async submitConfirmation() {
+    /** `previewToken` is of the preview on screen at the moment of confirming. */
+    async submitConfirmation(previewToken?: string) {
       const t = state.confirmation; if (!t || busy || state.phase !== 'confirming' || !matches(t)) return;
-      busy = true; let intentId: string | null = null, sent = false; publish({ phase: 'submitting' });
+      busy = true; let intentId: string | null = null, sent = false, stale = false; publish({ phase: 'submitting' });
       try {
         intentId = deps.newIntentId(); const allocatedId = intentId;
         await adapter().dispatch(t.key, { intentId, operation: 'order-cancel', entityId: t.key.serviceOrderId }, async () => {
-          if (state.confirmation !== t || !matches(t)) return; sent = true; publish({ confirmation: null }); await deps.cancel(t.key.serviceOrderId, t.reason);
-        }, () => sent ? verdict(t.key) : 'failed-known');
-        if (!sent && deps.journal.list(t.key.userId).some(m => m.intentId === allocatedId)) await deps.journal.mark(t.key.userId, allocatedId, 'failed-known');
+          if (state.confirmation !== t || !matches(t)) return; sent = true; publish({ confirmation: null }); 
+          try { await (previewToken ? deps.cancel(t.key.serviceOrderId, t.reason, previewToken) : deps.cancel(t.key.serviceOrderId, t.reason)); }
+          // The server checked before writing: nothing was cancelled, so this command is over, not unclear.
+          catch (error) { if (!previewToken || !isCancelPreviewStale(error)) throw error; stale = true; }
+        }, () => stale || !sent ? 'failed-known' : verdict(t.key));
+        if ((!sent || stale) && deps.journal.list(t.key.userId).some(m => m.intentId === allocatedId)) await deps.journal.mark(t.key.userId, allocatedId, 'failed-known');
+        if (stale) { if (same(t.key)) publish({ phase: 'idle', confirmation: null, message: null, stale: { count: state.stale.count + 1, token: previewToken ?? null } }); return; }
         finish(t.key, deps.journal.list(t.key.userId).find(m => m.intentId === allocatedId));
       } catch { if (same(t.key)) publish({ phase: intentId ? 'unknown' : 'failed-known', confirmation: null, message: intentId ? FINANCIAL_UNKNOWN : 'Chưa gửi được thao tác. Hãy xác nhận lại.' }); }
       finally { busy = false; }

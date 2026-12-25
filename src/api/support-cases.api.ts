@@ -14,7 +14,8 @@ export type SupportCaseType =
   | 'pricing_dispute'
   | 'conduct'
   | 'other'
-  | 'technician_replacement';
+  | 'technician_replacement'
+  | 'quote_dispute';
 
 export type SupportCaseStatus = 'open' | 'in_review' | 'resolved' | 'rejected';
 
@@ -168,6 +169,7 @@ const CASE_TYPES = new Set<SupportCaseType>([
   'conduct',
   'other',
   'technician_replacement',
+  'quote_dispute',
 ]);
 
 const CASE_STATUSES = new Set<SupportCaseStatus>([
@@ -470,11 +472,12 @@ export const supportCasesApi = {
 
   /**
    * L03: a technician's appeal about a cancelled order he no longer handles. Only one open appeal per order: sending again
-   * returns the open one with `reused`.
+   * returns the open one with `reused`. `evidenceRefs` (0 to 3 uploaded photos) is left out when empty, so an older server takes it too.
    */
-  async createHistoricalAppeal(body: { requestId: string; serviceOrderId: string; reason: string }): Promise<ScopedCaseResult> {
+  async createHistoricalAppeal(body: { requestId: string; serviceOrderId: string; reason: string; evidenceRefs?: string[] }): Promise<ScopedCaseResult> {
     const response = await apiClient.post('/support/cases/historical-appeals', {
       requestId: body.requestId, serviceOrderId: body.serviceOrderId, reason: body.reason.trim(),
+      ...(body.evidenceRefs?.length ? { evidenceRefs: body.evidenceRefs } : {}),
     });
     return normalizeScopedResult(response.data);
   },

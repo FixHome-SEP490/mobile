@@ -4,7 +4,23 @@ import { visitGroupsApi, type Visit } from '../../api/visit-groups.api';
 import type { BookingSchedule } from '../../utils/booking-session';
 import { buildVisitDto, type VisitDeviceDraft, type VisitPhotoDraft } from './customer-visit-draft';
 import { bookingDraftsApi } from '../../api/booking-drafts.api';
-import type { InspectionFeeConsent } from '../../api/inspection-fee.api';
+import { isInspectionFeeConsentError, type InspectionFeeConsent } from '../../api/inspection-fee.api';
+import { guaranteeRefusal, type GuaranteeConsent } from '../../api/booking-guarantee.api';
+import { isPendingVisitLimitError, isServiceAreaPausedError } from './customer-booking-create';
+
+/** Said after a send the server may have saved; the retry carries the same key and the same choice. */
+export const VISIT_SEND_UNCLEAR = 'Chưa chắc đã gửi được. Bấm gửi lại, hệ thống sẽ không tạo trùng yêu cầu.';
+
+/**
+ * After the create call itself failed: true when the visit may have been saved (5xx), false when the answer proves it was
+ * not, null when it says nothing about it (no change). While true the guarantee choice stays as it was sent.
+ */
+export function visitMayExist(error: unknown): boolean | null {
+  const status = Number((error as { response?: { status?: unknown } } | null)?.response?.status) || 0;
+  if (status >= 500) return true;
+  if ([400, 404, 422].includes(status)) return false;
+  return isInspectionFeeConsentError(error) || guaranteeRefusal(error) || isServiceAreaPausedError(error) || isPendingVisitLimitError(error) ? false : null;
+}
 
 export async function sendVisit(args: {
   devices: VisitDeviceDraft[];
@@ -14,6 +30,7 @@ export async function sendVisit(args: {
   idempotencyKey: string;
   aiSessionId?: string;
   inspectionFeeConsent?: InspectionFeeConsent;
+  guaranteeConsent?: GuaranteeConsent;
   /** Called with the uploaded drafts so a retry reuses the ids already issued. */
   onUploaded?: (devices: VisitDeviceDraft[]) => void;
   /** Send through the saved draft (web "submit" of the draft): the draft is consumed with the visit. */

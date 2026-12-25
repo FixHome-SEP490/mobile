@@ -22,6 +22,7 @@ import PendingVisitLimitBanner from '../../components/PendingVisitLimitBanner';
 import { summarizeVisitDevicePrices, visitPriceText } from '../../utils/visit-device-pricing';
 import { addressReadyForBooking, isPendingVisitLimitError, isServiceAreaPausedError, pendingVisitLimitMessage, serviceAreaPausedMessage } from './customer-booking-create';
 import ServiceAreaPausedBanner from '../../components/ServiceAreaPausedBanner';
+import { VISIT_SEND_UNCLEAR, visitMayExist } from './customer-visit-send';
 import {
   VISIT_DESCRIPTION_MAX,
   VISIT_PHOTOS_PER_DEVICE,
@@ -36,6 +37,8 @@ import {
 } from './customer-visit-draft';
 import PillText from '../../components/PillText';
 import { InspectionFeeConsent, useInspectionFeeConsent } from '../../components/InspectionFeeConsent';
+import { BookingGuaranteeChoice, InvitedContactNote, openGuaranteeTopUp, useBookingGuarantee } from '../../components/BookingGuaranteeChoice';
+import { guaranteeRefusal } from '../../api/booking-guarantee.api';
 import { deviceNeedsInspectionFee, isInspectionFeeConsentError } from '../../api/inspection-fee.api';
 import { isCatalogV2ServiceCode } from '../../api/catalog-pricing.api';
 
@@ -84,6 +87,8 @@ export default function CustomerVisitCreateScreen() {
   const [pendingLimit, setPendingLimit] = useState('');
   // A send with no answer may have been saved; the same key makes a retry safe, but the customer is told to check first.
   const [unknownOutcome, setUnknownOutcome] = useState(false);
+  // The server failed while saving: sending again is safe with the same key, so the guarantee choice must stay the one already sent.
+  const [unclear, setUnclear] = useState(false);
   const [consultText, setConsultText] = useState('');
   const [consultMsg, setConsultMsg] = useState('');
   const idempotencyKey = useRef(createIdempotencyKey('visit'));
@@ -174,15 +179,20 @@ export default function CustomerVisitCreateScreen() {
   };
 
   const inspectionFee = useInspectionFeeConsent();
+  const guarantee = useBookingGuarantee();
   // Same rule as the server: a device quoted on site needs the customer's consent to the inspection fee.
   const needsInspectionFee = devices.some((d) => {
     const svc = services.find((x) => x.id === d.serviceId);
     return deviceNeedsInspectionFee({ catalogV2: isCatalogV2ServiceCode(d.serviceCode ?? svc?.code), pricingMode: svc?.pricingMode, preview: d.preview });
   });
-  const feeBlocked = inspectionFee.blocked(needsInspectionFee);
+  const feeBlocked = inspectionFee.blocked(needsInspectionFee) || guarantee.blocked;
+  // A second tap before the button is drawn as busy sends nothing.
+  const sendLock = useRef(false);
   const send = async () => {
-    if (busy || !schedule || problem || feeBlocked) return;
+    if (sendLock.current || busy || !schedule || problem || feeBlocked) return;
+    sendLock.current = true;
     setBusy(true); setError('');
+    let dispatched = false;
     try {
       // Upload each photo once; a retry reuses the ids already issued.
       const withUploads: VisitDeviceDraft[] = [];
@@ -196,16 +206,23 @@ export default function CustomerVisitCreateScreen() {
         withUploads.push({ ...device, photos });
       }
       setDevices(withUploads);
-      const visit = await visitGroupsApi.create(buildVisitDto({ devices: withUploads, addressId, schedule, note, idempotencyKey: idempotencyKey.current, aiSessionId: prefill?.aiSessionId, inspectionFeeConsent: inspectionFee.consentFor(needsInspectionFee) }));
+      const dto = buildVisitDto({ devices: withUploads, addressId, schedule, note, idempotencyKey: idempotencyKey.current, aiSessionId: prefill?.aiSessionId, inspectionFeeConsent: inspectionFee.consentFor(needsInspectionFee), guaranteeConsent: guarantee.consent });
+      dispatched = true;
+      const visit = await visitGroupsApi.create(dto);
       navigation.replace('CustomerVisit', { visitGroupId: visit.id });
     } catch (e) {
+      const refusal = guaranteeRefusal(e);
       const noAnswer = !(e as { response?: unknown })?.response;
+      const mayExist = dispatched ? visitMayExist(e) : null;
+      if (mayExist !== null) setUnclear(mayExist);
       if (isInspectionFeeConsentError(e)) void inspectionFee.onPolicyChanged(e);
+      else if (refusal) guarantee.onRefused(refusal);
       else if (noAnswer) { setUnknownOutcome(true); setError('Chưa xác nhận được kết quả gửi yêu cầu. Vui lòng kiểm tra Hoạt động của bạn trước khi gửi lại.'); }
       else if (isServiceAreaPausedError(e)) { setReviewing(false); setAreaPaused({ addressId, message: serviceAreaPausedMessage(e) }); setPausedAddressIds((ids) => (ids.includes(addressId) ? ids : [...ids, addressId])); }
       else if (isPendingVisitLimitError(e)) { setReviewing(false); setPendingLimit(pendingVisitLimitMessage(e)); }
+      else if (mayExist && guarantee.policy) setError(VISIT_SEND_UNCLEAR);
       else setError(extractApiErrorMessage(e, 'Chưa gửi được lượt sửa. Vui lòng kiểm tra thông tin rồi thử lại.'));
-    } finally { setBusy(false); }
+    } finally { sendLock.current = false; setBusy(false); }
   };
 
   const confirmSend = () => {
@@ -264,6 +281,8 @@ export default function CustomerVisitCreateScreen() {
               <Text style={styles.value}>{visitPriceText(total, formatVnd) || 'Thợ báo giá tại nhà'}</Text>
             </View>
             <InspectionFeeConsent state={inspectionFee} required={needsInspectionFee} disabled={busy} />
+            <BookingGuaranteeChoice state={guarantee} disabled={busy || unclear} onTopUp={() => openGuaranteeTopUp(navigation, guarantee)} />
+            {guarantee.contactNotice ? <InvitedContactNote /> : null}
             {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
             <TouchableOpacity
               testID="visit-review-send"

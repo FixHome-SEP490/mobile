@@ -49,7 +49,8 @@ export function toApplied(reservation: FundedReservation, preview: VoucherChecko
     scopeId: reservation.scopeId,
     expiresAt: reservation.expiresAt,
     originalGrossVnd: preview.originalGrossVnd,
-    discountVnd: preview.originalGrossVnd - preview.customerDueVnd,
+    // Not "gross minus due": a guarantee may be taken off the same bill.
+    discountVnd: preview.fixHomeDiscountSubsidyVnd,
     customerDueVnd: preview.customerDueVnd,
   };
 }

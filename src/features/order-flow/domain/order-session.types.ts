@@ -40,6 +40,16 @@ export interface OrderQuotation {
   updatedAt?: string;
   items: OrderQuotationItem[];
   partDeclarations?: PartDeclarationView[];
+  /** A report about this version ("Báo giá không hợp lý") and what the manager concluded. Null: none yet. Absent: an older server without reports. */
+  dispute?: QuotationDispute | null;
+}
+export interface QuotationDispute {
+  supportCaseId: string;
+  caseCode: string | null;
+  /** Null when the server sends a status this app does not know: read as still under review. */
+  status: 'OPEN' | 'REASONABLE' | 'UNREASONABLE' | 'REVISION_REQUESTED' | null;
+  conclusionText: string | null;
+  decidedAt: string | null;
 }
 /** Money remains the server numeric/string; no client calculation or missing-to-zero coercion. */
 export interface OrderInvoice {
@@ -56,6 +66,9 @@ export interface OrderInvoice {
   /** Voucher subsidy the server committed for this invoice and what the customer pays after it (PO 22/11/2026). */
   voucherDiscount?: number;
   amountDue?: number;
+  /** The customer's guarantee taken off this invoice and what is left to pay; absent without one. */
+  guaranteeAppliedVnd?: number;
+  amountDueVnd?: number;
   /** Undefined for a legacy payload with no lines, never silently replaced by []. */
   items?: { id: string; description: string; quantity: number; lineTotal: number | string; sourceType?: string; sourceItemId?: string | null; type?: string }[];
 }

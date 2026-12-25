@@ -4,6 +4,10 @@ import AssistedBookingConfirmScreen from './AssistedBookingConfirmScreen';
 import { assistedBookingDraftsApi } from '../../api/assisted-booking-drafts.api';
 
 const mockReplace = jest.fn();
+// The optional guarantee: null = not offered, as on an older server.
+let mockGuaranteePolicy: unknown = null;
+let mockInvitedContact = false;
+jest.mock('../../api/booking-guarantee.api', () => ({ ...jest.requireActual('../../api/booking-guarantee.api'), bookingGuaranteeApi: { policy: async () => ({ policy: mockGuaranteePolicy, invitedContact: mockInvitedContact }) } }));
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ replace: mockReplace, goBack: jest.fn(), navigate: jest.fn() }),
   useRoute: () => ({ params: { draftId: 'd-1' } }),
@@ -80,4 +84,29 @@ it('no reply keeps the same key ("Gửi lại"); an expired draft says so and di
   expect(api.accept.mock.calls[0][1].operationKey).toBe(api.accept.mock.calls[1][1].operationKey);
   expect(notices(r).join('\n')).toContain('hết hạn');
   expect(mockPrimary).toBeUndefined();
+});
+
+it('a guarantee chosen on a draft is sent as consent; left alone nothing is added', async () => {
+  mockGuaranteePolicy = { offered: true, amountVnd: 50000, policyVersion: 'BG1-50000', availableBalanceVnd: 80000, shortfallVnd: 0, minTopUpVnd: 10000 };
+  api.detail.mockResolvedValueOnce(draft());
+  let r!: ReactTestRenderer;
+  await act(async () => { r = create(<AssistedBookingConfirmScreen />); });
+  await act(async () => { r.root.findByProps({ testID: 'guarantee-hold' }).props.onPress(); });
+  api.accept.mockResolvedValueOnce({ draft: null, bookingId: 'b-1', visitGroupId: null, replayed: false });
+  await press();
+  expect(api.accept.mock.calls[0][1]).toMatchObject({ guaranteeConsent: { policyVersion: 'BG1-50000' } });
+  mockGuaranteePolicy = null;
+});
+
+it('says an invited technician may call only when the server allows it', async () => {
+  const note = (r: ReactTestRenderer) => r.root.findAllByProps({ testID: 'booking-contact-note' }).length > 0;
+  for (const allowed of [false, true]) {
+    mockInvitedContact = allowed;
+    api.detail.mockResolvedValueOnce(draft());
+    let r!: ReactTestRenderer;
+    await act(async () => { r = create(<AssistedBookingConfirmScreen />); });
+    expect(note(r)).toBe(allowed);
+    await act(async () => r.unmount());
+  }
+  mockInvitedContact = false;
 });

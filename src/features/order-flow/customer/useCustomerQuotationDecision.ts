@@ -11,7 +11,7 @@ import {
 
 const defaultTransport: CustomerQuotationDecisionTransport = {
   approveQuotation: quoteId => ordersApi.approveQuotation(quoteId),
-  rejectQuotation: (quoteId, inspectionFeeAcknowledged) => ordersApi.rejectQuotation(quoteId, inspectionFeeAcknowledged),
+  rejectQuotation: (quoteId, inspectionFeeAcknowledged, reason) => ordersApi.rejectQuotation(quoteId, inspectionFeeAcknowledged, reason),
   getQuotation: id => ordersApi.getQuotation(id),
 };
 
