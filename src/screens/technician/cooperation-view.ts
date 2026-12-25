@@ -30,7 +30,7 @@ export function previewReserveText(r: ExitPreview['reserve']): string {
   if (r.status === 'UNKNOWN') return `Khoản bảo đảm: ${vnd(r.amountVnd)} · Chưa xác minh`;
   // L06: an existing hold is reused for this exit; its own amount is shown, not the configured level.
   if (r.sharedHold) {
-    return `Khoản bảo đảm: dùng lại khoản đang giữ ${vnd(r.sharedHold.amountVnd)}${r.sandbox ? ' (sổ thử nghiệm, ví của bạn không bị trừ)' : ''}, giữ tới khi các việc trên kết thúc. Không giữ thêm.`;
+    return `Khoản bảo đảm: dùng lại khoản đang giữ ${vnd(r.sharedHold.amountVnd)}${(r.sharedHold.ledger ? r.sharedHold.ledger === 'SANDBOX' : r.sandbox) ? ' (sổ thử nghiệm, ví của bạn không bị trừ)' : ''}, giữ tới khi các việc trên kết thúc. Không giữ thêm.`;
   }
   if (r.sufficient && r.sandbox) {
     return `Khoản bảo đảm: ${vnd(r.amountVnd)} (mức hiện hành), ghi giữ trên sổ thử nghiệm tới khi các việc trên kết thúc. Ví của bạn không bị trừ.`;

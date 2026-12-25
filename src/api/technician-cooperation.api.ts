@@ -81,7 +81,7 @@ export interface ExitPreview {
   reserve: {
     status: ReserveQuoteStatus; amountVnd: number; live: boolean; sufficient: boolean | null; sandbox: boolean;
     /** L06: an existing HELD amount this exit will share instead of holding more (only while live holds are off). */
-    sharedHold: { id: string; amountVnd: number } | null;
+    sharedHold: { id: string; amountVnd: number; ledger?: 'LIVE' | 'SANDBOX' } | null;
   };
 }
 
@@ -212,10 +212,11 @@ function normalizePreview(body: unknown): ExitPreview {
       sharedHold: sharedHoldOf(r!.sharedHold) } };
 }
 
-function sharedHoldOf(value: unknown): { id: string; amountVnd: number } | null {
+function sharedHoldOf(value: unknown): ExitPreview['reserve']['sharedHold'] {
   if (!isRec(value)) return null;
   const holdId = id(value.id); const amountVnd = money(value.amountVnd);
-  return holdId && amountVnd !== null ? { id: holdId, amountVnd } : null;
+  return holdId && amountVnd !== null ? { id: holdId, amountVnd,
+    ...(value.ledger === 'LIVE' || value.ledger === 'SANDBOX' ? { ledger: value.ledger } : {}) } : null;
 }
 
 const replayedOf = (body: unknown) => isRec(body) && isRec(body.meta) && body.meta.replayed === true;
