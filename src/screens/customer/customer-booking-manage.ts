@@ -87,10 +87,18 @@ export async function cancelBookingConservative(
   if (
     !customerId ||
     !sameOwner(booking, customerId) ||
-    !canCancelBookingConservative(booking) ||
     bookingCancelReasonError(trimmed) !== null
   ) {
     return { kind: 'uncertain', booking: null };
+  }
+  if (!canCancelBookingConservative(booking)) {
+    // The local copy says it can no longer be cancelled, often because a reload after a lost response
+    // already shows it cancelled (27/12). Read the server instead of answering "not verified" with no request.
+    const fresh = await freshOwned(deps, booking.id, customerId);
+    if (!fresh) return { kind: 'uncertain', booking: null };
+    if (String(fresh.status).toUpperCase() === 'CANCELLED') return { kind: 'cancelled', booking: fresh };
+    if (fresh.serviceOrderId) return { kind: 'linked', booking: fresh };
+    if (!canCancelBookingConservative(fresh)) return { kind: 'uncertain', booking: fresh };
   }
 
   let refusal: string | undefined;
@@ -126,12 +134,16 @@ export async function rescheduleBookingConservative(
   schedule: Extract<BookingSchedule, { mode: 'scheduled' }>,
 ): Promise<BookingMutationResult> {
   const customerId = deps.getCustomerId();
-  if (
-    !customerId ||
-    !sameOwner(booking, customerId) ||
-    !canRescheduleBookingConservative(booking)
-  ) {
+  if (!customerId || !sameOwner(booking, customerId)) {
     return { kind: 'uncertain', booking: null };
+  }
+  if (!canRescheduleBookingConservative(booking)) {
+    // Same as cancel: a reload may already show the earlier, lost-response reschedule as applied.
+    const fresh = await freshOwned(deps, booking.id, customerId);
+    if (!fresh) return { kind: 'uncertain', booking: null };
+    if (fresh.serviceOrderId) return { kind: 'linked', booking: fresh };
+    if (appliedSchedule(fresh, schedule)) return { kind: 'rescheduled', booking: fresh };
+    if (!canRescheduleBookingConservative(fresh)) return { kind: 'uncertain', booking: fresh };
   }
 
   let refusal: string | undefined;
