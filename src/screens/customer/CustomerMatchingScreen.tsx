@@ -947,7 +947,7 @@ export default function CustomerMatchingScreen() {
             /* Keep the lock; the marker stays until a successful adjudicating GET. */
           }
           if (!isCurrentCustomerSession()) return;
-          setError(extractApiErrorMessage(postError, 'Hệ thống đã từ chối yêu cầu chọn lại theo trạng thái mới nhất. Hãy làm mới để xem trạng thái hiện tại hoặc liên hệ hỗ trợ.'));
+          setError(extractApiErrorMessage(postError, 'Hệ thống đã kiểm tra và từ chối yêu cầu chọn lại theo trạng thái mới nhất. Hãy làm mới để xem trạng thái hiện tại hoặc liên hệ hỗ trợ.'));
           return;
         }
         // Ambiguous: the POST may have committed. Keep the lock; only proof reconciles.
