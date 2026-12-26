@@ -193,3 +193,52 @@ it('T6: no edit once the order left the inspection step', async () => {
   expect(renderer.root.findAllByProps({ testID: 'quote-revise' })).toHaveLength(0);
   await act(async () => renderer.unmount());
 });
+
+async function openEdit() {
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<QuotationWaitingScreen />); });
+  await act(async () => { renderer.root.findByProps({ testID: 'quote-revise' }).props.onPress(); });
+  expect(renderer.root.findAllByProps({ testID: 'quote-edit-form' }).length).toBeGreaterThan(0);
+  return renderer;
+}
+
+it('T6 send: the quotes re-read while sending ("loading") keeps the edit form mounted with the same quote', async () => {
+  const renderer = await openEdit();
+  mockFormProps.mockClear();
+  mockSnapshot = { ...mockSnapshot, resources: { ...mockSnapshot.resources, quotations: { status: 'loading' } as any } };
+  await act(async () => { renderer.update(<QuotationWaitingScreen />); });
+  expect(renderer.root.findAllByProps({ testID: 'quote-edit-form' }).length).toBeGreaterThan(0);
+  expect(mockFormProps.mock.calls.at(-1)![0].editFrom.id).toBe('quote-1');
+  await act(async () => renderer.unmount());
+});
+
+it('T6 send: the new version replacing the edited one keeps the form until the technician leaves it', async () => {
+  const renderer = await openEdit();
+  const old = (mockSnapshot.resources.quotations as any).data[0];
+  mockSnapshot = { ...mockSnapshot, resources: { ...mockSnapshot.resources, quotations: readyResource([
+    { ...old, status: 'SUPERSEDED' },
+    { ...old, id: 'quote-2', version: 3, laborTotal: 350000, sentAt: '2026-10-13T02:00:00Z' },
+  ] as any, 2, 2) } };
+  await act(async () => { renderer.update(<QuotationWaitingScreen />); });
+  expect(renderer.root.findAllByProps({ testID: 'quote-edit-form' }).length).toBeGreaterThan(0);
+  await act(async () => { mockFormProps.mock.calls.at(-1)![0].onExitEdit(); });
+  expect(renderer.root.findAllByProps({ testID: 'quote-edit-form' })).toHaveLength(0);
+  expect(JSON.stringify(renderer.toJSON())).toMatch(/350\.000/);
+  await act(async () => renderer.unmount());
+});
+
+it('T6: the customer approving the quote being edited closes the edit form', async () => {
+  const renderer = await openEdit();
+  mockSnapshot = waitingSnapshot('APPROVED').snapshot;
+  await act(async () => { renderer.update(<QuotationWaitingScreen />); });
+  expect(renderer.root.findAllByProps({ testID: 'quote-edit-form' })).toHaveLength(0);
+  await act(async () => renderer.unmount());
+});
+
+it('T6: the order leaving the inspection step closes the edit form', async () => {
+  const renderer = await openEdit();
+  mockSnapshot = waitingSnapshot('SENT', 'CANCELLED').snapshot;
+  await act(async () => { renderer.update(<QuotationWaitingScreen />); });
+  expect(renderer.root.findAllByProps({ testID: 'quote-edit-form' })).toHaveLength(0);
+  await act(async () => renderer.unmount());
+});

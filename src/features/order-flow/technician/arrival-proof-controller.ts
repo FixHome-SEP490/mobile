@@ -287,8 +287,7 @@ export function createArrivalProofController(deps: ArrivalProofDependencies) {
         publish({ phase: 'denied', operation: 'check-in', message: MOCKED_LOCATION_MESSAGE }); return;
       }
       if (!isFreshOrderPosition(position, now()) || position.timestamp === lastRejectedSample) {
-
-        publish({ phase: 'denied', operation: 'check-in', message: 'Cần quyền vị trí và một mẫu GPS mới từ thiết bị. Hãy lấy lại vị trí hoặc mở cài đặt.' }); return;
+        publish({ phase: 'denied', operation: 'check-in', message: 'Vị trí vừa lấy đã cũ hoặc đã dùng rồi. Bấm “Lấy vị trí mới” rồi xác nhận lại.' }); return;
       }
       let rejected = false;
       let rejection: string | null = null;
