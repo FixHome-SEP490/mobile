@@ -590,3 +590,68 @@ it('does not allow a forbidden-owner save and never requests location permission
   expect(textOf(tree.root)).toContain('Thêm địa chỉ tại nơi cần sửa');
   await act(async () => tree.unmount());
 });
+
+it('K1: matches a server row normalised with collapsed spaces and sends the normalised label', async () => {
+  mockGetAddresses.mockResolvedValue([existing, { ...newAddress, label: 'Nhà riêng' }]);
+  mockCreateAddress.mockResolvedValueOnce({ ...newAddress, label: 'Nhà riêng' });
+  const tree = await render();
+  await fillAndPick(tree);
+  await act(async () => {
+    (field(tree, 'Tên địa chỉ mới').props.onChangeText as (next: string) => void)('Nhà  riêng ');
+  });
+  await placeAndConfirm(tree);
+  await act(async () => {
+    (action(tree, 'Lưu địa chỉ mới').props.onPress as () => void)();
+    await Promise.resolve(); await Promise.resolve();
+  });
+  expect(mockCreateAddress).toHaveBeenCalledWith(expect.objectContaining({ label: 'Nhà riêng' }));
+  expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: newAddress.id }), expect.any(Array));
+  await act(async () => tree.unmount());
+});
+
+it('K1: an unanswered POST whose read-back shows no new row releases the lock for a new save', async () => {
+  mockCreateAddress.mockRejectedValueOnce({ isAxiosError: true, request: {}, code: 'ECONNABORTED' });
+  mockGetAddresses.mockResolvedValueOnce([existing]);
+  const onCleared = jest.fn();
+  let tree!: Renderer;
+  await act(async () => {
+    tree = create(<CustomerBookingAddressEditor ownerUserId={ownerId}
+      existingAddressIds={[existing.id]} isOwnerCurrent={checkOwner}
+      onSaved={onSaved} onCancel={onCancel} onAttemptCleared={onCleared}
+      onAttemptStart={(attempt) => rememberBookingAddressAttempt(ownerId, attempt)} />);
+  });
+  await fillAndPick(tree);
+  await placeAndConfirm(tree);
+  await act(async () => {
+    (action(tree, 'Lưu địa chỉ mới').props.onPress as () => void)();
+    await Promise.resolve(); await Promise.resolve();
+  });
+  await act(async () => {
+    (action(tree, 'Kiểm tra địa chỉ vừa tạo').props.onPress as () => void)();
+    await Promise.resolve(); await Promise.resolve();
+  });
+  expect(onSaved).not.toHaveBeenCalled();
+  expect(onCleared).toHaveBeenCalledTimes(1);
+  expect(getBookingAddressAttempt(ownerId)).toBeNull();
+  expect(action(tree, 'Lưu địa chỉ mới').props.disabled).toBe(false);
+  expect(mockCreateAddress).toHaveBeenCalledTimes(1);
+  await act(async () => tree.unmount());
+});
+
+it('K1: a 409 refusal shows the server reason and unlocks; a stale ledger entry expires', async () => {
+  mockCreateAddress.mockRejectedValueOnce({ response: { status: 409, data: { error: { message: 'Bạn đã có tối đa 10 địa chỉ.' } } } });
+  const tree = await render();
+  await fillAndPick(tree);
+  await placeAndConfirm(tree);
+  await act(async () => {
+    (action(tree, 'Lưu địa chỉ mới').props.onPress as () => void)();
+    await Promise.resolve(); await Promise.resolve();
+  });
+  expect(tree.root.findAll((node) => typeof node.type === 'string' || node.children.length > 0)
+    .some((node) => textOf(node).includes('Bạn đã có tối đa 10 địa chỉ.'))).toBe(true);
+  expect(action(tree, 'Lưu địa chỉ mới').props.disabled).toBe(false);
+  await act(async () => tree.unmount());
+
+  rememberBookingAddressAttempt(ownerId, { payload: { ...newAddress }, baselineIds: [], knownId: null, posting: false, startedAt: 0 });
+  expect(getBookingAddressAttempt(ownerId, 16 * 60 * 1000)).toBeNull();
+});

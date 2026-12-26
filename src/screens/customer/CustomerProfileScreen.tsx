@@ -38,7 +38,8 @@ import { useScrollHideTabBar } from '../../hooks/useScrollHideTabBar';
 import { usersApi, type AddressData, type CreateAddressRequest } from '../../api/users.api';
 import CustomerAdministrativeAreaPicker from './CustomerAdministrativeAreaPicker';
 import { canonicalCustomerAddressArea } from './customer-administrative-area';
-import { confirmedCustomerAddressWrite, customerProfileAddressWrites } from './customer-address-write';
+import { activeCustomerAddressWrite, addressWriteClock, confirmedCustomerAddressWrite, customerProfileAddressWrites, normalizeAddressComparable } from './customer-address-write';
+import { isServerRefusal } from './customer-request-outcome';
 import { mediaApi } from '../../api/media.api';
 import { geoApi, type PlaceSuggestion } from '../../api/geo.api';
 import { useAppTheme } from '../../constants/theme';
@@ -337,6 +338,8 @@ export default function CustomerProfileScreen() {
   useLayoutEffect(() => {
     const ownerId = user?.id ?? null;
     if (previousOwnerIdRef.current === ownerId) return;
+    // Another account or a new session never inherits an address lock.
+    activeCustomerAddressWrite(ownerId ?? '', useAuthStore.getState().sessionGeneration);
     previousOwnerIdRef.current = ownerId;
     addressSheetOpenRef.current = false;
     addressSessionIdRef.current += 1;
@@ -496,9 +499,11 @@ export default function CustomerProfileScreen() {
     if (addressWriteBusyRef.current || !addressSheetOpenRef.current || session.user?.role !== 'customer'
       || !isProfileSessionCurrent(session.user?.id, session.sessionGeneration)) return;
     if (editAddressId && legacyAddress?.userId !== session.user.id) return;
-    if (customerProfileAddressWrites.has(session.user.id)) {
+    if (activeCustomerAddressWrite(session.user.id, session.sessionGeneration)) {
+      // Settle the earlier unanswered request against the server before anything is sent again.
       setAddressWriteUnverified(true);
-      setAddressPinMessage('Yêu cầu trước chưa được xác minh. Kiểm tra danh sách, không gửi lại.');
+      setAddressPinMessage('Đang kiểm tra yêu cầu lưu trước đó.');
+      void reconcileAddressWrite();
       return;
     }
     if (!addressName.trim() || !addressDetail.trim()) {
@@ -539,8 +544,8 @@ export default function CustomerProfileScreen() {
     let acknowledged = false;
     try {
       const payload: Record<string, unknown> = {
-        label: addressName.trim(),
-        line1: addressDetail.trim(),
+        label: normalizeAddressComparable(addressName),
+        line1: normalizeAddressComparable(addressDetail),
         isDefault: addressIsDefault,
       };
 
@@ -571,35 +576,48 @@ export default function CustomerProfileScreen() {
         }
       }
 
-      const attempt = { ownerId, payload: payload as Partial<CreateAddressRequest>, baselineIds: addresses.map(row => row.id), knownId: editAddressId, posting: true };
+      const attempt = {
+        ownerId, payload: payload as Partial<CreateAddressRequest>, baselineIds: addresses.map(row => row.id), knownId: editAddressId,
+        posting: true, acknowledged: false, generation: session.sessionGeneration, startedAt: addressWriteClock(),
+      };
       customerProfileAddressWrites.set(ownerId, attempt);
       const saved = editAddressId
         ? await usersApi.updateAddress(editAddressId, payload as Partial<CreateAddressRequest>)
         : await usersApi.createAddress(payload as unknown as CreateAddressRequest);
       acknowledged = true;
       attempt.posting = false;
-      if (saved?.userId === ownerId && saved.id) attempt.knownId = saved.id;
+      if (saved?.id && (!saved.userId || saved.userId === ownerId)) {
+        // The server answered with the saved row: its id is the proof, no field echo needed.
+        attempt.knownId = saved.id;
+        attempt.acknowledged = true;
+      }
       if (!isCurrentSave()) return;
-      const rows = await usersApi.getAddresses();
+      let rows: AddressData[] | null = null;
+      try {
+        rows = await usersApi.getAddresses();
+      } catch {
+        rows = null;
+      }
       if (!isCurrentSave()) return;
-      if (confirmedCustomerAddressWrite(attempt, rows)) {
+      if (rows) setAddresses(Array.isArray(rows) ? rows : []);
+      if (attempt.acknowledged || (rows && confirmedCustomerAddressWrite(attempt, rows))) {
         customerProfileAddressWrites.delete(ownerId);
-        setAddresses(rows); setAddressWriteUnverified(false);
+        setAddressWriteUnverified(false);
         addressSheetRef.current?.dismiss();
+        if (!rows) refreshAddresses();
       } else {
         setAddressWriteUnverified(true);
-        setAddressPinMessage('Chưa xác minh được địa chỉ đã lưu. Kiểm tra danh sách, không gửi lại.');
+        setAddressPinMessage('Chưa xác minh được địa chỉ đã lưu. Bấm “Kiểm tra địa chỉ đã lưu”.');
       }
     } catch (err: unknown) {
-      const status = (err as { response?: { status?: number } })?.response?.status;
-      const rejected = !acknowledged && typeof status === 'number' && [400, 401, 403, 404, 422].includes(status);
+      const rejected = !acknowledged && isServerRefusal(err);
       const attempt = customerProfileAddressWrites.get(ownerId);
       if (attempt) attempt.posting = false;
       if (rejected) customerProfileAddressWrites.delete(ownerId);
       if (!isCurrentSave()) return;
       setAddressWriteUnverified(!rejected);
       const error = rejected ? extractApiErrorMessage(err, 'Không thể lưu địa chỉ. Kiểm tra thông tin và thử lại.')
-        : 'Chưa rõ địa chỉ đã được lưu hay chưa. Kiểm tra danh sách, không gửi lại.';
+        : 'Chưa rõ địa chỉ đã được lưu hay chưa. Bấm “Kiểm tra địa chỉ đã lưu” trước khi lưu lại.';
       setAddressPinMessage(error);
       Alert.alert('Lỗi', error);
     } finally {
@@ -612,8 +630,9 @@ export default function CustomerProfileScreen() {
     const session = useAuthStore.getState();
     if (addressWriteBusyRef.current || session.user?.role !== 'customer' || !isProfileSessionCurrent(session.user?.id, session.sessionGeneration)) return;
     const ownerId = session.user.id;
-    const attempt = customerProfileAddressWrites.get(ownerId);
-    if (!attempt || attempt.posting) return;
+    const attempt = activeCustomerAddressWrite(ownerId, session.sessionGeneration);
+    if (!attempt) { setAddressWriteUnverified(false); return; }
+    if (attempt.posting) return;
     const editorSession = addressSessionIdRef.current;
     const isCurrent = () => isProfileSessionCurrent(ownerId, session.sessionGeneration)
       && addressSessionIdRef.current === editorSession && useAuthStore.getState().user?.role === 'customer'
@@ -622,10 +641,16 @@ export default function CustomerProfileScreen() {
     try {
       const rows = await usersApi.getAddresses();
       if (!isCurrent()) return;
-      if (confirmedCustomerAddressWrite(attempt, rows)) {
-        customerProfileAddressWrites.delete(ownerId);
-        setAddresses(rows); setAddressWriteUnverified(false); addressSheetRef.current?.dismiss();
-      } else setAddressPinMessage('Chưa thấy địa chỉ khớp trên máy chủ. Chưa gửi lại yêu cầu lưu.');
+      const list = Array.isArray(rows) ? rows : [];
+      setAddresses(list);
+      customerProfileAddressWrites.delete(ownerId);
+      setAddressWriteUnverified(false);
+      if (confirmedCustomerAddressWrite(attempt, list)) {
+        addressSheetRef.current?.dismiss();
+      } else {
+        // The read-back shows the earlier request did not land: the lock goes, the person may save again.
+        setAddressPinMessage('Địa chỉ chưa được lưu trên máy chủ. Bạn có thể bấm Lưu lại.');
+      }
     } catch {
       if (isCurrent()) setAddressPinMessage('Không thể kiểm tra địa chỉ. Thử kiểm tra lại khi có kết nối.');
     } finally {

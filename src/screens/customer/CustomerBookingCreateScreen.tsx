@@ -1,6 +1,6 @@
 import BookingActionBar from '../../components/BookingActionBar';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions, TextInputInstance, ScrollViewInstance } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Image, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, useWindowDimensions, TextInputInstance, ScrollViewInstance } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import {
   BottomSheetModal,
@@ -53,6 +53,7 @@ import PendingVisitLimitBanner from '../../components/PendingVisitLimitBanner';
 import ServiceAreaPausedBanner from '../../components/ServiceAreaPausedBanner';
 import PhoneVerifyNotice from '../../components/account/PhoneVerifyNotice';
 import { createProductionBookingAttempt, entryAttemptJournal } from '../../features/order-flow/runtime/entry-attempt-production';
+import { settleUnconfirmedBookingCreate, type BookingAttemptResult } from '../../features/order-flow/customer/booking-create-attempt';
 
 import {
   isOtherService,
@@ -182,6 +183,18 @@ function bookingPhotoName(
   if (name) return name;
   const extension = type === 'image/jpeg' ? 'jpg' : type.slice('image/'.length);
   return `booking-photo.${extension}`;
+}
+
+/**
+ * Read-back of an unanswered create: the exact id when the server returned one, otherwise the
+ * customer's bookings against the ids seen before sending. Throws only when the read itself fails.
+ */
+async function readBackBookingCreate(owner: string, isCurrent: (id: string) => boolean): Promise<BookingAttemptResult> {
+  const verified = await createProductionBookingAttempt(isCurrent).verify(owner);
+  if (verified.phase === 'resolved' || verified.phase === 'idle' || !isCurrent(owner)) return verified;
+  const page = await bookingsApi.getMyBookingsPage(1, 100);
+  if (!isCurrent(owner)) return { phase: 'denied' };
+  return settleUnconfirmedBookingCreate({ journal: entryAttemptJournal, isCurrent }, owner, page.data);
 }
 
 function isCurrentAuthenticatedCustomer(ownerUserId: string): boolean {
@@ -1013,7 +1026,7 @@ export default function CustomerBookingCreateScreen() {
             if (typeof status === 'number') {
               photoAttemptUris.delete(photo.uri);
               if (sameSubmissionSession() && ownerUserId === customerOwnerId) {
-                setPhotoUploadError(`${extractApiErrorMessage(uploadError, 'Máy chủ không nhận ảnh này.')} (mã ${status}). Yêu cầu chưa được tạo; hãy thử lại hoặc đổi ảnh khác.`);
+                setPhotoUploadError(`${extractApiErrorMessage(uploadError, 'Máy chủ không nhận ảnh này.')} Yêu cầu chưa được tạo; hãy thử lại hoặc đổi ảnh khác.`);
               }
               return;
             }
@@ -1113,6 +1126,7 @@ export default function CustomerBookingCreateScreen() {
           if (sameSubmissionSession()) setReviewSnapshot(null);
           if (result.limitReached && sameSubmissionSession()) setPendingLimit(result.limitReached);
           if (result.areaPaused && sameSubmissionSession()) setAreaPaused({ addressId: request.addressId ?? addressId, message: result.areaPaused });
+          if (result.refused && sameSubmissionSession()) Alert.alert('Chưa tạo được yêu cầu', result.refused);
           return;
         }
         if (result.phase !== 'resolved' || !result.bookingId) {
@@ -1138,6 +1152,27 @@ export default function CustomerBookingCreateScreen() {
     }
   };
 
+  // Network rule: an unsettled create is checked again on its own when the app returns to the foreground.
+  const hasUnsettledCreate = Boolean(visibleUncertainAttempt) || (durableBlocked && !!customerOwnerId);
+  useEffect(() => {
+    if (!hasUnsettledCreate || !customerOwnerId) return undefined;
+    const owner = customerOwnerId;
+    const generation = useAuthStore.getState().sessionGeneration;
+    const isCurrent = (id: string) => isCurrentAuthenticatedCustomer(id) && useAuthStore.getState().sessionGeneration === generation;
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next !== 'active') return;
+      void readBackBookingCreate(owner, isCurrent).then((result) => {
+        if (!isCurrent(owner)) return;
+        const state = getOwnerCreateState(owner);
+        if (result.provenUnsent && state?.kind === 'uncertain') setOwnerCreateState(owner, null);
+        if (result.phase === 'resolved' && result.bookingId && state?.kind === 'uncertain') {
+          setOwnerCreateState(owner, { kind: 'created', flowId: state.flowId, id: result.bookingId, snapshot: state.snapshot });
+        }
+      }).catch(() => undefined);
+    });
+    return () => subscription.remove();
+  }, [hasUnsettledCreate, customerOwnerId, setOwnerCreateState]);
+
   const reconcileUncertainCreate = async () => {
     const uncertainCreate = visibleUncertainAttempt;
     if (!uncertainCreate || isReconciling) return;
@@ -1148,8 +1183,13 @@ export default function CustomerBookingCreateScreen() {
 
     setOwnerReconciling(attempt.ownerUserId, true);
     try {
-      const result = await createProductionBookingAttempt(sameReconciliationSession).verify(attempt.ownerUserId);
+      const result = await readBackBookingCreate(attempt.ownerUserId, sameReconciliationSession);
       if (!sameReconciliationSession(attempt.ownerUserId)) return;
+      if (result.provenUnsent) {
+        setOwnerCreateState(attempt.ownerUserId, null);
+        Alert.alert('Yêu cầu chưa được tạo', 'Máy chủ chưa nhận lần gửi vừa rồi. Bạn có thể xem lại và gửi lại.');
+        return;
+      }
       if (result.phase === 'resolved' && result.bookingId) {
         setOwnerCreateState(attempt.ownerUserId, {
           kind: 'created',
@@ -1165,20 +1205,17 @@ export default function CustomerBookingCreateScreen() {
         }
         return;
       }
-      // History is navigation/recovery context only, never correlation by content.
-      await bookingsApi.getMyBookingsPage(1, 100);
-
       if (sameReconciliationSession(attempt.ownerUserId)) {
         Alert.alert(
-          'Chưa có bằng chứng đủ chắc chắn',
-          'Chưa có mã yêu cầu được xác minh cho lần gửi này. Giữ nguyên khóa; hãy mở lịch sử hoặc liên hệ hỗ trợ. Không gửi lại.',
+          'Chưa xác minh được',
+          'Máy chủ có thể vẫn đang xử lý lần gửi vừa rồi. Hãy kiểm tra lại sau ít phút, chưa nên gửi lại.',
         );
       }
     } catch {
       if (sameReconciliationSession(attempt.ownerUserId)) {
         Alert.alert(
-          'Không kiểm tra được lịch sử',
-          'Kiểm tra lịch sử thất bại. Giữ nguyên khóa và không gửi lại.',
+          'Không kiểm tra được',
+          'Kiểm tra kết nối mạng rồi bấm kiểm tra lại.',
         );
       }
     } finally {
@@ -1545,11 +1582,15 @@ export default function CustomerBookingCreateScreen() {
               const owner = customerOwnerId;
               if (!owner) return;
               const generation = useAuthStore.getState().sessionGeneration;
-              void createProductionBookingAttempt(id => isCurrentAuthenticatedCustomer(id) && useAuthStore.getState().sessionGeneration === generation)
-                .verify(owner).then(result => {
-                  if (result.phase === 'resolved' && result.bookingId && isCurrentAuthenticatedCustomer(owner)
-                    && useAuthStore.getState().sessionGeneration === generation) navigation.navigate('CustomerBookingDetail', { bookingId: result.bookingId });
-                });
+              const isCurrent = (id: string) => isCurrentAuthenticatedCustomer(id) && useAuthStore.getState().sessionGeneration === generation;
+              void readBackBookingCreate(owner, isCurrent).then(result => {
+                if (!isCurrent(owner)) return;
+                if (result.phase === 'resolved' && result.bookingId) navigation.navigate('CustomerBookingDetail', { bookingId: result.bookingId });
+                else if (result.provenUnsent) Alert.alert('Yêu cầu chưa được tạo', 'Máy chủ chưa nhận lần gửi trước. Bạn có thể tạo yêu cầu mới.');
+                else Alert.alert('Chưa xác minh được', 'Máy chủ có thể vẫn đang xử lý lần gửi trước. Hãy kiểm tra lại sau ít phút.');
+              }).catch(() => {
+                if (isCurrent(owner)) Alert.alert('Không kiểm tra được', 'Kiểm tra kết nối mạng rồi bấm kiểm tra lại.');
+              });
             }}><Text style={{ color: colors.primary }}>Kiểm tra yêu cầu</Text></TouchableOpacity>
           </View>
         )}

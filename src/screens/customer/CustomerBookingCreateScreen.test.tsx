@@ -16,6 +16,8 @@ jest.mock('../../features/order-flow/runtime/entry-attempt-production', () => {
     entryAttemptJournal: {
       restore: () => mockEntryJournal.restore(), blocked: (...args: Parameters<EntryAttemptJournal['blocked']>) => mockEntryJournal.blocked(...args),
       list: (owner: string) => mockEntryJournal.list(owner), subscribe: (fn: () => void) => mockEntryJournal.subscribe(fn),
+      resolve: (owner: string, intentId: string) => mockEntryJournal.resolve(owner, intentId),
+      recordId: (owner: string, intentId: string, id: string) => mockEntryJournal.recordId(owner, intentId, id),
     },
     createProductionBookingAttempt: (isCurrent: (owner: string) => boolean) => createBookingAttemptController({ journal: mockEntryJournal,
       api: { createBooking: (...args: unknown[]) => mockCreateBooking(...args), getBooking: (...args: unknown[]) => mockGetBooking(...args) }, isCurrent, newIntentId: () => `test-intent-${++sequence}` }),
@@ -715,7 +717,7 @@ it('keeps new-address save outside the scroll body and Back returns to the saved
   }
 });
 
-it('keeps a rejected POST locked after remount until explicit authoritative readback', async () => {
+it('keeps an unanswered POST locked after remount until explicit authoritative readback', async () => {
   const pending = deferred<Partial<BookingItem>>();
   mockCreateBooking.mockReturnValueOnce(pending.promise);
   let renderer = await renderScreen();
@@ -727,7 +729,7 @@ it('keeps a rejected POST locked after remount until explicit authoritative read
     await act(async () => renderer.unmount());
     renderer = await renderScreen();
     await act(async () => {
-      pending.reject({ response: { status: 400 } });
+      pending.reject({ response: { status: 504 } });
       await flushPromises();
     });
     expect(findActions(renderer, 'Chờ xác minh yêu cầu')[0]?.props.disabled).toBe(true);
@@ -798,9 +800,11 @@ it('merges the owner uncertain URI lock into a cached photo when editing after s
   }
 });
 
+// PO 27/12 network rule: a clear 4xx means nothing was saved, so it no longer locks (see the K2 tests below).
 it.each([
-  ['definitive', { response: { status: 400 } }],
   ['uncertain', new Error('Network request failed')],
+  ['timed-out', { isAxiosError: true, request: {}, code: 'ECONNABORTED' }],
+  ['5xx', { response: { status: 503 } }],
 ])('keeps %s POST errors locked without resending', async (_kind, error) => {
   mockCreateBooking.mockRejectedValueOnce(error);
   const renderer = await renderScreen();
@@ -1826,4 +1830,49 @@ it('says an invited technician may call when the server allows it, also without 
   expect(textContent(renderer.root)).not.toContain('Đặt lịch không cần đảm bảo');
   mockInvitedContact = false;
   await act(async () => renderer.unmount());
+});
+
+it('K2: an unlisted 4xx refusal shows the server reason and does not lock new bookings', async () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { Alert } = require('react-native') as typeof import('react-native');
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  mockCreateBooking.mockRejectedValueOnce({ response: { status: 403, data: { error: { code: 'PHONE_NOT_VERIFIED',
+    message: 'Vui lòng xác minh số điện thoại trước khi đặt lịch.' } } } });
+  const renderer = await renderScreen();
+  try {
+    await act(async () => {
+      (findDescriptionInput(renderer)!.props.onChangeText as (value: string) => void)('Máy lạnh chảy nước K2');
+    });
+    await openAndConfirmReview(renderer);
+    expect(mockCreateBooking).toHaveBeenCalledTimes(1);
+    expect(alert).toHaveBeenCalledWith('Chưa tạo được yêu cầu', 'Vui lòng xác minh số điện thoại trước khi đặt lịch.');
+    expect(findActions(renderer, 'Kiểm tra lịch sử')).toHaveLength(0);
+    expect(mockEntryJournal.blocked('customer-a', 'booking-create')).toBe(false);
+    expect(textContent(renderer.root)).not.toContain('Chưa xác minh được lần gửi trước');
+  } finally {
+    alert.mockRestore();
+    await act(async () => renderer.unmount());
+  }
+});
+
+it('K2: an unanswered create whose read-back finds no new booking is released by "Kiểm tra lịch sử"', async () => {
+  mockCreateBooking.mockRejectedValueOnce({ isAxiosError: true, request: {}, code: 'ECONNABORTED' });
+  const renderer = await renderScreen();
+  try {
+    await act(async () => {
+      (findDescriptionInput(renderer)!.props.onChangeText as (value: string) => void)('Máy lạnh chảy nước K2b');
+    });
+    await openAndConfirmReview(renderer);
+    expect(findActions(renderer, 'Kiểm tra lịch sử')).toHaveLength(1);
+    jest.setSystemTime(Date.now() + 60_000);
+    await act(async () => {
+      (findActions(renderer, 'Kiểm tra lịch sử')[0].props.onPress as () => void)();
+      for (let i = 0; i < 6; i += 1) await flushPromises();
+    });
+    expect(findActions(renderer, 'Kiểm tra lịch sử')).toHaveLength(0);
+    expect(mockEntryJournal.blocked('customer-a', 'booking-create')).toBe(false);
+    expect(mockCreateBooking).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => renderer.unmount());
+  }
 });
