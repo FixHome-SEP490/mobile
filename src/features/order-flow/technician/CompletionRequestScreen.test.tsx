@@ -30,6 +30,7 @@ jest.mock('./useTechnicianCompletion', () => ({
       submitConfirmation: (...args: unknown[]) => mockSubmitConfirmation(...args),
       cancelConfirmation: (...args: unknown[]) => mockCancelConfirmation(...args),
       verify: (...args: unknown[]) => mockVerify(...args),
+      getState: () => mockCompletionState,
     },
     state: mockCompletionState,
     captureAfter: jest.fn(async () => ({ ok: false, message: 'x' })),
@@ -220,4 +221,46 @@ describe('#421 payout estimate follows the parts list', () => {
     expect(JSON.stringify(renderer.toJSON())).toContain('Đang cập nhật…');
     await act(async () => renderer.unmount());
   });
+});
+
+it('T4: a handover that did not go through stays on the screen with its reason; only a confirmed one moves on', async () => {
+  mockSubmitConfirmation.mockImplementationOnce(async () => { mockCompletionState = { ...idleState, phase: 'failed-known', message: 'Còn linh kiện chưa hoàn tất hồ sơ' }; });
+  let renderer!: ReturnType<typeof create>;
+  mockCompletionState = { ...idleState, phase: 'confirming', confirmation: { key: mockSnapshot.key, operation: 'request-completion', entityId: 'order-1' } };
+  await act(async () => { renderer = create(<CompletionRequestScreen />); });
+  await act(async () => { renderer.root.findByProps({ testID: 'completion-open-sheet' }).props.onPress(); });
+  await act(async () => { renderer.update(<CompletionRequestScreen />); });
+  await act(async () => { renderer.root.findByProps({ testID: 'completion-confirm-submit' }).props.onPress(); });
+  await act(async () => { renderer.update(<CompletionRequestScreen />); });
+  expect(mockNavigate).not.toHaveBeenCalledWith('OrderTask');
+  expect(JSON.stringify(renderer.toJSON())).toContain('Còn linh kiện chưa hoàn tất hồ sơ');
+  mockSubmitConfirmation.mockImplementationOnce(async () => { mockCompletionState = { ...idleState, phase: 'resolved' }; });
+  mockCompletionState = { ...idleState, phase: 'confirming', confirmation: { key: mockSnapshot.key, operation: 'request-completion', entityId: 'order-1' } };
+  await act(async () => { renderer.root.findByProps({ testID: 'completion-open-sheet' }).props.onPress(); });
+  await act(async () => { renderer.update(<CompletionRequestScreen />); });
+  await act(async () => { renderer.root.findByProps({ testID: 'completion-confirm-submit' }).props.onPress(); });
+  expect(mockNavigate).toHaveBeenCalledWith('OrderTask');
+  await act(async () => renderer.unmount());
+});
+
+it('T5: a fixed-price order shows the package price as labour and the server estimate with wallet labels', async () => {
+  mockSnapshot.order = readyResource({ ...(mockSnapshot.order as any).data, quantity: 2,
+    technicianNetPreview: { laborTotal: 240000, partsTotal: 0, commissionAmount: 24000, partsWarrantyOpsFee: 0, net: 216000 } } as any, 1, 1);
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<CompletionRequestScreen />); });
+  const text = JSON.stringify(renderer.toJSON());
+  expect(text).toContain('240.000'); expect(text).toContain('216.000'); expect(text).toContain('Phí dịch vụ');
+  expect(text).not.toContain('Đang cập nhật'); expect(text).not.toContain('Hoa hồng');
+  expect(mockRefresh).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});
+
+it('T5: an older server estimate built on 0 labour for a fixed-price order is not shown, labour falls back to price x quantity', async () => {
+  mockSnapshot.order = readyResource({ ...(mockSnapshot.order as any).data,
+    technicianNetPreview: { laborTotal: 0, partsTotal: 0, commissionAmount: 0, partsWarrantyOpsFee: 0, net: 0 } } as any, 1, 1);
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<CompletionRequestScreen />); });
+  const text = JSON.stringify(renderer.toJSON());
+  expect(text).toContain('120.000'); expect(text).not.toContain('Bạn nhận'); expect(text).not.toContain('Đang cập nhật');
+  await act(async () => renderer.unmount());
 });

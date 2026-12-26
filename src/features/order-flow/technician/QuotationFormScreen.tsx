@@ -22,6 +22,7 @@ import { quotationToResend } from '../domain/order-view-models';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import PartDeclarationEditor, {
   partPolicyHint,
+  partViewToRow,
   partRowsToInputs,
   partRowsTotal,
   partSourceLabel,
@@ -33,22 +34,33 @@ import { AddRow, LaborCard, LinkRow, Section } from './QuotationItemCards';
 import { formatVnd } from '../../../utils/format';
 import { iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
 import { backFromFlow } from '../navigation/resume-order';
+import type { OrderQuotation } from '../domain/order-session.types';
 
 const newLabor = (): CostItemRow => ({ ...createCostItemRow(), quantity: '1' });
+/** The lines of a quotation still waiting for the customer, as editable rows (T6: "Sửa báo giá" sends a new version that replaces it). */
+export function quotationToRows(quote: OrderQuotation): CostItemRow[] {
+  const rows = quote.items.map(item => {
+    const days = item.warrantyDaysSnapshot ?? item.warrantyDays;
+    return { ...createCostItemRow(), description: item.description ?? '', quantity: String(item.quantity ?? 1), unitPrice: String(item.unitPrice ?? ''),
+      laborWarrantyDays: typeof days === 'number' && days > 0 ? String(days) : '' };
+  });
+  return rows.length ? rows : [newLabor()];
+}
 const sum = (rows: CostItemRow[]) => rows.reduce((total, row) => total + (costItemRowSubtotal(row) ?? 0), 0);
 
 /**
  * T07 — technician inspection-quotation form. The frozen controller validator owns every DTO rule;
  * this screen only shapes labor row drafts into raw validator input. The quotation is labor only; the server total is authoritative.
  */
-export default function QuotationFormScreen() {
+export default function QuotationFormScreen({ editFrom = null, onExitEdit }: { editFrom?: OrderQuotation | null; onExitEdit?: () => void } = {}) {
   const { key, snapshot, refresh, loadResource, journal } = useOrderSession();
   const navigation = useNavigation<any>();
   const { controller, state } = useTechnicianQuotation();
   const ownerKey = key ? `${key.userId}/${key.sessionGeneration}/${key.serviceOrderId}` : null;
-  const [rows, setRows] = useState<CostItemRow[]>(() => [newLabor()]);
-  const [partRows, setPartRows] = useState<PartDeclarationRow[]>([]);
-  const [note, setNote] = useState('');
+  const [rows, setRows] = useState<CostItemRow[]>(() => (editFrom ? quotationToRows(editFrom) : [newLabor()]));
+  const [partRows, setPartRows] = useState<PartDeclarationRow[]>(() => (editFrom?.partDeclarations ?? []).map(partViewToRow));
+  const [note, setNote] = useState(() => editFrom?.note?.trim() ?? '');
+  const title = editFrom ? 'Sửa báo giá' : 'Tạo báo giá';
   const [reviewing, setReviewing] = useState(false);
   const [estimate, setEstimate] = useState<number | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -183,6 +195,7 @@ export default function QuotationFormScreen() {
       return;
     }
     if (state.phase === 'resolved') {
+      onExitEdit?.();
       navigation.navigate('OrderTask');
       return;
     }
@@ -195,12 +208,13 @@ export default function QuotationFormScreen() {
       cancelReview();
       return;
     }
+    if (onExitEdit) { onExitEdit(); return; }
     backFromFlow(navigation);
   };
 
   if (!current || !order) {
     return (
-      <TaskScreenShell title="Tạo báo giá" onBack={() => backFromFlow(navigation)}>
+      <TaskScreenShell title={title} onBack={() => backFromFlow(navigation)}>
         <ReadOnlyNotice>
           {snapshot?.access === 'historical'
             ? 'Báo giá không được tạo cho đơn lịch sử.'
@@ -213,7 +227,7 @@ export default function QuotationFormScreen() {
   if (fixedPrice) {
     return (
       <TaskScreenShell
-        title="Tạo báo giá"
+        title={title}
         stage={2}
         onBack={() => backFromFlow(navigation)}
         primary={{ label: 'Tiếp tục', testID: 'quote-bypass-continue', onPress: () => navigation.navigate('OrderTask') }}
@@ -228,7 +242,7 @@ export default function QuotationFormScreen() {
 
   return (
     <TaskScreenShell
-      title="Tạo báo giá"
+      title={title}
       stage={2}
       onBack={onBack}
       scrollToTopKey={reviewing}
@@ -409,7 +423,10 @@ export default function QuotationFormScreen() {
       )}
 
       {canEdit && resend ? (
-        <ReadOnlyNotice>{['SM yêu cầu bạn gửi báo giá mới cho đơn này.', resend.dispute?.conclusionText].filter(Boolean).join('\n')}</ReadOnlyNotice>
+        <ReadOnlyNotice>{['Bộ phận hỗ trợ FixHome yêu cầu bạn gửi báo giá mới cho đơn này.', resend.dispute?.conclusionText].filter(Boolean).join('\n')}</ReadOnlyNotice>
+      ) : null}
+      {canEdit && editFrom ? (
+        <ReadOnlyNotice>Bản sửa sẽ thay cho báo giá lần {editFrom.version ?? '—'} đang chờ khách duyệt. Khách sẽ duyệt lại bản mới.</ReadOnlyNotice>
       ) : null}
 
       {canEdit && (

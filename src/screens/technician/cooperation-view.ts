@@ -1,4 +1,5 @@
 // Câu chữ màn "Hợp tác với FixHome" (V3 C). Tách khỏi màn để test được và dùng lại.
+import { formatVnd } from '../../utils/format';
 import type { CooperationTerms, ExitPreview, ExitReasonCode, ExitReceipt, HoldPendingReason, Obligations, ReturnRequest, SecurityHold } from '../../api/technician-cooperation.api';
 
 export const EXIT_REASON_LABEL: Record<ExitReasonCode, string> = {
@@ -7,7 +8,7 @@ export const EXIT_REASON_LABEL: Record<ExitReasonCode, string> = {
   OTHER: 'Lý do khác',
 };
 
-const vnd = (n: number) => `${n.toLocaleString('vi-VN')} đ`;
+const vnd = (n: number) => formatVnd(n);
 const TZ = 'Asia/Ho_Chi_Minh';
 export const formatCooperationTime = (iso: string) => new Intl.DateTimeFormat('vi-VN', {
   timeZone: TZ, hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric', hour12: false,

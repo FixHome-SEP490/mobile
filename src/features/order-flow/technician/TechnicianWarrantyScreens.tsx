@@ -69,7 +69,8 @@ import { useLiveRefresh } from '../../../hooks/useLiveRefresh';
 import { useReduceMotion } from '../../../hooks/useReduceMotion';
 import { technicianClaimLabel } from '../../../screens/technician/warranty/technician-warranty-groups';
 import { captureFreshOrderPosition } from './arrival-proof-production';
-import { isFreshOrderPosition } from './arrival-proof-controller';
+import { isFreshOrderPosition, positionProblem } from './arrival-proof-controller';
+import { showPermissionProblem } from '../../../utils/permission-settings';
 import { captureCameraPhoto } from './camera-capture';
 import { normalizeShot } from './evidence-image';
 import { WarrantyPartReplacementList } from './WarrantyPartReplacement';
@@ -364,8 +365,10 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
     setProofBusy(true); setProofError(null);
     try {
       const pos = await captureFreshOrderPosition();
-      if (pos.permission !== 'granted' || !isFreshOrderPosition(pos, nowMs())) {
-        setProofError('Chưa lấy được tọa độ GPS hợp lệ. Vui lòng bật định vị chính xác cao và thử lại.');
+      const problem = positionProblem(pos, nowMs());
+      if (problem) {
+        setProofError(problem.message);
+        if (problem.settings) showPermissionProblem('Cần quyền vị trí', 'Bạn đã tắt quyền vị trí cho FixHome.', true);
         return;
       }
       await controller.prepare('check-in', {

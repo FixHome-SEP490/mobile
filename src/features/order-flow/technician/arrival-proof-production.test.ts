@@ -63,3 +63,14 @@ it('background tracker never prompts permissions and disposes exact native watch
   expect(onPosition).toHaveBeenCalledWith({ source: 'os', permission: 'granted', lat: 10, lng: 106, accuracyMeters: 9, timestamp: 123 });
   stop(); expect(remove).toHaveBeenCalledTimes(1);
 });
+it('a GPS fix that never comes ends in an error the screen can retry, not an endless wait', async () => {
+  jest.useFakeTimers();
+  jest.mocked(Location.requestForegroundPermissionsAsync).mockResolvedValueOnce({ granted: true } as never);
+  jest.mocked(Location.getLastKnownPositionAsync).mockResolvedValueOnce(null);
+  jest.mocked(Location.getCurrentPositionAsync).mockReturnValueOnce(new Promise(() => undefined));
+  const pending = captureFreshOrderPosition();
+  const outcome = expect(pending).rejects.toThrow('GPS fix timed out');
+  await jest.advanceTimersByTimeAsync(20_000);
+  await outcome;
+  jest.useRealTimers();
+});

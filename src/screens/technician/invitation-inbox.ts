@@ -2,6 +2,8 @@ import type { bookingsApi, InvitationItem } from '../../api/bookings.api';
 import { isHistoricalOrder, type TechnicianOrderItem, type TechnicianOrdersPage } from '../../api/orders.api';
 import { entryAttemptJournal, newEntryIntentId } from '../../features/order-flow/runtime/entry-attempt-production';
 import type { EntryAttemptJournal } from '../../features/order-flow/runtime/entry-attempt-journal';
+import { isClearRejection } from '../../features/order-flow/technician/command-errors';
+import { invitationRefusalMessage } from './invitation-errors';
 
 type Action = 'ACCEPT' | 'DECLINE';
 
@@ -142,8 +144,10 @@ async function findCurrentAssignedOrderForBooking(
   bookingId: string,
   technicianId: string,
   stillCurrent: () => boolean,
+  search: { complete: boolean } = { complete: false },
 ): Promise<string | null> {
   let seen = 0;
+  search.complete = false;
 
   for (let page = 1; page <= MAX_RECONCILIATION_PAGES; page += 1) {
     if (!stillCurrent()) return null;
@@ -177,7 +181,7 @@ async function findCurrentAssignedOrderForBooking(
     }
 
     seen += result.data.length;
-    if (result.data.length === 0 || seen >= result.total) break;
+    if (result.data.length === 0 || seen >= result.total) { search.complete = true; break; }
   }
 
   // Absence from the paginated Jobs list is NOT proof that an ambiguous
@@ -260,12 +264,47 @@ export function createInvitationInbox(
     );
   };
 
+  /** Drop one settled answer from the inbox (journal first, so a failed write keeps the barrier). */
+  async function releasePending(invitationId: string, pending: PendingResponse, completed: boolean, valid: () => boolean) {
+    if (!ownerId) return false;
+    const responses = responsesFor(ownerId);
+    try { await journal.resolve(ownerId, pending.intentId); } catch { return false; }
+    if (!valid() || !ownerId || responses.pending.get(invitationId)?.intentId !== pending.intentId) return false;
+    responses.pending.delete(invitationId);
+    if (completed) responses.completed.add(invitationId);
+    const actionInFlight = { ...state.actionInFlight };
+    delete actionInFlight[invitationId];
+    publish({
+      actionInFlight,
+      ...(completed ? { invitations: state.invitations.filter(item => item.id !== invitationId) } : {}),
+      recoveryPending: [...responses.pending.values()].some(response => response.action === 'ACCEPT'),
+    });
+    return true;
+  }
+
+  /**
+   * T9: a DECLINE whose answer was lost settles from the live list too. Still PENDING there = it never applied (the
+   * buttons come back); gone = declined or expired, either way nothing is left to answer. Only with a list that was read.
+   */
+  async function reconcilePendingDeclines(valid: () => boolean) {
+    if (!ownerId || !valid()) return;
+    const responses = responsesFor(ownerId);
+    for (const [invitationId, pending] of [...responses.pending.entries()]) {
+      if (pending.action !== 'DECLINE' || responses.inFlight.has(invitationId)) continue;
+      if (!valid() || !ownerId) return;
+      await releasePending(invitationId, pending, false, valid);
+    }
+  }
+
   async function reconcilePendingAccepts(
     valid: () => boolean,
     liveInvitations: readonly InvitationItem[] = [],
+    listRead = false,
   ) {
     if (!ownerId || !valid()) return;
     const responses = responsesFor(ownerId);
+    if (listRead) await reconcilePendingDeclines(valid);
+    if (!ownerId || !valid()) return;
     const pendingAccepts = [...responses.pending.entries()].filter(
       ([, pending]) => pending.action === 'ACCEPT',
     );
@@ -306,15 +345,24 @@ export function createInvitationInbox(
         continue;
       }
       const known = pending.expectedOrderId ? await verifyOrderId(orderApi, pending.expectedOrderId, pending.bookingId, ownerId, valid) : null;
+      const search = { complete: false };
       const orderId = known?.state === 'verified' ? known.orderId : await findCurrentAssignedOrderForBooking(
         orderApi,
         pending.bookingId,
         ownerId,
         valid,
+        search,
       );
       if (!valid()) return;
       if (orderId) {
         await markAccepted(invitationId, orderId, valid);
+      } else if (listRead && search.complete && !pending.expectedOrderId && !responses.inFlight.has(invitationId)
+        && !liveInvitations.some(item => item.id === invitationId && isActionable(item))) {
+        // The invitation is no longer open and the whole Jobs list has no order for it: the accept did not win.
+        // Nothing can be sent again for it, so the "đang kiểm tra" state is released instead of spinning forever.
+        if (await releasePending(invitationId, pending, false, valid)) {
+          notify({ title: 'Chưa nhận được việc', message: 'Lời mời này không còn hiệu lực hoặc đã có kỹ thuật viên khác nhận.' }, valid);
+        }
       }
     }
 
@@ -364,7 +412,7 @@ export function createInvitationInbox(
       }
 
       publish({ invitations, actionInFlight, error: null });
-      await reconcilePendingAccepts(valid, data);
+      await reconcilePendingAccepts(valid, data, true);
     } catch (error) {
       if (!valid()) return;
       publish({
@@ -501,18 +549,17 @@ export function createInvitationInbox(
     } catch (error) {
       if (!valid() || !ownerId) return;
 
-      if (statusOf(error) === 401 || statusOf(error) === 403 || statusOf(error) === 409) {
-        const status = statusOf(error);
+      if (dispatched && (isClearRejection(error) || statusOf(error) === 401)) {
+        // The server said no (T7: read its reason, not only the HTTP status): nothing was applied, so the
+        // invitation is unlocked again; the list read below drops it when it is no longer open.
+        const pending = responses.pending.get(id);
+        if (pending?.intentId === intentId) await releasePending(id, pending, false, valid);
         notify(
           {
-            title:
-              status === 401 || status === 403
-                ? 'Không có quyền phản hồi'
-                : 'Lời mời đã thay đổi',
-            message:
-              status === 401 || status === 403
-                ? 'Phiên đăng nhập hoặc quyền truy cập không còn hợp lệ.'
-                : 'Hệ thống đã từ chối phản hồi theo trạng thái mới nhất. Không gửi lại lời mời này.',
+            title: action === 'ACCEPT' ? 'Chưa nhận được việc' : 'Chưa từ chối được',
+            message: statusOf(error) === 401
+              ? 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại rồi thử lại.'
+              : invitationRefusalMessage(error, action),
           },
           valid,
         );
@@ -522,8 +569,8 @@ export function createInvitationInbox(
             title: 'Chưa xác nhận phản hồi',
             message:
               action === 'ACCEPT'
-                ? 'Kết quả nhận việc chưa xác định. Không gửi lại; đang kiểm tra đơn được giao.'
-                : 'Kết quả từ chối chưa xác định. Không gửi lại để tránh phản hồi trùng.',
+                ? 'Mạng chập chờn nên chưa rõ kết quả nhận việc. Đang kiểm tra lại với hệ thống, bạn không cần bấm lại.'
+                : 'Mạng chập chờn nên chưa rõ kết quả từ chối. Đang kiểm tra lại với hệ thống, bạn không cần bấm lại.',
           },
           valid,
         );

@@ -113,7 +113,7 @@ export default function CashDeclarationScreen() {
   const submitConfirm = () => {
     if (!sheetValid || busy) return;
     setConfirming(false);
-    void controller.submitConfirmation().then(() => navigation.navigate('OrderTask'));
+    void controller.submitConfirmation().then(() => { if (controller.getState().phase === 'resolved') navigation.navigate('OrderTask'); });
   };
 
   if (!current || !order) {

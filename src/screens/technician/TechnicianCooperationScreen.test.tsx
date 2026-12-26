@@ -289,9 +289,9 @@ it('FINAL F11: shows the job threshold and the security hold apart, with why it 
     lastCheckedAt: '2026-12-22T02:00:00.000Z', reviewRequired: true } });
   const r = await render();
   const threshold = [].concat(r.root.findByProps({ testID: 'cooperation-job-threshold' }).props.children).join('');
-  expect(threshold).toBe('Ngưỡng nhận việc: 200.000 đ trong ví');
+  expect(threshold).toBe('Ngưỡng nhận việc: 200.000\u00a0₫ trong ví');
   const hold = r.root.findByProps({ testID: 'cooperation-security-hold' }).findAllByType(Text).map((t) => [].concat(t.props.children).join(''));
-  expect(hold[0]).toBe('Khoản bảo đảm: 300.000 đ · Đang giữ (sổ thử nghiệm, ví không bị trừ)');
+  expect(hold[0]).toBe('Khoản bảo đảm: 300.000\u00a0₫ · Đang giữ (sổ thử nghiệm, ví không bị trừ)');
   expect(hold).toContain('Chưa trả vì còn yêu cầu bảo hành đang mở trên đơn cũ.');
   expect(hold.some((line) => line.startsWith('Kiểm tra gần nhất: '))).toBe(true);
   expect(hold).toContain('FixHome đang xem lại mức bảo đảm. Bạn không bị thu thêm.');
@@ -335,7 +335,7 @@ describe('FH-13: a real hold', () => {
     api.getMine.mockResolvedValue({ ...exited, securityHold: hold });
     mockWallet.mockResolvedValue({ withdrawableBalance: 250000, securityHold: { heldVnd: 100000, withdrawableVnd: 250000 } });
     const text = texts(await render());
-    expect(text).toMatch(/100[.,]000 đ · Đang giữ/);
+    expect(text).toMatch(/100[.,]000\s₫ · Đang giữ/);
     expect(text).toContain('Chưa trả vì còn đơn trong thời hạn bảo hành.');
     expect(text).toContain('Có thể rút: 250.000');
     expect(text).not.toContain('sổ thử nghiệm');

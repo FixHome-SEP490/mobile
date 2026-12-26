@@ -42,11 +42,11 @@ export function useTechnicianAvailability() {
     Haptics.selectionAsync();
     setToggling(true);
     try {
-      // Below the deposit floor the switch cannot go on (as on web). A failed wallet read leaves it to the server.
+      // Below the wallet minimum the switch cannot go on (as on web). A failed wallet read leaves it to the server.
       if (!isAvailable) {
         const wallet = await walletApi.getMyWallet().catch(() => null);
         if (wallet && !wallet.eligibleForJobs) {
-          Alert.alert('Ví chưa đủ mức ký quỹ', `Cần tối thiểu ${formatVnd(wallet.minimumBalance)} để nhận việc. Vui lòng nạp tiền vào ví.`);
+          Alert.alert('Ví chưa đủ mức tối thiểu', `Cần tối thiểu ${formatVnd(wallet.minimumBalance)} để nhận việc. Vui lòng nạp tiền vào ví.`);
           return;
         }
       }

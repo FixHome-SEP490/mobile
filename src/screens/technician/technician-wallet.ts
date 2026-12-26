@@ -1,3 +1,4 @@
+import { formatVnd } from '../../utils/format';
 import type { PaginationMeta } from '../../types';
 import type {
   BankAccount,
@@ -127,7 +128,7 @@ export interface WalletDeps {
 export function validateTopUp(amount: number): string | null {
   if (!Number.isSafeInteger(amount)) return MONEY_FORMAT_MESSAGE;
   if (amount < MIN_TOP_UP || amount > MAX_TOP_UP) {
-    return `Số tiền nạp từ ${MIN_TOP_UP.toLocaleString('vi-VN')}đ đến ${MAX_TOP_UP.toLocaleString('vi-VN')}đ`;
+    return `Số tiền nạp từ ${formatVnd(MIN_TOP_UP)} đến ${formatVnd(MAX_TOP_UP)}`;
   }
   return null;
 }
@@ -144,10 +145,10 @@ export function validateWithdrawal(
   if (!Number.isSafeInteger(amount)) return MONEY_FORMAT_MESSAGE;
   // #417: a very long number is too much, not too little.
   if (amount > MAX_WITHDRAWAL) {
-    return `Số tiền rút tối đa ${MAX_WITHDRAWAL.toLocaleString('vi-VN')}đ mỗi lần`;
+    return `Số tiền rút tối đa ${formatVnd(MAX_WITHDRAWAL)} mỗi lần`;
   }
   if (amount < minimum) {
-    return `Số tiền rút tối thiểu ${minimum.toLocaleString('vi-VN')}đ`;
+    return `Số tiền rút tối thiểu ${formatVnd(minimum)}`;
   }
   if (amount > withdrawableBalance) {
     return 'Số tiền vượt quá số dư có thể rút';

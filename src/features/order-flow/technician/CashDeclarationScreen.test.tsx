@@ -33,6 +33,7 @@ jest.mock('./useTechnicianCashDeclaration', () => ({
       cancelConfirmation: (...args: unknown[]) => mockCancelConfirmation(...args),
       verify: (...args: unknown[]) => mockVerify(...args),
       checkVoucher: (...args: unknown[]) => mockCheckVoucher(...args),
+      getState: () => mockCashState,
     },
     state: mockCashState,
   }),
@@ -240,4 +241,29 @@ it('guarantee and voucher together: "Còn phải trả" is the amount to collect
     expect(rows(renderer, 'Còn phải trả')).toEqual([expect.stringMatching(due)]);
     await act(async () => renderer.unmount());
   }
+});
+
+it('T4: a refused declaration stays on the screen with the server reason; a recorded one moves on', async () => {
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<CashDeclarationScreen />); });
+  await act(async () => { renderer.root.findByProps({ testID: 'cash-declare-amount' }).props.onChangeText('120000'); });
+  await act(async () => { renderer.root.findByProps({ testID: 'cash-declare-open-sheet' }).props.onPress(); });
+  const confirming = { ...idleState, phase: 'confirming',
+    confirmation: { key: mockSnapshot.key, invoiceId: 'invoice-1', invoiceAmount: 120000, dto: { declaredAmount: 120000 } } };
+  mockCashState = confirming;
+  await act(async () => { renderer.update(<CashDeclarationScreen />); });
+  mockSubmitConfirmation.mockImplementationOnce(async () => { mockCashState = { ...idleState, phase: 'failed-known', message: 'Số tiền khai báo không khớp hóa đơn' }; });
+  await act(async () => { renderer.root.findByProps({ testID: 'cash-declare-submit' }).props.onPress(); });
+  await act(async () => { renderer.update(<CashDeclarationScreen />); });
+  expect(mockNavigate).not.toHaveBeenCalledWith('OrderTask');
+  expect(JSON.stringify(renderer.toJSON())).toContain('Số tiền khai báo không khớp hóa đơn');
+  mockCashState = { ...idleState };
+  await act(async () => { renderer.update(<CashDeclarationScreen />); });
+  await act(async () => { renderer.root.findByProps({ testID: 'cash-declare-open-sheet' }).props.onPress(); });
+  mockCashState = confirming;
+  await act(async () => { renderer.update(<CashDeclarationScreen />); });
+  mockSubmitConfirmation.mockImplementationOnce(async () => { mockCashState = { ...idleState, phase: 'resolved' }; });
+  await act(async () => { renderer.root.findByProps({ testID: 'cash-declare-submit' }).props.onPress(); });
+  expect(mockNavigate).toHaveBeenCalledWith('OrderTask');
+  await act(async () => renderer.unmount());
 });
