@@ -130,3 +130,54 @@ describe('K6/K7 reschedule once, reasons and refusals', () => {
     expect(await cancelBookingConservative(d, booking(), 'Không cần nữa')).toMatchObject({ kind: 'retryable', refusal: 'Lý do hủy cần có chữ hoặc số.' });
   });
 });
+
+describe('27/12: a stale local copy is read back instead of answering "not verified"', () => {
+  it('cancel: local copy already cancelled after a lost response closes as cancelled without a second POST', async () => {
+    const d = deps(booking({ status: 'CANCELLED' }));
+    const result = await cancelBookingConservative(d, booking({ status: 'CANCELLED' }), 'Không cần nữa');
+    expect(result.kind).toBe('cancelled');
+    expect(d.cancelBooking).not.toHaveBeenCalled();
+    expect(d.getBooking).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancel: local copy stale but the server still allows it, so the cancel goes through', async () => {
+    const d = deps(booking({ status: 'CANCELLED' }));
+    (d.getBooking as jest.Mock).mockResolvedValueOnce(booking({ status: 'MATCHING' }));
+    const result = await cancelBookingConservative(d, booking({ status: 'MATCHED' }), 'Không cần nữa');
+    expect(d.cancelBooking).toHaveBeenCalledTimes(1);
+    expect(result.kind).toBe('cancelled');
+  });
+
+  it('cancel: local copy stale and the server now has an order links to it', async () => {
+    const d = deps(booking({ status: 'MATCHED', serviceOrderId: 'order-9' }));
+    const result = await cancelBookingConservative(d, booking({ status: 'MATCHED' }), 'Không cần nữa');
+    expect(result).toMatchObject({ kind: 'linked' });
+    expect(d.cancelBooking).not.toHaveBeenCalled();
+  });
+
+  it('cancel: read-back fails, stays uncertain and sends nothing', async () => {
+    const d = deps(booking());
+    (d.getBooking as jest.Mock).mockRejectedValueOnce({ isAxiosError: true, request: {}, code: 'ERR_NETWORK' });
+    const result = await cancelBookingConservative(d, booking({ status: 'CANCELLED' }), 'Không cần nữa');
+    expect(result.kind).toBe('uncertain');
+    expect(d.cancelBooking).not.toHaveBeenCalled();
+  });
+
+  it('reschedule: the earlier lost-response reschedule already applied is reported as done', async () => {
+    const schedule = { mode: 'scheduled' as const, date: '2030-10-22', slot: 'morning' as const };
+    const applied = booking({ preferredStartAt: '2030-10-22T01:00:00Z', bookingMode: 'scheduled', slot: 'morning', rescheduleCount: 1 });
+    const d = deps(applied);
+    const result = await rescheduleBookingConservative(d, booking({ rescheduleCount: 1 }), schedule);
+    expect(result.kind).toBe('rescheduled');
+    expect(d.reschedule).not.toHaveBeenCalled();
+  });
+
+  it('reschedule: the one allowed change was used for another session stays uncertain, no PATCH', async () => {
+    const schedule = { mode: 'scheduled' as const, date: '2030-10-22', slot: 'morning' as const };
+    const other = booking({ preferredStartAt: '2030-10-23T06:00:00Z', bookingMode: 'scheduled', slot: 'afternoon', rescheduleCount: 1 });
+    const d = deps(other);
+    const result = await rescheduleBookingConservative(d, booking({ rescheduleCount: 1 }), schedule);
+    expect(result.kind).toBe('uncertain');
+    expect(d.reschedule).not.toHaveBeenCalled();
+  });
+});
