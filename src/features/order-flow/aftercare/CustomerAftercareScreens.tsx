@@ -14,7 +14,7 @@ import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { WarrantyPhotos } from './WarrantyPhotos';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/TaskScreenShell';
 import { iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
-import { formatReviewComment } from '../../../utils/review-tags';
+import { formatReviewComment, reviewCommentTooLongMessage } from '../../../utils/review-tags';
 import { ordersApi, type PartDeclarationView, type ServiceOrderItem, type WarrantyClaimView } from '../../../api/orders.api';
 import { partWarrantyValue } from '../shared/PartDeclarationEditor';
 import OrderReviewCard from '../../../components/customer/OrderReviewCard';
@@ -115,6 +115,9 @@ export function CustomerReviewScreen() {
           onChangeComment={handleChangeComment}
         />
       )}
+      {!review && reviewCommentTooLongMessage(formattedComment) ? (
+        <ReadOnlyNotice tone="error">{reviewCommentTooLongMessage(formattedComment)}</ReadOnlyNotice>
+      ) : null}
       {!review && state.review.status === 'ready' && !can ? (
         <ReadOnlyNotice>Đánh giá chỉ khả dụng khi đơn đã hoàn thành và bạn chưa gửi đánh giá.</ReadOnlyNotice>
       ) : null}

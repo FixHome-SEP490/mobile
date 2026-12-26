@@ -38,7 +38,7 @@ import { useScrollHideTabBar } from '../../hooks/useScrollHideTabBar';
 import { usersApi, type AddressData, type CreateAddressRequest } from '../../api/users.api';
 import CustomerAdministrativeAreaPicker from './CustomerAdministrativeAreaPicker';
 import { canonicalCustomerAddressArea } from './customer-administrative-area';
-import { activeCustomerAddressWrite, addressWriteClock, confirmedCustomerAddressWrite, customerProfileAddressWrites, normalizeAddressComparable } from './customer-address-write';
+import { activeCustomerAddressWrite, addressWriteClock, confirmedCustomerAddressWrite, geocodedAddressText, customerProfileAddressWrites, normalizeAddressComparable } from './customer-address-write';
 import { isServerRefusal } from './customer-request-outcome';
 import { mediaApi } from '../../api/media.api';
 import { geoApi, type PlaceSuggestion } from '../../api/geo.api';
@@ -471,7 +471,7 @@ export default function CustomerProfileScreen() {
       const decision = resolveReverseLookup(pin, coordinates, place);
       if (decision.kind !== 'resolved') return;
 
-      setAddressDetail(place.formattedAddress || '');
+      setAddressDetail(geocodedAddressText(place.formattedAddress));
       const area = canonicalCustomerAddressArea(place);
       setAddressWard(area.ward); setAddressDistrict(area.district); setAddressProvince(area.province);
       setAddressProvinceCode(area.provinceCode); setAddressDistrictCode(area.districtCode);
@@ -751,7 +751,7 @@ export default function CustomerProfileScreen() {
     setAddressSuggestions([]);
     setAddressSearchMessage(null);
     setAddressReverseRetryAvailable(false);
-    setAddressDetail(stripPlusCode(suggestion.description));
+    setAddressDetail(geocodedAddressText(suggestion.description));
     setAddressWard(suggestion.ward || '');
     setAddressDistrict(suggestion.district || '');
     setAddressProvince(suggestion.province || '');

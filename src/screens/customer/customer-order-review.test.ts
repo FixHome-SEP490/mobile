@@ -1,3 +1,4 @@
+import { formatReviewComment, REVIEW_COMMENT_TOO_LONG, reviewCommentTooLongMessage } from '../../utils/review-tags';
 import type { ReviewItem } from '../../api/orders.api';
 import {
   createCustomerOrderReviewController,
@@ -304,5 +305,25 @@ describe('customer order review controller', () => {
       rating: 5,
       comment: '[Xuất sắc, Đúng giờ & chuẩn hẹn] Rất chu đáo',
     });
+  });
+});
+
+describe('C19 review comment is never cut silently', () => {
+  it('formatReviewComment keeps the whole text and flags it when too long', () => {
+    const long = 'a'.repeat(1995);
+    const formatted = formatReviewComment(['Đúng giờ', 'Sạch sẽ'], long);
+    expect(formatted.endsWith(long)).toBe(true);
+    expect(reviewCommentTooLongMessage(formatted)).toBe(REVIEW_COMMENT_TOO_LONG);
+    expect(reviewCommentTooLongMessage(formatReviewComment([], 'Tốt'))).toBeNull();
+  });
+
+  it('does not send a combined text over the limit and says why', async () => {
+    const h = setup();
+    h.controller.toggleTag('Đúng giờ');
+    h.controller.setComment('a'.repeat(1999));
+    await h.controller.submit();
+    expect(submitReview(h)).not.toHaveBeenCalled();
+    expect(getReview(h)).not.toHaveBeenCalled();
+    expect(h.state().error).toBe(REVIEW_COMMENT_TOO_LONG);
   });
 });

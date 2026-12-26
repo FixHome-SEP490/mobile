@@ -93,3 +93,31 @@ it('lets go of an expired hold, unless a cash declaration still waits on it', as
   const kept = await mount({ applied: expired, keepWhenExpired: true });
   expect(kept.onReleased).not.toHaveBeenCalled();
 });
+
+it('C21: a saved code stays saved and is previewed even when the wallet refresh fails', async () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { vouchersApi } = require('../../../api/vouchers.api') as { vouchersApi: { claim: jest.Mock } };
+  const saved = { ...claim, id: 'c2', campaign: { ...claim.campaign, code: 'NEW10' } };
+  vouchersApi.claim.mockResolvedValueOnce(saved);
+  mockFunded.preview.mockResolvedValue(preview({ claimId: 'c2' }));
+  const { tree } = await mount();
+  await act(async () => { find(tree, 'voucher-checkout-toggle').props.onPress(); });
+  mockWallet.mockRejectedValueOnce({ isAxiosError: true, request: {} });
+  await act(async () => { tree.root.findAll((n) => n.props.testID === 'voucher-code-input' && n.props.onChangeText)[0].props.onChangeText('NEW10'); });
+  await act(async () => { find(tree, 'voucher-code-submit').props.onPress(); });
+  expect(vouchersApi.claim).toHaveBeenCalledWith('NEW10');
+  expect(mockFunded.preview).toHaveBeenCalledWith('c2', 'order');
+  expect(text(tree)).not.toContain('Chưa lưu được mã ưu đãi');
+});
+
+it('C21: a refused code shows the server reason', async () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { vouchersApi } = require('../../../api/vouchers.api') as { vouchersApi: { claim: jest.Mock } };
+  vouchersApi.claim.mockRejectedValueOnce({ response: { status: 404, data: { error: { message: 'Mã ưu đãi không tồn tại.' } } } });
+  const { tree } = await mount();
+  await act(async () => { find(tree, 'voucher-checkout-toggle').props.onPress(); });
+  await act(async () => { tree.root.findAll((n) => n.props.testID === 'voucher-code-input' && n.props.onChangeText)[0].props.onChangeText('BAD10'); });
+  await act(async () => { find(tree, 'voucher-code-submit').props.onPress(); });
+  expect(text(tree)).toContain('Mã ưu đãi không tồn tại.');
+  expect(mockFunded.preview).not.toHaveBeenCalled();
+});

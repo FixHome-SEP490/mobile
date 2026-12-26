@@ -1,4 +1,4 @@
-import { activeCustomerAddressWrite, confirmedCustomerAddressWrite, customerProfileAddressWrites, CUSTOMER_ADDRESS_WRITE_TTL_MS, normalizeAddressComparable, type CustomerAddressWrite } from './customer-address-write';
+import { activeCustomerAddressWrite, geocodedAddressText, confirmedCustomerAddressWrite, customerProfileAddressWrites, CUSTOMER_ADDRESS_WRITE_TTL_MS, normalizeAddressComparable, type CustomerAddressWrite } from './customer-address-write';
 import { useAuthStore } from '../../store/auth.store';
 import { canonicalCustomerAddressArea } from './customer-administrative-area';
 import type { AddressData } from '../../api/users.api';
@@ -65,5 +65,15 @@ describe('K1 address write reconciliation', () => {
     useAuthStore.getState().setAuth('t', { id: 'customer', role: 'customer' } as never);
     useAuthStore.getState().logout();
     expect(customerProfileAddressWrites.size).toBe(0);
+  });
+});
+
+describe('C13 map text is cleaned to what the server accepts', () => {
+  it('drops plus codes, "+", emoji and other refused symbols, keeping Vietnamese text', () => {
+    expect(geocodedAddressText('7P28+XG, Phường Bến Thành, Quận 1')).toBe('Phường Bến Thành, Quận 1');
+    expect(geocodedAddressText('12 Lê Lợi + 14 Lê Lợi 🏠, P. Bến Nghé')).toBe('12 Lê Lợi 14 Lê Lợi, P. Bến Nghé');
+    expect(geocodedAddressText('Hẻm 5/7 (cạnh chợ) #3 – Nguyễn Trãi')).toBe('Hẻm 5/7 (cạnh chợ) #3 – Nguyễn Trãi');
+    expect(geocodedAddressText('Số 1; đường \u201cA\u201d, , ')).toBe('Số 1 đường A');
+    expect(geocodedAddressText(null)).toBe('');
   });
 });

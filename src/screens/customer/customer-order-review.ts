@@ -1,6 +1,6 @@
 import { extractApiErrorMessage } from '../../utils/input-validation';
 import type { ReviewItem } from '../../api/orders.api';
-import { formatReviewComment, REVIEW_COMMENT_MAX_LENGTH } from '../../utils/review-tags';
+import { formatReviewComment, REVIEW_COMMENT_MAX_LENGTH, reviewCommentTooLongMessage } from '../../utils/review-tags';
 import { orderDetailTarget } from './customer-order-detail';
 
 export interface CustomerReviewOrderGate {
@@ -238,6 +238,12 @@ export function createCustomerOrderReviewController(
       state.rating > 5
     ) {
       publish({ error: 'Vui lòng chọn mức đánh giá từ 1 đến 5 sao.' });
+      return;
+    }
+
+    const tooLong = reviewCommentTooLongMessage(formatReviewComment(state.selectedTags, state.comment));
+    if (tooLong) {
+      publish({ error: tooLong });
       return;
     }
 

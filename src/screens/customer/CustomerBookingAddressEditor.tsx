@@ -19,7 +19,7 @@ import { usersApi, type AddressData, type CreateAddressRequest } from '../../api
 import { useAppTheme } from '../../constants/theme';
 import { stripPlusCode } from '../../utils/vn-text';
 import { extractApiErrorMessage } from '../../utils/input-validation';
-import { addressWriteClock, CUSTOMER_ADDRESS_WRITE_TTL_MS, normalizeAddressComparable } from './customer-address-write';
+import { addressWriteClock, CUSTOMER_ADDRESS_WRITE_TTL_MS, geocodedAddressText, normalizeAddressComparable } from './customer-address-write';
 import { isServerRefusal } from './customer-request-outcome';
 import { useAuthStore } from '../../store/auth.store';
 import {
@@ -230,7 +230,7 @@ export default function CustomerBookingAddressEditor({
 
   const chooseSuggestion = (suggestion: PlaceSuggestion) => {
     cancelPending();
-    setLine1(stripPlusCode(suggestion.description));
+    setLine1(geocodedAddressText(suggestion.description));
     setArea({
       ward: suggestion.ward || '',
       district: suggestion.district || '',
@@ -249,7 +249,7 @@ export default function CustomerBookingAddressEditor({
       if (generation.current !== request || !ownerValid()) return;
       const decision = resolveReverseLookup(pinRef.current, point, result);
       if (decision.kind !== 'resolved') return;
-      setLine1(result.formattedAddress || '');
+      setLine1(geocodedAddressText(result.formattedAddress));
       const resolvedArea = canonicalCustomerAddressArea(result);
       setArea(resolvedArea);
       setMessage(result.formattedAddress && resolvedArea.district && resolvedArea.province

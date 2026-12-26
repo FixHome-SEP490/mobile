@@ -1,3 +1,4 @@
+import { formatVnd } from '../../utils/format';
 import { orderDetailTarget } from './customer-order-detail';
 import type { CostRequest } from '../../api/orders.api';
 import { vnDateTimeString } from '../../utils/vn-time';
@@ -100,14 +101,14 @@ function statusOf(error: unknown): number | undefined {
 export function costMoneyText(value: unknown): string | null {
   if (typeof value === 'number') {
     return Number.isFinite(value) && Number.isSafeInteger(value) && value >= 0
-      ? `${value.toLocaleString('vi-VN')}đ`
+      ? formatVnd(value)
       : null;
   }
   if (typeof value === 'string') {
     const trimmed = value.trim();
     if (!/^\d+$/.test(trimmed)) return null;
     const parsed = Number(trimmed);
-    return Number.isSafeInteger(parsed) ? `${parsed.toLocaleString('vi-VN')}đ` : null;
+    return Number.isSafeInteger(parsed) ? formatVnd(parsed) : null;
   }
   return null;
 }

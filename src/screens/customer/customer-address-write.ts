@@ -45,6 +45,25 @@ useAuthStore.subscribe?.((state, previous) => {
   if (!state.isAuthenticated || state.user?.id !== previous.user?.id) clearCustomerAddressWrites();
 });
 
+/** Characters the server's address validator accepts (IsAddressField): letters, digits, marks, space and , . / ( ) # ' ’ & : – -. */
+const ADDRESS_FIELD_DISALLOWED = /[^\p{L}\p{N}\u0300-\u036f ,./()#'\u2019&:\u2013-]+/gu;
+const PLUS_CODE = /(^|[\s,])[23456789CFGHJMPQRVWX]{2,8}\+[23456789CFGHJMPQRVWX]{0,3}(?=$|[\s,])/gi;
+
+/**
+ * C13: map text (suggestion or reverse lookup) may carry a plus code, "+", emoji or other symbols the server refuses.
+ * They are dropped before the text goes into the field, so the person never meets a refusal for text they did not type.
+ */
+export function geocodedAddressText(text: string | null | undefined): string {
+  return String(text ?? '')
+    .normalize('NFC')
+    .replace(PLUS_CODE, '$1')
+    .replace(ADDRESS_FIELD_DISALLOWED, ' ')
+    .split(',')
+    .map((part) => part.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .join(', ');
+}
+
 /** Same text normalisation the server applies before saving (NFC, no-break space, collapsed spaces, trimmed). */
 export function normalizeAddressComparable(value: string): string {
   return value.normalize('NFC').replace(/[ \u00a0]+/g, ' ').replace(/^ | $/g, '');
