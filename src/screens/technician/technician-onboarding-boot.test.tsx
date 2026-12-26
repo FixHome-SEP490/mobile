@@ -1,0 +1,62 @@
+// #385: an approved technician on a cold start must not see the registration screen (title + logout) flash before home.
+import React from 'react';
+import { Text, TouchableOpacity } from 'react-native';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { useAuthStore } from '../../store';
+import { technicianOnboardingApi } from '../../api/technician-onboarding.api';
+import TechnicianOnboardingScreen from './TechnicianOnboardingScreen';
+
+jest.mock('@react-navigation/native', () => ({
+  useNavigation: () => ({ addListener: () => () => undefined, reset: jest.fn(), navigate: jest.fn(), goBack: jest.fn() }),
+  useFocusEffect: () => undefined,
+}));
+jest.mock('react-native-safe-area-context', () => {
+  const { View } = jest.requireActual<typeof import('react-native')>('react-native');
+  return { SafeAreaView: View, useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) };
+});
+jest.mock('lucide-react-native', () => {
+  const ReactModule = jest.requireActual<typeof import('react')>('react');
+  const { View } = jest.requireActual<typeof import('react-native')>('react-native');
+  const Icon = () => ReactModule.createElement(View);
+  return new Proxy({}, { get: () => Icon });
+});
+jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
+jest.mock('expo-haptics', () => ({ impactAsync: jest.fn(), ImpactFeedbackStyle: { Medium: 'medium' } }));
+jest.mock('../../hooks/useLiveRefresh', () => ({ useLiveRefresh: () => undefined }));
+jest.mock('../../api/technician-onboarding.api', () => ({ technicianOnboardingApi: { getStatus: jest.fn() } }));
+jest.mock('../../api/services.api', () => ({ servicesApi: { getServices: async () => ({ data: [] }), getCategories: async () => [] } }));
+jest.mock('../../api/geo.api', () => ({ geoApi: { getProvinces: async () => [] } }));
+jest.mock('../../api/technician-profile.api', () => ({ technicianProfileApi: { getMyProfile: async () => null, getMyServices: async () => [], getMySkillEvidence: async () => [] } }));
+
+const getStatus = jest.mocked(technicianOnboardingApi.getStatus);
+let screen: ReactTestRenderer;
+const text = () => screen.root.findAllByType(Text).map((node) => node.props.children).flat().join(' ');
+const logout = () => screen.root.findAllByType(TouchableOpacity).filter((node) => node.props.accessibilityLabel === 'Đăng xuất');
+
+beforeEach(() => {
+  useAuthStore.setState({
+    isAuthenticated: true, isLoading: false, token: 't', sessionGeneration: 1, technicianWorkspaceApproved: false,
+    user: { id: 'tech-1', role: 'technician', fullName: 'Thợ A' } as never,
+  });
+});
+
+it('shows only a loading state while the profile is unknown, then hands an approved account to its workspace', async () => {
+  let resolve!: (value: unknown) => void;
+  getStatus.mockReturnValue(new Promise((yes) => { resolve = yes; }) as never);
+  await act(async () => { screen = create(<TechnicianOnboardingScreen />); });
+  expect(screen.root.findAllByProps({ testID: 'technician-onboarding-boot' }).length).toBeGreaterThan(0);
+  expect(text()).not.toContain('Đăng ký kỹ thuật viên');
+  expect(logout()).toHaveLength(0);
+
+  await act(async () => { resolve({ onboardingStatus: 'approved', currentStep: 5 }); });
+  expect(useAuthStore.getState().technicianWorkspaceApproved).toBe(true);
+  screen.unmount();
+});
+
+it('a technician still registering sees the form with its logout button once the profile is read', async () => {
+  getStatus.mockResolvedValue({ onboardingStatus: 'draft', currentStep: 1, citizenIdNumber: '012345678901' } as never);
+  await act(async () => { screen = create(<TechnicianOnboardingScreen />); });
+  expect(text()).toContain('Đăng ký kỹ thuật viên');
+  expect(logout()).toHaveLength(1);
+  screen.unmount();
+});

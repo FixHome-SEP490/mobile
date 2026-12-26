@@ -39,6 +39,7 @@ import PillText from '../../components/PillText';
 import { InspectionFeeConsent, useInspectionFeeConsent } from '../../components/InspectionFeeConsent';
 import { BookingGuaranteeChoice, InvitedContactNote, openGuaranteeTopUp, useBookingGuarantee } from '../../components/BookingGuaranteeChoice';
 import { guaranteeRefusal } from '../../api/booking-guarantee.api';
+import { formatAddressText, vnIncludes } from '../../utils/vn-text';
 import { deviceNeedsInspectionFee, isInspectionFeeConsentError } from '../../api/inspection-fee.api';
 import { isCatalogV2ServiceCode } from '../../api/catalog-pricing.api';
 
@@ -127,7 +128,7 @@ export default function CustomerVisitCreateScreen() {
   const active = devices.find((d) => d.key === activeKey) ?? devices[0];
   const atLimit = devices.length >= limit;
   const q = query.trim().toLowerCase();
-  const matches = (q ? services.filter((s) => s.name.toLowerCase().includes(q)) : services).slice(0, 8);
+  const matches = (q ? services.filter((s) => vnIncludes(s.name, q)) : services).slice(0, 8);
   const total = summarizeVisitDevicePrices(devices.map((d) => devicePrice(d.priceSummary)));
   const readyAddresses = addresses.filter(addressReadyForBooking);
   const problem = visitProblem(devices, readyAddresses.some((a) => a.id === addressId), schedule, limit);
@@ -273,7 +274,7 @@ export default function CustomerVisitCreateScreen() {
             ))}
             <View style={styles.card}>
               <Text style={styles.hint}>Địa chỉ sửa chữa</Text>
-              <Text style={styles.value}>{[address?.label, [address?.line1, address?.ward, address?.district, address?.province].filter(Boolean).join(', ')].filter(Boolean).join(' · ')}</Text>
+              <Text style={styles.value}>{[address?.label, formatAddressText([address?.line1, address?.ward, address?.district, address?.province])].filter(Boolean).join(' · ')}</Text>
               <Text style={styles.hint}>Ngày và giờ</Text>
               <Text style={styles.value}>{scheduleSummary(schedule)}</Text>
               {!!note.trim() && <><Text style={styles.hint}>Ghi chú cho thợ</Text><Text style={styles.value}>{note.trim()}</Text></>}
@@ -408,7 +409,7 @@ export default function CustomerVisitCreateScreen() {
                 {readyAddresses.map((a) => (
                   <TouchableOpacity key={a.id} style={[styles.option, addressId === a.id && styles.optionOn]} onPress={() => setAddressId(a.id)} accessibilityRole="radio" accessibilityState={{ selected: addressId === a.id }}>
                     <Text style={styles.value}>{a.label || 'Địa chỉ'}</Text>
-                    <Text style={styles.hint}>{[a.line1, a.ward, a.district, a.province].filter(Boolean).join(', ')}</Text>
+                    <Text style={styles.hint}>{formatAddressText([a.line1, a.ward, a.district, a.province])}</Text>
                     {pausedAddressIds.includes(a.id) && <Text testID={`visit-address-paused-${a.id}`} style={styles.error}>Khu vực đang tạm dừng nhận đơn mới</Text>}
                   </TouchableOpacity>
                 ))}

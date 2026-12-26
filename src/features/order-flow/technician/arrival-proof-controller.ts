@@ -11,7 +11,13 @@ export interface FreshOrderPosition {
   source: 'os'; permission: 'granted' | 'denied' | 'unavailable';
   lat: number; lng: number; accuracyMeters: number; timestamp: number;
   deviceInfo?: Record<string, unknown>;
+  /** #411: Android says the fix came from a mock-location app; such a sample is never arrival proof. */
+  mocked?: boolean;
+  /** #396: false when the OS will not ask again (refused for good): only the system settings can grant it. */
+  canAskAgain?: boolean;
 }
+/** #411: the one wording for a mocked position, on every check-in path. */
+export const MOCKED_LOCATION_MESSAGE = 'Thiết bị đang dùng vị trí giả lập. Hãy tắt ứng dụng giả lập vị trí rồi lấy lại vị trí.';
 export interface CameraOrderAsset extends EvidenceUploadImage { source: 'camera'; sizeBytes: number }
 export interface ArrivalProofState {
   phase: 'idle' | 'submitting' | 'verifying' | 'unknown' | 'denied' | 'resolved';
@@ -33,7 +39,7 @@ export interface ArrivalProofDependencies {
 }
 /** Freshness is a device-sample rule, not the server's accuracy/geofence policy. */
 export function isFreshOrderPosition(p: FreshOrderPosition, now: number): boolean {
-  return p.source === 'os' && p.permission === 'granted' && [p.lat, p.lng, p.accuracyMeters, p.timestamp].every(Number.isFinite)
+  return p.source === 'os' && p.permission === 'granted' && p.mocked !== true && [p.lat, p.lng, p.accuracyMeters, p.timestamp].every(Number.isFinite)
     && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180 && p.accuracyMeters >= 0
     && now - p.timestamp <= 30000 && p.timestamp <= now + 1000;
 }
@@ -209,7 +215,11 @@ export function createArrivalProofController(deps: ArrivalProofDependencies) {
         message: 'Hệ thống chưa cho phép xuất phát. Hãy làm mới giờ được phép và phân công trước khi thử lại.' });
     },
     async checkIn(position: FreshOrderPosition) {
+      if (position.mocked === true) {
+        publish({ phase: 'denied', operation: 'check-in', message: MOCKED_LOCATION_MESSAGE }); return;
+      }
       if (!isFreshOrderPosition(position, now()) || position.timestamp === lastRejectedSample) {
+
         publish({ phase: 'denied', operation: 'check-in', message: 'Cần quyền vị trí và một mẫu GPS mới từ thiết bị. Hãy lấy lại vị trí hoặc mở cài đặt.' }); return;
       }
       let rejected = false;

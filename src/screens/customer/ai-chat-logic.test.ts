@@ -3,6 +3,7 @@ import {
   AI_MAX_VIDEOS,
   BOOKING_MAX_VIDEOS,
   bookingMediaIds,
+  chatMediaLeftOut,
   chatAttachmentSummary,
   nextPinnedService,
   photosByAppliance,
@@ -198,5 +199,16 @@ describe('manualBookingCarry (M-19)', () => {
   it('carries nothing it does not have', () => {
     expect(manualBookingCarry('', null, [])).toEqual({});
     expect(manualBookingCarry(undefined, undefined, undefined)).toEqual({});
+  });
+});
+
+describe('chatMediaLeftOut (bug 418)', () => {
+  const img = (id: string) => ({ uploadId: id, kind: 'image' as const });
+  it('counts the chat photos that do not fit beside the booking photos, matching what is sent', () => {
+    const chat = [img('a'), img('b'), img('c'), img('d'), img('e'), img('f')];
+    expect(chatMediaLeftOut(0, chat, 5)).toEqual({ photos: 1, videos: 0 });
+    expect(chatMediaLeftOut(3, chat, 5)).toEqual({ photos: 4, videos: 0 });
+    expect(chatMediaLeftOut(0, [img('a'), img('a')], 5)).toEqual({ photos: 0, videos: 0 });
+    expect(chatMediaLeftOut(0, [{ uploadId: 'v1', kind: 'video' }, { uploadId: 'v2', kind: 'video' }, { uploadId: 'v3', kind: 'video' }], 5)).toEqual({ photos: 0, videos: 1 });
   });
 });

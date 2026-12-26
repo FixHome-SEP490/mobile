@@ -123,21 +123,31 @@ export function buildBookingWindow({
   };
 }
 
+/**
+ * Bug 418: like the server, the description is optional when the price is firm (a fixed-price service or a
+ * confirmed catalog tier) and required when the technician quotes on site.
+ */
+export function bookingDescriptionRequired(service: { pricingMode?: string | null } | null | undefined, selectedVariantCode?: string | null): boolean {
+  return !(service?.pricingMode === 'fixed_price' || !!selectedVariantCode);
+}
+
 export function validateBookingFields(fields: {
   serviceId: string;
   addressId: string;
   description: string;
   quantity?: number;
-}): { serviceId: string; addressId: string; description: string; quantity?: number } {
+  descriptionOptional?: boolean;
+}): { serviceId: string; addressId: string; description?: string; quantity?: number } {
   if (!UUID_PATTERN.test(fields.serviceId)) throw new Error('Vui lòng chọn dịch vụ thật từ danh sách.');
   if (!UUID_PATTERN.test(fields.addressId)) throw new Error('Vui lòng chọn địa chỉ đã lưu hợp lệ.');
-  const description = fields.description.trim();
-  if (!description) throw new Error('Vui lòng mô tả sự cố để tiếp tục.');
+  const { descriptionOptional, description: typed, ...rest } = fields;
+  const description = typed.trim();
+  if (!description && !descriptionOptional) throw new Error('Vui lòng mô tả sự cố để tiếp tục.');
   if (description.length > 5000) {
     throw new Error('Vui lòng nhập mô tả sự cố tối đa 5000 ký tự.');
   }
   if (fields.quantity !== undefined && (!Number.isInteger(fields.quantity) || fields.quantity < 1 || fields.quantity > 1000)) {
     throw new Error('Số lượng thiết bị phải nằm trong khoảng 1–1000.');
   }
-  return { ...fields, description };
+  return { ...rest, ...(description ? { description } : {}) };
 }

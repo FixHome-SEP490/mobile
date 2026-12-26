@@ -1,3 +1,4 @@
+import { validateDescriptionText } from '../../utils/input-validation';
 import type {
   MySupportCase,
   SupportCaseStatus,
@@ -97,12 +98,15 @@ export function isOpenSupportCase(item: MySupportCase): boolean {
 
 export function validateSupportCaseReason(value: string): string | null {
   const trimmed = value.trim();
-  if (trimmed.length < SUPPORT_CASE_REASON_MIN_LENGTH) {
+  // Bug 418: count characters, not UTF-16 units (an emoji is two), and require words, not only emoji.
+  const length = [...trimmed].length;
+  if (length < SUPPORT_CASE_REASON_MIN_LENGTH) {
     return `Vui lòng mô tả vấn đề ít nhất ${SUPPORT_CASE_REASON_MIN_LENGTH} ký tự.`;
   }
-  if (trimmed.length > SUPPORT_CASE_REASON_MAX_LENGTH) {
+  if (length > SUPPORT_CASE_REASON_MAX_LENGTH) {
     return `Mô tả vấn đề tối đa ${SUPPORT_CASE_REASON_MAX_LENGTH} ký tự.`;
   }
+  if (validateDescriptionText(trimmed)) return 'Mô tả vấn đề cần có chữ hoặc số, không chỉ emoji hay ký hiệu.';
   return null;
 }
 

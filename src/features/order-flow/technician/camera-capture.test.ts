@@ -5,13 +5,37 @@ jest.mock('expo-image-picker', () => ({
   requestCameraPermissionsAsync: jest.fn(),
   launchCameraAsync: jest.fn(),
 }));
+const mockManipulate = jest.fn();
+jest.mock('expo-image-manipulator', () => ({
+  manipulateAsync: (...args: unknown[]) => mockManipulate(...args),
+  SaveFormat: { JPEG: 'jpeg' },
+}));
 
 const requestPermission = ImagePicker.requestCameraPermissionsAsync as jest.Mock;
 const launchCamera = ImagePicker.launchCameraAsync as jest.Mock;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // By default the image cannot be re-encoded: the original rules apply.
+  mockManipulate.mockReset().mockRejectedValue(new Error('no manipulator'));
 });
+
+it.each([
+  ['over 10 MB', { uri: 'file:///cache/big.jpg', mimeType: 'image/jpeg', fileSize: 14 * 1024 * 1024, width: 4000, height: 3000 }],
+  ['without a reported size', { uri: 'file:///cache/big.jpg', mimeType: 'image/jpeg', fileSize: undefined, width: 4000, height: 3000 }],
+])('#410 downscales a photo %s instead of refusing it', async (_label, picked) => {
+  requestPermission.mockResolvedValueOnce({ granted: true });
+  launchCamera.mockResolvedValueOnce({ canceled: false, assets: [picked] });
+  mockManipulate.mockResolvedValue({ uri: 'file:///cache/small.jpg' });
+  globalThis.fetch = jest.fn(async () => ({ blob: async () => ({ size: 380_000 }) })) as unknown as typeof fetch;
+  const result = await captureCameraPhoto();
+  expect(mockManipulate).toHaveBeenCalledWith('file:///cache/big.jpg', [{ resize: { width: 1600 } }], { compress: 0.8, format: 'jpeg' });
+  expect(result).toEqual({
+    ok: true,
+    asset: { source: 'camera', uri: 'file:///cache/small.jpg', name: 'small.jpg', type: 'image/jpeg', sizeBytes: 380_000 },
+  });
+});
+
 
 it('permission denial never opens the camera', async () => {
   requestPermission.mockResolvedValueOnce({ granted: false });

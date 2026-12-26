@@ -2,6 +2,7 @@ import {
   isSameVnDay,
   vnDateString,
   vnDateTimeString,
+  vnGreeting,
   vnParts,
   vnTimeString,
   vnTodayCalendarDate,
@@ -68,5 +69,22 @@ describe('vnDateTimeString default', () => {
     expect(text).toContain('09:00');
     expect(text).toContain('02/10/2026');
     expect(text).not.toContain('09:00:00');
+  });
+});
+
+describe('missing dates and the home greeting (bug 416)', () => {
+  it('shows nothing for a missing or unreadable date instead of 01/01/1970', () => {
+    for (const input of [null, undefined, '', 'not-a-date']) {
+      expect(vnDateString(input)).toBe('');
+      expect(vnTimeString(input)).toBe('');
+      expect(vnDateTimeString(input)).toBe('');
+    }
+  });
+
+  it('greets by the Vietnam hour, not the phone clock', () => {
+    // 23:30 UTC is 06:30 the next morning in Vietnam.
+    expect(vnGreeting('Nguyễn Văn An', '2026-12-25T23:30:00Z')).toBe('Chào buổi sáng, An');
+    expect(vnGreeting('Nguyễn Văn An', '2026-12-26T06:00:00Z')).toBe('Chào buổi chiều, An');
+    expect(vnGreeting(null, '2026-12-26T12:00:00Z')).toBe('Chào buổi tối');
   });
 });

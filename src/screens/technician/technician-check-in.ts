@@ -30,6 +30,14 @@ export interface PositionReading {
   lat: unknown;
   lng: unknown;
   accuracy: unknown;
+  /** Android marks a position from a mock-location app (expo-location `mocked`). */
+  mocked?: unknown;
+}
+
+/** An extra button on a notice, e.g. "Mở Cài đặt" when the location permission was refused for good. */
+export interface NoticeAction {
+  label: string;
+  onPress: () => void;
 }
 
 export interface CheckInCoords {
@@ -48,7 +56,9 @@ export interface CheckInDeps {
   postCheckIn: (orderId: string, coords: CheckInCoords) => Promise<unknown>;
   /** Authoritative active-assignment readback after a POST or on re-entry. */
   getOrderDetail: (orderId: string) => Promise<ServiceOrderItem>;
-  notify: (title: string, message: string) => void;
+  notify: (title: string, message: string, action?: NoticeAction) => void;
+  /** #396: opens the app's system settings (Linking.openSettings) so a refused location permission can be granted. */
+  openSettings?: () => void;
   /** GET-only Jobs refresh after a settled attempt or access change. */
   refreshJobs: () => Promise<void>;
   /** Account purge path (loader re-GET denies and clears account state). */
@@ -306,9 +316,11 @@ export function createCheckInController(deps: CheckInDeps) {
       if (!sameSession()) return;
 
       if (permission === 'denied') {
+        const openSettings = deps.openSettings;
         deps.notify(
           'Cần quyền vị trí',
           'Hãy cấp quyền vị trí khi dùng ứng dụng trong Cài đặt rồi quay lại thử check-in.',
+          openSettings ? { label: 'Mở Cài đặt', onPress: openSettings } : undefined,
         );
         return;
       }
@@ -344,7 +356,17 @@ export function createCheckInController(deps: CheckInDeps) {
       }
       if (!sameSession()) return;
 
+      // #411: a position from a mock-location app is never sent as arrival proof.
+      if (reading.mocked === true) {
+        deps.notify(
+          'Vị trí không hợp lệ',
+          'Thiết bị đang dùng vị trí giả lập. Hãy tắt ứng dụng giả lập vị trí rồi thử check-in lại.',
+        );
+        return;
+      }
+
       const coords = toCheckInCoords(reading);
+
       if (!coords) {
         deps.notify(
           'Tọa độ chưa hợp lệ',

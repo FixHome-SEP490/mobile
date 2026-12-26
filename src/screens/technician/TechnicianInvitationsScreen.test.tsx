@@ -577,3 +577,44 @@ it('clears old-account previews when account changes while the controller is blu
   pending.resolve([]);
   await focus;
 });
+
+// #383 / #445(4): a successful accept must always end in the accepted notice with the order to open.
+it('#383 a token renewal during the accept does not fence the inbox; a real sign-in change still does', async () => {
+  const owner = `technician-${++accountSequence}`;
+  let generation = 1;
+  const listeners = new Set<() => void>();
+  let id: string | null = owner;
+  const auth = {
+    getUserId: () => id,
+    getSessionKey: () => (id ? `${id}:${generation}` : null),
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+  };
+  const h = setup(true, auth as unknown as ReturnType<typeof session>);
+  await h.controller.focus();
+  const readback = deferred<TechnicianOrderItem>();
+  h.api.respondInvitation.mockResolvedValue({ serviceOrder: { id: ORDER_ID } });
+  h.orders.getOrder.mockReturnValueOnce(readback.promise);
+  const request = h.controller.respond(invitation.id, 'ACCEPT');
+  await drain();
+  listeners.forEach((listener) => listener()); // token renewed: same user, same generation
+  readback.resolve(makeOrder(ORDER_ID, owner));
+  await request;
+  expect(h.state().acceptedOrderId).toBe(ORDER_ID);
+  expect(h.notify).toHaveBeenCalledWith(expect.objectContaining({ orderId: ORDER_ID }), expect.any(Function));
+
+  generation += 1; // logout-login of the same user is a new sign-in
+  listeners.forEach((listener) => listener());
+  expect(h.state().invitations).toEqual([]);
+});
+
+it('#383 a 2xx accept with an order id is announced even when the readback cannot finish, and never re-posted', async () => {
+  const h = setup();
+  await h.controller.focus();
+  h.api.respondInvitation.mockResolvedValue({ serviceOrder: { id: ORDER_ID } });
+  h.orders.getOrder.mockRejectedValue(new Error('offline'));
+  await h.controller.respond(invitation.id, 'ACCEPT');
+  expect(h.state().acceptedOrderId).toBe(ORDER_ID);
+  expect(h.notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'Đã nhận việc', orderId: ORDER_ID }), expect.any(Function));
+  await h.controller.respond(invitation.id, 'ACCEPT');
+  expect(h.api.respondInvitation).toHaveBeenCalledTimes(1);
+});

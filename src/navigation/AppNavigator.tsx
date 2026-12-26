@@ -1,7 +1,7 @@
 // src/navigation/AppNavigator.tsx
 import CustomerWarrantyClaimDetailScreen, { CustomerWarrantyDetailScreen } from '../screens/customer/CustomerWarrantyClaimDetailScreen';
 import React, { useEffect } from 'react';
-import { DeviceEventEmitter, Linking } from 'react-native';
+import { AppState, DeviceEventEmitter, Linking } from 'react-native';
 import { PHONE_NOT_VERIFIED_EVENT, promptPhoneVerification } from '../utils/phone-verification';
 import { NavigationContainer, useRoute } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -57,7 +57,7 @@ import { appEntryRoute } from './app-entry';
 import { flushAuthHandoff, rootNavigationRef } from './root-navigation';
 import { flushPendingOpen } from '../services/push.service';
 import { handleWalletUrl, settleWalletQueue, type WalletReturnNav } from './customer-wallet-return';
-import { parseCallUrl } from '../services/call-intent';
+import { openedByNotification, parseCallUrl } from '../services/call-intent';
 import { handleCallIntent } from '../store/call.store';
 import OrderFlowEntry from '../features/order-flow/navigation/OrderFlowEntry';
 import { CustomerOrderDetailEntry, TechnicianOrderDetailEntry } from '../features/order-flow/navigation/OrderDetailEntry';
@@ -100,13 +100,18 @@ function readWalletNav(): WalletReturnNav {
 function CallNotificationGate() {
   useEffect(() => {
     let live = true;
-    const onUrl = (url: string | null | undefined) => {
+    let activeSince: number | null = AppState.currentState === 'active' ? Date.now() : null;
+    const appState = AppState.addEventListener('change', next => {
+      if (next !== 'active') activeSince = null;
+      else if (activeSince === null) activeSince = Date.now();
+    });
+    const onUrl = (url: string | null | undefined, cold: boolean) => {
       const intent = live ? parseCallUrl(url) : null;
-      if (intent) handleCallIntent(intent);
+      if (intent) handleCallIntent({ ...intent, leaveAfter: openedByNotification(cold, AppState.currentState, activeSince) });
     };
-    void Linking.getInitialURL().then(onUrl);
-    const subscription = Linking.addEventListener('url', event => onUrl(event.url));
-    return () => { live = false; subscription.remove(); };
+    void Linking.getInitialURL().then(url => onUrl(url, true));
+    const subscription = Linking.addEventListener('url', event => onUrl(event.url, false));
+    return () => { live = false; subscription.remove(); appState.remove(); };
   }, []);
   return null;
 }

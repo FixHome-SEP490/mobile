@@ -14,9 +14,11 @@ import { authApi } from '../../api/auth.api';
 import GoogleSignInButton from '../../components/GoogleSignInButton';
 import {
   GoogleSignInCancelled,
+  googleSignInErrorMessage,
   startGoogleSignIn,
 } from '../../services/google-auth.service';
-import { loginErrorMessage } from './login-error';
+import { isPendingVerificationError, loginErrorMessage } from './login-error';
+import { isEmailAddress } from '../../utils/input-validation';
 import { technicianLandingRoute } from '../technician/technician-onboarding';
 import { handoffAuthenticatedRoute } from '../../navigation/root-navigation';
 import { markCustomerFirstRunSeen } from '../../services/customer-first-run';
@@ -33,6 +35,8 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Email của tài khoản chưa xác thực OTP, để mở lại màn nhập mã.
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
 
   const passwordRef = useRef<TextInputInstance>(null);
   // Shared synchronous lock covers taps before React flushes loading state.
@@ -61,6 +65,7 @@ export default function LoginScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setLoading(true);
     setError(null);
+    setPendingEmail(null);
     try {
       const result = await authApi.login({ email, password });
       setAuth(result.accessToken, result.user);
@@ -72,6 +77,8 @@ export default function LoginScreen() {
       setError(
         loginErrorMessage(err),
       );
+      const identifier = email.trim();
+      if (isPendingVerificationError(err) && isEmailAddress(identifier)) setPendingEmail(identifier);
     } finally {
       authAttemptInFlight.current = false;
       setLoading(false);
@@ -107,15 +114,7 @@ export default function LoginScreen() {
       // Người dùng tự bấm quay lại thì không phải lỗi, đừng doạ họ bằng thông
       // báo đỏ.
       if (err instanceof GoogleSignInCancelled) return;
-      const envelope = (
-        err as { response?: { data?: { error?: { message?: string } } } }
-      )?.response?.data?.error?.message;
-      setError(
-        envelope ||
-          (err instanceof Error
-            ? err.message
-            : 'Đăng nhập bằng Google thất bại. Vui lòng thử lại.'),
-      );
+      setError(googleSignInErrorMessage(err));
     } finally {
       authAttemptInFlight.current = false;
       setGoogleLoading(false);
@@ -149,6 +148,17 @@ export default function LoginScreen() {
                 <Ionicons name="alert-circle" size={16} color={colors.error} />
                 <Text style={styles.errorText}>{error}</Text>
               </View>
+            )}
+            {pendingEmail && (
+              <TouchableOpacity
+                style={styles.forgotPasswordRow}
+                accessibilityRole="button"
+                accessibilityLabel="Nhập mã xác thực"
+                disabled={loading || googleLoading}
+                onPress={() => navigation.navigate('VerifyRegisterOtp', { email: pendingEmail })}
+              >
+                <Text style={styles.forgotPasswordText}>Nhập mã xác thực để kích hoạt tài khoản</Text>
+              </TouchableOpacity>
             )}
 
             <View style={styles.inputGroup}>

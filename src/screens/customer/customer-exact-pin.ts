@@ -95,7 +95,7 @@ export function isCurrentAddressAsyncResult(
 }
 
 export type AddressSaveLocationDecision =
-  | { kind: 'blocked'; reason: 'pin-confirmation' | 'administrative-area' }
+  | { kind: 'blocked'; reason: 'pin-confirmation' | 'administrative-area' | 'legacy-without-pin' }
   | { kind: 'confirmed'; coordinates: ExactPinCoordinates }
   | { kind: 'preserve-legacy'; coordinates?: ExactPinCoordinates };
 
@@ -130,9 +130,11 @@ export function resolveAddressSaveLocation(input: {
     && input.pin.status === 'legacy'
     && input.legacyAddress
     && input.addressText === input.legacyAddress.line1) {
+    // Bug 415: the server keeps every saved address pinned (PO 01/11, ADDRESS_LOCATION_REQUIRED), so an old
+    // address without a pin cannot take any change, even only its label, until it is pinned; say so before sending.
     return input.pin.coordinates
       ? { kind: 'preserve-legacy', coordinates: input.pin.coordinates }
-      : { kind: 'preserve-legacy' };
+      : { kind: 'blocked', reason: 'legacy-without-pin' };
   }
 
   // Backend rejects a changed address without a full lat/lng pair (ADDRESS_LOCATION_REQUIRED),

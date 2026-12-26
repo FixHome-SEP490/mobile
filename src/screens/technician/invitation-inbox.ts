@@ -14,6 +14,12 @@ interface ReconciliationOrdersApi {
 interface TechnicianSession {
   getUserId: () => string | null;
   subscribe: (listener: () => void) => () => void;
+  /**
+   * Optional identity of the sign-in (user + session generation). When given, a store event that keeps the
+   * same key (a token renewal) no longer fences the inbox: #383 a renewal while the accept was being checked
+   * silently dropped the "đã nhận" notice and blanked the list.
+   */
+  getSessionKey?: () => string | null;
 }
 
 interface PendingResponse {
@@ -476,16 +482,10 @@ export function createInvitationInbox(
               valid,
             );
           } else {
-            // The POST ACK is real but active assignment readback is not yet
-            // authoritative. Keep the no-repost lock and reconcile via GET.
-            notify(
-              {
-                title: 'Đang xác minh đơn vừa nhận',
-                message:
-                  'Hệ thống đã phản hồi nhưng chưa xác minh được phân công hiện tại. Không gửi lại; hãy làm mới để kiểm tra Công việc.',
-              },
-              valid,
-            );
+            // #383: the server answered 2xx with this technician's new order, so the accept happened. A readback
+            // that could not finish (network) is no reason to hide it. markAccepted moves the invitation to the
+            // completed set, so it can never be posted again.
+            await markAccepted(id, orderId, valid);
           }
         } else {
           notify(
@@ -560,14 +560,17 @@ export function createInvitationInbox(
       blur();
       ownerId = session.getUserId();
       active = ownerId !== null;
+      const focusKey = session.getSessionKey?.() ?? null;
       const keep = ownerId !== null && ownerId === shownOwnerId && !state.loading && !state.error;
       state = keep ? state : { ...initialInboxState, loading: active };
       shownOwnerId = ownerId;
       write(state);
 
       unsubscribe = session.subscribe(() => {
-        // Any auth session event fences awaited storage/GET/POST callbacks,
-        // including renewal/logout-login of the same User ID.
+        // An auth session event fences awaited storage/GET/POST callbacks, including logout-login of the same
+        // User ID. A token renewal of the same sign-in (same key) is not a session change.
+        if (session.getSessionKey && focusKey !== null && session.getUserId() === ownerId
+          && session.getSessionKey() === focusKey) return;
         const wasActive = active;
         blur();
         shownOwnerId = null;

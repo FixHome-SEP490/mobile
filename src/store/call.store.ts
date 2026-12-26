@@ -14,6 +14,7 @@ import { callAudio } from '../services/call-native';
 import { CallMediaError, webRtcCallService } from '../services/webrtc-call.service';
 import { clearPushGroup } from '../services/push-state';
 import { setPendingCallIntent, takeCallIntent, type CallIntent } from '../services/call-intent';
+import { showPermissionProblem } from '../utils/permission-settings';
 
 export type CallStatus = 'idle' | 'outgoing' | 'ringing' | 'incoming' | 'connecting' | 'connected' | 'ended';
 
@@ -76,6 +77,17 @@ let endTimer: ReturnType<typeof setTimeout> | null = null;
 let connectTimer: ReturnType<typeof setTimeout> | null = null;
 /** The app's own ringtone is playing for the call ringing now. */
 let inAppRingtone = false;
+/** A call is being started (microphone/invite in flight): a second tap must not start another one. */
+let startingCall = false;
+
+/** A microphone refused for good gets the "Mở Cài đặt" button; anything else is a short notice. */
+function microphoneProblem(error: unknown): string | null {
+  if (error instanceof CallMediaError && error.permanent) {
+    showPermissionProblem('Gọi thoại', 'Bạn chưa cho FixHome dùng micro.', true);
+    return null;
+  }
+  return error instanceof CallMediaError ? error.message : 'Không mở được micro';
+}
 
 const roleLabel = (role: string | undefined | null) => {
   const r = String(role ?? '').toUpperCase();
@@ -183,11 +195,39 @@ export const useCallStore = create<CallState>()((set, get) => {
       return true;
     }
     if (intent.action === 'decline') {
-      // Declined from the notification: the app only opened to tell the server, so it steps back.
-      void get().declineCall().finally(() => BackHandler.exitApp());
+      // Declined from the notification: when that tap opened the app, it only opened to tell the server,
+      // so it steps back. When the person was already in the app, it stays.
+      void get().declineCall().finally(() => { if (intent.leaveAfter) BackHandler.exitApp(); });
       return true;
     }
     return false;
+  }
+
+  async function placeCall(conversationId: string, peer?: CallPeer) {
+    if (endTimer) clearTimeout(endTimer);
+    set({ endInfo: null, status: 'idle' });
+    // The microphone first: if it fails, it fails before the other phone rings.
+    try {
+      await webRtcCallService.acquireMicrophone();
+    } catch (error) {
+      set({ notice: microphoneProblem(error) });
+      return;
+    }
+    set({ conversationId, role: 'caller', status: 'outgoing', peer: peer ?? get().peer, isLoudspeaker: false, isMuted: false });
+    if (!peer) void loadPeer(conversationId);
+    const result = await chatSocketService.callInvite(conversationId);
+    if (!result.ok || !result.callId) {
+      if (result.reason === 'offline') {
+        return showEnd({ title: 'Không liên lạc được', detail: `${peerName()} hiện không mở ứng dụng. Họ sẽ thấy cuộc gọi nhỡ của bạn.`, canRedial: true, failed: true });
+      }
+      if (result.reason === 'busy') {
+        return showEnd({ title: 'Máy bận', detail: `${peerName()} đang trong cuộc gọi khác.`, canRedial: true, failed: true });
+      }
+      set({ notice: INVITE_REASON_TEXT[result.reason ?? 'invalid'] ?? 'Không thể bắt đầu cuộc gọi' });
+      reset();
+      return;
+    }
+    set({ callId: result.callId });
   }
 
   async function loadPeer(conversationId: string) {
@@ -286,31 +326,13 @@ export const useCallStore = create<CallState>()((set, get) => {
     },
 
     async startCall(conversationId, peer) {
-      if (isCallBusy(get().status)) return;
-      if (endTimer) clearTimeout(endTimer);
-      set({ endInfo: null, status: 'idle' });
-      // The microphone first: if it fails, it fails before the other phone rings.
+      if (startingCall || isCallBusy(get().status)) return;
+      startingCall = true;
       try {
-        await webRtcCallService.acquireMicrophone();
-      } catch (error) {
-        set({ notice: error instanceof CallMediaError ? error.message : 'Không mở được micro' });
-        return;
+        await placeCall(conversationId, peer);
+      } finally {
+        startingCall = false;
       }
-      set({ conversationId, role: 'caller', status: 'outgoing', peer: peer ?? get().peer, isLoudspeaker: false, isMuted: false });
-      if (!peer) void loadPeer(conversationId);
-      const result = await chatSocketService.callInvite(conversationId);
-      if (!result.ok || !result.callId) {
-        if (result.reason === 'offline') {
-          return showEnd({ title: 'Không liên lạc được', detail: `${peerName()} hiện không mở ứng dụng. Họ sẽ thấy cuộc gọi nhỡ của bạn.`, canRedial: true, failed: true });
-        }
-        if (result.reason === 'busy') {
-          return showEnd({ title: 'Máy bận', detail: `${peerName()} đang trong cuộc gọi khác.`, canRedial: true, failed: true });
-        }
-        set({ notice: INVITE_REASON_TEXT[result.reason ?? 'invalid'] ?? 'Không thể bắt đầu cuộc gọi' });
-        reset();
-        return;
-      }
-      set({ callId: result.callId });
     },
 
     async redial() {
@@ -331,7 +353,7 @@ export const useCallStore = create<CallState>()((set, get) => {
         await webRtcCallService.acquireMicrophone();
         openPeerConnection();
       } catch (error) {
-        set({ notice: error instanceof CallMediaError ? error.message : 'Không mở được micro' });
+        set({ notice: microphoneProblem(error) });
         await get().declineCall();
         return;
       }

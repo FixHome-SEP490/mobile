@@ -18,7 +18,7 @@ import { formatVnd } from '../../utils/format';
 import { newCommandId } from '../../utils/command-id';
 import { validateDescriptionText } from '../../utils/input-validation';
 import {
-  EXIT_REASON_LABEL, formatCooperationTime, jobThresholdText, obligationLines, obligationsDone, previewReserveText, receiptReserveText,
+  EXIT_REASON_LABEL, MINIMUM_KEPT_LINE, MINIMUM_NOTE, formatCooperationTime, hasPreviewReserve, hasReserveRecord, jobThresholdText, obligationLines, obligationsDone, previewReserveText, receiptReserveText,
   returnStatusText, securityHoldLines, termsFor,
 } from './cooperation-view';
 
@@ -198,7 +198,7 @@ export default function TechnicianCooperationScreen() {
       <Text testID="cooperation-receipt-intake" style={s.text}>
         Nhận đơn mới: {r.endedAt ? 'đã mở lại sau khi được duyệt quay lại' : 'đã dừng từ lúc xác nhận'}
       </Text>
-      <Text style={s.text}>Khoản bảo đảm: {receiptReserveText(r.reserve)}</Text>
+      {hasReserveRecord(r.reserve) ? <Text style={s.text}>Khoản bảo đảm: {receiptReserveText(r.reserve)}</Text> : null}
       {r.obligationsAtConfirm ? <Text style={s.muted}>Lúc xác nhận: {r.obligationsAtConfirm.activeOrders} đơn đang làm, {r.obligationsAtConfirm.activeWarranties} bảo hành, {r.obligationsAtConfirm.openClaims} yêu cầu bảo hành</Text> : null}
       {current ? <>
         <Text style={s.strong}>Việc còn lại hiện tại</Text>
@@ -226,9 +226,9 @@ export default function TechnicianCooperationScreen() {
       <View testID="cooperation-amounts" style={s.card}>
         <Text style={s.title} accessibilityRole="header">Số tiền liên quan</Text>
         <Text testID="cooperation-job-threshold" style={s.text}>{jobThresholdText(m.jobMinimumBalanceVnd)}</Text>
-        <Text style={s.muted}>Số dư cần có để nhận đơn mới. Không phải khoản bảo đảm và không bị giữ lại.</Text>
+        <Text style={s.muted}>{MINIMUM_NOTE}</Text>
         <View testID="cooperation-security-hold" style={s.stack}>
-          {securityHoldLines(m.securityHold).map((line, i) => <Text key={line} style={i === 0 ? s.text : s.muted}>{line}</Text>)}
+          {m.securityHold && securityHoldLines(m.securityHold).map((line, i) => <Text key={line} style={i === 0 ? s.text : s.muted}>{line}</Text>)}
           {withdrawable !== null ? <Text testID="cooperation-withdrawable" style={s.text}>Có thể rút: {formatVnd(withdrawable)}</Text> : null}
         </View>
       </View>
@@ -305,7 +305,8 @@ export default function TechnicianCooperationScreen() {
           <Text style={s.strong}>Sau khi xác nhận:</Text>
           <Text style={s.text}>• Bạn không nhận đơn hoặc lời mời mới.</Text>
           {obligationLines(preview.obligations).map((line) => <Text key={line} style={s.text}>• {line}</Text>)}
-          <Text testID="cooperation-preview-reserve" style={s.text}>• {previewReserveText(preview.reserve)}</Text>
+          {hasPreviewReserve(preview.reserve) ? <Text testID="cooperation-preview-reserve" style={s.text}>• {previewReserveText(preview.reserve)}</Text> : null}
+          <Text testID="cooperation-preview-minimum" style={s.text}>• {MINIMUM_KEPT_LINE}.</Text>
           <Text style={s.text}>• Không mất phí, không tự trừ tiền.</Text>
         </View>
       ) : null}

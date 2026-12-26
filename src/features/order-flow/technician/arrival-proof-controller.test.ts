@@ -1,4 +1,4 @@
-import { createArrivalProofController, type FreshOrderPosition } from './arrival-proof-controller';
+import { createArrivalProofController, isFreshOrderPosition, type FreshOrderPosition } from './arrival-proof-controller';
 import { createOrderReadCoordinator } from '../runtime/order-read-coordinator';
 import { createOrderCommandJournal } from '../runtime/order-command-journal';
 const key = { userId: 'tech', role: 'technician' as const, sessionGeneration: 1, serviceOrderId: 'order' };
@@ -198,4 +198,11 @@ it.each(['pending', 'rejected'])('BEFORE photos wait while the check-in face is 
   const f = fixture(); (f.server.order as any).checkinFaceReview = { status, note: null };
   const c = createArrivalProofController(f.deps); await c.uploadBefore(asset);
   expect(f.transport.uploadBefore).not.toHaveBeenCalled(); expect(c.getState().phase).toBe('denied');
+});
+
+it('#411 a mock-location sample is never fresh arrival proof', () => {
+  const now = Date.now();
+  const sample = { source: 'os' as const, permission: 'granted' as const, lat: 10, lng: 106, accuracyMeters: 10, timestamp: now };
+  expect(isFreshOrderPosition(sample, now)).toBe(true);
+  expect(isFreshOrderPosition({ ...sample, mocked: true }, now)).toBe(false);
 });

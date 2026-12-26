@@ -39,15 +39,19 @@ import type { StatusView } from './technician-status';
 import { formatVnd } from '../../utils/format';
 import type { RootStackParamList } from '../../types';
 import type { WalletTransaction, WalletTxType, WithdrawalRequest } from '../../types/wallet.types';
+import { confirmAction } from '../../utils/confirm-action';
 import {
   MIN_TOP_UP,
+  MONEY_INPUT_MAX_LENGTH,
+  parseMoneyText,
   createWalletController,
   initialWalletState,
   minimumWithdrawalOf,
   openWithdrawalOf,
   type WalletUiState,
 } from './technician-wallet';
-import { getWalletSummaryDisplayRows, heldReserveOf, maskAccountNumber } from './technician-wallet-presentation';
+import { FIXHOME_PARTS_LABEL, getWalletSummaryDisplayRows, heldReserveOf, maskAccountNumber } from './technician-wallet-presentation';
+
 import { vnDateTimeString } from '../../utils/vn-time';
 import BackButton from '../../components/BackButton';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
@@ -200,12 +204,23 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
     void controllerRef.current?.refreshAll();
   };
 
-  const submitTopUp = async () => {
-    const ok = await controllerRef.current?.startTopUp(Number(topUpAmount.replace(/\D/g, '')) || 0);
-    if (ok) {
-      setTopUpVisible(false);
-      setTopUpAmount('');
-    }
+  // #397: the amount is read strictly and confirmed with its formatted value before anything is sent.
+  const submitTopUp = () => {
+    const amount = parseMoneyText(topUpAmount);
+    if (!controllerRef.current?.checkTopUp(amount)) return;
+    confirmAction({
+      title: 'Xác nhận nạp tiền',
+      message: `Nạp ${formatVnd(amount)} vào ví qua VNPay?`,
+      confirmLabel: 'Nạp tiền',
+      onConfirm: () => {
+        void controllerRef.current?.startTopUp(amount).then((ok) => {
+          if (ok) {
+            setTopUpVisible(false);
+            setTopUpAmount('');
+          }
+        });
+      },
+    });
   };
 
   const openBankForm = (forWithdraw: boolean) => {
@@ -252,10 +267,21 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
     }
   };
 
-  const submitWithdraw = async () => {
-    const result = await controllerRef.current?.submitWithdrawal(
-      Number(withdrawAmount.replace(/\D/g, '')) || 0,
-    );
+  // #397: strict amount, then a confirmation with the formatted amount and the account; nothing is sent on the first tap.
+  const submitWithdraw = () => {
+    const amount = parseMoneyText(withdrawAmount);
+    if (!controllerRef.current?.checkWithdrawal(amount)) return;
+    const account = state.bankAccount ? `${state.bankAccount.bankName} · ${maskAccountNumber(state.bankAccount.accountNumber)}` : 'tài khoản đã khai báo';
+    confirmAction({
+      title: 'Xác nhận rút tiền',
+      message: `Rút ${formatVnd(amount)} về ${account}? Tiền được chuyển ngay, không hoàn tác được.`,
+      confirmLabel: 'Rút tiền',
+      onConfirm: () => { void sendWithdraw(amount); },
+    });
+  };
+
+  const sendWithdraw = async (amount: number) => {
+    const result = await controllerRef.current?.submitWithdrawal(amount);
     if (!result) return;
     setWithdrawVisible(false);
     setWithdrawAmount('');
@@ -332,6 +358,9 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
                 }
               />
               <Text style={styles.heroMinBalance}>Mức tối thiểu để nhận việc: {formatVnd(summary.minimumBalance)}</Text>
+              {summary.minimumBalance > 0 && summary.withdrawableBalance >= summary.availableBalance && summary.availableBalance > 0 && !summary.eligibleForJobs ? (
+                <Text testID="wallet-minimum-released" style={styles.heroMinBalance}>Dừng hợp tác đã có hiệu lực, bạn rút được cả số dư</Text>
+              ) : null}
             </View>
             <View style={styles.heroActions}>
                 <TouchableOpacity
@@ -651,6 +680,7 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
           value={topUpAmount}
           onChangeText={setTopUpAmount}
           keyboardType="numeric"
+          maxLength={MONEY_INPUT_MAX_LENGTH}
           placeholder={`Tối thiểu ${formatVnd(MIN_TOP_UP)}`}
           placeholderTextColor={colors.textSecondary}
           accessibilityLabel="Số tiền nạp"
@@ -696,6 +726,8 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
           value={withdrawAmount}
           onChangeText={setWithdrawAmount}
           keyboardType="numeric"
+          maxLength={MONEY_INPUT_MAX_LENGTH}
+
           placeholder={`Tối thiểu ${formatVnd(minimumWithdrawal)}`}
           placeholderTextColor={colors.textSecondary}
           accessibilityLabel="Số tiền rút"
@@ -885,6 +917,7 @@ function Banner({ styles, tone, Icon, busy, text }: {
 }
 
 /** What the customer paid and what FixHome deducted to reach the amount credited. The fee on declared parts is the remainder. */
+
 function EarningBreakdown({ styles, tx, invoice, error, onClose }: { styles: WalletStyles; tx: WalletTransaction; invoice: Record<string, number> | null; error: string | null; onClose: () => void }) {
   if (!invoice) return (
     <>
@@ -912,7 +945,8 @@ function EarningBreakdown({ styles, tx, invoice, error, onClose }: { styles: Wal
       {line('Khách thanh toán', grand, false, true)}
       {commission > 0 ? line(`Phí nền tảng${pct > 0 ? ` (${pctText(pct)}% tiền công)` : ''}`, commission, true) : null}
       {opsFee > 0 ? line(`Phí vận hành bảo hành (${pctText(opsPct)}% tiền linh kiện)`, opsFee, true) : null}
-      {fixHome > 0 ? line('Linh kiện FixHome cấp', fixHome, true) : null}
+      {/* #417: the warehouse flow is gone; an older order that still carries this amount shows it under the generic label. */}
+      {fixHome > 0 ? line(FIXHOME_PARTS_LABEL, fixHome, true) : null}
       {shipping > 0 ? line('Phí vận chuyển', shipping, true) : null}
       {line('Thực nhận vào ví', tx.amount, false, true)}
       <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12 }]} onPress={onClose} accessibilityRole="button"><Text style={styles.secondaryBtnText}>Đóng</Text></TouchableOpacity>

@@ -34,3 +34,26 @@ test('failed profile GET exposes retry and never mounts save', async () => {
   expect(profile.updateMyProfile).not.toHaveBeenCalled();
   await act(async () => tree.unmount());
 });
+test('#417 a radius of 2,55 is saved and announced as 2,6 km', async () => {
+  const tree = await render(); await act(async () => tree.root.findByProps({ accessibilityLabel: 'Bán kính hoạt động (km)' }).props.onChangeText('2,55'));
+  await act(async () => tree.root.findByProps({ accessibilityLabel: 'Lưu vị trí và bán kính' }).props.onPress());
+  expect(profile.updateMyProfile).toHaveBeenCalledWith({ serviceRadiusKm: 2.6 });
+  expect(Alert.alert).toHaveBeenCalledWith('Đã lưu', expect.stringContaining('2,6 km'));
+  await act(async () => tree.unmount());
+});
+test('#409 editing the address text drops the old pin: nothing is saved until a place is picked again', async () => {
+  const tree = await render();
+  await act(async () => tree.root.findByProps({ accessibilityLabel: 'Địa chỉ' }).props.onChangeText('Số 1 đường khác, quận khác'));
+  await act(async () => tree.root.findByProps({ accessibilityLabel: 'Lưu vị trí và bán kính' }).props.onPress());
+  expect(users.updateAddress).not.toHaveBeenCalled();
+  expect(Alert.alert).toHaveBeenCalledWith('Chưa xác định vị trí', expect.stringContaining('xác định lại vị trí'));
+  await act(async () => tree.unmount());
+});
+test('#417 when only the address was saved the technician is told the radius was not', async () => {
+  profile.updateMyProfile.mockRejectedValueOnce(new Error('offline'));
+  const tree = await render();
+  await act(async () => tree.root.findByProps({ accessibilityLabel: 'Lưu vị trí và bán kính' }).props.onPress());
+  expect(users.updateAddress).toHaveBeenCalled();
+  expect(Alert.alert).toHaveBeenCalledWith('Mới lưu được vị trí', expect.any(String));
+  await act(async () => tree.unmount());
+});

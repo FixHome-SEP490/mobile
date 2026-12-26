@@ -158,6 +158,48 @@ describe('CustomerKycScreen', () => {
     await act(async () => renderer.unmount());
   });
 
+  it('treats a 400 on submit as a known refusal: shows the reason and keeps the form editable (bug 398)', async () => {
+    mockImages = [
+      { uri: 'file:///local/front.jpg', mimeType: 'image/jpeg', fileSize: 1024 * 1024 },
+      { uri: 'file:///local/back.jpg', mimeType: 'image/jpeg', fileSize: 1024 * 1024 },
+    ];
+    api.submit.mockRejectedValueOnce({ response: { status: 400, data: { error: { message: 'Họ tên không hợp lệ' } } } });
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CustomerKycScreen />); });
+    const change = async (testID: string, value: string) => {
+      await act(async () => renderer.root.findByProps({ testID }).props.onChangeText(value));
+    };
+    await change('customer-kyc-fullName', 'Nguyễn Văn An');
+    await change('customer-kyc-dateOfBirth', '1995-06-15');
+    await change('customer-kyc-citizenIdNumber', '079123456789');
+    await change('customer-kyc-address', '12 Nguyễn Trãi, Quận 1');
+    await act(async () => renderer.root.findByProps({ testID: 'customer-kyc-gender-male' }).props.onPress());
+    await act(async () => renderer.root.findByProps({ testID: 'customer-kyc-pick-front' }).props.onPress());
+    await act(async () => renderer.root.findByProps({ testID: 'customer-kyc-pick-back' }).props.onPress());
+    await act(async () => renderer.root.findByProps({ testID: 'customer-kyc-submit' }).props.onPress());
+    expect(api.submit).toHaveBeenCalledTimes(1);
+    expect(renderer.root.findByProps({ testID: 'customer-kyc-submit' }).props.disabled).toBe(false);
+    const text = renderer.root.findAllByType(Text).map(node => String(node.props.children)).join(' ');
+    expect(text).toContain('Họ tên không hợp lệ');
+    expect(text).not.toContain('Chưa xác định được kết quả gửi');
+    await act(async () => renderer.root.findByProps({ testID: 'customer-kyc-submit' }).props.onPress());
+    expect(api.submit).toHaveBeenCalledTimes(2);
+    expect(api.uploadDocument).toHaveBeenCalledTimes(2);
+    await act(async () => renderer.unmount());
+  });
+
+  it('refuses a name with a digit before uploading anything (bug 398)', async () => {
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CustomerKycScreen />); });
+    await act(async () => renderer.root.findByProps({ testID: 'customer-kyc-fullName' }).props.onChangeText('Nguyễn Văn 2'));
+    await act(async () => renderer.root.findByProps({ testID: 'customer-kyc-submit' }).props.onPress());
+    expect(api.uploadDocument).not.toHaveBeenCalled();
+    expect(api.submit).not.toHaveBeenCalled();
+    const text = renderer.root.findAllByType(Text).map(node => String(node.props.children)).join(' ');
+    expect(text).toContain('không có số hay biểu tượng');
+    await act(async () => renderer.unmount());
+  });
+
   it('keeps the draft while its own photo picker is open, then submits both sides', async () => {
     // Android reports background while the system photo picker is on screen (bug 50).
     const picker = jest.requireMock('expo-image-picker') as { launchImageLibraryAsync: jest.Mock };

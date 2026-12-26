@@ -38,7 +38,7 @@ export function BookingReviewSummary({
       <SummaryRow
         icon={<FileText color={colors.primary} size={18} />}
         label="Mô tả sự cố"
-        value={snapshot.request.description}
+        value={snapshot.request.description || 'Không có mô tả'}
         colors={colors}
       />
       {snapshot.photos.length > 0 && (

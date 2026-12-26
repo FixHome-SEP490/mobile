@@ -82,6 +82,7 @@ import {
   showDescriptionHint,
 } from './ai-diagnosis-input';
 import BackButton from '../../components/BackButton';
+import { showPermissionProblem } from '../../utils/permission-settings';
 import PillText from '../../components/PillText';
 /** Longest message the assistant accepts: the question route is capped at 1000 characters on the server. */
 export const AI_CHAT_MAX_MESSAGE = 1000;
@@ -444,7 +445,7 @@ export default function CustomerAIChatScreen() {
       return;
     }
     const result = await pickImagesForAi(imagesUsed);
-    if (result.problemVi) Alert.alert('Ảnh', result.problemVi);
+    if (result.problemVi) showPermissionProblem('Ảnh', result.problemVi, result.needsSettings === true);
     if (result.images.length > 0) {
       setPendingImages((prev) => [...prev, ...result.images].slice(0, AI_MAX_IMAGES));
     }
@@ -457,7 +458,7 @@ export default function CustomerAIChatScreen() {
       return;
     }
     const result = await takePhotoForAi(imagesUsed);
-    if (result.problemVi) Alert.alert('Ảnh', result.problemVi);
+    if (result.problemVi) showPermissionProblem('Ảnh', result.problemVi, result.needsSettings === true);
     if (result.images.length > 0) {
       setPendingImages((prev) => [...prev, ...result.images].slice(0, AI_MAX_IMAGES));
     }
@@ -466,8 +467,8 @@ export default function CustomerAIChatScreen() {
   // -------------------------------------------------------------- videos
 
   /** A video for the technician (PO 18/10/2026): never sent to the AI, kept with the booking. */
-  const addVideo = useCallback((picked: PickedVideo | null, problemVi?: string) => {
-    if (problemVi) Alert.alert('Video', problemVi);
+  const addVideo = useCallback((picked: PickedVideo | null, problemVi?: string, needsSettings?: boolean) => {
+    if (problemVi) showPermissionProblem('Video', problemVi, needsSettings === true);
     if (!picked) return;
     const video: AttachedVideo = {
       id: nextId(),
@@ -493,8 +494,8 @@ export default function CustomerAIChatScreen() {
       return;
     }
     Alert.alert('Gửi video cho kỹ thuật viên', VIDEO_NOT_ANALYSED, [
-      { text: 'Quay video', onPress: () => { void recordVideoForAi().then((r) => addVideo(r.video, r.problemVi)); } },
-      { text: 'Chọn video có sẵn', onPress: () => { void pickVideoForAi().then((r) => addVideo(r.video, r.problemVi)); } },
+      { text: 'Quay video', onPress: () => { void recordVideoForAi().then((r) => addVideo(r.video, r.problemVi, r.needsSettings)); } },
+      { text: 'Chọn video có sẵn', onPress: () => { void pickVideoForAi().then((r) => addVideo(r.video, r.problemVi, r.needsSettings)); } },
       { text: 'Để sau', style: 'cancel' },
     ]);
   }, [addVideo, videosUsed]);

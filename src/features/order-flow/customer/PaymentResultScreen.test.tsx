@@ -3,7 +3,7 @@ import { act, create } from 'react-test-renderer';
 import type { OrderSessionSnapshot } from '../domain/order-session.types';
 import { createOrderSessionSnapshot, readyResource } from '../domain/order-session.types';
 import { DetailRow } from '../shared/TaskScreenShell';
-import PaymentResultScreen from './PaymentResultScreen';
+import PaymentResultScreen, { vnpayRemainingText } from './PaymentResultScreen';
 
 let mockSnapshot: OrderSessionSnapshot;
 let mockPaymentState: any;
@@ -159,4 +159,21 @@ it('guarantee and voucher together: "Còn phải trả" is what the server charg
   await act(async () => { renderer = create(<PaymentResultScreen />); });
   expect(rows(renderer, 'Còn phải trả')).toEqual([expect.stringMatching(/^40\.000/)]);
   await act(async () => renderer.unmount());
+});
+
+it('bug 390: an open VNPay link from before the app was closed shows how long it still runs', async () => {
+  mockSnapshot = snapshotWith('unpaid', true);
+  mockPaymentState = { ...baseState, phase: 'unknown', method: 'vnpay', urlReady: false, linkExpiresAt: Date.now() + 9 * 60_000 + 10_000 };
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<PaymentResultScreen />); });
+  const text = JSON.stringify(renderer.toJSON());
+  expect(text).toContain('còn khoảng 10 phút');
+  expect(text).toContain('không mở lại được');
+  await act(async () => renderer.unmount());
+});
+
+it('vnpayRemainingText rounds up and never says 0 minutes while open', () => {
+  expect(vnpayRemainingText(1_000_000 + 1, 1_000_000)).toBe('còn khoảng 1 phút');
+  expect(vnpayRemainingText(1_000_000 + 15 * 60_000, 1_000_000)).toBe('còn khoảng 15 phút');
+  expect(vnpayRemainingText(1_000_000, 1_000_000)).toBe('vừa hết hạn');
 });

@@ -8,6 +8,7 @@ import { View, Text, StyleSheet, ScrollView, Pressable, TouchableOpacity, Image,
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { homeStatusBar } from './home-status-bar';
+import { greetingName } from './customer-profile-update';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { listsNeedRead } from '../../services/live-kinds';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -34,6 +35,7 @@ import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import BackClosableBottomSheetModal from '../../components/BackClosableBottomSheetModal';
 import PillText from '../../components/PillText';
+import { vnGreeting } from '../../utils/vn-time';
 
 
 export default function CustomerHomeScreen() {
@@ -166,13 +168,8 @@ export default function CustomerHomeScreen() {
     navigation.navigate('CustomerServices', { categoryCode: category.code });
   };
 
-  const greetUser = () => {
-    const hour = new Date().getHours();
-    const name = user?.fullName?.split(' ').pop() ?? '';
-    if (hour < 12) return name ? `Chào buổi sáng, ${name}` : 'Chào buổi sáng';
-    if (hour < 18) return name ? `Chào buổi chiều, ${name}` : 'Chào buổi chiều';
-    return name ? `Chào buổi tối, ${name}` : 'Chào buổi tối';
-  };
+  // Bug 416 greets on Vietnam time; bug 384 greets a seeded name by its last word of letters.
+  const greetUser = () => vnGreeting(greetingName(user?.fullName));
 
   useLiveRefresh(['booking:updated', 'invitation:updated', 'order:updated'], (batch) => { if (listsNeedRead(batch)) setResumeTick((tick) => tick + 1); }, undefined, { pollMs: 60_000 });
 

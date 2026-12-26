@@ -8,7 +8,8 @@ import { servicesApi, type CategoryItem } from '../../../api/services.api';
 import { fetchAllCatalogServices } from '../../../screens/customer/service-catalog';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { sameOrderSession } from '../domain/order-session.types';
-import { QUOTE_MAX_ITEMS, validateQuotationPayload } from './technician-quotation-controller';
+import { QUOTE_MAX_ITEMS, QUOTE_NOTE_MAX, validateQuotationPayload } from './technician-quotation-controller';
+
 import { useTechnicianExtraCost } from './useTechnicianExtraCost';
 import { getRestoredExtraRecovery } from '../domain/extra-and-parts-recovery';
 import { isCostDecisionBlocked } from '../../../screens/customer/customer-additional-cost-decision';
@@ -134,7 +135,7 @@ export default function ExtraProposalScreen({ partsUpdate = false }: { partsUpda
       items: usedRows.map(costItemRowToPayloadItem),
       note,
       ...(parts.length > 0 ? { partDeclarations: parts } : {}),
-    });
+    }, { allowPartsOnly: true });
     if (evidenceRefs.some(ref => !evidence.some(e => evidenceAsset(e.mediaUrl) === evidenceAsset(ref)))) throw new Error('Ảnh đã chọn không còn khả dụng. Hãy tải lại ảnh.');
     const evidenceUrls = evidence.filter(e => evidenceRefs.some(ref => evidenceAsset(e.mediaUrl) === evidenceAsset(ref))).map(e => e.mediaUrl);
     if (evidenceUrls.length > 10) throw new Error('Chọn tối đa 10 ảnh bằng chứng.');
@@ -581,7 +582,7 @@ export default function ExtraProposalScreen({ partsUpdate = false }: { partsUpda
 
           {!partsUpdate && <Section title="Ghi chú">
             <View style={styles.pad}>
-              <TextInput accessibilityLabel="Ghi chú đề xuất" placeholder="Thông tin thêm cho khách hàng" placeholderTextColor={colors.muted} value={note} editable={canEdit} onChangeText={text => { if (canEdit) setNote(text); }} multiline style={styles.reasonInput} />
+              <TextInput accessibilityLabel="Ghi chú đề xuất" placeholder="Thông tin thêm cho khách hàng" placeholderTextColor={colors.muted} value={note} editable={canEdit} onChangeText={text => { if (canEdit) setNote(text); }} multiline maxLength={QUOTE_NOTE_MAX} style={styles.reasonInput} />
             </View>
           </Section>}
 

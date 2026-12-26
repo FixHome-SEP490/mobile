@@ -21,5 +21,7 @@ export function timeOffPayload(startText: string, endText: string, reason: strin
   const start = parseVnDateInput(startText);
   const end = parseVnDateInput(endText);
   if (!start || !end || end < start) return null;
-  return { startAt: `${start}T00:00:00`, endAt: `${end}T23:59:59`, reason: reason.trim() || undefined };
+  // #417: whole Vietnam days, with the offset: a bare "T00:00:00" is read in the server's own time zone (UTC), 7 hours off.
+  return { startAt: `${start}T00:00:00+07:00`, endAt: `${end}T23:59:59+07:00`, reason: reason.trim() || undefined };
+
 }

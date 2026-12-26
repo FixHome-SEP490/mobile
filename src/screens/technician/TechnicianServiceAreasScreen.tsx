@@ -11,6 +11,7 @@ import BackButton from '../../components/BackButton';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
 import PillText from '../../components/PillText';
+import { vnIncludes } from '../../utils/vn-text';
 
 /** The technician edits the districts they serve after onboarding (same picker as onboarding). */
 export default function TechnicianServiceAreasScreen() {
@@ -49,7 +50,7 @@ export default function TechnicianServiceAreasScreen() {
   const districts = active?.districts ?? [];
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (q ? provinces.filter((p) => p.name.toLowerCase().includes(q)) : provinces).slice(0, 12);
+    return (q ? provinces.filter((p) => vnIncludes(p.name, q)) : provinces).slice(0, 12);
   }, [provinces, query]);
   const allSelected = districts.length > 0 && districts.every((d) => keys.includes(toAreaKey(province, d.code)));
 

@@ -10,6 +10,7 @@ import { APP_CONFIG } from '../constants';
 import { storageService } from '../services/storage.service';
 import { useAuthStore } from '../store/auth.store';
 import { userFacingRequestError } from '../utils/input-validation';
+import { isTransientRequestError } from '../utils/request-errors';
 
 interface AuthSessionSnapshot {
   generation: number;
@@ -26,8 +27,6 @@ interface ActiveRefresh {
   session: AuthSessionSnapshot;
   promise: Promise<string>;
 }
-
-const SAFE_REPLAY_METHODS = new Set(['get', 'head', 'options']);
 
 let activeRefresh: ActiveRefresh | null = null;
 
@@ -66,10 +65,6 @@ function assertCurrentAuthSession(session: AuthSessionSnapshot): void {
   if (!isCurrentAuthSession(session)) {
     throw new StaleAuthSessionError();
   }
-}
-
-function isSafeReplayMethod(method?: string): boolean {
-  return SAFE_REPLAY_METHODS.has((method ?? 'get').toLowerCase());
 }
 
 function isAuthEndpoint(url?: string): boolean {
@@ -160,6 +155,15 @@ function getOrStartRefresh(session: AuthSessionSnapshot): Promise<string> {
   return entry.promise;
 }
 
+/**
+ * Rotate the tokens of the current session through the one shared refresh path. Used where a
+ * request cannot ride the interceptor: logout (an auth route) and the chat socket handshake.
+ * Never clears the session itself; the caller decides what a failure means.
+ */
+export function refreshSession(): Promise<string> {
+  return getOrStartRefresh(getAuthSessionSnapshot());
+}
+
 // Short-lived GET cache: re-entering a screen right after leaving it reads from memory instead of
 // reloading. Any successful mutation, socket push, or session change clears it.
 const GET_CACHE_TTL_MS = 30_000;
@@ -227,7 +231,8 @@ apiClient.interceptors.request.use(
 );
 
 // Response interceptor – refresh only within the initiating auth session.
-// Only safe read methods are automatically replayed.
+// A 401 comes from the auth guard before any handler runs, so the request (writes included)
+// is replayed exactly once with the new token. A failed refresh never replays anything.
 apiClient.interceptors.response.use(
   (response) => {
     const key = cacheKey(response.config as InternalAxiosRequestConfig);
@@ -291,12 +296,6 @@ apiClient.interceptors.response.use(
       const newAccessToken = await getOrStartRefresh(requestSession);
       assertCurrentAuthSession(requestSession);
 
-      // A mutation may have side effects even when its response is uncertain.
-      // Refresh the session for future calls, but require explicit user intent to retry it.
-      if (!isSafeReplayMethod(originalRequest.method)) {
-        return Promise.reject(error);
-      }
-
       if (originalRequest.headers) {
         originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
       }
@@ -311,6 +310,15 @@ apiClient.interceptors.response.use(
             ? refreshError
             : new StaleAuthSessionError(),
         );
+      }
+
+      // Offline, a server fault or a rate limit says nothing about the refresh token:
+      // keep the session so the next request can refresh again.
+      if (isTransientRequestError(refreshError)) {
+        if (refreshError && typeof refreshError === 'object') {
+          try { (refreshError as Error).message = userFacingRequestError(refreshError); } catch { /* keep */ }
+        }
+        return Promise.reject(refreshError);
       }
 
       await clearAuthForMatchingSession(requestSession);

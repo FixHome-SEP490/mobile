@@ -1,5 +1,5 @@
 import { isHistoricalOrder, type DelayReasonCode, type OverrunReleaseBlock, type OverrunReleaseStatus, type ServiceOrderItem, type TechnicianOrderItem } from '../../api/orders.api';
-import { extractApiErrorMessage } from '../../utils/input-validation';
+import { extractApiErrorMessage, textLength, validateDescriptionText } from '../../utils/input-validation';
 
 /** BE 20/10/2026, PO 31/10/2026: a technician still on another job tells the customer of the next order it will be late; the customer decides. */
 const BLOCK_TEXT: Record<OverrunReleaseBlock, string> = {
@@ -92,10 +92,13 @@ export type DelayField = 'order' | 'reasonCode' | 'reason' | 'minutes' | 'photos
 /** What is still missing from a delay report, per field and in Vietnamese, so each message sits next to the field it is about. Empty when complete. */
 export function delayDraftErrors(draft: DelayDraft): Partial<Record<DelayField, string>> {
   const errors: Partial<Record<DelayField, string>> = {};
-  const length = draft.reason.trim().length;
+  // #417: counted like the server (one emoji = one character) and it must say something: letters or digits.
+  const length = textLength(draft.reason.trim());
   if (!draft.orderId) errors.order = 'Chọn đơn kế tiếp.';
   if (!draft.reasonCode) errors.reasonCode = 'Chọn nhóm lý do.';
   if (length < DELAY_REASON_MIN || length > DELAY_REASON_MAX) errors.reason = `Mô tả từ ${DELAY_REASON_MIN} đến 2.000 ký tự.`;
+  else if (validateDescriptionText(draft.reason)) errors.reason = validateDescriptionText(draft.reason);
+
   if (!(DELAY_MINUTES as readonly number[]).includes(draft.minutes ?? -1)) errors.minutes = 'Chọn số phút trễ dự kiến.';
   if (draft.photoCount < 1) errors.photos = 'Chụp ít nhất 1 ảnh bằng chứng của đơn đang sửa.';
   else if (draft.photoCount > DELAY_PHOTO_MAX) errors.photos = `Tối đa ${DELAY_PHOTO_MAX} ảnh.`;

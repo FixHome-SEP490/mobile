@@ -112,6 +112,13 @@ const baseCheckout = (over: Record<string, unknown> = {}) => ({
 
 const texts = (tree: ReactTestRenderer) => tree.root.findAllByType(Text).map((node) => [node.props.children].flat().join('').replace(/ /g, ' '));
 const press = (tree: ReactTestRenderer, testID: string) => tree.root.findAll((n) => n.props.testID === testID && typeof n.props.onPress === 'function')[0];
+/** Bug 450: cancelling the whole visit first asks why; the first preset reason is chosen here. */
+const FIRST_REASON = 'Tôi muốn đổi sang thời gian khác';
+async function startCancel(tree: ReactTestRenderer) {
+  await act(async () => { press(tree, 'visit-cancel').props.onPress(); });
+  await act(async () => { press(tree, 'visit-cancel-reason-0').props.onPress(); });
+  await act(async () => { press(tree, 'visit-cancel-continue').props.onPress(); });
+}
 async function mount() {
   let tree!: ReactTestRenderer;
   await act(async () => { tree = create(<CustomerVisitScreen />); });
@@ -243,7 +250,7 @@ it('asks before cancelling the whole visit and reads again if the cancel fails',
   mockVisit.getCheckout.mockResolvedValue(baseCheckout());
   mockVisit.cancel.mockRejectedValue(new Error('boom'));
   const tree = await mount();
-  await act(async () => { press(tree, 'visit-cancel').props.onPress(); });
+  await startCancel(tree);
   const buttons = alert.mock.calls[0][2]!;
   expect(alert.mock.calls[0][0]).toBe('Hủy cả lượt sửa?');
   expect(mockPreview).toHaveBeenCalledWith('visit', 'v1');
@@ -252,7 +259,7 @@ it('asks before cancelling the whole visit and reads again if the cancel fails',
   const readsBefore = mockVisit.get.mock.calls.length;
   await act(async () => { buttons.find((b) => b.text === 'Hủy lượt sửa')!.onPress!(); });
   await act(async () => { await Promise.resolve(); });
-  expect(mockVisit.cancel).toHaveBeenCalledWith('v1', 'Khách hủy lượt sửa');
+  expect(mockVisit.cancel).toHaveBeenCalledWith('v1', FIRST_REASON);
   expect(mockVisit.get.mock.calls.length).toBeGreaterThan(readsBefore);
   alert.mockRestore();
 });
@@ -275,23 +282,23 @@ describe('L02 cancel preview of the visit', () => {
     mockPreview.mockResolvedValueOnce(preview({ inspectionFee: { agreedAmountVnd: 50000 } })).mockResolvedValueOnce(preview({ previewToken: 'b'.repeat(64) }));
     mockVisit.cancel.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'CANCEL_PREVIEW_STALE' } } } }).mockResolvedValueOnce(baseVisit());
     const tree = await mount();
-    await act(async () => { press(tree, 'visit-cancel').props.onPress(); });
+    await startCancel(tree);
     expect(alert.mock.calls[0][1]).toContain('Trừ 10 điểm uy tín: 90 → 80.');
     expect(alert.mock.calls[0][1]).toContain('Hủy lịch không mất phí kiểm tra. Phí 50.000');
     await confirm(0);
-    expect(mockVisit.cancel).toHaveBeenLastCalledWith('v1', 'Khách hủy lượt sửa', 'a'.repeat(64));
+    expect(mockVisit.cancel).toHaveBeenLastCalledWith('v1', FIRST_REASON, 'a'.repeat(64));
     // Never sent again by itself: a new question, with the new preview.
     expect(mockVisit.cancel).toHaveBeenCalledTimes(1);
     expect(alert.mock.calls[1][1]).toContain('Thông tin vừa thay đổi');
     await confirm(1);
-    expect(mockVisit.cancel).toHaveBeenLastCalledWith('v1', 'Khách hủy lượt sửa', 'b'.repeat(64));
+    expect(mockVisit.cancel).toHaveBeenLastCalledWith('v1', FIRST_REASON, 'b'.repeat(64));
   });
 
   it('a stale refusal whose preview cannot be read again asks nothing and sends nothing', async () => {
     mockPreview.mockResolvedValueOnce(preview()).mockResolvedValueOnce(null);
     mockVisit.cancel.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'CANCEL_PREVIEW_STALE' } } } });
     const tree = await mount();
-    await act(async () => { press(tree, 'visit-cancel').props.onPress(); });
+    await startCancel(tree);
     await confirm(0);
     expect(alert).toHaveBeenCalledTimes(1);
     expect(texts(tree).some((t) => t.includes('chưa tải lại được'))).toBe(true);
@@ -300,7 +307,7 @@ describe('L02 cancel preview of the visit', () => {
   it('a refusal disables the button with its reason', async () => {
     mockPreview.mockResolvedValueOnce(preview({ allowed: false, blockedReason: 'CUSTOMER_UNDER_REPAIR' }));
     const tree = await mount();
-    await act(async () => { press(tree, 'visit-cancel').props.onPress(); });
+    await startCancel(tree);
     expect(alert).not.toHaveBeenCalled();
     expect(texts(tree)).toContain('Thợ đang sửa nên chưa hủy được. Vui lòng liên hệ hỗ trợ.');
     expect(press(tree, 'visit-cancel').props.disabled).toBe(true);
@@ -476,5 +483,44 @@ describe('inspection fee of a visit whose devices were refused', () => {
     tree = await mount();
     expect(texts(tree)).toContain('Bạn không duyệt báo giá, không tính tiền');
     expect(tree.root.findAll((n) => n.props.testID === 'visit-payment')).toHaveLength(0);
+  });
+});
+
+describe('bug 450: the reason for cancelling the whole visit, and who had accepted it', () => {
+  it('a typed reason of only emoji is refused and nothing is asked or sent; a real one is sent', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    mockVisit.get.mockResolvedValue(baseVisit());
+    mockVisit.getCheckout.mockResolvedValue(baseCheckout());
+    mockVisit.cancel.mockResolvedValue(baseVisit());
+    const tree = await mount();
+    await act(async () => { press(tree, 'visit-cancel').props.onPress(); });
+    await act(async () => { press(tree, 'visit-cancel-continue').props.onPress(); });
+    expect(texts(tree)).toContain('Chọn lý do hủy lượt sửa.');
+    await act(async () => { press(tree, 'visit-cancel-reason-4').props.onPress(); });
+    const other = tree.root.findAll((n) => n.props.testID === 'visit-cancel-other' && typeof n.props.onChangeText === 'function')[0];
+    await act(async () => { other.props.onChangeText('😀😀😀😀😀'); });
+    await act(async () => { press(tree, 'visit-cancel-continue').props.onPress(); });
+    expect(texts(tree).some((t) => t.includes('chữ hoặc số'))).toBe(true);
+    expect(alert).not.toHaveBeenCalled();
+    await act(async () => { other.props.onChangeText('Nhà tôi có việc đột xuất'); });
+    await act(async () => { press(tree, 'visit-cancel-continue').props.onPress(); });
+    await act(async () => { alert.mock.calls[0][2]!.find((b) => b.text === 'Hủy lượt sửa')!.onPress!(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(mockVisit.cancel.mock.calls[0].slice(0, 2)).toEqual(['v1', 'Nhà tôi có việc đột xuất']);
+    alert.mockRestore();
+  });
+
+  it('a cancelled visit still names the technician who had accepted it', async () => {
+    const cancelled = baseVisit('CANCELLED');
+    (cancelled as { status: string }).status = 'cancelled';
+    (cancelled.items[0].booking as Record<string, unknown>).invitations = [
+      { id: 'inv1', bookingId: 'b1', priorityOrder: 1, status: 'ACCEPTED', invitedAt: 'x', expiresAt: null,
+        technician: { id: 't1', fullName: 'Trần Văn Thợ', avatarUrl: null, ratingAverage: null, ratingCount: 0, trades: [] } },
+    ];
+    mockVisit.get.mockResolvedValue(cancelled);
+    mockVisit.getCheckout.mockResolvedValue(baseCheckout());
+    const tree = await mount();
+    expect(texts(tree)).toContain('Trần Văn Thợ');
+    expect(texts(tree)).not.toContain('Chưa có kỹ thuật viên');
   });
 });

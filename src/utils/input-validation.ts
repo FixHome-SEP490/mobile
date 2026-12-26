@@ -16,6 +16,13 @@ export function isPersonName(value: string): boolean {
   return !containsUnsafeText(value) && PERSON_NAME_ALLOWED.test(value);
 }
 
+/** Địa chỉ: giống `IsAddressText` ở backend (chữ, số, khoảng trắng và dấu câu thường gặp trong địa chỉ). */
+const ADDRESS_ALLOWED = /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} ,./'’()#&:;-]*$/u;
+
+export function isAddressText(value: string): boolean {
+  return !containsUnsafeText(value) && ADDRESS_ALLOWED.test(value);
+}
+
 export function containsUnsafeText(value: string): boolean {
   return CONTROL_CHARS.test(value) || INVISIBLE_CHARS.test(value);
 }
@@ -33,7 +40,32 @@ export function validateFullName(value: string): string {
   return '';
 }
 
-const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/**
+ * Bản sao luật `IsEmail()` mặc định ở backend (thư viện validator): phần trước @
+ * tối đa 64 ký tự, không mở đầu/kết thúc bằng dấu chấm, không có hai dấu chấm
+ * liền nhau; tên miền gồm các nhãn không rỗng, không mở đầu/kết thúc bằng gạch
+ * nối, đuôi cuối có ít nhất 2 chữ cái. Nên `a@b.c` hay `abc@gmail..com` bị chặn
+ * ngay trên app thay vì bị máy chủ từ chối với câu chung chung.
+ */
+const EMAIL_LOCAL_PART = /^[a-z\d!#$%&'*+\-/=?^_`{|}~\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF]+$/i;
+const EMAIL_DOMAIN_LABEL = /^[a-z\u00A1-\uFFFF0-9-]+$/i;
+const EMAIL_TLD = /^([a-z\u00A1-\u00A8\u00AA-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF]{2,}|xn[a-z0-9-]{2,})$/i;
+
+export function isEmailAddress(value: string): boolean {
+  const at = value.lastIndexOf('@');
+  if (at <= 0 || at === value.length - 1) return false;
+  const local = value.slice(0, at);
+  const domain = value.slice(at + 1);
+  if (local.length > 64 || domain.length > 253) return false;
+  if (!local.split('.').every((part) => EMAIL_LOCAL_PART.test(part))) return false;
+  const labels = domain.split('.');
+  if (labels.length < 2) return false;
+  const tld = labels[labels.length - 1];
+  if (!EMAIL_TLD.test(tld) || /\s/.test(tld)) return false;
+  return labels.every(
+    (label) => label.length > 0 && label.length <= 63 && EMAIL_DOMAIN_LABEL.test(label) && !label.startsWith('-') && !label.endsWith('-'),
+  );
+}
 
 export function validateEmail(value: string): string {
   const trimmed = value.trim();
@@ -41,7 +73,7 @@ export function validateEmail(value: string): string {
   if (trimmed.length > 254) return 'Email tối đa 254 ký tự';
   if (containsUnsafeText(trimmed))
     return 'Email chứa ký tự ẩn không hợp lệ, vui lòng gõ lại';
-  if (!EMAIL_SHAPE.test(trimmed)) return 'Email sai định dạng';
+  if (!isEmailAddress(trimmed)) return 'Email sai định dạng';
   return '';
 }
 
@@ -76,11 +108,30 @@ export function validatePassword(value: string): string {
 
 const PHONE_SHAPE = /^0[35789][0-9]{8}$/;
 
+/** Giống `normalizePhone` ở backend: bỏ khoảng trắng hai đầu, đổi đầu số +84 thành 0. */
+export function normalizePhoneNumber(value: string): string {
+  return value.trim().replace(/^\+84/, '0');
+}
+
+/** Nhận cả dạng 0901234567 lẫn +84901234567 như máy chủ; gửi lên bằng `normalizePhoneNumber`. */
 export function validatePhoneNumber(value: string): string {
-  const trimmed = value.trim();
-  if (!trimmed) return '';
-  if (!PHONE_SHAPE.test(trimmed)) return 'SĐT không hợp lệ (VD: 0901234567)';
+  const normalized = normalizePhoneNumber(value);
+  if (!normalized) return '';
+  if (!PHONE_SHAPE.test(normalized)) return 'SĐT không hợp lệ (VD: 0901234567)';
   return '';
+}
+
+/**
+ * Máy chủ chặn yêu cầu gửi mã mới trong 60 giây bằng câu "Vui lòng đợi N giây…".
+ * Trả về số giây còn phải chờ, hoặc null nếu lỗi không phải loại này.
+ */
+export function otpCooldownSeconds(err: unknown): number | null {
+  const data = (err as { response?: { status?: unknown; data?: { error?: { message?: unknown }; message?: unknown } } } | null)?.response;
+  if (data?.status !== 400 && data?.status !== 429) return null;
+  const message = data?.data?.error?.message ?? data?.data?.message;
+  if (typeof message !== 'string') return null;
+  const match = /Vui lòng đợi\s+(\d+)\s+giây/i.exec(message);
+  return match ? Math.max(1, Number(match[1])) : null;
 }
 
 /**
@@ -119,6 +170,15 @@ export function userFacingRequestError(err: unknown): string {
   const status = typeof e.response?.status === 'number' ? e.response.status : undefined;
   if (status === undefined) return e.isAxiosError || e.request !== undefined ? NETWORK_ERROR : GENERIC_ERROR;
   return extractApiErrorMessage(err, GENERIC_ERROR);
+}
+
+/**
+ * The server answered and refused (4xx other than a timeout): nothing was saved, so the person can read the
+ * reason and edit. A missing answer, a timeout or a 5xx is an unknown outcome instead.
+ */
+export function isDefinitiveRefusal(err: unknown): boolean {
+  const status = (err as { response?: { status?: unknown } } | null)?.response?.status;
+  return typeof status === 'number' && status >= 400 && status < 500 && status !== 408;
 }
 
 export function extractApiErrorMessage(err: unknown, fallback: string): string {
@@ -179,4 +239,12 @@ export function validateDescriptionText(value: string): string {
   if (containsUnsafeText(value)) return 'Mô tả không được chứa ký tự điều khiển hay ký tự vô hình.';
   if (!TEXT_HAS_LETTER_OR_DIGIT.test(value)) return 'Mô tả cần có chữ hoặc số, không chỉ emoji hay ký hiệu.';
   return '';
+}
+
+/**
+ * Length the way the server counts it (class-validator Length: one emoji is one character), not UTF-16 units where an
+ * emoji counts twice and slips past an app-side minimum (#417, #447).
+ */
+export function textLength(value: string): number {
+  return [...value].length;
 }

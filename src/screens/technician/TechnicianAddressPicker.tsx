@@ -5,6 +5,8 @@ import * as Location from 'expo-location';
 import { geoApi, type PlaceSuggestion } from '../../api/geo.api';
 import MapView, { Marker } from '../../components/AddressMap';
 import { useAppTheme } from '../../constants/theme';
+import { TECHNICIAN_ADDRESS_MAX } from './technician-onboarding';
+
 
 export type PickedPlace = { formattedAddress?: string; ward?: string; district?: string; province?: string };
 
@@ -98,7 +100,9 @@ export default function TechnicianAddressPicker({
       <TextInput
         value={line1}
         onChangeText={handleChange}
+        maxLength={TECHNICIAN_ADDRESS_MAX}
         placeholder="Tìm địa chỉ (số nhà, tên đường…)"
+
         placeholderTextColor={colors.textSecondary}
         accessibilityLabel={label}
         style={styles.input}

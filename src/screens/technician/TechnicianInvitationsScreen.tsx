@@ -88,13 +88,22 @@ export default function TechnicianInvitationsScreen() {
       getMyOrdersPage: ordersApi.getTechnicianJobsPage,
       getOrder: ordersApi.getTechnicianOrder,
     }, setState, (notice) => {
-      // A verified accept is announced by the 5 s banner below, not a modal.
-      if (!notice.orderId) Alert.alert(notice.title, notice.message);
+      if (!notice.orderId) { Alert.alert(notice.title, notice.message); return; }
+      // #383: an accepted job always says so and offers the way to it (the banner below stays as well).
+      const orderId = notice.orderId;
+      Alert.alert('Đã nhận việc', 'Đơn đã chuyển sang mục Công việc. Mở đơn để chuẩn bị di chuyển.', [
+        { text: 'Để sau', style: 'cancel' },
+        { text: 'Xem công việc', onPress: () => navigation.navigate('TechnicianOrderDetail', { serviceOrderId: orderId }) },
+      ]);
     }, {
       getUserId: () => {
         const session = useAuthStore.getState();
         return session.isAuthenticated && session.user?.role === UserRole.TECHNICIAN
           ? session.user.id : null;
+      },
+      getSessionKey: () => {
+        const session = useAuthStore.getState();
+        return session.isAuthenticated && session.user ? `${session.user.id}:${session.sessionGeneration}` : null;
       },
       subscribe: (listener) => useAuthStore.subscribe(listener),
     });

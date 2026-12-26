@@ -1,6 +1,9 @@
 import {
+  MAX_WITHDRAWAL,
+  WITHDRAW_UNCLEAR_MESSAGE,
   createWalletController,
   openWithdrawalOf,
+  parseMoneyText,
   validateBankAccount,
   validateTopUp,
   validateWithdrawal,
@@ -374,7 +377,56 @@ describe('wallet controller: bank account', () => {
   });
 });
 
+describe('#397/#417 strict amount reading and the withdrawal cap', () => {
+  it('reads plain digits and thousand dots, refuses decimals, commas and signs instead of reshaping them', () => {
+    expect(parseMoneyText('150000')).toBe(150_000);
+    expect(parseMoneyText('1.500.000')).toBe(1_500_000);
+    expect(parseMoneyText(' 150.000đ ')).toBe(150_000);
+    expect(parseMoneyText('150000.5')).toBeNaN();
+    expect(parseMoneyText('100.000,50')).toBeNaN();
+    expect(parseMoneyText('-50000')).toBeNaN();
+    expect(parseMoneyText('1.00.000')).toBeNaN();
+    expect(parseMoneyText('')).toBeNaN();
+    expect(validateWithdrawal(parseMoneyText('150000.5'), 1_000_000)).toMatch(/chữ số/);
+  });
+
+  it('says "tối đa" for a very long number, never "tối thiểu"', () => {
+    expect(validateWithdrawal(MAX_WITHDRAWAL, 10_000_000_000)).toBeNull();
+    expect(validateWithdrawal(MAX_WITHDRAWAL + 1, 10_000_000_000)).toMatch(/tối đa 500\.000\.000/);
+    expect(validateWithdrawal(parseMoneyText('99999999999999999999'), 10_000_000_000)).not.toMatch(/tối thiểu/);
+  });
+
+  it('checkWithdrawal validates without sending; checkTopUp refuses a decimal', async () => {
+    const { controller, deps, state } = setup();
+    await controller.focus();
+    expect(controller.checkWithdrawal(100_000)).toBe(true);
+    expect(controller.checkWithdrawal(Number.NaN)).toBe(false);
+    expect(state()?.withdrawError).toMatch(/chữ số/);
+    expect(deps.requestWithdrawal).not.toHaveBeenCalled();
+    expect(controller.checkTopUp(parseMoneyText('50000.5'))).toBe(false);
+    expect(controller.checkTopUp(50_000)).toBe(true);
+  });
+});
+
+describe('#407 a withdrawal without an answer', () => {
+  it('reloads balance and withdrawals and says to check before withdrawing again', async () => {
+    const { controller, deps, state } = setup({ requestWithdrawal: jest.fn().mockRejectedValue(new Error('timeout')) });
+    await controller.focus();
+    (deps.getWallet as jest.Mock).mockClear();
+    (deps.getWithdrawals as jest.Mock).mockClear();
+    // The payout went through on the server: the reread shows it moving, which blocks a second one.
+    (deps.getWithdrawals as jest.Mock).mockResolvedValue(page([withdrawal({ status: 'PROCESSING' })]));
+    expect(await controller.submitWithdrawal(100_000)).toBeNull();
+    expect(deps.getWallet).toHaveBeenCalled();
+    expect(deps.getWithdrawals).toHaveBeenCalled();
+    expect(state()?.withdrawError).toBe(WITHDRAW_UNCLEAR_MESSAGE);
+    expect(await controller.submitWithdrawal(100_000)).toBeNull();
+    expect(deps.requestWithdrawal).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('wallet controller: withdrawal', () => {
+
   it('sends only the amount and hands back the payout result', async () => {
     const { controller, deps, state } = setup();
     await controller.focus();

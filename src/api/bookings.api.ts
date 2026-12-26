@@ -131,7 +131,8 @@ export interface CreateBookingDto {
   /** Only when the customer chose the optional guarantee. */
   guaranteeConsent?: GuaranteeConsent;
   addressId: string;
-  description: string;
+  /** Optional when the price is firm (fixed price or a confirmed catalog tier), as on the server. */
+  description?: string;
   preferredStartAt: string;
   preferredEndAt: string;
   /** Session booking (web parity): the server takes the window from `date` + `slot`, or starts now when urgent. */

@@ -5,8 +5,9 @@ import type { ServiceItem } from '../../api/services.api';
 import type { AddressData } from '../../api/users.api';
 import { servicePricingLabel } from './service-catalog';
 import { addressReadyForBooking } from './customer-booking-create';
-import { buildCustomerBookingWindow, validateBookingFields } from '../../utils/booking-window';
+import { bookingDescriptionRequired, buildCustomerBookingWindow, validateBookingFields } from '../../utils/booking-window';
 import { buildScheduleWindow, scheduleSummary, type BookingSchedule } from '../../utils/booking-session';
+import { formatAddressText } from '../../utils/vn-text';
 
 const WEEKDAY_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'] as const;
 
@@ -78,6 +79,7 @@ export function buildBookingReviewSnapshot({
     addressId: address.id,
     description,
     quantity: 1,
+    descriptionOptional: !bookingDescriptionRequired(service, selectedVariantCode),
   });
   if (!addressReadyForBooking(address)) {
     throw new Error(
@@ -117,9 +119,7 @@ export function buildBookingReviewSnapshot({
     request,
     serviceName: service.name,
     addressLabel: address.label || 'Địa chỉ sửa chữa',
-    addressDescription: [address.line1, address.ward, address.district, address.province]
-      .filter(Boolean)
-      .join(', '),
+    addressDescription: formatAddressText([address.line1, address.ward, address.district, address.province]),
     scheduleLabel,
     pricingLabel,
     photos: Object.freeze(photos.map((photo) => Object.freeze({ ...photo }))),

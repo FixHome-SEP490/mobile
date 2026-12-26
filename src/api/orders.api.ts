@@ -212,7 +212,9 @@ export interface ServiceOrderItem {
   handoverUpdateExhausted?: boolean;
   handoverUpdateNote?: string | null;
   /** Technician only: what they would receive if the invoice were issued now. */
-  technicianNetPreview?: { commissionAmount: number; partsWarrantyOpsFee: number; partsWarrantyOpsFeeBps?: number; net: number } | null;
+  /** laborTotal/partsTotal are the figures the server used for this estimate; compare them with what the screen shows before trusting `net`. */
+  technicianNetPreview?: { laborTotal?: number; partsTotal?: number; commissionAmount: number; partsWarrantyOpsFee: number; partsWarrantyOpsFeeBps?: number; net: number } | null;
+
   customerConfirmed?: boolean;
   arrivalVerified?: boolean;
   /** PO 14/12/2026: where the technician is (while EN_ROUTE), where they are going, and the ETA/road Backend worked out from MapTiler. */

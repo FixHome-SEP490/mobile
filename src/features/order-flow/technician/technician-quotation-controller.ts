@@ -19,7 +19,9 @@ export const QUOTE_NOTE_MAX = 5000;
 export const QUOTE_MIN_ITEMS = 1;
 export const QUOTE_MAX_ITEMS = 100;
 export const LABOR_WARRANTY_DAYS_MIN = 0;
-export const LABOR_WARRANTY_DAYS_MAX = 3650;
+/** #417: the server's labour warranty ceiling (config warranty.max_days, 365 by default); it refuses more. */
+export const LABOR_WARRANTY_DAYS_MAX = 365;
+
 export const LABOR_WARRANTY_DAYS_DEFAULT = 365;
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -126,7 +128,13 @@ function validatePartDeclarations(rawParts: unknown): PartDeclarationInput[] | u
   });
 }
 
-export function validateQuotationPayload(payload: unknown): CreateQuotationPayload {
+/** #408: a quotation needs a labour line; the server refuses one with parts only ("At least one cost item required"). */
+export const QUOTE_NEEDS_LABOR_MESSAGE = 'Báo giá cần ít nhất một hạng mục tiền công. Linh kiện chỉ khai báo kèm theo tiền công.';
+
+/**
+ * `allowPartsOnly`: only an extra request may carry parts without labour (PO 21/12/2026); a quotation never does (#408).
+ */
+export function validateQuotationPayload(payload: unknown, options: { allowPartsOnly?: boolean } = {}): CreateQuotationPayload {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     throw new Error('Dữ liệu báo giá không hợp lệ.');
   }
@@ -134,8 +142,11 @@ export function validateQuotationPayload(payload: unknown): CreateQuotationPaylo
   if (!Array.isArray(raw.items)) {
     throw new Error('Danh sách hạng mục phải là một mảng.');
   }
-  // An extra request may carry parts only (PO 21/12/2026).
-  const partsOnly = raw.items.length === 0 && Array.isArray(raw.partDeclarations) && raw.partDeclarations.length > 0;
+  // An extra request may carry parts only (PO 21/12/2026); a quotation must keep a labour line (#408).
+  const withParts = raw.items.length === 0 && Array.isArray(raw.partDeclarations) && raw.partDeclarations.length > 0;
+  if (withParts && !options.allowPartsOnly) throw new Error(QUOTE_NEEDS_LABOR_MESSAGE);
+  const partsOnly = withParts && options.allowPartsOnly === true;
+
   if (!partsOnly && (raw.items.length < QUOTE_MIN_ITEMS || raw.items.length > QUOTE_MAX_ITEMS)) {
     throw new Error(`Số lượng hạng mục báo giá phải từ ${QUOTE_MIN_ITEMS} đến ${QUOTE_MAX_ITEMS}.`);
   }

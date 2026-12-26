@@ -188,3 +188,16 @@ it('shows estimated warranty end date on replaced parts using installedAt and wa
   expect(joined).toContain('Thợ cam kết · Đến 22/01/2027');
   await act(async () => renderer.unmount());
 });
+
+it('bug 412: a failed warranty scope read on the claim form shows the error and a retry, not an endless spinner', async () => {
+  mockState.coverages = { status: 'error', error: 'unavailable' };
+  mockState.claims = { status: 'ready', data: [] };
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><WarrantyClaimCreateScreen /></SafeAreaProvider>); });
+  const texts = renderer.root.findAllByType(Text).map(text => String(text.props.children));
+  expect(texts).toContain('Chưa tải được phạm vi bảo hành của đơn. Hãy thử lại.');
+  expect(texts).not.toContain('Đang xác minh phạm vi bảo hành…');
+  pressByText(renderer, 'Thử lại');
+  expect(mockController.loadWarranty).toHaveBeenCalledTimes(1);
+  await act(async () => renderer.unmount());
+});

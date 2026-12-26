@@ -260,6 +260,17 @@ describe('technician wallet Codex fidelity (T-NATIVE-11A)', () => {
     await act(async () => renderer.unmount());
   });
 
+  it('PO 26/12/2026: says the whole balance can be withdrawn once the exit has taken effect', async () => {
+    mockWalletApi.getMyWallet.mockResolvedValue({ ...summary, withdrawableBalance: 780_000, eligibleForJobs: false });
+    const renderer = await renderScreen();
+    expect(visibleText(renderer)).toContain('Dừng hợp tác đã có hiệu lực, bạn rút được cả số dư');
+    await act(async () => renderer.unmount());
+    mockWalletApi.getMyWallet.mockResolvedValue(summary);
+    const kept = await renderScreen();
+    expect(visibleText(kept)).not.toContain('rút được cả số dư');
+    await act(async () => kept.unmount());
+  });
+
   it('shows real eligibility warning when not eligible for jobs', async () => {
     mockWalletApi.getMyWallet.mockResolvedValue({ ...summary, balance: 150_000, eligibleForJobs: false });
     const renderer = await renderScreen();

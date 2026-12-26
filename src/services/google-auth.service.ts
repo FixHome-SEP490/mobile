@@ -17,6 +17,8 @@
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import { APP_CONFIG } from '../constants';
+import { translateApiMessage, looksUntranslated } from '../utils/api-error-messages';
+import { NETWORK_ERROR } from '../utils/input-validation';
 
 /**
  * Cho phép trình duyệt đóng lại sạch sẽ sau khi xác thực xong. Gọi một lần ở
@@ -67,13 +69,12 @@ export async function startGoogleSignIn(): Promise<string> {
   const { queryParams } = Linking.parse(result.url);
   const error = queryParams?.error;
   if (typeof error === 'string' && error) {
+    // Người dùng bấm huỷ trên màn hình Google: không phải lỗi.
+    if (error === 'access_denied' || error === 'missing_code') throw new GoogleSignInCancelled();
     // Backend đẩy lý do thật vào đây — tài khoản bị khoá chẳng hạn — để thông
-    // báo hiện trong app chứ không phải trong tab trình duyệt sắp đóng.
-    throw new Error(
-      error === 'access_denied' || error === 'missing_code'
-        ? 'Bạn đã huỷ đăng nhập bằng Google'
-        : error,
-    );
+    // báo hiện trong app chứ không phải trong tab trình duyệt sắp đóng. Lý do có
+    // thể là câu tiếng Anh hay mã kỹ thuật, nên luôn đổi sang câu tiếng Việt.
+    throw new Error(googleCallbackErrorMessage(error));
   }
 
   const code = queryParams?.code;
@@ -81,4 +82,48 @@ export async function startGoogleSignIn(): Promise<string> {
     throw new Error('Không nhận được mã đăng nhập từ hệ thống');
   }
   return code;
+}
+
+export const GOOGLE_SIGN_IN_FAILED = 'Đăng nhập bằng Google không thành công. Vui lòng thử lại.';
+
+/** Mã lỗi OAuth thường gặp mà Google hoặc backend gửi về địa chỉ quay lại app. */
+const GOOGLE_ERROR_CODES: Record<string, string> = {
+  temporarily_unavailable: 'Google đang tạm thời gián đoạn. Vui lòng thử lại sau ít phút.',
+  server_error: 'Google đang tạm thời gián đoạn. Vui lòng thử lại sau ít phút.',
+  interaction_required: 'Vui lòng chọn tài khoản Google để tiếp tục.',
+  login_required: 'Vui lòng chọn tài khoản Google để tiếp tục.',
+  consent_required: 'Bạn cần đồng ý cho FixHome dùng tài khoản Google để tiếp tục.',
+};
+
+const TECHNICAL_REASON = /^[a-z0-9_.-]+$|[{}[\]<>]|\b(token|jwt|oauth|undefined|null|status code|http)\b/i;
+
+/** Câu tiếng Việt cho lý do lỗi mà backend gắn vào địa chỉ quay về app. */
+export function googleCallbackErrorMessage(reason: string): string {
+  const trimmed = reason.trim();
+  const known = GOOGLE_ERROR_CODES[trimmed.toLowerCase()];
+  if (known) return known;
+  const translated = translateApiMessage(trimmed);
+  if (translated) return translated;
+  if (!trimmed || TECHNICAL_REASON.test(trimmed) || looksUntranslated(trimmed)) return GOOGLE_SIGN_IN_FAILED;
+  return trimmed;
+}
+
+/**
+ * Câu hiện cho người dùng khi đăng nhập/đăng ký bằng Google thất bại, ở bất kỳ
+ * bước nào: mở trình duyệt, Google trả lỗi, hay đổi mã bàn giao với backend.
+ * Không bao giờ để lộ câu tiếng Anh hay mã lỗi.
+ */
+export function googleSignInErrorMessage(err: unknown): string {
+  const e = err as { response?: { status?: unknown; data?: { error?: { message?: unknown } } }; isAxiosError?: boolean; request?: unknown } | null;
+  if (e && typeof e === 'object' && (e.isAxiosError || e.response !== undefined || e.request !== undefined)) {
+    const status = e.response?.status;
+    if (typeof status !== 'number') return NETWORK_ERROR;
+    if (status === 401) return 'Phiên đăng nhập Google đã hết hạn. Vui lòng thử lại.';
+    if (status === 429) return 'Bạn thử đăng nhập quá nhiều lần. Vui lòng đợi một lát rồi thử lại.';
+    if (status >= 500) return GOOGLE_SIGN_IN_FAILED;
+    const message = e.response?.data?.error?.message;
+    return typeof message === 'string' ? googleCallbackErrorMessage(message) : GOOGLE_SIGN_IN_FAILED;
+  }
+  if (err instanceof Error && err.message) return googleCallbackErrorMessage(err.message);
+  return GOOGLE_SIGN_IN_FAILED;
 }

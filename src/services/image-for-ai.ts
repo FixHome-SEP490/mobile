@@ -16,6 +16,7 @@
 
 import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
+import { isPermanentlyDenied } from '../utils/permission-settings';
 
 /** The service refuses a fourth image. */
 export const AI_MAX_IMAGES = 3;
@@ -49,6 +50,8 @@ export interface PickResult {
   images: PickedImage[];
   /** Set when something the customer chose could not be used. */
   problemVi?: string;
+  /** The permission was refused for good: only the phone settings can turn it back on. */
+  needsSettings?: boolean;
 }
 
 /** What to try when the network will not carry the first attempt. */
@@ -104,6 +107,7 @@ export async function pickImagesForAi(alreadyHave: number): Promise<PickResult> 
     return {
       images: [],
       problemVi: 'Anh/chị cho phép FixHome truy cập thư viện ảnh để gửi ảnh thiết bị giúp em ạ.',
+      needsSettings: isPermanentlyDenied(permission),
     };
   }
 
@@ -140,6 +144,7 @@ export async function takePhotoForAi(alreadyHave: number): Promise<PickResult> {
     return {
       images: [],
       problemVi: 'Anh/chị cho phép FixHome dùng camera để chụp thiết bị giúp em ạ.',
+      needsSettings: isPermanentlyDenied(permission),
     };
   }
 
@@ -165,6 +170,7 @@ export interface PickedVideo {
 export interface VideoPickResult {
   video: PickedVideo | null;
   problemVi?: string;
+  needsSettings?: boolean;
 }
 
 /** About a minute is enough for a technician to see the problem, and stays under 50 MB. */
@@ -185,7 +191,7 @@ function toPickedVideo(asset: ImagePicker.ImagePickerAsset): PickedVideo {
 export async function pickVideoForAi(): Promise<VideoPickResult> {
   const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!permission.granted) {
-    return { video: null, problemVi: 'Anh/chị cho phép FixHome truy cập thư viện để gửi video thiết bị giúp em ạ.' };
+    return { video: null, problemVi: 'Anh/chị cho phép FixHome truy cập thư viện để gửi video thiết bị giúp em ạ.', needsSettings: isPermanentlyDenied(permission) };
   }
   const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['videos'], allowsMultipleSelection: false, quality: 1 });
   if (picked.canceled || !picked.assets[0]) return { video: null };
@@ -196,7 +202,7 @@ export async function pickVideoForAi(): Promise<VideoPickResult> {
 export async function recordVideoForAi(): Promise<VideoPickResult> {
   const permission = await ImagePicker.requestCameraPermissionsAsync();
   if (!permission.granted) {
-    return { video: null, problemVi: 'Anh/chị cho phép FixHome dùng camera để quay thiết bị giúp em ạ.' };
+    return { video: null, problemVi: 'Anh/chị cho phép FixHome dùng camera để quay thiết bị giúp em ạ.', needsSettings: isPermanentlyDenied(permission) };
   }
   const shot = await ImagePicker.launchCameraAsync({ mediaTypes: ['videos'], videoMaxDuration: VIDEO_MAX_SECONDS, quality: 1 });
   if (shot.canceled || !shot.assets[0]) return { video: null };
@@ -208,10 +214,17 @@ export async function recordVideoForAi(): Promise<VideoPickResult> {
  * be HEIC or PNG and the server checks that the bytes match the declared type,
  * so it goes up re-encoded as JPEG (same size, never upscaled). Null when it cannot be read.
  */
-export async function jpegForUpload(uri: string): Promise<string | null> {
+export async function jpegForUpload(
+  uri: string,
+  shrink?: { maxWidth: number; width?: number | null },
+): Promise<string | null> {
   if (!uri) return null;
   try {
-    const result = await manipulateAsync(uri, [], { compress: 0.8, format: SaveFormat.JPEG });
+    // Only ever shrinks: a photo already narrower than maxWidth (or of unknown width) keeps its size.
+    const actions = shrink && typeof shrink.width === 'number' && shrink.width > shrink.maxWidth
+      ? [{ resize: { width: shrink.maxWidth } }]
+      : [];
+    const result = await manipulateAsync(uri, actions, { compress: 0.8, format: SaveFormat.JPEG });
     return result.uri;
   } catch {
     return null;

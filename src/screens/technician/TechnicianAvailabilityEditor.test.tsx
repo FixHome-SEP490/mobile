@@ -88,7 +88,7 @@ test('saves real selected leave dates only on explicit add', async () => {
   await act(async () => { tree.root.findByProps({ accessibilityLabel: 'Ngày bắt đầu' }).props.onChangeText('18/10/2026'); tree.root.findByProps({ accessibilityLabel: 'Ngày kết thúc' }).props.onChangeText('19/10/2026'); });
   expect(api.createTimeOff).not.toHaveBeenCalled();
   await act(async () => button(tree, 'Thêm ngày nghỉ').props.onPress());
-  expect(api.createTimeOff).toHaveBeenCalledWith({ startAt: '2026-10-18T00:00:00', endAt: '2026-10-19T23:59:59', reason: undefined });
+  expect(api.createTimeOff).toHaveBeenCalledWith({ startAt: '2026-10-18T00:00:00+07:00', endAt: '2026-10-19T23:59:59+07:00', reason: undefined });
   expect(text(tree)).toContain('Nghỉ gia đình');
   await act(async () => tree.unmount());
 });

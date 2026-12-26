@@ -15,6 +15,8 @@ import { backFromFlow } from '../navigation/resume-order';
 import { captureCameraPhoto } from './camera-capture';
 import type { CameraOrderAsset } from './arrival-proof-controller';
 import { vnDateTimeString } from '../../../utils/vn-time';
+import { textLength } from '../../../utils/input-validation';
+
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { useReleasableOrders } from './useReleasableOrders';
 import PillText from '../../../components/PillText';
@@ -278,7 +280,8 @@ export default function DelayReportScreen() {
           </View>
           <View style={styles.labelRow}>
             <Text style={styles.label}>Mô tả tình huống</Text>
-            <Text style={styles.counter}>{`${reason.trim().length}/${DELAY_REASON_MAX}`}</Text>
+            <Text style={styles.counter}>{`${textLength(reason.trim())}/${DELAY_REASON_MAX}`}</Text>
+
           </View>
           <TextInput testID="delay-reason-text" value={reason} onChangeText={setReason} editable={!busy} multiline maxLength={DELAY_REASON_MAX}
             accessibilityLabel="Mô tả tình huống" accessibilityHint={`Ít nhất ${DELAY_REASON_MIN} ký tự`} placeholder="Ví dụ: phát hiện thêm lỗi bo mạch, cần thêm thời gian sửa"

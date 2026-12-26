@@ -297,7 +297,8 @@ it('never submits on render and presents the intake stage titled in the header p
   for (const label of [
     'Tình trạng cần sửa',
     'Dịch vụ',
-    'Mô tả sự cố *',
+    // Bug 418: a fixed-price service needs no description for one device, as on the server.
+    'Mô tả sự cố (không bắt buộc)',
     'Ảnh sự cố',
   ]) {
     expect(body).toContain(label);

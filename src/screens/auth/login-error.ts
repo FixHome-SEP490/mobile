@@ -7,3 +7,14 @@ export function loginErrorMessage(error: unknown): string {
   }
   return extractApiErrorMessage(error, 'Đăng nhập thất bại. Vui lòng thử lại.');
 }
+
+/**
+ * Tài khoản đăng ký rồi nhưng chưa nhập mã OTP: máy chủ trả 403 kèm câu
+ * "chưa được kích hoạt". Màn đăng nhập dùng cờ này để mở đường quay lại bước
+ * nhập mã thay vì để người dùng kẹt.
+ */
+export function isPendingVerificationError(error: unknown): boolean {
+  const response = (error as { response?: { status?: unknown; data?: { error?: { message?: unknown } } } } | null)?.response;
+  const message = response?.data?.error?.message;
+  return response?.status === 403 && typeof message === 'string' && /chưa được kích hoạt/i.test(message);
+}

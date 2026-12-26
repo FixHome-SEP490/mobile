@@ -1,6 +1,7 @@
 // Pure view logic for the technician Home tab (priority job + this-week stats).
 import { isHistoricalOrder, type TechnicianOrderItem, type ServiceOrderItem } from '../../api/orders.api';
-import { vnParts, vnWallClockToDate } from '../../utils/vn-time';
+import { isSameVnDay, vnParts, vnWallClockToDate } from '../../utils/vn-time';
+
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -46,19 +47,31 @@ export function createHomeOrdersReadGuard() {
 
 export const isActiveOrder = (o: Pick<ServiceOrderItem, 'status'>) => ACTIVE_PRIORITY.includes(upper(o.status));
 
+/** Every open (active) job, the ones the home card counts. Sanitized historical orders are never counted. */
+export function openJobs(orders: TechnicianOrderItem[]): ServiceOrderItem[] {
+  return orders.filter((o): o is ServiceOrderItem => !isHistoricalOrder(o)).filter(isActiveOrder);
+}
+
 /**
- * The one job to surface first: EN_ROUTE (waiting on check-in) > ACCEPTED > repairing,
- * earliest scheduled first within a status. Sanitized historical orders are never picked.
+ * The one job to surface first. #386: a job scheduled today (Vietnam day) comes before an older one left open, so a stuck order
+ * from last week never hides today's trip. Then EN_ROUTE (waiting on check-in) > ACCEPTED > repairing; then the schedule nearest
+ * to now: the next upcoming one first, else the most recent past one.
  */
-export function pickPriorityJob(orders: TechnicianOrderItem[]): ServiceOrderItem | null {
+export function pickPriorityJob(orders: TechnicianOrderItem[], now: number = Date.now()): ServiceOrderItem | null {
   const rank = (o: ServiceOrderItem) => {
     const s = upper(o.status);
     return s === 'IN_PROGRESS' ? ACTIVE_PRIORITY.indexOf('UNDER_REPAIR') : ACTIVE_PRIORITY.indexOf(s);
   };
-  const candidates = orders.filter((o): o is ServiceOrderItem => !isHistoricalOrder(o)).filter(isActiveOrder);
-  candidates.sort(
-    (a, b) => rank(a) - rank(b) || (Date.parse(a.scheduledAt) || 0) - (Date.parse(b.scheduledAt) || 0),
-  );
+  const time = (o: ServiceOrderItem) => Date.parse(o.scheduledAt);
+  const today = (o: ServiceOrderItem) => (Number.isFinite(time(o)) && isSameVnDay(time(o), now) ? 0 : 1);
+  // Upcoming jobs by how soon they start, then past jobs by how recently they were due; no schedule last.
+  const nearness = (o: ServiceOrderItem) => {
+    const t = time(o);
+    if (!Number.isFinite(t)) return Number.MAX_SAFE_INTEGER;
+    return t >= now ? t - now : Number.MAX_SAFE_INTEGER / 2 + (now - t);
+  };
+  const candidates = openJobs(orders);
+  candidates.sort((a, b) => today(a) - today(b) || rank(a) - rank(b) || nearness(a) - nearness(b));
   return candidates[0] ?? null;
 }
 

@@ -1,5 +1,6 @@
 import type { ServiceOrderItem } from '../../api/orders.api';
-import { createHomeOrdersReadGuard, pickPriorityJob, startOfWeekVn, weeklyStats } from './technician-home';
+import { createHomeOrdersReadGuard, openJobs, pickPriorityJob, startOfWeekVn, weeklyStats } from './technician-home';
+
 
 const order = (id: string, status: string, over: Partial<ServiceOrderItem> = {}) =>
   ({ id, status, scheduledAt: '2026-09-30T03:00:00Z', laborTotal: 0, grandTotal: 0, ...over }) as ServiceOrderItem;
@@ -16,8 +17,21 @@ describe('pickPriorityJob', () => {
       order('late', 'ACCEPTED', { scheduledAt: '2026-10-01T03:00:00Z' }),
       order('soon', 'ACCEPTED', { scheduledAt: '2026-09-30T01:00:00Z' }),
     ];
-    expect(pickPriorityJob(list)?.id).toBe('soon');
+    // Both upcoming: the one that starts first (#386 measures from now, so the test fixes now before both).
+    expect(pickPriorityJob(list, Date.parse('2026-09-29T00:00:00Z'))?.id).toBe('soon');
     expect(pickPriorityJob([order('a', 'IN_PROGRESS'), order('b', 'ACCEPTED')])?.id).toBe('b');
+  });
+
+  it('#386 prefers today\'s job over an older one left open, then the nearest schedule', () => {
+    const now = Date.parse('2026-12-26T03:00:00Z'); // 10:00 VN
+    const stuck = order('stuck', 'EN_ROUTE', { scheduledAt: '2026-12-16T02:00:00Z' });
+    const today = order('today', 'EN_ROUTE', { scheduledAt: '2026-12-26T04:00:00Z' });
+    expect(pickPriorityJob([stuck, today], now)?.id).toBe('today');
+    // Today's accepted trip still beats a stuck repair from last week.
+    expect(pickPriorityJob([order('old', 'UNDER_REPAIR', { scheduledAt: '2026-12-16T02:00:00Z' }), order('acc', 'ACCEPTED', { scheduledAt: '2026-12-26T08:00:00Z' })], now)?.id).toBe('acc');
+    // No job today: the next upcoming one before a past one.
+    expect(pickPriorityJob([stuck, order('next', 'EN_ROUTE', { scheduledAt: '2026-12-28T02:00:00Z' })], now)?.id).toBe('next');
+    expect(openJobs([stuck, today, order('done', 'COMPLETED')]).map((o) => o.id)).toEqual(['stuck', 'today']);
   });
 
   it('ignores historical, completed, cancelled and empty input', () => {

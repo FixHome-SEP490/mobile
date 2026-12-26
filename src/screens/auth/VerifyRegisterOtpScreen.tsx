@@ -5,8 +5,9 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Keyboa
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { useRoute } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { AuthStackParamList } from '../../types';
 import { authApi } from '../../api/auth.api';
 import { useAuthStore } from '../../store';
@@ -20,7 +21,9 @@ export default function VerifyRegisterOtpScreen() {
   const { colors, spacing, fontSize } = useAppTheme();
   const styles = getStyles(colors, spacing, fontSize);
   const route = useRoute<RouteProp<AuthStackParamList, 'VerifyRegisterOtp'>>();
-  const { email, password, channel } = route.params;
+  const navigation = useNavigation<NativeStackNavigationProp<AuthStackParamList>>();
+  // Không nhận mật khẩu qua tham số điều hướng: mã OTP đúng đã trả về phiên đăng nhập.
+  const { email, channel, resendCooldown } = route.params;
   const isSms = channel === 'SMS';
   const { setAuth } = useAuthStore();
 
@@ -28,7 +31,9 @@ export default function VerifyRegisterOtpScreen() {
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [cooldown, setCooldown] = useState(0);
+  // Vào lại màn này trong lúc máy chủ còn chặn gửi mã mới thì đếm ngược tiếp.
+  const [cooldown, setCooldown] = useState(() => Math.max(0, Math.ceil(resendCooldown ?? 0)));
+  const [alreadyActive, setAlreadyActive] = useState(false);
   const inputRef = useRef<TextInputInstance>(null);
 
   useEffect(() => {
@@ -60,22 +65,13 @@ export default function VerifyRegisterOtpScreen() {
       setAuth(result.accessToken, result.user);
       // The root handoff waits until the authenticated role routes are mounted.
       enterApp(result.user.role);
-    } catch (err: any) {
-      // A slow/dropped connection can mean the OTP was actually verified and
-      // the account activated on the Backend, but the response never made it
-      // back (client timeout) or this is a retry against an already-used
-      // code. Either way the account may already be active with the
-      // password just set at registration — fall back to a normal login so
-      // the user still lands in the app instead of being stuck on an error.
-      try {
-        const loginResult = await authApi.login({ email, password });
-        setAuth(loginResult.accessToken, loginResult.user);
-        enterApp(loginResult.user.role);
-        return;
-      } catch {
-        // Fall through to surfacing the original OTP error below.
-      }
-      setError(extractApiErrorMessage(err, 'Xác thực OTP thất bại. Vui lòng thử lại.'));
+    } catch (err: unknown) {
+      // Mã sai thì chỉ báo lỗi, không tự đăng nhập lại bằng mật khẩu. Nếu lần
+      // trước mạng rớt sau khi máy chủ đã kích hoạt tài khoản, máy chủ trả câu
+      // "đã được kích hoạt" và màn hình đưa người dùng về trang đăng nhập.
+      const message = extractApiErrorMessage(err, 'Xác thực OTP thất bại. Vui lòng thử lại.');
+      setAlreadyActive(/đã được kích hoạt/i.test(message));
+      setError(message);
     } finally {
       setLoading(false);
     }
@@ -122,6 +118,11 @@ export default function VerifyRegisterOtpScreen() {
                 <Ionicons name="alert-circle" size={16} color={colors.error} />
                 <Text style={styles.errorText}>{error}</Text>
               </View>
+            )}
+            {alreadyActive && (
+              <TouchableOpacity style={styles.linkButton} accessibilityRole="button" accessibilityLabel="Về trang đăng nhập" onPress={() => navigation.reset({ index: 0, routes: [{ name: 'Login' }] })}>
+                <Text style={styles.resendText}>Về trang đăng nhập</Text>
+              </TouchableOpacity>
             )}
 
             <Text style={styles.inputLabel}>Mã OTP gồm 6 số</Text>

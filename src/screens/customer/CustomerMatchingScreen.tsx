@@ -12,6 +12,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { bookingsApi, type BookingItem, type CandidateEmptyReason, type TechnicianCandidate } from '../../api/bookings.api';
 import { matchingEmptyView } from './customer-matching-empty';
 import { visitGroupsApi } from '../../api/visit-groups.api';
+import { useVisitDeviceNames, visitServiceTitle } from '../../utils/visit-label';
 
 import { ordersApi, type ServiceOrderItem } from '../../api/orders.api';
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
@@ -55,6 +56,9 @@ import InvitedTechnicians, { invitedName } from './InvitedTechnicians';
 import CustomerMatchingRadar from './CustomerMatchingRadar';
 import { canShowCustomerMatchingRadar } from './customer-matching-radar-state';
 import PillText from '../../components/PillText';
+
+const readVisitNames = async (groupId: string) =>
+  [...(await visitGroupsApi.get(groupId)).items].sort((a, b) => a.sequence - b.sequence).map((item) => item.booking?.serviceName || item.deviceLabel);
 // A multi-device visit lists candidates and takes the shortlist on the visit; its lead booking carries everything else.
 const readCandidates = (bookingId: string, visitGroupId?: string, onEmptyReason?: (reason: CandidateEmptyReason | null) => void, onCustomerLocation?: (location: { lat: number; lng: number } | null) => void) =>
   visitGroupId ? visitGroupsApi.getCandidates(visitGroupId, onEmptyReason) : bookingsApi.getCandidates(bookingId, onEmptyReason, onCustomerLocation);
@@ -138,6 +142,12 @@ export default function CustomerMatchingScreen() {
   const sessionGeneration = useAuthStore((state) => state.sessionGeneration);
   const [booking, setBooking] = useState<BookingItem | null>(null);
   const [linkedOrder, setLinkedOrder] = useState<ServiceOrderItem | null>(null);
+  // #445(2): a visit of several devices names them all in the title, not only the lead booking's device.
+  const visitNames = useVisitDeviceNames(visitGroupId ?? booking?.visitGroupId ?? null, readVisitNames);
+  const serviceTitle = visitNames && visitNames.length > 1
+    ? visitServiceTitle(visitNames, booking?.serviceName || 'Yêu cầu dịch vụ')
+    : booking?.serviceName || 'Yêu cầu dịch vụ';
+
   const [candidates, setCandidates] = useState<TechnicianCandidate[]>([]);
   // Cards appear 5 at a time; the rest load when the customer scrolls down (the list itself is read once).
   const [shownCount, setShownCount] = useState(5);
@@ -1124,7 +1134,7 @@ export default function CustomerMatchingScreen() {
                     <PillText style={[styles.statusPill, { backgroundColor: colors.tone.success.bg, color: colors.tone.success.text }]}>
                       Kỹ thuật viên đã nhận đơn
                     </PillText>
-                    <Text style={[styles.serviceTitle, { color: colors.text }]}>{booking.serviceName || 'Yêu cầu dịch vụ'}</Text>
+                    <Text style={[styles.serviceTitle, { color: colors.text }]}>{serviceTitle}</Text>
                     <Text style={[styles.note, { color: colors.textSecondary }]}>Đơn sửa chữa đã được xác nhận trên hệ thống.</Text>
                   </View>
                 ) : (
@@ -1137,7 +1147,7 @@ export default function CustomerMatchingScreen() {
                         {booking.status === 'MATCHING' && booking.invitations?.some((invite) => invite.status === 'PENDING')
                           ? 'Đã gửi lời mời · Chờ phản hồi' : bookingStatusLabel(booking.status)}
                       </PillText>
-                      <Text style={[styles.serviceTitle, { color: colors.text }]}>{booking.serviceName || 'Yêu cầu dịch vụ'}</Text>
+                      <Text style={[styles.serviceTitle, { color: colors.text }]}>{serviceTitle}</Text>
                       {!!booking.preferredStartAt && Number.isFinite(Date.parse(booking.preferredStartAt)) && (
                         <View style={styles.infoRow}>
                           <Ionicons name="calendar-outline" size={16} color={colors.textSecondary} />

@@ -1,8 +1,9 @@
 // src/services/chat-socket.service.ts
+import { AppState, type AppStateStatus } from 'react-native';
 import { io, Socket } from 'socket.io-client';
 import { APP_CONFIG } from '../constants';
 import { storageService } from './storage.service';
-import { clearApiCache } from '../api/client';
+import { clearApiCache, refreshSession } from '../api/client';
 import type { ChatMessage } from '../api/messaging.api';
 import { useAuthStore } from '../store/auth.store';
 
@@ -80,6 +81,9 @@ export interface ChatSocketHandlers {
   onCallIce?: (event: CallSignalEvent<IceCandidateInit>) => void;
 }
 
+/** Server kicks in a row (expired token) answered by a refresh before giving up until the app comes back. */
+export const MAX_AUTH_RECOVERIES = 2;
+
 /** A call request the server never answers would leave a screen stuck ringing. */
 export const CALL_ACK_TIMEOUT_MS = 8000;
 
@@ -108,6 +112,11 @@ class ChatSocketService {
   private watchingSession = false;
   /** Handed over on connect:ready; empty is valid on one Wi-Fi network. */
   private ice: IceServer[] = [];
+  /** The server cut the socket itself (expired token): socket.io will not reconnect on its own. */
+  private kickedByServer = false;
+  private authRecoveries = 0;
+  private recovering: Promise<void> | null = null;
+  private watchingAppState = false;
 
   get connected(): boolean {
     return this.socket?.connected ?? false;
@@ -148,6 +157,12 @@ class ChatSocketService {
       this.watchingSession = true;
       useAuthStore.subscribe((state, previous) => {
         if (state.sessionGeneration !== previous.sessionGeneration) this.disconnect();
+      });
+    }
+    if (!this.watchingAppState) {
+      this.watchingAppState = true;
+      AppState.addEventListener?.('change', (next: AppStateStatus) => {
+        if (next === 'active') void this.resume();
       });
     }
     if (this.socket?.connected) return;
@@ -194,7 +209,18 @@ class ChatSocketService {
           this.hasConnectedOnce = true;
           resolve();
         });
-        socket.on('disconnect', () => this.emitToHandlers('onStatusChange', false));
+        socket.on('disconnect', (reason?: string) => {
+          this.emitToHandlers('onStatusChange', false);
+          // The gateway answers an expired token with `connect:error` and a server-side disconnect,
+          // after which socket.io stops retrying. Refresh the token and reconnect.
+          if (reason === 'io server disconnect') {
+            this.kickedByServer = true;
+            if (this.authRecoveries < MAX_AUTH_RECOVERIES) {
+              this.authRecoveries += 1;
+              void this.recoverAuth(socket);
+            }
+          }
+        });
         socket.on('connect_error', () => {
           this.emitToHandlers('onStatusChange', false);
           // Never leave callers hanging; socket.io keeps retrying underneath.
@@ -240,6 +266,9 @@ class ChatSocketService {
         }
         socket.on('connect:ready', (payload: { iceServers?: IceServer[] }) => {
           this.ice = Array.isArray(payload?.iceServers) ? payload.iceServers : [];
+          // Only an authenticated connection gets here.
+          this.kickedByServer = false;
+          this.authRecoveries = 0;
         });
         // Call signalling. The server addresses each of these from the call it
         // stored, so anything arriving here is for this account.
@@ -260,6 +289,45 @@ class ChatSocketService {
     } finally {
       if (this.connecting === attempt) this.connecting = null;
     }
+  }
+
+  /** Refresh the access token through the shared path, then reopen the same socket (its `auth` reads the new token). */
+  private recoverAuth(socket: Socket): Promise<void> {
+    if (this.recovering) return this.recovering;
+    const epoch = this.epoch;
+    const run = (async () => {
+      try {
+        await refreshSession();
+      } catch {
+        // Offline or refused: wait for the next foreground (or the next API call that refreshes).
+        return;
+      }
+      if (epoch !== this.epoch || this.socket !== socket || socket.connected) return;
+      socket.connect();
+    })();
+    this.recovering = run;
+    void run.finally(() => { if (this.recovering === run) this.recovering = null; });
+    return run;
+  }
+
+  /**
+   * Back in the foreground: a socket the server cut (expired token) is refreshed and reopened, a dropped one is
+   * reopened, and a missing one is created while someone is signed in.
+   */
+  async resume(): Promise<void> {
+    if (!useAuthStore.getState().isAuthenticated) return;
+    const socket = this.socket;
+    if (!socket) {
+      await this.connect();
+      return;
+    }
+    if (socket.connected) return;
+    if (this.kickedByServer) {
+      this.authRecoveries = 0;
+      await this.recoverAuth(socket);
+      return;
+    }
+    socket.connect();
   }
 
   /**
@@ -358,6 +426,9 @@ class ChatSocketService {
     this.joined.clear();
     this.hasConnectedOnce = false;
     this.ice = [];
+    this.kickedByServer = false;
+    this.authRecoveries = 0;
+    this.recovering = null;
   }
 }
 

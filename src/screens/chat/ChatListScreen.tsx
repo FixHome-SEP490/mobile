@@ -21,6 +21,7 @@ import { messagingApi, type ConversationItem } from '../../api/messaging.api';
 import { useAppTheme } from '../../constants/theme';
 import { chatSocketService } from '../../services/chat-socket.service';
 import { vnDateString } from '../../utils/vn-time';
+import { matchesSearch } from '../../utils/search-text';
 import BackButton from '../../components/BackButton';
 import PillText from '../../components/PillText';
 import SupportThreadsPanel from '../../features/support/SupportThreadsPanel';
@@ -104,9 +105,8 @@ export default function ChatListScreen() {
     return unsubscribe;
   }, [load]);
 
-  const filteredConversations = conversations.filter((c) =>
-    c.counterpart.fullName.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  // Accents and case do not matter: "nguyen" finds "Nguyễn", "hoa" finds both "Hoà" and "Hòa".
+  const filteredConversations = conversations.filter((c) => matchesSearch(searchQuery, c.counterpart.fullName));
 
   const renderItem = ({ item }: { item: ConversationItem }) => (
     <TouchableOpacity

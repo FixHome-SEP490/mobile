@@ -11,7 +11,10 @@ test.each([
   [{ dayOfWeek: 1, startTime: '08:00', endTime: '12:00' }, { dayOfWeek: 1, startTime: '11:00', endTime: '17:00' }],
 ])('rejects invalid or overlapping intervals %j', (...slots) => { expect(validateSchedule(slots)).not.toBe(''); });
 test('time off preserves existing date payload and validates dates/range', () => {
-  expect(timeOffPayload('12/10/2026', '13/10/2026', ' Nghỉ ')).toEqual({ startAt: '2026-10-12T00:00:00', endAt: '2026-10-13T23:59:59', reason: 'Nghỉ' });
+  // #417: sent with the Vietnam offset so the server never reads the day in UTC.
+  expect(timeOffPayload('12/10/2026', '13/10/2026', ' Nghỉ ')).toEqual({ startAt: '2026-10-12T00:00:00+07:00', endAt: '2026-10-13T23:59:59+07:00', reason: 'Nghỉ' });
+  expect(new Date(timeOffPayload('12/10/2026', '12/10/2026', '')!.startAt).toISOString()).toBe('2026-10-11T17:00:00.000Z');
+
   expect(timeOffPayload('31/02/2026', '13/10/2026', '')).toBeNull();
   expect(timeOffPayload('14/10/2026', '13/10/2026', '')).toBeNull();
 });
