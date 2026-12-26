@@ -32,6 +32,9 @@ import {
 } from './customer-kyc.validation';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
 import { extractApiErrorMessage } from '../../utils/input-validation';
+import { isServerRefusal } from '../../screens/customer/customer-request-outcome';
+
+const KYC_NOT_SENT_MESSAGE = 'Hồ sơ chưa được gửi tới hệ thống. Kiểm tra lại thông tin rồi bấm gửi lại.';
 
 type Side = 'front' | 'back';
 type SideAsset = { uri: string; mimeType: CustomerKycMimeType; fileName: string; fileSize: number };
@@ -113,9 +116,10 @@ export default function CustomerKycScreen() {
     setMessage(background ? 'Thông tin và ảnh nháp đã được xóa khi ứng dụng chạy nền.' : '');
   }, [resetPrivateDraft]);
 
-  const applyServerState = useCallback((state: CustomerVerificationState) => {
+  const applyServerState = useCallback((state: CustomerVerificationState, options: { keepDraft?: boolean } = {}) => {
     setVerification(state);
-    if (state.status === 'none' || state.status === 'rejected') {
+    // A read-back after a lost submission keeps what the person typed instead of the saved profile.
+    if ((state.status === 'none' || state.status === 'rejected') && !options.keepDraft) {
       setForm({
         fullName: state.profile.fullName,
         dateOfBirth: kycDateOfBirthDisplay(state.profile.dateOfBirth),
@@ -224,19 +228,20 @@ export default function CustomerKycScreen() {
     try {
       const result = await customerVerificationApi.getMine();
       if (operationRef.current !== operation || ownerKeyRef.current !== ownerKey) return;
-      applyServerState(result);
+      applyServerState(result, { keepDraft: true });
       if (result.status === 'pending' || result.status === 'verified') {
         setUnknownAck(false);
         setMessage(result.status === 'pending' ? 'Hồ sơ đang chờ duyệt.' : 'Danh tính đã được xác minh.');
         resetPrivateDraft();
       } else {
-        setUnknownAck(true);
-        setMessage('Chưa xác định được kết quả gửi. Không gửi lại tự động; hãy kiểm tra lại trạng thái sau.');
+        // No pending file on the server: the lost submission did not land. Keep the draft, allow sending again.
+        setUnknownAck(false);
+        setMessage(KYC_NOT_SENT_MESSAGE);
       }
     } catch {
       if (operationRef.current !== operation || ownerKeyRef.current !== ownerKey) return;
       setUnknownAck(true);
-      setMessage('Chưa tải được trạng thái. Không gửi lại hồ sơ; hãy kiểm tra lại sau.');
+      setMessage('Chưa tải được trạng thái. Kiểm tra kết nối rồi bấm kiểm tra lại.');
     } finally {
       if (operationRef.current === operation && ownerKeyRef.current === ownerKey) setCheckingAck(false);
     }
@@ -304,7 +309,7 @@ export default function CustomerKycScreen() {
       setMessage('Đã gửi hồ sơ xác minh.');
     } catch (err) {
       if (!isCurrent()) return;
-      if (postStarted && isKycValidationRefusal(err)) {
+      if (postStarted && (isKycValidationRefusal(err) || isServerRefusal(err))) {
         // The server refused a field (e.g. a digit in the name): nothing was saved, so the form stays
         // editable and the uploaded photos are kept for the next try.
         setMessage(extractApiErrorMessage(err, 'Thông tin chưa hợp lệ. Kiểm tra lại họ tên, địa chỉ và số CCCD rồi gửi lại.'));
@@ -319,14 +324,18 @@ export default function CustomerKycScreen() {
       try {
         const result = await customerVerificationApi.getMine();
         if (!isCurrent()) return;
-        applyServerState(result);
+        applyServerState(result, { keepDraft: true });
         if (result.status === 'pending' || result.status === 'verified') {
           setUnknownAck(false);
           resetPrivateDraft();
           setMessage(result.status === 'pending' ? 'Hồ sơ đang chờ duyệt.' : 'Danh tính đã được xác minh.');
+        } else {
+          setUnknownAck(false);
+          setMessage(KYC_NOT_SENT_MESSAGE);
         }
       } catch {
-        // Keep the submit locked until the server status can be checked.
+        // The read-back failed too: keep the lock, the "Kiểm tra trạng thái" button settles it later.
+        setMessage('Chưa xác định được kết quả gửi hồ sơ. Kiểm tra kết nối rồi bấm kiểm tra lại.');
       }
     } finally {
       submittingRequestRef.current = false;

@@ -163,22 +163,97 @@ describe('CustomerWithdrawScreen', () => {
     await act(async () => renderer.unmount());
   });
 
-  it('locks the withdrawal after unknown POST acknowledgement and only refreshes with GET', async () => {
-    api.createWithdrawal.mockRejectedValueOnce(new Error('network unavailable'));
+  async function saveNewAccount(renderer: ReturnType<typeof create>) {
+    await act(async () => renderer.root.findByProps({ testID: 'withdrawal-bank-edit' }).props.onPress());
+    await act(async () => renderer.root.findByProps({ testID: 'withdrawal-account-number' }).props.onChangeText('9876543210'));
+    await act(async () => renderer.root.findByProps({ testID: 'withdrawal-bank-save' }).props.onPress());
+  }
+  const textOf = (renderer: ReturnType<typeof create>) => renderer.root.findAllByType(Text).map(node => String(node.props.children)).join(' ');
+
+  it('C22: a refused bank save shows the server reason, not always the ID-name hint', async () => {
+    api.saveBankAccount.mockRejectedValueOnce({ response: { status: 400, data: { error: { message: 'Số tài khoản không tồn tại tại ngân hàng đã chọn.' } } } });
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CustomerWithdrawScreen />); });
+    await saveNewAccount(renderer);
+    expect(textOf(renderer)).toContain('Số tài khoản không tồn tại tại ngân hàng đã chọn.');
+    expect(textOf(renderer)).not.toContain('Kiểm tra thông tin trùng với tên CCCD');
+    await act(async () => renderer.unmount());
+  });
+
+  it('C22: an unanswered bank save is read back: saved shows success, not saved asks to retry', async () => {
+    api.saveBankAccount.mockImplementationOnce(async dto => { mockCurrentAccount = { ...mockAccount, accountNumber: dto.accountNumber }; throw { isAxiosError: true, request: {}, code: 'ECONNABORTED' }; });
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CustomerWithdrawScreen />); });
+    await saveNewAccount(renderer);
+    expect(textOf(renderer)).toContain('Đã lưu tài khoản nhận tiền.');
+    await act(async () => renderer.unmount());
+
+    mockCurrentAccount = mockAccount;
+    api.saveBankAccount.mockRejectedValueOnce({ response: { status: 503 } });
+    await act(async () => { renderer = create(<CustomerWithdrawScreen />); });
+    await saveNewAccount(renderer);
+    expect(textOf(renderer)).toContain('Chưa lưu được tài khoản. Kiểm tra kết nối rồi thử lại.');
+    await act(async () => renderer.unmount());
+  });
+
+  // PO 27/12 network rule: an unanswered POST is settled by read-back; it stays locked only while the read-back is unclear.
+  it('locks the withdrawal after unknown POST acknowledgement while an unmatched open withdrawal exists, only refreshing with GET', async () => {
+    api.createWithdrawal.mockImplementationOnce(async () => { mockOpenWithdrawal = { ...mockWithdrawal, id: 'withdrawal-other', amount: 50000 }; throw new Error('network unavailable'); });
     let renderer!: ReturnType<typeof create>;
     await act(async () => { renderer = create(<CustomerWithdrawScreen />); });
     await act(async () => renderer.root.findByProps({ testID: 'withdrawal-amount' }).props.onChangeText('100000'));
     await act(async () => renderer.root.findByProps({ testID: 'withdrawal-prepare' }).props.onPress());
     await act(async () => renderer.root.findByProps({ testID: 'withdrawal-confirm' }).props.onPress());
     expect(api.createWithdrawal).toHaveBeenCalledTimes(1);
-    expect(renderer.root.findByProps({ testID: 'withdrawal-prepare' }).props.disabled).toBe(true);
     expect(renderer.root.findByProps({ testID: 'withdrawal-bank-edit' }).props.disabled).toBe(true);
     expect(renderer.root.findByProps({ testID: 'withdrawal-check-status' })).toBeTruthy();
     const before = api.createWithdrawal.mock.calls.length;
     await act(async () => renderer.root.findByProps({ testID: 'withdrawal-check-status' }).props.onPress());
     expect(api.createWithdrawal).toHaveBeenCalledTimes(before);
     expect(api.getHistory).toHaveBeenCalledWith({ page: 1, limit: 20 });
-    expect(renderer.root.findAllByType(Text).map(node => String(node.props.children)).join(' ')).toContain('Không gửi lại');
+    expect(renderer.root.findAllByType(Text).map(node => String(node.props.children)).join(' ')).toContain('chưa khớp với lần gửi vừa rồi');
+    await act(async () => renderer.unmount());
+  });
+
+  const allText = (renderer: ReturnType<typeof create>) => renderer.root.findAllByType(Text).map(node => String(node.props.children)).join(' ');
+  async function sendWithdrawal(renderer: ReturnType<typeof create>) {
+    await act(async () => renderer.root.findByProps({ testID: 'withdrawal-amount' }).props.onChangeText('100000'));
+    await act(async () => renderer.root.findByProps({ testID: 'withdrawal-prepare' }).props.onPress());
+    await act(async () => renderer.root.findByProps({ testID: 'withdrawal-confirm' }).props.onPress());
+  }
+
+  it('K4: a timed-out POST whose read-back shows nothing new and nothing open releases the lock', async () => {
+    api.createWithdrawal.mockRejectedValueOnce({ isAxiosError: true, request: {}, code: 'ECONNABORTED' });
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CustomerWithdrawScreen />); });
+    await sendWithdrawal(renderer);
+    expect(api.createWithdrawal).toHaveBeenCalledTimes(1);
+    expect(allText(renderer)).toContain('Lệnh rút tiền chưa được tạo');
+    expect(renderer.root.findAllByProps({ testID: 'withdrawal-check-status' })).toHaveLength(0);
+    await act(async () => renderer.root.findByProps({ testID: 'withdrawal-amount' }).props.onChangeText('100000'));
+    expect(renderer.root.findByProps({ testID: 'withdrawal-prepare' }).props.disabled).toBe(false);
+    await act(async () => renderer.unmount());
+  });
+
+  it('K4: a timed-out POST that did land is found by the read-back and shown', async () => {
+    api.createWithdrawal.mockImplementationOnce(async () => { mockHistory = { data: [mockWithdrawal], meta: { page: 1, limit: 20, total: 1, totalPages: 1 } }; mockOpenWithdrawal = mockWithdrawal; throw { response: { status: 504 } }; });
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CustomerWithdrawScreen />); });
+    await sendWithdrawal(renderer);
+    expect(api.createWithdrawal).toHaveBeenCalledTimes(1);
+    expect(renderer.root.findAllByProps({ testID: 'withdrawal-check-status' })).toHaveLength(0);
+    expect(allText(renderer)).not.toContain('chưa được tạo');
+    await act(async () => renderer.unmount());
+  });
+
+  it('K4: a 4xx refusal shows the server reason and does not lock', async () => {
+    api.createWithdrawal.mockRejectedValueOnce({ response: { status: 409, data: { error: { message: 'Số dư ví không đủ để rút số tiền này.' } } } });
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CustomerWithdrawScreen />); });
+    await sendWithdrawal(renderer);
+    expect(allText(renderer)).toContain('Số dư ví không đủ để rút số tiền này.');
+    expect(renderer.root.findAllByProps({ testID: 'withdrawal-check-status' })).toHaveLength(0);
+    expect(renderer.root.findByProps({ testID: 'withdrawal-bank-edit' }).props.disabled).toBe(false);
     await act(async () => renderer.unmount());
   });
 
