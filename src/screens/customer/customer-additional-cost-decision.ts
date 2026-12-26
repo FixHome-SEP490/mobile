@@ -1,3 +1,4 @@
+import { extractApiErrorMessage } from '../../utils/input-validation';
 import { orderDetailTarget } from './customer-order-detail';
 
 /**
@@ -206,7 +207,7 @@ export function createCostDecisionController(
         publish({
           busy: false,
           confirming: null,
-          error: `Hệ thống từ chối quyết định (mã ${status}). Vui lòng tải lại chi phí phát sinh và kiểm tra trạng thái yêu cầu.`,
+          error: extractApiErrorMessage(error, 'Hệ thống từ chối quyết định. Vui lòng tải lại chi phí phát sinh và kiểm tra trạng thái yêu cầu.'),
         });
         await deps.refreshCosts();
         return;

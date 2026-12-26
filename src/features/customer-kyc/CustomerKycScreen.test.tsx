@@ -152,9 +152,37 @@ describe('CustomerKycScreen', () => {
     const submit = renderer.root.findByProps({ testID: 'customer-kyc-submit' }).props.onPress;
     await act(async () => { submit(); submit(); });
     expect(api.submit).toHaveBeenCalledTimes(1);
-    expect(renderer.root.findByProps({ testID: 'customer-kyc-submit' }).props.disabled).toBe(true);
+    // PO 27/12 network rule: the read-back shows no file on the server, so the lost submission did not land.
+    expect(renderer.root.findByProps({ testID: 'customer-kyc-submit' }).props.disabled).toBe(false);
     const text = renderer.root.findAllByType(Text).map(node => String(node.props.children)).join(' ');
-    expect(text).toContain('Chưa xác định được kết quả gửi');
+    expect(text).toContain('Hồ sơ chưa được gửi tới hệ thống');
+    expect(renderer.root.findByProps({ testID: 'customer-kyc-fullName' }).props.value).toBe('Nguyễn Văn An');
+    await act(async () => renderer.unmount());
+  });
+
+  it('K5: keeps the submit locked only when the read-back after a lost POST also fails', async () => {
+    mockImages = [
+      { uri: 'file:///local/front.jpg', mimeType: 'image/jpeg', fileSize: 1024 * 1024 },
+      { uri: 'file:///local/back.jpg', mimeType: 'image/jpeg', fileSize: 1024 * 1024 },
+    ];
+    api.submit.mockRejectedValueOnce({ isAxiosError: true, request: {}, code: 'ECONNABORTED' });
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CustomerKycScreen />); });
+    api.getMine.mockRejectedValueOnce({ isAxiosError: true, request: {} });
+    const change = async (testID: string, value: string) => {
+      await act(async () => renderer.root.findByProps({ testID }).props.onChangeText(value));
+    };
+    await change('customer-kyc-fullName', 'Nguyễn Văn An');
+    await change('customer-kyc-dateOfBirth', '1995-06-15');
+    await change('customer-kyc-citizenIdNumber', '079123456789');
+    await change('customer-kyc-address', '12 Nguyễn Trãi, Quận 1');
+    await act(async () => renderer.root.findByProps({ testID: 'customer-kyc-gender-male' }).props.onPress());
+    await act(async () => renderer.root.findByProps({ testID: 'customer-kyc-pick-front' }).props.onPress());
+    await act(async () => renderer.root.findByProps({ testID: 'customer-kyc-pick-back' }).props.onPress());
+    await act(async () => { renderer.root.findByProps({ testID: 'customer-kyc-submit' }).props.onPress(); });
+    expect(renderer.root.findByProps({ testID: 'customer-kyc-submit' }).props.disabled).toBe(true);
+    expect(renderer.root.findAllByType(Text).map(node => String(node.props.children)).join(' ')).toContain('Chưa xác định được kết quả gửi');
+    expect(api.submit).toHaveBeenCalledTimes(1);
     await act(async () => renderer.unmount());
   });
 

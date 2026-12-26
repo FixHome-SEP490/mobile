@@ -7,6 +7,29 @@ import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from './TaskScree
 import { vnDateTimeString } from '../../../utils/vn-time';
 import { useLoadUnloadedResources } from './useLoadUnloadedResources';
 import { backFromFlow } from '../navigation/resume-order';
+import { looksUntranslated } from '../../../utils/api-error-messages';
+import type { OrderHistoryEntry } from '../domain/order-session.types';
+
+/** Vietnamese step names when the server sends no title (older servers); never the raw English reason (bug 378). */
+const STEP_LABELS: Record<string, string> = {
+  ACCEPTED: 'Kỹ thuật viên đã nhận đơn',
+  EN_ROUTE: 'Kỹ thuật viên đang đến',
+  UNDER_REPAIR: 'Đang sửa chữa',
+  COMPLETED: 'Đã hoàn thành',
+  CANCELLED: 'Đơn đã hủy',
+};
+
+export function historyEntryTitle(entry: Pick<OrderHistoryEntry, 'title' | 'toStatus'>): string {
+  if (entry.title && !looksUntranslated(entry.title)) return entry.title;
+  return STEP_LABELS[entry.toStatus] ?? serviceOrderStatusView(entry.toStatus).label;
+}
+
+/** A note is shown only when it is Vietnamese text and adds something to the title. */
+export function historyEntryNote(entry: Pick<OrderHistoryEntry, 'title' | 'toStatus' | 'reason'>): string | null {
+  const reason = entry.reason?.trim();
+  if (!reason || looksUntranslated(reason) || reason === historyEntryTitle(entry)) return null;
+  return reason;
+}
 
 const ACTOR_LABELS: Record<string, string> = {
   customer: 'Khách hàng',
@@ -33,11 +56,11 @@ export default function OrderProgressHistoryScreen() {
     {current && resource?.status === 'loading' && <ReadOnlyNotice>Đang tải lịch sử từ máy chủ…</ReadOnlyNotice>}
     {current && resource?.status === 'error' && <ReadOnlyNotice>Chưa tải được lịch sử. Ứng dụng sẽ tự thử lại.</ReadOnlyNotice>}
     {current && resource?.status === 'ready' && resource.data.length === 0 && <ReadOnlyNotice>Máy chủ chưa có mục lịch sử tiến độ cho đơn này.</ReadOnlyNotice>}
-    {current && resource?.status === 'ready' && resource.data.map(entry => <Section key={entry.id} title={serviceOrderStatusView(entry.toStatus).label}>
+    {current && resource?.status === 'ready' && resource.data.map(entry => <Section key={entry.id} title={historyEntryTitle(entry)}>
       <DetailRow label="Thời điểm" value={vnDateTimeString(entry.createdAt)} />
       {entry.fromStatus && <DetailRow label="Trạng thái trước" value={serviceOrderStatusView(entry.fromStatus).label} />}
       {entry.actorRole && <DetailRow label="Vai trò thực hiện" value={ACTOR_LABELS[String(entry.actorRole).toLowerCase()] ?? 'Hệ thống'} />}
-      {entry.reason && <DetailRow label="Ghi chú máy chủ" value={entry.reason} />}
+      {historyEntryNote(entry) && <DetailRow label="Ghi chú" value={historyEntryNote(entry)} />}
     </Section>)}
   </TaskScreenShell>;
 }

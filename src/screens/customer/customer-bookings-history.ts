@@ -1,3 +1,4 @@
+import { formatVnd } from '../../utils/format';
 import type { BookingItem, BookingsPage } from '../../api/bookings.api';
 import type { CanonicalOrderStatus, OrdersPage, ServiceOrderItem } from '../../api/orders.api';
 import { UserRole, type UserInfo } from '../../types/auth.types';
@@ -346,7 +347,7 @@ export function orderTotalText(order: ServiceOrderItem): string | null {
   const numberOrZero = (value: unknown) => (typeof value === 'number' ? value : 0);
   const value = numberOrZero(order.grandTotal)
     || numberOrZero(order.laborTotal) + numberOrZero(order.partsTotal);
-  return `${value.toLocaleString('vi-VN')}đ`;
+  return formatVnd(value);
 }
 
 export interface BookingsHistoryOptions {

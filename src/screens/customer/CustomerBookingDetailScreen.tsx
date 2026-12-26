@@ -157,7 +157,7 @@ export default function CustomerBookingDetailScreen() {
             if (result.kind !== 'cancelled') {
               Alert.alert('Chưa hủy được', result.kind === 'linked'
                 ? 'Kỹ thuật viên vừa nhận việc. Bạn xem đơn sửa chữa để hủy nếu cần.'
-                : 'Bạn kéo xuống để tải lại rồi thử lại.');
+                : ('refusal' in result && result.refusal) || 'Bạn kéo xuống để tải lại rồi thử lại.');
             }
             void loader.refresh(true);
           } finally {

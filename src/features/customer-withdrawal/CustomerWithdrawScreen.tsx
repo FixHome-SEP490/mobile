@@ -31,7 +31,8 @@ import { wholeVnd } from '../../api/customer-wallet.api';
 import { parseWholeVndInput } from '../order-flow/shared/m6-amount-input';
 import { findNewCustomerWithdrawal } from './customer-withdrawal.workflow';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
-import { isPersonName } from '../../utils/input-validation';
+import { extractApiErrorMessage, isPersonName } from '../../utils/input-validation';
+import { isServerRefusal } from '../../screens/customer/customer-request-outcome';
 
 const PAGE_LIMIT = 20;
 type PreparedWithdrawal = {
@@ -187,14 +188,20 @@ export default function CustomerWithdrawScreen() {
         setUnknownAck(false);
         unknownSnapshotRef.current = null;
         setMessage(withdrawalState(match.status).title);
+      } else if (!nextInfo.openWithdrawal) {
+        // No new withdrawal and none open: the lost request did not land (the server also allows only one open
+        // withdrawal, so a late duplicate is refused). Release the lock so the person can try again.
+        setUnknownAck(false);
+        unknownSnapshotRef.current = null;
+        setMessage('Lệnh rút tiền chưa được tạo. Bạn có thể nhập số tiền và thử lại.');
       } else {
         setUnknownAck(true);
-        setMessage('Chưa xác định được kết quả. Không gửi lại lệnh; hãy kiểm tra trạng thái hoặc liên hệ FixHome.');
+        setMessage('Đang có một lệnh rút chưa khớp với lần gửi vừa rồi. Hãy kiểm tra lịch sử hoặc liên hệ FixHome.');
       }
     } catch {
       if (ownerRef.current === owner) {
         setUnknownAck(true);
-        setMessage('Chưa tải được trạng thái. Không gửi lại lệnh; hãy kiểm tra lại sau.');
+        setMessage('Chưa tải được trạng thái. Kiểm tra kết nối rồi bấm kiểm tra lại.');
       }
     } finally {
       if (ownerRef.current === owner) setCheckingAck(false);
@@ -220,13 +227,22 @@ export default function CustomerWithdrawScreen() {
       setEditingBank(false);
       setMessage('Đã lưu. Đang xác nhận lại thông tin tài khoản.');
       await loadAll();
-    } catch {
-      setMessage('Chưa lưu được tài khoản. Kiểm tra thông tin trùng với tên CCCD đã xác minh rồi thử lại.');
-      try {
-        const current = await customerWithdrawalApi.getBankAccount();
-        setBankAccount(current);
-      } catch {
-        // Keep the form visible; a readback failure does not confirm a save.
+    } catch (error) {
+      if (isServerRefusal(error)) {
+        // The server said why (name not matching the verified ID, invalid account...): show that reason.
+        setMessage(extractApiErrorMessage(error, 'Chưa lưu được tài khoản. Kiểm tra thông tin rồi thử lại.'));
+      } else {
+        // No clear answer: read the saved account back to learn whether the save landed.
+        setMessage('Chưa nhận được phản hồi khi lưu tài khoản. Đang kiểm tra lại.');
+        try {
+          const current = await customerWithdrawalApi.getBankAccount();
+          setBankAccount(current);
+          const landed = !!current && current.bankBin === dto.bankBin && current.accountNumber === dto.accountNumber;
+          if (landed) setEditingBank(false);
+          setMessage(landed ? 'Đã lưu tài khoản nhận tiền.' : 'Chưa lưu được tài khoản. Kiểm tra kết nối rồi thử lại.');
+        } catch {
+          setMessage('Chưa rõ tài khoản đã được lưu hay chưa. Kiểm tra kết nối rồi mở lại màn hình này.');
+        }
       }
     } finally {
       setSavingBank(false);
@@ -267,7 +283,16 @@ export default function CustomerWithdrawScreen() {
     let result: CustomerWithdrawal;
     try {
       result = await customerWithdrawalApi.createWithdrawal(prepared.amount);
-    } catch {
+    } catch (error) {
+      if (isServerRefusal(error)) {
+        // Refused before anything was created (balance, limits, an open withdrawal, payout channel...).
+        setPosting(false);
+        postingRef.current = false;
+        if (ownerRef.current !== owner) return;
+        setMessage(extractApiErrorMessage(error, 'Chưa tạo được lệnh rút tiền. Kiểm tra lại số tiền rồi thử lại.'));
+        void loadAll();
+        return;
+      }
       unknownSnapshotRef.current = snapshot;
       setUnknownAck(true);
       setAmountText('');

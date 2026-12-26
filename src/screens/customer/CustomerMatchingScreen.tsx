@@ -1,3 +1,4 @@
+import { extractApiErrorMessage } from '../../utils/input-validation';
 import BookingActionBar from '../../components/BookingActionBar';
 import { sessionLabel } from '../../utils/booking-session';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -726,14 +727,7 @@ export default function CustomerMatchingScreen() {
             // The server rejection itself is decisive; GET is for fresh UX only.
           }
           if (!isCurrentCustomerSession()) return;
-          const status = (
-            postError as { response?: { status?: unknown } }
-          )?.response?.status;
-          setError(
-            'Hệ thống đã từ chối lượt mời' +
-              (typeof status === 'number' ? ' (mã ' + status + ')' : '') +
-              '. Không tự gửi lại; hãy làm mới và chọn lại nếu trạng thái vẫn cho phép.',
-          );
+          setError(extractApiErrorMessage(postError, 'Hệ thống đã từ chối lượt mời. Hãy làm mới và chọn lại nếu trạng thái vẫn cho phép.'));
           return;
         }
 
@@ -953,8 +947,7 @@ export default function CustomerMatchingScreen() {
             /* Keep the lock; the marker stays until a successful adjudicating GET. */
           }
           if (!isCurrentCustomerSession()) return;
-          const status = (postError as { response?: { status?: unknown } })?.response?.status;
-          setError(`Hệ thống đã kiểm tra và từ chối yêu cầu chọn lại theo trạng thái mới nhất${typeof status === 'number' ? ` (mã ${status})` : ''}. Không gửi lại; hãy làm mới để xem trạng thái hiện tại hoặc liên hệ hỗ trợ.`);
+          setError(extractApiErrorMessage(postError, 'Hệ thống đã kiểm tra và từ chối yêu cầu chọn lại theo trạng thái mới nhất. Hãy làm mới để xem trạng thái hiện tại hoặc liên hệ hỗ trợ.'));
           return;
         }
         // Ambiguous: the POST may have committed. Keep the lock; only proof reconciles.

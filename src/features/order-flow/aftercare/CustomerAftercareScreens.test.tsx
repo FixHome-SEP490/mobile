@@ -201,3 +201,12 @@ it('bug 412: a failed warranty scope read on the claim form shows the error and 
   expect(mockController.loadWarranty).toHaveBeenCalledTimes(1);
   await act(async () => renderer.unmount());
 });
+
+it('K9: a failed review load offers "Thử lại" that reads the review again', async () => {
+  mockState = { ...mockState, review: { status: 'error', error: 'unavailable' } };
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><CustomerReviewScreen /></SafeAreaProvider>); });
+  pressByText(renderer, 'Thử lại');
+  expect(mockController.loadReview).toHaveBeenCalledTimes(1);
+  act(() => renderer.unmount());
+});

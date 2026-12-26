@@ -854,3 +854,63 @@ describe('Customer profile and address validation messages', () => {
     alert.mockRestore();
   });
 });
+
+describe('K1 first address in Profile', () => {
+  async function addFirstAddress(tree: ReactTestRenderer, label: string) {
+    const addressMenu = tree.root.findAllByType(TouchableOpacity).find((node) =>
+      node.findAllByType(Text).some((text) => text.props.children === 'Địa chỉ sửa chữa'),
+    );
+    act(() => addressMenu?.props.onPress());
+    act(() => findTextInput(tree, 'Tên gợi nhớ')?.props.onChangeText(label));
+    act(() => findTextInput(tree, 'Địa chỉ chi tiết')?.props.onChangeText('Đường Ứng Viên'));
+    const map = tree.root.findByProps({ testID: 'address-map' });
+    await act(async () => {
+      map.props.onPress({ nativeEvent: { coordinate: { latitude: 10.78, longitude: 106.69 } } });
+      await flushPromises();
+    });
+    act(() => findButton(tree, 'Xác nhận ghim đã chọn')?.props.onPress());
+    await act(async () => {
+      findButton(tree, 'Thêm địa chỉ')?.props.onPress();
+      await flushPromises();
+    });
+  }
+  const serverRow = {
+    id: 'new-address', userId: mockCustomer.id, label: 'Nhà riêng', line1: '123 Đường Mới, Phường An Bình',
+    ward: 'Phường Bến Thành', district: 'Phường Bến Thành', province: 'Thành phố Hồ Chí Minh',
+    provinceCode: '79', districtCode: '26743', lat: 10.78, lng: 106.69, isDefault: true,
+  };
+
+  it('accepts the saved first address even though the server made it default and collapsed the double space', async () => {
+    mockCreateAddress.mockResolvedValueOnce(serverRow);
+    mockGetAddresses.mockResolvedValue([]);
+    const tree = await mountScreen();
+    mockGetAddresses.mockResolvedValue([serverRow]);
+    await addFirstAddress(tree, 'Nhà  riêng');
+    expect(mockCreateAddress).toHaveBeenCalledWith(expect.objectContaining({ label: 'Nhà riêng', isDefault: false }));
+    expect(customerProfileAddressWrites.size).toBe(0);
+    expect(findButton(tree, 'Kiểm tra địa chỉ đã lưu')).toBeUndefined();
+  });
+
+  it('a timed-out save whose read-back finds nothing releases the lock instead of blocking Save', async () => {
+    mockCreateAddress.mockRejectedValueOnce({ isAxiosError: true, request: {}, code: 'ECONNABORTED' });
+    const tree = await mountScreen();
+    await addFirstAddress(tree, 'Nhà riêng');
+    expect(findButton(tree, 'Kiểm tra địa chỉ đã lưu')).toBeDefined();
+    mockGetAddresses.mockResolvedValue([]);
+    await act(async () => { findButton(tree, 'Kiểm tra địa chỉ đã lưu')?.props.onPress(); await flushPromises(); });
+    expect(customerProfileAddressWrites.size).toBe(0);
+    expect(findButton(tree, 'Kiểm tra địa chỉ đã lưu')).toBeUndefined();
+    expect(findButton(tree, 'Thêm địa chỉ')?.props.accessibilityState.disabled).toBe(false);
+    expect(mockCreateAddress).toHaveBeenCalledTimes(1);
+  });
+
+  it('a timed-out save that did land is found by the read-back and shown in the list', async () => {
+    mockCreateAddress.mockRejectedValueOnce({ response: { status: 503 } });
+    const tree = await mountScreen();
+    await addFirstAddress(tree, 'Nhà  riêng');
+    mockGetAddresses.mockResolvedValue([serverRow]);
+    await act(async () => { findButton(tree, 'Kiểm tra địa chỉ đã lưu')?.props.onPress(); await flushPromises(); });
+    expect(customerProfileAddressWrites.size).toBe(0);
+    expect(mockCreateAddress).toHaveBeenCalledTimes(1);
+  });
+});

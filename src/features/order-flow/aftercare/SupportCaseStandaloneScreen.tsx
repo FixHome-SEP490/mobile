@@ -101,8 +101,9 @@ export default function SupportCaseStandaloneScreen() {
       <DetailRow label="Tình trạng" value={item.scope && item.scope !== 'ORDER' ? supportStatusLabel(item.status, item.scope) : caseStatusLabel[item.status] || 'Chưa xác định'} />
       <DetailRow label="Đang chờ" value={supportCaseWaitingText(item)} />
       <DetailRow label="Loại hỗ trợ" value={caseKindText(item)} />
-      <DetailRow label="Lý do" value={item.reason} />
-      <DetailRow label="Mô tả" value={item.description} />
+      {/* A general case keeps what the person typed in `reason` (the server leaves `description` empty): show it as the content. */}
+      <DetailRow label={item.scope === 'GENERAL' ? 'Nội dung' : 'Lý do'} value={item.reason} />
+      {item.scope !== 'GENERAL' || item.description ? <DetailRow label="Mô tả" value={item.description} /> : null}
       <DetailRow label="Lý do xử lý" value={item.resolutionReason} />
       <DetailRow label="Thời điểm xử lý" value={item.resolvedAt} />
       <SupportChatButton caseId={item.id} />

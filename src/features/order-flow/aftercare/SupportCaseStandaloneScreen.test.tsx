@@ -17,6 +17,7 @@ jest.mock('@react-navigation/native', () => ({
   useIsFocused: () => mockFocused,
 }));
 let mockRefresh: (() => unknown) | null = null;
+const mockRows: { label: string; value: unknown }[] = [];
 jest.mock('../shared/TaskScreenShell', () => {
   const R = jest.requireActual('react');
   const { Text } = jest.requireActual('react-native');
@@ -26,7 +27,7 @@ jest.mock('../shared/TaskScreenShell', () => {
       mockRefresh = secondary?.onPress ?? null;
       return R.createElement(R.Fragment, null, children);
     },
-    Section: Pass, DetailRow: () => null,
+    Section: Pass, DetailRow: (p: { label: string; value: unknown }) => { mockRows.push(p); return null; },
     ReadOnlyNotice: ({ children }: { children?: React.ReactNode }) => R.createElement(Text, { testID: 'notice' }, children),
   };
 });
@@ -96,5 +97,22 @@ it('N01: a closed general case offers only a new request; a closed appeal offers
   await act(async () => { r = create(<SupportCaseStandaloneScreen />); });
   expect(notices(r).join(' ')).toContain('Yêu cầu này đã đóng.');
   expect(r.root.findAllByProps({ testID: 'support-standalone-new-general' })).toHaveLength(0);
+  act(() => r.unmount());
+});
+
+it('a general case shows the typed message as "Nội dung" and hides the empty description row', async () => {
+  mockRows.length = 0;
+  api.getMine.mockResolvedValueOnce(item({ scope: 'GENERAL', category: 'app_issue', reason: 'Ứng dụng bị treo khi mở ví', description: null }));
+  let r!: ReactTestRenderer;
+  await act(async () => { r = create(<SupportCaseStandaloneScreen />); });
+  expect(mockRows).toContainEqual(expect.objectContaining({ label: 'Nội dung', value: 'Ứng dụng bị treo khi mở ví' }));
+  expect(mockRows.some(row => row.label === 'Mô tả' || row.label === 'Lý do')).toBe(false);
+  act(() => r.unmount());
+
+  mockRows.length = 0;
+  api.getMine.mockResolvedValueOnce(item({ scope: 'ORDER', reason: 'Máy vẫn kêu', description: null }));
+  await act(async () => { r = create(<SupportCaseStandaloneScreen />); });
+  expect(mockRows).toContainEqual(expect.objectContaining({ label: 'Lý do', value: 'Máy vẫn kêu' }));
+  expect(mockRows.some(row => row.label === 'Mô tả')).toBe(true);
   act(() => r.unmount());
 });

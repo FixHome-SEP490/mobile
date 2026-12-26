@@ -68,3 +68,22 @@ it('carries the inspection fee consent as the policy version only, and nothing w
   expect(buildVisitDto({ ...base, inspectionFeeConsent: { policyVersion: 'IF1-50000' } }).inspectionFeeConsent).toEqual({ policyVersion: 'IF1-50000' });
   expect(buildVisitDto(base)).not.toHaveProperty('inspectionFeeConsent');
 });
+
+describe('bug 379: free text must carry a letter or digit', () => {
+  const { bookingFreeTextError: check, deviceProblem: problem } = jest.requireActual('./customer-visit-draft');
+  it('lets empty text and real text through', () => {
+    expect(check('', 'Ghi chú cho thợ')).toBe('');
+    expect(check('   ', 'Mô tả')).toBe('');
+    expect(check('Máy kêu to 😀', 'Mô tả')).toBe('');
+    expect(check('Tầng 3', 'Ghi chú cho thợ')).toBe('');
+  });
+  it('rejects emoji or symbols only with the field name', () => {
+    expect(check('😀😀😀', 'Mô tả')).toBe('Mô tả cần có chữ hoặc số, không chỉ emoji hay ký hiệu.');
+    expect(check('!!! ... ???', 'Ghi chú cho thợ')).toBe('Ghi chú cho thợ cần có chữ hoặc số, không chỉ emoji hay ký hiệu.');
+    expect(check('a\u200bb', 'Mô tả')).toContain('ký tự vô hình');
+  });
+  it('makes an extra device with a symbol-only description incomplete', () => {
+    expect(problem({ serviceId: 's1', description: '🔥🔥🔥' })).toBe('Mô tả cần có chữ hoặc số, không chỉ emoji hay ký hiệu.');
+    expect(problem({ serviceId: 's1', description: 'Tủ lạnh không lạnh' })).toBeNull();
+  });
+});

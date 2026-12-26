@@ -79,6 +79,8 @@ export interface OrderHistoryEntry {
   toStatus: string;
   actorRole: string | null;
   reason: string | null;
+  /** Vietnamese line from the server for this step (bug 378); absent on older servers. */
+  title?: string | null;
   createdAt: string;
 }
 export interface OrderCashSettlement {

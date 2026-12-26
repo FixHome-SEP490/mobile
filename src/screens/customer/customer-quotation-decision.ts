@@ -1,3 +1,4 @@
+import { extractApiErrorMessage } from '../../utils/input-validation';
 import { orderDetailTarget } from './customer-order-detail';
 
 /**
@@ -159,7 +160,7 @@ export function createQuotationDecisionController(
         publish({
           busy: false,
           confirming: null,
-          error: `Hệ thống từ chối quyết định (mã ${status}). Vui lòng tải lại chi tiết đơn và kiểm tra trạng thái báo giá.`,
+          error: extractApiErrorMessage(error, 'Hệ thống từ chối quyết định. Vui lòng tải lại chi tiết đơn và kiểm tra trạng thái báo giá.'),
         });
         await deps.refreshDetail();
         return;

@@ -1,5 +1,6 @@
+import { extractApiErrorMessage } from '../../utils/input-validation';
 import type { ReviewItem } from '../../api/orders.api';
-import { formatReviewComment, REVIEW_COMMENT_MAX_LENGTH } from '../../utils/review-tags';
+import { formatReviewComment, REVIEW_COMMENT_MAX_LENGTH, reviewCommentTooLongMessage } from '../../utils/review-tags';
 import { orderDetailTarget } from './customer-order-detail';
 
 export interface CustomerReviewOrderGate {
@@ -240,6 +241,12 @@ export function createCustomerOrderReviewController(
       return;
     }
 
+    const tooLong = reviewCommentTooLongMessage(formatReviewComment(state.selectedTags, state.comment));
+    if (tooLong) {
+      publish({ error: tooLong });
+      return;
+    }
+
     submitting = true;
     publish({ busy: true, error: null });
 
@@ -321,12 +328,7 @@ export function createCustomerOrderReviewController(
           publish({
             busy: false,
             needsVerify: false,
-            error:
-              'Hệ thống đã từ chối đánh giá' +
-              (typeof status === 'number'
-                ? ' (mã ' + status + ')'
-                : '') +
-              '. Hãy kiểm tra lại đơn.',
+            error: extractApiErrorMessage(error, 'Hệ thống đã từ chối đánh giá. Hãy kiểm tra lại đơn.'),
           });
           return;
         }

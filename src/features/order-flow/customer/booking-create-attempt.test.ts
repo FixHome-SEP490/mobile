@@ -1,4 +1,4 @@
-import { createBookingAttemptController } from './booking-create-attempt';
+import { BOOKING_CREATE_MARKER_TTL_MS, BOOKING_CREATE_SETTLE_MS, createBookingAttemptController, settleUnconfirmedBookingCreate } from './booking-create-attempt';
 import { createEntryAttemptJournal } from '../runtime/entry-attempt-journal';
 const dto = { serviceId: 's', addressId: 'a', description: 'PRIVATE', preferredStartAt: '', preferredEndAt: '', urgency: 'NORMAL' as const };
 function fixture() {
@@ -59,10 +59,45 @@ it('FINAL F05: a 422 paused-area refusal is proven unsent, the server message ke
   expect(result).toMatchObject({ phase: 'denied', provenUnsent: true, areaPaused: 'Khu vực của địa chỉ này đang tạm dừng nhận đơn sửa chữa mới. Vui lòng chọn địa chỉ khác.' });
   expect(f.deps.journal.blocked('owner', 'booking-create')).toBe(false);
 });
-it('any other 409 stays unknown', async () => {
-  const f = fixture();
-  f.api.createBooking = async () => { throw { response: { status: 409, data: { error: { code: 'SOMETHING_ELSE' } } } }; };
-  expect((await createBookingAttemptController(f.deps).create('owner', dto, [])).phase).toBe('unknown');
+// PO 27/12 network rule: any clear 4xx (except 408/429) was refused before anything was saved.
+it('K2: any other 4xx refusal is proven unsent, releases the marker and keeps the server reason', async () => {
+  for (const [status, code, message] of [[409, 'SOMETHING_ELSE', 'Khung giờ này đã qua.'], [403, 'PHONE_NOT_VERIFIED', 'Vui lòng xác minh số điện thoại trước khi đặt lịch.'], [422, 'BOOKING_SUSPENDED', 'Tài khoản đang tạm ngưng đặt lịch.']] as const) {
+    const f = fixture();
+    f.api.createBooking = async () => { throw { response: { status, data: { error: { code, message } } } }; };
+    expect(await createBookingAttemptController(f.deps).create('owner', dto, [])).toEqual({ phase: 'denied', provenUnsent: true, refused: message });
+    expect(f.deps.journal.blocked('owner', 'booking-create')).toBe(false);
+  }
+});
+it('K2: 408, 429 and 5xx stay unknown', async () => {
+  for (const status of [408, 429, 500, 503]) {
+    const f = fixture();
+    f.api.createBooking = async () => { throw { response: { status } }; };
+    expect((await createBookingAttemptController(f.deps).create('owner', dto, [])).phase).toBe('unknown');
+    expect(f.deps.journal.blocked('owner', 'booking-create')).toBe(true);
+  }
+});
+it('K2: read-back settles an unanswered create: nothing new releases, one new booking is adopted, too early stays unknown', async () => {
+  const base = 1_000_000;
+  const absent = fixture(); absent.api.createBooking = async () => { throw Error('timeout'); };
+  const realNow = Date.now; Date.now = () => base;
+  try {
+    expect((await createBookingAttemptController(absent.deps).create('owner', dto, ['old'])).phase).toBe('unknown');
+  } finally { Date.now = realNow; }
+  const rows = [{ id: 'old', customerId: 'owner' }];
+  expect((await settleUnconfirmedBookingCreate(absent.deps, 'owner', rows, base + 1000)).phase).toBe('unknown');
+  expect(await settleUnconfirmedBookingCreate(absent.deps, 'owner', rows, base + BOOKING_CREATE_SETTLE_MS)).toEqual({ phase: 'idle', provenUnsent: true });
+  expect(absent.deps.journal.blocked('owner', 'booking-create')).toBe(false);
+
+  const landed = fixture(); landed.api.createBooking = async () => { throw Error('timeout'); };
+  await createBookingAttemptController(landed.deps).create('owner', dto, ['old']);
+  expect(await settleUnconfirmedBookingCreate(landed.deps, 'owner', [...rows, { id: 'fresh', customerId: 'owner' }, { id: 'x', customerId: 'other' }]))
+    .toEqual({ phase: 'resolved', bookingId: 'fresh' });
+  expect(landed.deps.journal.blocked('owner', 'booking-create')).toBe(false);
+
+  const noBaseline = fixture(); noBaseline.api.createBooking = async () => { throw Error('timeout'); };
+  await createBookingAttemptController(noBaseline.deps).create('owner', dto, null);
+  expect((await settleUnconfirmedBookingCreate(noBaseline.deps, 'owner', rows)).phase).toBe('unknown');
+  expect((await settleUnconfirmedBookingCreate(noBaseline.deps, 'owner', rows, Date.now() + BOOKING_CREATE_MARKER_TTL_MS + 1)).provenUnsent).toBe(true);
 });
 it('a refusal of a stale draft is proven unsent: marker closed, new bookings not blocked, message kept', async () => {
   const f = fixture();
