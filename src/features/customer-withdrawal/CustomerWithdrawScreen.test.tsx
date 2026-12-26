@@ -163,6 +163,21 @@ describe('CustomerWithdrawScreen', () => {
     await act(async () => renderer.unmount());
   });
 
+  it('M7: bank search ignores accents and case, and an unknown name lists nothing', async () => {
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CustomerWithdrawScreen />); });
+    await act(async () => renderer.root.findByProps({ testID: 'withdrawal-bank-edit' }).props.onPress());
+    const search = () => renderer.root.findByProps({ testID: 'withdrawal-bank-search' });
+    const options = () => renderer.root.findAll(node => node.props.testID === 'withdrawal-bank-option-970436');
+    await act(async () => search().props.onChangeText('NGOAI THUONG'));
+    expect(options().length).toBeGreaterThan(0);
+    await act(async () => search().props.onChangeText('vietcom'));
+    expect(options().length).toBeGreaterThan(0);
+    await act(async () => search().props.onChangeText('Techcombank'));
+    expect(options()).toHaveLength(0);
+    await act(async () => renderer.unmount());
+  });
+
   async function saveNewAccount(renderer: ReturnType<typeof create>) {
     await act(async () => renderer.root.findByProps({ testID: 'withdrawal-bank-edit' }).props.onPress());
     await act(async () => renderer.root.findByProps({ testID: 'withdrawal-account-number' }).props.onChangeText('9876543210'));

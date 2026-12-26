@@ -181,6 +181,46 @@ describe('CustomerSecurityScreen', () => {
     expect(hasText(tree, 'Mã OTP đã được gửi đến email tài khoản của bạn.')).toBe(true);
   });
 
+  it('S10: a resend cooldown opens the form for the code already sent and shows the wait', async () => {
+    mockForgotPassword.mockRejectedValueOnce({ response: { status: 400, data: { error: { message: 'Vui lòng đợi 42 giây trước khi yêu cầu mã OTP mới' } } } });
+    const tree = await mountScreen();
+    await act(async () => {
+      findButton(tree, 'Gửi mã OTP để đổi mật khẩu')?.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(tree.root.findAllByType(TextInput).some(
+      (node) => node.props.accessibilityLabel === 'Mã OTP đổi mật khẩu',
+    )).toBe(true);
+    expect(hasText(tree, 'Mã vừa gửi vẫn dùng được. Nhập mã đó hoặc chờ để gửi mã mới.')).toBe(true);
+    expect(hasText(tree, 'Gửi lại sau 42s')).toBe(true);
+    expect(findButton(tree, 'Gửi lại mã OTP')?.props.disabled).toBe(true);
+  });
+
+  it('S10: another refusal still shows the server reason and keeps the form closed', async () => {
+    mockForgotPassword.mockRejectedValueOnce({ response: { status: 400, data: { error: { message: 'Email chưa được đăng ký.' } } } });
+    const tree = await mountScreen();
+    await act(async () => {
+      findButton(tree, 'Gửi mã OTP để đổi mật khẩu')?.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(hasText(tree, 'Email chưa được đăng ký.')).toBe(true);
+    expect(tree.root.findAllByType(TextInput).some(
+      (node) => node.props.accessibilityLabel === 'Mã OTP đổi mật khẩu',
+    )).toBe(false);
+  });
+
+  it('S10: a double tap sends one code', async () => {
+    let resolve!: (v: unknown) => void;
+    mockForgotPassword.mockImplementationOnce(() => new Promise((r) => { resolve = r; }));
+    const tree = await mountScreen();
+    const send = findButton(tree, 'Gửi mã OTP để đổi mật khẩu');
+    await act(async () => { send?.props.onPress(); send?.props.onPress(); await Promise.resolve(); });
+    expect(mockForgotPassword).toHaveBeenCalledTimes(1);
+    await act(async () => { resolve({ message: 'OTP sent' }); await Promise.resolve(); await Promise.resolve(); });
+  });
+
   it('resets the password then clears the current local session', async () => {
     const tree = await mountScreen();
     await act(async () => {

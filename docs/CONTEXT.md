@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-27 02:35 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: chore/expo-patch-2712
+> Cập nhật lần cuối: 2026-12-27 02:55 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/mobile-night-2712
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-27 02:55 (UTC+7) | ToanAltF4 | fix/mobile-night-2712 | Gộp sửa lỗi đêm 27/12 (dùng chung, khách, thợ) lên bản vá Expo; tìm ngân hàng rút tiền khách bỏ dấu; màn bảo mật mở ô nhập mã khi đang chờ gửi lại
 - 2026-12-27 02:35 (UTC+7) | ToanAltF4 | chore/expo-patch-2712 | Nâng các bản vá Expo SDK 58 (expo install --fix) cho check:expo xanh
 - 2026-12-27 02:18 (UTC+7) | ToanAltF4 | fix/night-s | Sửa lỗi đêm 27/12 phần dùng chung: từ chối tài khoản quản trị trên mobile (đăng nhập, Google, OTP, khôi phục phiên), journal khoá có hạn 15 phút và xoá khi đăng xuất, client refresh route auth cần đăng nhập, thử lại GET rớt mạng, đăng xuất không treo, chat đổi cuộc trò chuyện/gửi 2 lần/ảnh token hết hạn/nối lại, cúp máy trước khi có callId, OTP gửi lại có đếm ngược, đăng ký từ lựa chọn kỹ thuật viên giữ vai trò.
 - 2026-12-27 02:26 (UTC+7) | ToanAltF4 | fix/night-t | Kỹ thuật viên: lệnh mất phản hồi được đọc lại và nhả khoá khi chưa áp dụng (xuất phát, check-in, ảnh, bàn giao, tiền mặt), sửa báo giá đang chờ, lý do từ chối lời mời tiếng Việt, mở Cài đặt khi tắt quyền, ví dưới mức tối thiểu, tiền theo formatVnd, tìm ngân hàng không dấu
@@ -682,7 +683,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-20 03:28 (UTC+7) | Hgnv11 | dev | Đổi chữ thẻ kết luận bảo hành, ảnh bảo hành thành bản nháp trước khi gửi, thẻ thay linh kiện và "Lịch sử thay", bỏ mục Tiến trình ở chi tiết bảo hành của khách.
 - 2026-12-18 14:26 (UTC+7) | hoangtruong01 | hoang_sm_ux | Sửa 2 test CI mobile của chat hỗ trợ: huy hiệu chưa đọc dùng PillText; test chat đặt AppState active như các test hook khác.
 - 2026-12-18 13:13 (UTC+7) | hoangtruong01 | hoang_sm_ux | Thêm "Nhắn hỗ trợ" theo hợp đồng B7 v1.1: nút có số chưa đọc trên thẻ hỗ trợ và chi tiết yêu cầu, màn SupportCaseChat, sự kiện support-chat:* trên socket sẵn có; jest NOT RUN.
-- 2026-12-18 13:08 (UTC+7) | hoangtruong01 | hoang_sm_ux | Thông báo hồ sơ hỗ trợ (cả tin nhắn hỗ trợ) mở thẳng ca đó trong đơn cho khách và kỹ thuật viên.
-- 2026-12-18 13:06 (UTC+7) | hoangtruong01 | hoang_sm_ux | Thêm thẻ "Hỗ trợ đơn này" ở màn Thông tin đơn cho khách và kỹ thuật viên, đọc `waitingOn` và `nextStep` của hồ sơ hỗ trợ.
-- 2026-12-17 10:34 (UTC+7) | Hgnv11 | dev | Bảo hành ngoại lệ: thợ báo không đến được (sheet lý do), khách chọn buổi hẹn mới khi quản lý chấp nhận, trạng thái chờ xem xét.
-- 2026-12-16 18:47 (UTC+7) | hoangtruong01 | hoang_help | Kỹ thuật viên báo trễ được cho lượt nhiều thiết bị, mỗi lượt một dòng ở trang báo trễ.

@@ -33,6 +33,7 @@ import { findNewCustomerWithdrawal } from './customer-withdrawal.workflow';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
 import { extractApiErrorMessage, isPersonName } from '../../utils/input-validation';
 import { isServerRefusal } from '../../screens/customer/customer-request-outcome';
+import { matchesSearch } from '../../utils/search-text';
 
 const PAGE_LIMIT = 20;
 type PreparedWithdrawal = {
@@ -328,10 +329,7 @@ export default function CustomerWithdrawScreen() {
     }
   };
 
-  const visibleBanks = banks.filter(bank => {
-    const query = bankSearch.trim().toLocaleLowerCase();
-    return !query || `${bank.shortName} ${bank.name} ${bank.code} ${bank.bin}`.toLocaleLowerCase().includes(query);
-  }).slice(0, 8);
+  const visibleBanks = banks.filter(bank => matchesSearch(bankSearch, bank.shortName, bank.name, bank.code, bank.bin)).slice(0, 8);
   const historyPages = history ? Math.max(1, history.meta.totalPages) : 1;
   const canPrepare = !!info?.canWithdraw && !!bankAccount && !editingBank && !posting && !unknownAck;
   const effectiveOpenWithdrawal = info?.openWithdrawal;
