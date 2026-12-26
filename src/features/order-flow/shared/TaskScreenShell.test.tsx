@@ -56,3 +56,16 @@ it('moves the compact footer above the keyboard using one layout spacer below th
 });
 
 function TextInputFixture() { return <Text>Long editable content</Text>; }
+
+it('labels the primary action so Android rewrites its description: busy only while loading', async () => {
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<TaskScreenShell title="Hỗ trợ" primary={{ label: 'Đang gửi yêu cầu…', loading: true, testID: 'p' }}><Text>x</Text></TaskScreenShell>); });
+  const sending = renderer.root.findAll(node => node.props.testID === 'p' && node.props.accessibilityState)[0];
+  expect(sending.props.accessibilityLabel).toBe('Đang gửi yêu cầu…');
+  expect(sending.props.accessibilityState).toEqual({ disabled: false, busy: true });
+  await act(async () => { renderer.update(<TaskScreenShell title="Hỗ trợ" primary={{ label: 'Gửi lại', loading: false, testID: 'p' }}><Text>x</Text></TaskScreenShell>); });
+  const idle = renderer.root.findAll(node => node.props.testID === 'p' && node.props.accessibilityState)[0];
+  expect(idle.props.accessibilityLabel).toBe('Gửi lại');
+  expect(idle.props.accessibilityState.busy).toBe(false);
+  await act(async () => renderer.unmount());
+});

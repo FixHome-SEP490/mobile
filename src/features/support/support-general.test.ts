@@ -1,4 +1,4 @@
-import { createFailure, generalCategoriesFor, supportMessageError, supportStatusLabel, supportThreadTitle, threadsLoadError } from './support-general';
+import { createFailure, generalCategoriesFor, supportMessageError, supportMessageLength, supportStatusLabel, supportThreadTitle, threadsLoadError } from './support-general';
 
 const err = (status: number, code?: string) => ({ response: { status, data: code ? { success: false, error: { code } } : {} } });
 
@@ -37,5 +37,23 @@ describe('N01 support wording', () => {
     expect(createFailure(err(409, 'SUPPORT_ACTION_UNAVAILABLE'), 'appeal').message).toContain('chưa thể khiếu nại');
     expect(createFailure(err(404, 'OWNERSHIP_DENIED'), 'appeal').safeRetry).toBeUndefined();
     expect(threadsLoadError(err(429))).toContain('hơi nhanh');
+  });
+});
+
+describe('447(1): the message is checked like the server', () => {
+  it('blocks emoji or symbol-only text with a clear reason', () => {
+    expect(supportMessageError('😀😀😀😀😀😀')).toBe('Mô tả cần có chữ hoặc số, không chỉ emoji hay ký hiệu.');
+    expect(supportMessageError('!!!!!!!!!!!!')).toBe('Mô tả cần có chữ hoặc số, không chỉ emoji hay ký hiệu.');
+    expect(supportMessageError('Lỗi ví 😀😀😀😀')).toBeNull();
+  });
+  it('counts characters, not UTF-16 units: six emoji are six characters', () => {
+    expect(supportMessageLength('  😀😀😀😀😀😀  ')).toBe(6);
+    expect(supportMessageError('a😀😀😀😀😀😀😀😀')).toBe('Mô tả ít nhất 10 ký tự.');
+  });
+  it('shows the server reason on a 400 instead of the generic sentence', () => {
+    const refused = { response: { status: 400, data: { error: { message: 'Nội dung cần có chữ hoặc số.' } } } };
+    expect(createFailure(refused, 'general').message).toBe('Nội dung cần có chữ hoặc số.');
+    expect(createFailure({ response: { status: 400, data: { error: { message: 'message must contain a letter' } } } }, 'general').message)
+      .toBe('Thông tin chưa hợp lệ. Vui lòng kiểm tra lại nội dung.');
   });
 });
