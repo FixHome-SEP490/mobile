@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-26 20:42 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/earnings-fees-labels
+> Cập nhật lần cuối: 2026-12-26 23:20 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/call-history-rows
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -617,6 +617,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-26 23:20 (UTC+7) | ToanAltF4 | fix/call-history-rows | Khung chat hiện dòng ghi cuộc gọi thành mục lịch sử cuộc gọi (đi/đến, nhỡ màu đỏ, thời lượng), thay cho bong bóng tin nhắn tự động (BUG DETECTOR 297/298).
 - 2026-12-26 20:42 (UTC+7) | ToanAltF4 | fix/earnings-fees-labels | Thu nhập thợ (PO 26/12): biểu đồ vẽ thu nhập ròng (435), Hồ sơ hiện thu nhập ròng hoặc doanh thu chưa trừ phí (440), tách phí dịch vụ và phí linh kiện ở Thu nhập theo kỳ và ví (426/429), ô giá linh kiện thành Thành tiền (389/424/443); ghi §3.
 - 2026-12-26 19:58 (UTC+7) | ToanAltF4 | fix/mobile-2612-a | Sửa lỗi mobile đợt 26/12 (BUG DETECTOR 377-450): phiên đăng nhập, socket, chat, quyền máy, ví rút/nạp, KYC, hồ sơ, đặt lịch, sổ địa chỉ, nhiều thiết bị, hỗ trợ; bỏ khoản bảo đảm trên màn Hợp tác, ví báo rút được cả số dư sau khi dừng có hiệu lực
 - 2026-12-26 17:18 (UTC+7) | ToanAltF4 | fix/mobile-bugs-2612 | Sửa lỗi test 26/12: lý do huỷ đơn và lý do dừng hợp tác báo lỗi khi trống/chỉ emoji (380, 434); họ tên trống báo lỗi khi lưu (439); bảo hành mặc định báo lỗi dưới ô (440); thanh toán ví bị máy chủ từ chối có mã rõ ràng thì hiện lý do và cho chọn lại thay vì khoá (442); trả cả lượt bằng ví có bước xác nhận, câu trống tab thợ (450); đổi SM thành FixHome ở câu khách đọc (388); thẻ đơn chưa báo giá ghi Chờ báo giá (382); bấm thông báo tiền mặt mở đơn (448)
@@ -681,4 +682,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-17 10:34 (UTC+7) | Hgnv11 | dev | Bảo hành ngoại lệ: thợ báo không đến được (sheet lý do), khách chọn buổi hẹn mới khi quản lý chấp nhận, trạng thái chờ xem xét.
 - 2026-12-16 18:47 (UTC+7) | hoangtruong01 | hoang_help | Kỹ thuật viên báo trễ được cho lượt nhiều thiết bị, mỗi lượt một dòng ở trang báo trễ.
 - 2026-12-16 18:44 (UTC+7) | hoangtruong01 | hoang_help | Thẻ báo trễ: lượt nhiều thiết bị đợi hoặc hủy cả lượt không trừ điểm, hiện giờ đã đồng ý đợi, ẩn hủy thường khi chưa trả lời, nút nhả đơn theo `canRelease`.
-- 2026-12-16 14:55 (UTC+7) | Hgnv11 | dev | Bảo hành theo bước cho cả hai vai trò: bấm yêu cầu vào thẳng màn bước (tiêu đề là tên bước, thanh tiến độ dưới header), chi tiết là một màn riêng chỉ để đọc; form tạo yêu cầu 3 màn; thêm xem hồ sơ linh kiện từ yêu cầu bảo hành; bỏ gửi `covered_part` và danh sách linh kiện hỏng (CHƯA KIỂM CHỨNG trên thiết bị).

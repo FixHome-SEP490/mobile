@@ -198,6 +198,27 @@ describe('ChatThreadScreen real-UI presentation', () => {
     expect(text).not.toMatch(/\b(?:số nhà|đường|phường|quận)\b/i);
   });
 
+  it('shows a call log line as a call history entry, not as an automated chat bubble', async () => {
+    mockThreadLoaded(true);
+    mockedApi.listMessages.mockResolvedValue({
+      data: [{
+        id: 'm-call', conversationId: 'conv-1', senderId: 'user-2', content: 'Cuộc gọi nhỡ',
+        isAutomated: true, isDeleted: false, editedAt: null, createdAt: '2026-12-26T03:00:00.000Z',
+      }],
+      nextBefore: null,
+    });
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => {
+      renderer = create(<ChatThreadScreen />);
+    });
+    await flushMicrotasks();
+
+    expect(renderer.root.findAll((node) => node.props.testID === 'chat-call-log').length).toBeGreaterThan(0);
+    const text = visibleText(renderer);
+    expect(text).toContain('Cuộc gọi nhỡ');
+    expect(text).not.toContain('Tin nhắn tự động');
+  });
+
   it('shows a retryable error instead of a misleading empty state when loading fails', async () => {
     mockedApi.getConversation.mockRejectedValue(new Error('offline'));
     mockedApi.listMessages.mockResolvedValue({ data: [], nextBefore: null });
