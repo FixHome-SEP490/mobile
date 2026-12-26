@@ -43,6 +43,7 @@ import { usersApi, type AddressData } from '../../api/users.api';
 import { mediaApi } from '../../api/media.api';
 import { ordersApi, isHistoricalOrder, type ServiceOrderItem } from '../../api/orders.api';
 import { authApi } from '../../api/auth.api';
+import { technicianEarningsApi } from '../../api/technician-earnings.api';
 import {
   technicianProfileApi,
   type TechnicianProfile,
@@ -125,6 +126,8 @@ export default function TechnicianProfileScreen() {
   const [earningsTotal, setEarningsTotal] = useState(0);
   const [earningsLoading, setEarningsLoading] = useState(true);
   const [earningsLoaded, setEarningsLoaded] = useState(false);
+  // Bug 440: 'net' = after fees from the earnings API; 'revenue' = the bill (labour + parts) when that API fails.
+  const [earningsKind, setEarningsKind] = useState<'net' | 'revenue'>('net');
 
   const [isAvatarModalVisible, setAvatarModalVisible] = useState(false);
 
@@ -202,19 +205,33 @@ export default function TechnicianProfileScreen() {
 
   useEffect(() => {
     let mounted = true;
-    ordersApi
-      .getTechnicianJobs()
-      .then((orders) => {
+    void (async () => {
+      try {
+        // All-time totals; one row is enough since the totals cover the whole range.
+        const summary = await technicianEarningsApi.getMyEarnings({ page: 1, pageSize: 1 });
+        if (!mounted) return;
+        setEarningsTotal(summary.totalNet);
+        setEarningsKind('net');
+        setEarningsLoaded(true);
+        setEarningsLoading(false);
+        return;
+      } catch {
+        // Fall back to the order totals below, labelled as revenue before fees.
+      }
+      try {
+        const orders = await ordersApi.getTechnicianJobs();
         if (!mounted || !Array.isArray(orders)) return;
         const completed = orders.filter((o): o is ServiceOrderItem => !isHistoricalOrder(o) && String(o.status).toUpperCase() === 'COMPLETED');
         const earn = completed.reduce((sum, o) => sum + (o.grandTotal || o.laborTotal || 0), 0);
         setEarningsTotal(earn);
+        setEarningsKind('revenue');
         setEarningsLoaded(true);
-      })
-      .catch(() => {})
-      .finally(() => {
+      } catch {
+        // Shown as "Chưa tải được thu nhập".
+      } finally {
         if (mounted) setEarningsLoading(false);
-      });
+      }
+    })();
 
     return () => {
       mounted = false;
@@ -396,11 +413,15 @@ export default function TechnicianProfileScreen() {
 
         {/* Thu nhập & ví */}
         <View style={[styles.group, styles.incomeCard]}>
-          <Text style={styles.caption}>Tổng thu nhập từ đơn đã hoàn thành</Text>
+          <Text testID="profile-income-title" style={styles.caption}>
+            {earningsLoaded && earningsKind === 'revenue' ? 'Doanh thu từ đơn đã hoàn thành' : 'Thu nhập ròng từ đơn đã hoàn thành'}
+          </Text>
           <Text style={styles.incomeValue}>
             {earningsLoading ? 'Đang tải…' : earningsLoaded ? formatVnd(earningsTotal) : 'Chưa tải được thu nhập'}
           </Text>
-          <Text style={styles.caption}>Tính theo tổng đơn (công và linh kiện) đã hoàn tất.</Text>
+          <Text testID="profile-income-note" style={styles.caption}>
+            {earningsLoaded && earningsKind === 'revenue' ? 'Công và linh kiện, chưa trừ phí.' : 'Doanh thu (công và linh kiện) sau khi trừ phí.'}
+          </Text>
         </View>
         <View style={styles.group}>
           <MenuRow

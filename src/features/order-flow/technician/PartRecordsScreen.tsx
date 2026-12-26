@@ -130,7 +130,7 @@ export function PartMetaBox({ decl, includeNote, extra }: { decl: PartDeclaratio
     ...(decl.brandModel ? [{ label: 'Hãng / model', value: decl.brandModel }] : []),
     { label: 'Số lượng', value: String(decl.quantity) },
     { label: 'Nguồn linh kiện', value: partSourceLabel(decl.source) },
-    ...(bought ? [{ label: 'Giá linh kiện', value: formatVnd(decl.referencePriceVnd), bold: true }] : []),
+    ...(bought ? [{ label: 'Thành tiền', value: formatVnd(decl.referencePriceVnd), bold: true }] : []),
     ...(partWarrantyValue(decl) ? [{ label: 'Bảo hành của thợ', value: partWarrantyValue(decl)! }] : []),
     ...(extra ?? []),
     ...(includeNote && decl.note?.trim() ? [{ label: 'Ghi chú', value: decl.note.trim() }] : []),

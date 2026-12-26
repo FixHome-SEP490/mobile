@@ -8,12 +8,18 @@ export interface EarningsPayout {
   completedAt: string | null;
   customer: string | null;
   serviceName: string | null;
-  /** Labour before the platform fee. */
+  /** Revenue before fees: labour plus declared parts (PO 26/12/2026). */
   gross: number;
+  /** All fees: service fee plus parts fee. */
   platformFee: number;
-  /** Labour after the platform fee. */
+  /** Net income after fees. */
   net: number;
   orderValue: number;
+  /** Bug 429: the split of `gross` and `platformFee`; null when the server does not send it yet. */
+  laborTotal?: number | null;
+  partsTotal?: number | null;
+  serviceFee?: number | null;
+  partsFee?: number | null;
   paid: boolean;
   status: string;
 }
@@ -21,12 +27,23 @@ export interface EarningsPayout {
 /** `GET /technicians/me/earnings`: totals for the whole range, payouts for the requested page. */
 export interface EarningsSummary {
   totalCompletedOrders: number;
+  /** Revenue before fees (labour + parts). */
   totalGross: number;
+  /** All fees (service fee + parts fee). */
   totalCommission: number;
+  /** Net income after fees. */
   totalNet: number;
+  /** Bug 429: optional split; null when the server does not send it (show one "Phí nền tảng" line instead). */
+  totalLabor?: number | null;
+  totalParts?: number | null;
+  totalServiceFee?: number | null;
+  totalPartsFee?: number | null;
+  /** The technician's share of a parts delivery fee, taken from the payout. */
+  totalShippingShare?: number | null;
   paidOrders: number;
   pendingDueCount: number;
   pendingDueAmount: number;
+  /** Service-fee rate on labour only; it never applies to the parts fee. */
   commissionRatePercent: number | null;
   payouts: EarningsPayout[];
   page: number;
@@ -35,6 +52,12 @@ export interface EarningsSummary {
 }
 
 const money = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+/** A field the server may not send yet: absent, null or not a number stays null. */
+const optionalMoney = (v: unknown): number | null => {
+  if (v == null || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
 const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
 
 function normalizePayout(row: Record<string, unknown>): EarningsPayout {
@@ -49,14 +72,25 @@ function normalizePayout(row: Record<string, unknown>): EarningsPayout {
     platformFee: money(row.platformFee),
     net: money(row.net),
     orderValue: money(row.orderValue),
+    laborTotal: optionalMoney(row.laborTotal),
+    partsTotal: optionalMoney(row.partsTotal),
+    serviceFee: optionalMoney(row.serviceFee),
+    partsFee: optionalMoney(row.partsFee),
     paid: row.paid === true,
     status: String(row.status ?? ''),
   };
 }
 
+/** `from`/`to`: yyyy-MM-dd Vietnam days, inclusive; omitted means all time. */
+export interface EarningsQuery {
+  from?: string;
+  to?: string;
+  page: number;
+  pageSize: number;
+}
+
 export const technicianEarningsApi = {
-  /** `from`/`to`: yyyy-MM-dd Vietnam days, inclusive. */
-  async getMyEarnings(q: { from: string; to: string; page: number; pageSize: number }): Promise<EarningsSummary> {
+  async getMyEarnings(q: EarningsQuery): Promise<EarningsSummary> {
     const res = await apiClient.get('/technicians/me/earnings', { params: q });
     const body = res.data as { data?: Record<string, unknown> } & Record<string, unknown>;
     const data = (body && typeof body === 'object' && body.data && typeof body.data === 'object' ? body.data : body) as Record<string, unknown>;
@@ -68,6 +102,11 @@ export const technicianEarningsApi = {
       totalGross: money(data.totalGross),
       totalCommission: money(data.totalCommission),
       totalNet: money(data.totalNet),
+      totalLabor: optionalMoney(data.totalLabor),
+      totalParts: optionalMoney(data.totalParts),
+      totalServiceFee: optionalMoney(data.totalServiceFee),
+      totalPartsFee: optionalMoney(data.totalPartsFee),
+      totalShippingShare: optionalMoney(data.totalShippingShare),
       paidOrders: money(data.paidOrders),
       pendingDueCount: money(data.pendingDueCount),
       pendingDueAmount: money(data.pendingDueAmount),

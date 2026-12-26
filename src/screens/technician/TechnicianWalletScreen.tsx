@@ -50,7 +50,7 @@ import {
   openWithdrawalOf,
   type WalletUiState,
 } from './technician-wallet';
-import { FIXHOME_PARTS_LABEL, getWalletSummaryDisplayRows, heldReserveOf, maskAccountNumber } from './technician-wallet-presentation';
+import { earningBreakdownLines, getWalletSummaryDisplayRows, heldReserveOf, maskAccountNumber, type EarningBreakdownLine } from './technician-wallet-presentation';
 
 import { vnDateTimeString } from '../../utils/vn-time';
 import BackButton from '../../components/BackButton';
@@ -916,7 +916,7 @@ function Banner({ styles, tone, Icon, busy, text }: {
   );
 }
 
-/** What the customer paid and what FixHome deducted to reach the amount credited. The fee on declared parts is the remainder. */
+/** What the customer paid and what FixHome deducted to reach the amount credited (lines from earningBreakdownLines). */
 
 function EarningBreakdown({ styles, tx, invoice, error, onClose }: { styles: WalletStyles; tx: WalletTransaction; invoice: Record<string, number> | null; error: string | null; onClose: () => void }) {
   if (!invoice) return (
@@ -925,14 +925,8 @@ function EarningBreakdown({ styles, tx, invoice, error, onClose }: { styles: Wal
       <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12 }]} onPress={onClose} accessibilityRole="button"><Text style={styles.secondaryBtnText}>Đóng</Text></TouchableOpacity>
     </>
   );
-  const n = (key: string) => Number(invoice[key] ?? 0);
-  const grand = n('grandTotal'), commission = n('commissionAmount'), fixHome = n('fixHomePartsTotal'), shipping = n('shippingFee');
-  const opsFee = Math.max(0, grand - commission - fixHome - shipping - tx.amount);
-  const pct = Math.round(n('commissionRateSnapshot') * 1000) / 10;
-  const opsPct = n('partsTotal') > 0 ? Math.round(opsFee / n('partsTotal') * 1000) / 10 : 0;
-  const pctText = (v: number) => String(v).replace('.', ',');
-  const line = (label: string, value: number, minus = false, bold = false) => (
-    <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 6 }}>
+  const line = ({ key, label, value, minus, bold }: EarningBreakdownLine) => (
+    <View key={key} testID={`earning-line-${key}`} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 6 }}>
       <Text style={[bold ? styles.rowTitle : styles.bodySmall, styles.flex1]}>{label}</Text>
       <Text style={styles.rowTitle}>{minus ? '-' : ''}{formatVnd(value)}</Text>
     </View>
@@ -940,15 +934,7 @@ function EarningBreakdown({ styles, tx, invoice, error, onClose }: { styles: Wal
   return (
     <>
       {!!tx.description && <Text style={[styles.bodySmall, { marginBottom: 8 }]}>{tx.description}</Text>}
-      {line('Tiền công', n('laborTotal'))}
-      {n('partsTotal') > 0 ? line('Linh kiện', n('partsTotal')) : null}
-      {line('Khách thanh toán', grand, false, true)}
-      {commission > 0 ? line(`Phí nền tảng${pct > 0 ? ` (${pctText(pct)}% tiền công)` : ''}`, commission, true) : null}
-      {opsFee > 0 ? line(`Phí vận hành bảo hành (${pctText(opsPct)}% tiền linh kiện)`, opsFee, true) : null}
-      {/* #417: the warehouse flow is gone; an older order that still carries this amount shows it under the generic label. */}
-      {fixHome > 0 ? line(FIXHOME_PARTS_LABEL, fixHome, true) : null}
-      {shipping > 0 ? line('Phí vận chuyển', shipping, true) : null}
-      {line('Thực nhận vào ví', tx.amount, false, true)}
+      {earningBreakdownLines(invoice, tx.amount).map(line)}
       <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12 }]} onPress={onClose} accessibilityRole="button"><Text style={styles.secondaryBtnText}>Đóng</Text></TouchableOpacity>
     </>
   );

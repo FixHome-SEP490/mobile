@@ -234,6 +234,13 @@ it('declares parts separately without adding to labor estimate, shows receipt hi
     r.root.findByProps({ testID: 'quote-part-0-warranty-days' }).props.onChangeText('90');
   });
   expect(r.root.findByProps({ testID: 'quote-part-0-receipt-hint' })).toBeTruthy();
+  // Bugs 389/424/443: the price is the line total for the quantity beside it, not a unit price.
+  const price = r.root.findByProps({ testID: 'quote-part-0-price' });
+  expect(price.props.accessibilityLabel).toBe('Thành tiền linh kiện 1, tổng tiền cho số lượng bên cạnh');
+  expect(r.root.findByProps({ testID: 'quote-part-0-price-help' }).props.children).toBe('Tổng tiền cho số lượng bên cạnh');
+  const editorJson = JSON.stringify(r.toJSON());
+  expect(editorJson).toContain('Thành tiền linh kiện (đ)');
+  expect(editorJson).not.toContain('Giá linh kiện');
   await press(r, 'quote-review');
   expect(mockConfirm).toHaveBeenCalledWith({
     items: [{ type: 'labor', description: 'Vệ sinh dàn lạnh', quantity: '1', unitPrice: '150000' }],
