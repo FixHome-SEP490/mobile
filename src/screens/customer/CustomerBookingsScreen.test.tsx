@@ -246,6 +246,20 @@ describe('CustomerBookingsScreen order-detail affordance', () => {
     }
   });
 
+  it('says the price is still coming instead of 0 ₫ before any quote (bug 382)', () => {
+    const saved = { ...order };
+    Object.assign(order, { laborTotal: 0, grandTotal: 0, status: 'ACCEPTED' });
+    const tree = mountScreen();
+    try {
+      const shown = tree.root.findAllByType(Text).map((node) => [node.props.children].flat().join(''));
+      expect(shown).toContain('Chờ báo giá');
+      expect(shown).not.toContain('0 ₫');
+    } finally {
+      act(() => tree.unmount());
+      Object.assign(order, saved);
+    }
+  });
+
   it('does not show a detail chevron when the ServiceOrder target is invalid', () => {
     mockOrderDetailTargetResult = null;
     const tree = mountScreen();

@@ -125,6 +125,23 @@ beforeEach(() => {
   mockWallet.mockResolvedValue({ balance: 1_000_000 });
   mockCash.get.mockResolvedValue({ cashFirstEnabled: false, intent: null });
   mockOrder.mockImplementation(async (id: string) => ({ id, status: 'ACCEPTED' }));
+  // Bug 450: a wallet payment is confirmed first; the tests below confirm it unless they say otherwise.
+  jest.spyOn(Alert, 'alert').mockImplementation((title, _message, buttons) => {
+    if (title === 'Xác nhận thanh toán bằng ví') buttons?.find((b) => b.text === 'Thanh toán')?.onPress?.();
+  });
+});
+
+it('asks before paying the whole visit from the wallet and pays nothing when the customer says later (bug 450)', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  mockVisit.get.mockResolvedValue(baseVisit('MATCHED'));
+  mockVisit.getCheckout.mockResolvedValue(baseCheckout({ ready: true, devices: [device(1, { serviceOrderId: 'o1', state: 'succeeded', amount: 300000 }), device(2, { serviceOrderId: 'o2', state: 'failed' })] }));
+  const tree = await mount();
+  await act(async () => { press(tree, 'visit-pay-submit').props.onPress(); });
+  expect(alert.mock.calls[0][0]).toBe('Xác nhận thanh toán bằng ví');
+  expect(String(alert.mock.calls[0][1])).toContain('300.000');
+  alert.mock.calls[0][2]!.find((b) => b.text === 'Để sau')?.onPress?.();
+  await act(async () => { await Promise.resolve(); });
+  expect(mockVisit.payWithWallet).not.toHaveBeenCalled();
 });
 
 it('lists every device with its own status and lets the customer pick a technician', async () => {

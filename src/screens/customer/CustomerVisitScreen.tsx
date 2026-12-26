@@ -276,11 +276,18 @@ export default function CustomerVisitScreen() {
       }, 'Chưa xác nhận được thanh toán 0 ₫. Voucher vẫn được giữ đến khi hết hạn; chưa ghi nhận thanh toán.');
     } else if (method === 'wallet') {
       if (payState === 'wallet_short' || walletBalance === null || walletBalance < payable) return;
-      void run(async () => {
-        const result = held ? await fundedCheckoutApi.wallet(scope, held.reservationId) : await visitGroupsApi.payWithWallet(visitGroupId);
-        if (held) setVoucher(null);
-        return `Đã thanh toán ${formatVnd(result.amount)} bằng ví cho cả lượt.`;
-      }, 'Chưa thanh toán được bằng ví.');
+      // Bug 450: one tap used to debit the wallet at once; ask first, as a single-device payment does.
+      confirmAction({
+        title: 'Xác nhận thanh toán bằng ví',
+        message: `Trừ ${formatVnd(payable)} từ ví FixHome cho cả lượt ${devices.length} thiết bị. Số dư sau thanh toán: ${formatVnd(walletBalance - payable)}.`,
+        cancelLabel: 'Để sau',
+        confirmLabel: 'Thanh toán',
+        onConfirm: () => void run(async () => {
+          const result = held ? await fundedCheckoutApi.wallet(scope, held.reservationId) : await visitGroupsApi.payWithWallet(visitGroupId);
+          if (held) setVoucher(null);
+          return `Đã thanh toán ${formatVnd(result.amount)} bằng ví cho cả lượt.`;
+        }, 'Chưa thanh toán được bằng ví.'),
+      });
     } else if (method === 'vnpay') {
       void run(async () => {
         const url = held ? await fundedCheckoutApi.vnpay(scope, held.reservationId) : await visitGroupsApi.createVnpayUrl(visitGroupId);

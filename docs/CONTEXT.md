@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-25 22:36 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_uat25_mobile
+> Cập nhật lần cuối: 2026-12-26 17:18 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/mobile-bugs-2612
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -617,6 +617,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-26 17:18 (UTC+7) | ToanAltF4 | fix/mobile-bugs-2612 | Sửa lỗi test 26/12: lý do huỷ đơn và lý do dừng hợp tác báo lỗi khi trống/chỉ emoji (380, 434); họ tên trống báo lỗi khi lưu (439); bảo hành mặc định báo lỗi dưới ô (440); thanh toán ví bị máy chủ từ chối có mã rõ ràng thì hiện lý do và cho chọn lại thay vì khoá (442); trả cả lượt bằng ví có bước xác nhận, câu trống tab thợ (450); đổi SM thành FixHome ở câu khách đọc (388); thẻ đơn chưa báo giá ghi Chờ báo giá (382); bấm thông báo tiền mặt mở đơn (448)
 - 2026-12-25 22:36 (UTC+7) | hoangtruong01 | hoang_uat25_mobile | UAT 25/12: lý do hủy, thợ được mời, thông báo bảo hành, khoản bảo đảm của thợ, báo lỗi tải khoản đảm bảo; ghi §3.
 - 2026-12-25 22:16 (UTC+7) | Hgnv11 | chore/apk-size-reduction | Giảm APK: bỏ ABI x86, nén .so; ghi §6.
 - 2026-12-24 23:30 (UTC+7) | hoangtruong01 | hoang_booking_guarantee_mobile | Sửa sau rà soát khoản đảm bảo: giữ nháp khi nạp tiền, khóa lựa chọn khi 5xx, số tiền khi có voucher, báo giá phải gửi lại, bảng xem trước khi nhận; ghi §3.
@@ -681,4 +682,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-16 14:55 (UTC+7) | Hgnv11 | dev | Bảo hành theo bước cho cả hai vai trò: bấm yêu cầu vào thẳng màn bước (tiêu đề là tên bước, thanh tiến độ dưới header), chi tiết là một màn riêng chỉ để đọc; form tạo yêu cầu 3 màn; thêm xem hồ sơ linh kiện từ yêu cầu bảo hành; bỏ gửi `covered_part` và danh sách linh kiện hỏng (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-16 00:27 (UTC+7) | Hgnv11 | dev | Bản đồ theo dõi thợ: chạm mở toàn màn hình để kéo và phóng to (bản nhỏ chỉ xem, trang cuộn bình thường); "Xem hồ sơ" từ bản đồ chọn thợ mở hồ sơ ngay trên bản đồ; thẻ chỉ đường của thợ có nút "Cho phép vị trí" khi chưa có quyền (CHƯA KIỂM CHỨNG trên thiết bị).
 - 2026-12-15 19:37 (UTC+7) | Hgnv11 | dev | Bản đồ: chọn thợ mở toàn màn hình và chạm ghim hiện thẻ thợ; bản đồ chỉ xem không còn nhận cử chỉ (trang cuộn bình thường); thợ không còn bản đồ ở thẻ chỉ đường và check-in (chỉ số liệu + Google Maps); "Lấy vị trí mới" dùng ngay vị trí OS dưới 10 giây nếu sai số ≤100 m (CHƯA KIỂM CHỨNG trên thiết bị).
-- 2026-12-15 17:13 (UTC+7) | Hgnv11 | dev | Bản đồ thợ gần bạn: chạm ghim mở thẻ thợ (xem hồ sơ, chọn/bỏ chọn) thay vì chọn ngầm; chạm vào bản đồ thì khóa cuộn trang để kéo bản đồ (CHƯA KIỂM CHỨNG trên thiết bị).

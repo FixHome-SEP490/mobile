@@ -38,12 +38,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * The order a notification points at (e.g. ORDER_DEPARTURE_WARNING), or null.
- * Only a real SERVICE_ORDER reference opens a screen; nothing is guessed.
+ * Only a real SERVICE_ORDER reference opens a screen; nothing is guessed. Cash notices of a single order
+ * (CASH_INTENT_CREATED / CASH_INTENT_CANCELLED) carry the order id as a SOLO reference (bug 448).
  */
 export function technicianNotificationOrderId(
   item: Pick<NotificationItem, 'referenceId' | 'referenceType'>,
 ): string | null {
-  if (item.referenceType?.trim().toUpperCase() !== 'SERVICE_ORDER') return null;
+  const kind = item.referenceType?.trim().toUpperCase();
+  if (kind !== 'SERVICE_ORDER' && kind !== 'SOLO') return null;
   const id = item.referenceId?.trim() ?? '';
   return UUID.test(id) ? id : null;
 }

@@ -245,9 +245,9 @@ export default function QuoteDecisionScreen() {
               {quote?.dispute?.status === 'REASONABLE'
                 // One guarantee covers the whole visit: refusing one device decides nothing while another may still be repaired.
                 ? isVisit
-                  ? `SM đã kết luận báo giá hợp lý. Khoản đảm bảo ${formatVnd(guarantee.amountVnd)} chỉ có thể được giữ lại khi không thiết bị nào trong lượt được sửa; nếu có thiết bị được sửa, tiền được trừ vào hóa đơn của lượt, phần dư trả về ví.`
-                  : `SM đã kết luận báo giá hợp lý. Nếu bạn từ chối, khoản đảm bảo ${formatVnd(guarantee.amountVnd)} sẽ được giữ lại.`
-                : 'Yêu cầu sẽ được kết thúc hoặc chuyển SM xem xét; khoản đảm bảo chưa tự động bị thu.'}
+                  ? `FixHome đã kết luận báo giá hợp lý. Khoản đảm bảo ${formatVnd(guarantee.amountVnd)} chỉ có thể được giữ lại khi không thiết bị nào trong lượt được sửa; nếu có thiết bị được sửa, tiền được trừ vào hóa đơn của lượt, phần dư trả về ví.`
+                  : `FixHome đã kết luận báo giá hợp lý. Nếu bạn từ chối, khoản đảm bảo ${formatVnd(guarantee.amountVnd)} sẽ được giữ lại.`
+                : 'Yêu cầu sẽ được kết thúc hoặc chuyển FixHome xem xét; khoản đảm bảo chưa tự động bị thu.'}
             </Text>
           ) : null}
           {quote?.dispute !== undefined ? (
@@ -372,9 +372,9 @@ export default function QuoteDecisionScreen() {
         <>
           {justReported || quote.dispute ? (
             <QuoteCaseCard receipt={justReported ?? quote.dispute!}
-              text={!underReview ? 'SM đã kết luận: báo giá hợp lý. Bạn có thể duyệt hoặc từ chối.'
-                : quote.dispute?.status === 'UNREASONABLE' ? 'SM đã kết luận: báo giá không hợp lý.'
-                  : quote.dispute?.status === 'REVISION_REQUESTED' ? REVISION_TEXT : 'SM đang xem xét'} />
+              text={!underReview ? 'FixHome đã kết luận: báo giá hợp lý. Bạn có thể duyệt hoặc từ chối.'
+                : quote.dispute?.status === 'UNREASONABLE' ? 'FixHome đã kết luận: báo giá không hợp lý.'
+                  : quote.dispute?.status === 'REVISION_REQUESTED' ? REVISION_TEXT : 'FixHome đang xem xét'} />
           ) : null}
           {quote.dispute?.conclusionText ? <ReadOnlyNotice>{`Kết luận của SM: ${quote.dispute.conclusionText}`}</ReadOnlyNotice> : null}
           {quote.supersedesId ? <ReadOnlyNotice>{`Đây là báo giá mới (lần ${quote.version ?? '—'}), thay cho bản trước. Vui lòng xem và quyết định lại.`}</ReadOnlyNotice> : null}
@@ -385,7 +385,7 @@ export default function QuoteDecisionScreen() {
             </TouchableOpacity>
           ) : null}
           <QuoteReportSheet key={quote.id} quotationId={quote.id} title="Báo giá không hợp lý" visible={reporting && !underReview} onClose={() => setReporting(false)}
-            hint="SM sẽ xem lại báo giá này. Trong lúc chờ, đơn vẫn giữ nguyên và chưa bị thu tiền."
+            hint="FixHome sẽ xem lại báo giá này. Trong lúc chờ, đơn vẫn giữ nguyên và chưa bị thu tiền."
             items={reportItems(quote)}
             onReported={(receipt) => { setReported({ quoteId: quote.id, ...receipt }); if (sheet) cancelSheet(); void refresh('manual'); }} />
           <ReadOnlyNotice>{APPROVE_NOT_PAYMENT_NOTE}</ReadOnlyNotice>

@@ -60,13 +60,25 @@ it('structured VALIDATION_FAILED wallet transaction rollback is a known failure 
   await f.controller.requestPayment('wallet'); await f.controller.submitConfirmation();
   expect(f.transport.payWallet).toHaveBeenCalledTimes(2); expect(f.controller.getState().phase).toBe('resolved');
 });
-it.each([[400, { success: false, statusCode: 400, message: 'Dữ liệu không hợp lệ.', error: { code: 'VALIDATION_FAILED', message: 'Số dư ví không đủ.' } }],
+it.each([[409, { success: false, statusCode: 409, message: 'Xung đột.', error: { code: 'OTHER_CODE', message: 'Lỗi khác.' } }],
+  [503, { success: false, statusCode: 503, message: 'Bận.', error: { code: 'CONFLICT', message: 'Bận.' } }],
   [422, { success: false, statusCode: 422, message: 'Dữ liệu không hợp lệ.', error: { code: 'OTHER_CODE', message: 'Lỗi khác.' } }],
   [422, { success: false, statusCode: 422, message: 'Dữ liệu không hợp lệ.', error: {} }],
   [422, { success: false, statusCode: 422, message: 'Dữ liệu không hợp lệ.' }],
   [422, { success: true, statusCode: 422, message: 'Dữ liệu không hợp lệ.', error: { code: 'VALIDATION_FAILED' } }]])('non-rollback wallet failure %p remains unknown', async (status, data) => {
   const f = setup(); f.transport.payWallet.mockRejectedValue({ response: { status, data } }); await pay(f);
   expect(f.journal.list('customer')[0].status).toBe('unknown'); expect(f.controller.getState().phase).toBe('unknown');
+});
+it('bug 442: a structured 409 refusal of the wallet payment says why and lets the customer choose again', async () => {
+  const f = setup(); f.transport.payWallet.mockRejectedValue({ response: { status: 409, data: { success: false, statusCode: 409,
+    error: { code: 'CONFLICT', message: 'Bằng chứng quyết toán ưu đãi không nhất quán.' } } } });
+  await pay(f);
+  expect(f.journal.list('customer')[0].status).toBe('failed-known');
+  expect(f.controller.getState().phase).toBe('failed-known');
+  expect(f.controller.getState().message).toContain('Bằng chứng quyết toán ưu đãi không nhất quán.');
+  f.transport.payWallet.mockImplementation(async () => { f.server.invoice!.paymentStatus = 'paid'; return { paid: true }; });
+  await f.controller.requestPayment('wallet'); await f.controller.submitConfirmation();
+  expect(f.transport.payWallet).toHaveBeenCalledTimes(2); expect(f.controller.getState().phase).toBe('resolved');
 });
 it('2xx without PAID GET and success response followed by failed GET remain unknown', async () => {
   const f = setup(); f.transport.payWallet.mockImplementation(async () => ({ paid: true })); await pay(f);

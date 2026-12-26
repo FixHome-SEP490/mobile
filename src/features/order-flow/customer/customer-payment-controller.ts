@@ -46,6 +46,14 @@ function isHoldActive(error: unknown): boolean {
   return response?.status === 409 && financialRecord(body?.error)?.code === 'VOUCHER_HOLD_ACTIVE';
 }
 const NO_CHARGE_REJECTED = ['OWNERSHIP_DENIED', 'NOT_FOUND', 'ORDER_INVALID_TRANSITION', 'EVIDENCE_REQUIRED_AFTER', 'VALIDATION_FAILED', 'CONFLICT'];
+// Bug 442: wallet payment (plain or with a voucher) is one database transaction, so a business refusal
+// with one of these codes proves nothing was written. Treat it like no_charge: say why and let the person choose again.
+const WALLET_REJECTED = ['OWNERSHIP_DENIED', 'NOT_FOUND', 'VALIDATION_FAILED', 'CONFLICT'];
+function serverRefusal(error: unknown): string | null {
+  const response = financialRecord(financialRecord(error)?.response), body = financialRecord(response?.data);
+  const message = financialRecord(body?.error)?.message;
+  return typeof message === 'string' && message.trim() ? message.trim() : null;
+}
 const VNPAY_LINK_TTL_MS = 15 * 60 * 1000;
 /**
  * Signed VNPay links of this app run, by user/order/intent. Memory only (never written to disk), so a
@@ -173,7 +181,7 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
   }
   async function submitConfirmation() {
     const target = state.confirmation; if (!target || busy || state.phase !== 'confirming' || !matches(target)) return;
-    const key = target.key; busy = true; let sent = false, precommit = false, holdBlocked = false;
+    const key = target.key; busy = true; let sent = false, precommit = false, holdBlocked = false, refusal: string | null = null;
     publish({ phase: 'submitting', target, message: null });
     // A fully funded voucher closes with the same "invoice is paid" readback as a free invoice, so it shares that operation.
     const operation = target.method === 'wallet' ? 'wallet-pay' : target.method === 'vnpay' ? 'vnpay-url' : target.method === 'no_charge' || target.method === 'voucher_zero' ? 'no-charge' : 'cash-confirm';
@@ -195,7 +203,10 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
             // Pinned payInvoiceWithWallet rejects insufficient balance before writes (HTTP422 VALIDATION_FAILED) and the transaction rolls back.
             // Generic HTTP400/409, arbitrary 422, and other endpoints do not inherit this proof.
             const response = financialRecord(financialRecord(error)?.response), body = financialRecord(response?.data);
-            precommit = response?.status === 422 && body?.success === false && financialRecord(body.error)?.code === 'VALIDATION_FAILED';
+            const code = financialRecord(body?.error)?.code;
+            precommit = typeof response?.status === 'number' && response.status >= 400 && response.status < 500 &&
+              body?.success === false && typeof code === 'string' && WALLET_REJECTED.includes(code);
+            if (precommit && code !== 'VALIDATION_FAILED') refusal = serverRefusal(error);
             throw error;
           }
         } else if (target.method === 'vnpay') {
@@ -229,6 +240,7 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
       finish(key, deps.journal.list(key.userId).find(m => m.intentId === intentId));
       // Nothing was written: read the hold back from the server and say why, instead of "result unknown".
       if (holdBlocked) { await loadHold(); if (same(key)) publish({ phase: 'denied', message: HOLD_ACTIVE_MESSAGE }); }
+      else if (refusal && same(key)) publish({ phase: 'failed-known', message: `Thanh toán chưa được thực hiện: ${refusal} Bạn có thể chọn cách thanh toán khác.` });
     } catch { if (same(key)) publish({ phase: 'unknown', confirmation: null, message: FINANCIAL_UNKNOWN }); }
     finally { busy = false; }
   }

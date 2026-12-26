@@ -15,8 +15,8 @@ export const REPORT_REASON_MIN = 10;
 export const REPORT_REASON_MAX = 500;
 export interface QuoteReportReceipt { supportCaseId: string; caseCode: string | null }
 
-/** The case this quote is in: its code, "SM đang xem xét" and the way to the conversation. */
-export function QuoteCaseCard({ receipt, text = 'SM đang xem xét' }: { receipt: QuoteReportReceipt; text?: string }) {
+/** The case this quote is in: its code, "FixHome đang xem xét" and the way to the conversation. */
+export function QuoteCaseCard({ receipt, text = 'FixHome đang xem xét' }: { receipt: QuoteReportReceipt; text?: string }) {
   const navigation = useNavigation<any>();
   return (
     <View testID="quote-case-card" accessibilityLiveRegion="polite" style={styles.card}>
@@ -96,7 +96,7 @@ export default function QuoteReportSheet({ quotationId, title, hint, items = [],
           </ScrollView>
           <Pressable testID="quote-report-send" accessibilityRole="button" accessibilityState={{ disabled: busy || uploading, busy }} disabled={busy || uploading}
             onPress={() => void send()} style={[styles.button, styles.primary, (busy || uploading) && styles.dim]}>
-            <Text style={styles.primaryText}>{busy ? 'Đang gửi…' : uploading ? 'Đang tải ảnh…' : error ? 'Gửi lại' : 'Gửi SM xem xét'}</Text>
+            <Text style={styles.primaryText}>{busy ? 'Đang gửi…' : uploading ? 'Đang tải ảnh…' : error ? 'Gửi lại' : 'Gửi FixHome xem xét'}</Text>
           </Pressable>
           <Pressable testID="quote-report-close" accessibilityRole="button" disabled={busy} onPress={close} style={styles.button}>
             <Text style={styles.plainText}>Đóng</Text>

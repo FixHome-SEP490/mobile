@@ -266,6 +266,19 @@ describe('V6 COOP-01: preview, reason and confirmation are one session', () => {
     expect(has(r, 'cooperation-preview-result')).toBe(false);
     expect(r.root.findByProps({ testID: 'cooperation-next' }).props.disabled).toBe(true);
   });
+
+  it('says why "Lý do khác" is refused when blank or emoji only (bug 434)', async () => {
+    const r = await render();
+    await press(r, 'cooperation-start-exit');
+    await press(r, 'cooperation-reason-OTHER');
+    expect(texts(r)).toContain('Nhập lý do ít nhất 5 ký tự.');
+    expect(r.root.findByProps({ testID: 'cooperation-preview' }).props.disabled).toBe(true);
+    await act(async () => { r.root.findByProps({ accessibilityLabel: 'Lý do khác' }).props.onChangeText('😀😀😀😀😀'); });
+    expect(texts(r)).toContain('Lý do cần có chữ hoặc số');
+    expect(r.root.findByProps({ testID: 'cooperation-preview' }).props.disabled).toBe(true);
+    await act(async () => { r.root.findByProps({ accessibilityLabel: 'Lý do khác' }).props.onChangeText('Về quê chăm con'); });
+    expect(r.root.findByProps({ testID: 'cooperation-preview' }).props.disabled).toBe(false);
+  });
 });
 
 it('FINAL F11: shows the job threshold and the security hold apart, with why it is still held and when it was checked', async () => {
