@@ -1876,3 +1876,38 @@ it('K2: an unanswered create whose read-back finds no new booking is released by
     await act(async () => renderer.unmount());
   }
 });
+
+describe('bug 379: booking description and note need a letter or digit', () => {
+  it('stops on the description step when it is only emoji or symbols', async () => {
+    const tree = await renderScreen();
+    await act(async () => {
+      (findDescriptionInput(tree)!.props.onChangeText as (value: string) => void)('😀😀😀 !!! ???');
+    });
+    if (findActions(tree, 'Tiếp tục: Chọn địa chỉ').length) {
+      await act(async () => { (findActions(tree, 'Tiếp tục: Chọn địa chỉ')[0].props.onPress as () => void)(); await flushPromises(); });
+    }
+    expect(textContent(tree.root)).toContain('Mô tả cần có chữ hoặc số, không chỉ emoji hay ký hiệu.');
+    expect(findActions(tree, 'Xem lại yêu cầu')).toHaveLength(0);
+    expect(mockCreateBooking).not.toHaveBeenCalled();
+    await act(async () => tree.unmount());
+  });
+
+  it('blocks an emoji-only note before review, then lets a real note through', async () => {
+    mockCreateBooking.mockResolvedValue({ id: 'new-booking', customerId: 'customer-a' } as BookingItem);
+    const tree = await renderScreen();
+    await act(async () => {
+      (findDescriptionInput(tree)!.props.onChangeText as (value: string) => void)('Máy lạnh chảy nước');
+    });
+    await advanceToSchedule(tree);
+    const note = () => tree.root.findAll((node) => node.props.testID === 'customer-note')[0];
+    await act(async () => { (note().props.onChangeText as (v: string) => void)('🙏🙏🙏'); });
+    await act(async () => { (findActions(tree, 'Xem lại yêu cầu')[0].props.onPress as () => void)(); });
+    expect(textContent(tree.root)).toContain('Ghi chú cho thợ cần có chữ hoặc số');
+    expect(findActions(tree, 'Xác nhận đặt lịch')).toHaveLength(0);
+    await act(async () => { (note().props.onChangeText as (v: string) => void)('Gọi trước 🙏'); });
+    await act(async () => { (findActions(tree, 'Xem lại yêu cầu')[0].props.onPress as () => void)(); });
+    await act(async () => { (findActions(tree, 'Xác nhận đặt lịch')[0].props.onPress as () => void)(); await flushPromises(); });
+    expect(mockCreateBooking).toHaveBeenCalledWith(expect.objectContaining({ customerNote: 'Gọi trước 🙏' }));
+    await act(async () => tree.unmount());
+  });
+});

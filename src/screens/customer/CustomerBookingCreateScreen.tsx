@@ -70,7 +70,7 @@ import {
 import { buildDraftSnapshot, draftTextProblem, draftToFormState, hasDraftInput, vnTodayKey } from './customer-booking-draft';
 import { newUuidV4 } from '../../features/order-flow/customer/voucher-checkout';
 import { confirmAction } from '../../utils/confirm-action';
-import { devicePrice, deviceProblem, duplicatePhoto, photoKey, visitProblem, type VisitDeviceDraft } from './customer-visit-draft';
+import { bookingFreeTextError, devicePrice, deviceProblem, duplicatePhoto, photoKey, visitProblem, type VisitDeviceDraft } from './customer-visit-draft';
 import { formatVnd } from '../../utils/format';
 import { summarizeVisitDevicePrices, visitPriceText, type SummaryPrice } from '../../utils/visit-device-pricing';
 import { VISIT_SEND_UNCLEAR, sendVisit, visitMayExist } from './customer-visit-send';
@@ -725,7 +725,9 @@ export default function CustomerBookingCreateScreen() {
   const curDescriptionOptional = onMain && mainDescriptionOptional;
   const curDescriptionError = curTouched && !curDescription.trim() && !curDescriptionOptional
     ? curIsOther ? 'Vui lòng mô tả công việc bạn cần hỗ trợ để tiếp tục.' : 'Vui lòng mô tả sự cố để tiếp tục.'
-    : '';
+    : curTouched ? bookingFreeTextError(curDescription, 'Mô tả') : '';
+  const mainDescriptionTextError = bookingFreeTextError(description, 'Mô tả');
+  const customerNoteError = bookingFreeTextError(customerNote, 'Ghi chú cho thợ');
   const touchCur = () => {
     if (onMain) setDescriptionTouched(true);
     else if (activeExtra) setTouchedKeys((keys) => (keys.includes(activeExtra.key) ? keys : [...keys, activeExtra.key]));
@@ -874,11 +876,13 @@ export default function CustomerBookingCreateScreen() {
     if (reviewDisabled || (customerOwnerId && submittingOwnersRef.current.has(customerOwnerId))) return;
     setReviewError('');
     setDescriptionTouched(true);
-    if (!description.trim() && !mainDescriptionOptional) {
+    if ((!description.trim() && !mainDescriptionOptional) || mainDescriptionTextError) {
+      setActiveTab('main');
       scrollRef.current?.scrollTo({ y: descriptionTopRef.current, animated: true });
       descriptionInputRef.current?.focus();
       return;
     }
+    if (customerNoteError) { setReviewError(customerNoteError); return; }
     if (!isAuthenticated || userRole !== UserRole.CUSTOMER || !userId) {
       Alert.alert(
         'Cần tài khoản khách hàng',
@@ -1239,7 +1243,7 @@ export default function CustomerBookingCreateScreen() {
       return;
     }
     setDescriptionTouched(true);
-    if (!description.trim() && !mainDescriptionOptional) {
+    if ((!description.trim() && !mainDescriptionOptional) || mainDescriptionTextError) {
       setActiveTab('main');
       descriptionInputRef.current?.focus();
       return;
@@ -1349,13 +1353,17 @@ export default function CustomerBookingCreateScreen() {
       setReviewError('Vui lòng chọn ngày và buổi (sáng, chiều hoặc tối), hoặc chọn Tới ngay.');
       return;
     }
+    if (customerNoteError) {
+      setReviewError(customerNoteError);
+      return;
+    }
     requestReview();
   };
 
   const sendVisitNow = async () => {
     if (visitBusy || keepingDraft || !schedule || !selectedAddress || inspectionFee.blocked(visitNeedsInspectionFee()) || guarantee.blocked) return;
     // The lists are read again on every return to this screen, so what was checked before the review may be gone by now.
-    const problem = !selectedService ? 'Vui lòng chọn lại dịch vụ của máy 1.' : visitProblem(visitDevices(), selectedAddressReady, schedule, deviceLimit);
+    const problem = !selectedService ? 'Vui lòng chọn lại dịch vụ của máy 1.' : visitProblem(visitDevices(), selectedAddressReady, schedule, deviceLimit) || customerNoteError;
     if (problem) { setReviewError(problem); return; }
     setVisitBusy(true); setReviewError('');
     let dispatched = false;

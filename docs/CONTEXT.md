@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-26 23:20 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/call-history-rows
+> Cập nhật lần cuối: 2026-12-27 02:53 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/night-k
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -617,6 +617,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-27 02:53 (UTC+7) | ToanAltF4 | fix/night-k | Night fix K (customer): network outcome rules for address, booking create, support, cancel, withdraw, KYC; Vietnamese errors instead of status codes; progress history title (378); emoji-only description/note blocked (379); support message check (447)
 - 2026-12-26 23:20 (UTC+7) | ToanAltF4 | fix/call-history-rows | Khung chat hiện dòng ghi cuộc gọi thành mục lịch sử cuộc gọi (đi/đến, nhỡ màu đỏ, thời lượng), thay cho bong bóng tin nhắn tự động (BUG DETECTOR 297/298).
 - 2026-12-26 20:42 (UTC+7) | ToanAltF4 | fix/earnings-fees-labels | Thu nhập thợ (PO 26/12): biểu đồ vẽ thu nhập ròng (435), Hồ sơ hiện thu nhập ròng hoặc doanh thu chưa trừ phí (440), tách phí dịch vụ và phí linh kiện ở Thu nhập theo kỳ và ví (426/429), ô giá linh kiện thành Thành tiền (389/424/443); ghi §3.
 - 2026-12-26 19:58 (UTC+7) | ToanAltF4 | fix/mobile-2612-a | Sửa lỗi mobile đợt 26/12 (BUG DETECTOR 377-450): phiên đăng nhập, socket, chat, quyền máy, ví rút/nạp, KYC, hồ sơ, đặt lịch, sổ địa chỉ, nhiều thiết bị, hỗ trợ; bỏ khoản bảo đảm trên màn Hợp tác, ví báo rút được cả số dư sau khi dừng có hiệu lực
@@ -681,4 +682,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-18 13:06 (UTC+7) | hoangtruong01 | hoang_sm_ux | Thêm thẻ "Hỗ trợ đơn này" ở màn Thông tin đơn cho khách và kỹ thuật viên, đọc `waitingOn` và `nextStep` của hồ sơ hỗ trợ.
 - 2026-12-17 10:34 (UTC+7) | Hgnv11 | dev | Bảo hành ngoại lệ: thợ báo không đến được (sheet lý do), khách chọn buổi hẹn mới khi quản lý chấp nhận, trạng thái chờ xem xét.
 - 2026-12-16 18:47 (UTC+7) | hoangtruong01 | hoang_help | Kỹ thuật viên báo trễ được cho lượt nhiều thiết bị, mỗi lượt một dòng ở trang báo trễ.
-- 2026-12-16 18:44 (UTC+7) | hoangtruong01 | hoang_help | Thẻ báo trễ: lượt nhiều thiết bị đợi hoặc hủy cả lượt không trừ điểm, hiện giờ đã đồng ý đợi, ẩn hủy thường khi chưa trả lời, nút nhả đơn theo `canRelease`.
