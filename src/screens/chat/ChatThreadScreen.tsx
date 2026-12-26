@@ -34,6 +34,7 @@ import {
 import { chatSocketService } from '../../services/chat-socket.service';
 import { setOpenConversation } from '../../services/push-state';
 import TypingDots from './TypingDots';
+import { callLogRow } from './call-log-row';
 import { useAppTheme } from '../../constants/theme';
 import { vnTimeString } from '../../utils/vn-time';
 import BackButton from '../../components/BackButton';
@@ -417,6 +418,22 @@ export default function ChatThreadScreen() {
   const renderItem = useCallback(
     ({ item }: { item: ChatMessage }) => {
       const mine = item.senderId === myId;
+      const call = callLogRow(item, myId);
+      if (call) {
+        return (
+          <View style={styles.callRowWrap} testID="chat-call-log">
+            <View style={styles.callRow} accessible accessibilityLabel={`${call.label}, ${clockOf(item.createdAt)}`}>
+              <Ionicons
+                name={call.outgoing ? 'call-outline' : 'call'}
+                size={15}
+                color={call.missed ? colors.error : colors.textSecondary}
+              />
+              <Text style={[styles.callRowText, call.missed && { color: colors.error }]}>{call.label}</Text>
+              <Text style={styles.callRowTime}>{clockOf(item.createdAt)}</Text>
+            </View>
+          </View>
+        );
+      }
       const content = (
         <View
           style={[
@@ -518,7 +535,7 @@ export default function ChatThreadScreen() {
         </View>
       );
     },
-    [myId, styles, colors.text, runAttachment, discardAttachment],
+    [myId, styles, colors.text, colors.error, colors.textSecondary, runAttachment, discardAttachment],
   );
 
   const headerSubtitle = useMemo(
@@ -791,6 +808,10 @@ const getStyles = (colors: any) => StyleSheet.create({
   olderSpinner: { marginVertical: 12 },
 
   msgRow: { paddingHorizontal: 12, marginVertical: 4 },
+  callRowWrap: { alignItems: 'center', marginVertical: 6, paddingHorizontal: 12 },
+  callRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, backgroundColor: colors.tone.neutral.bg },
+  callRowText: { fontSize: 13, color: colors.text, fontWeight: '500' },
+  callRowTime: { fontSize: 12, color: colors.textSecondary },
   msgRowMine: { alignItems: 'flex-end' },
   msgRowTheirs: { alignItems: 'flex-start' },
   bubble: {
