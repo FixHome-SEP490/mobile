@@ -204,7 +204,9 @@ describe('customer order review controller', () => {
       await h.controller.submit();
 
       expect(h.state().needsVerify).toBe(false);
-      expect(h.state().error).toContain(String(status));
+      // No HTTP status in copy (rules 27/12).
+      expect(h.state().error).toContain("Hệ thống đã từ chối đánh giá");
+      expect(h.state().error).not.toContain(String(status));
     },
   );
 

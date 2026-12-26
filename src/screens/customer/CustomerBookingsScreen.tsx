@@ -55,6 +55,7 @@ import BookingRescheduleSheet from '../../components/BookingRescheduleSheet';
 import type { BookingSchedule } from '../../utils/booking-session';
 import {
   canCancelBookingConservative,
+  bookingCancelReasonError,
   canRescheduleBookingConservative,
   cancelBookingConservative,
   rescheduleBookingConservative,
@@ -171,8 +172,10 @@ export default function CustomerBookingsScreen() {
 
   const handleBookingCancel = async (booking: BookingItem) => {
     const reason = cancelReason.trim();
-    if (!reason || reason.length > 2000 || manageBusy) {
-      setManageError('Vui lòng nhập lý do hủy từ 1 đến 2000 ký tự.');
+    if (manageBusy) return;
+    const reasonError = bookingCancelReasonError(reason);
+    if (reasonError) {
+      setManageError(reasonError);
       return;
     }
     setManageBusy(true);
@@ -200,9 +203,11 @@ export default function CustomerBookingsScreen() {
         }
       }
       setManageError(
-        result.kind === 'retryable'
-          ? 'Hệ thống chưa xác nhận việc hủy theo trạng thái mới nhất. Bạn có thể thử lại bằng một thao tác mới.'
-          : 'Chưa xác minh được việc hủy. Không tự gửi lại; hãy làm mới danh sách trước.',
+        'refusal' in result && result.refusal
+          ? result.refusal
+          : result.kind === 'retryable'
+            ? 'Yêu cầu vẫn chưa được hủy. Bạn có thể thử hủy lại.'
+            : 'Chưa xác minh được việc hủy. Hãy làm mới danh sách rồi kiểm tra lại.',
       );
       await loader.refresh();
     } finally {
@@ -242,9 +247,11 @@ export default function CustomerBookingsScreen() {
         }
       }
       setManageError(
-        result.kind === 'retryable'
-          ? 'Trạng thái mới nhất vẫn giữ lịch cũ. Bạn có thể thử lại bằng một thao tác mới.'
-          : 'Chưa xác minh được việc đổi lịch. Không tự gửi lại; hãy làm mới danh sách trước.',
+        'refusal' in result && result.refusal
+          ? result.refusal
+          : result.kind === 'retryable'
+            ? 'Lịch hẹn vẫn giữ như cũ. Bạn có thể thử đổi lại.'
+            : 'Chưa xác minh được việc đổi lịch. Hãy làm mới danh sách rồi kiểm tra lại.',
       );
       await loader.refresh();
     } finally {

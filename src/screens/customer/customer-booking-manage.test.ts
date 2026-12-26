@@ -1,5 +1,6 @@
 import type { BookingItem } from '../../api/bookings.api';
 import {
+  bookingCancelReasonError,
   canCancelBookingConservative,
   canRescheduleBookingConservative,
   cancelBookingConservative,
@@ -91,4 +92,41 @@ it('a "tới ngay" booking can be moved to a fixed session', async () => {
     deps(fresh), booking({ bookingMode: 'urgent' }), { mode: 'scheduled', date: '2030-10-22', slot: 'afternoon' },
   );
   expect(result.kind).toBe('rescheduled');
+});
+
+describe('K6/K7 reschedule once, reasons and refusals', () => {
+  it('K6: hides reschedule after the one allowed reschedule', () => {
+    expect(canRescheduleBookingConservative(booking({ rescheduleCount: 0 }))).toBe(true);
+    expect(canRescheduleBookingConservative(booking({ rescheduleCount: 1 }))).toBe(false);
+  });
+
+  it('K6: a refused reschedule keeps the server reason', async () => {
+    const d = deps(booking());
+    (d.reschedule as jest.Mock).mockRejectedValueOnce({ response: { status: 409, data: { error: { message: 'Mỗi yêu cầu chỉ được đổi lịch một lần.' } } } });
+    const result = await rescheduleBookingConservative(d, booking(), { mode: 'scheduled', date: '2030-10-25', slot: 'morning' } as never);
+    expect(result).toMatchObject({ kind: 'retryable', refusal: 'Mỗi yêu cầu chỉ được đổi lịch một lần.' });
+  });
+
+  it('K6: a timeout without a reason stays a plain read-back result', async () => {
+    const d = deps(booking());
+    (d.reschedule as jest.Mock).mockRejectedValueOnce({ isAxiosError: true, request: {}, code: 'ECONNABORTED' });
+    const result = await rescheduleBookingConservative(d, booking(), { mode: 'scheduled', date: '2030-10-25', slot: 'morning' } as never);
+    expect(result.kind).toBe('retryable');
+    expect('refusal' in result && result.refusal).toBeFalsy();
+  });
+
+  it('K7: an emoji-only reason is caught before sending, with a clear sentence', async () => {
+    expect(bookingCancelReasonError('😡😡😡')).toBe('Lý do hủy cần có chữ hoặc số, không chỉ emoji hay ký hiệu.');
+    expect(bookingCancelReasonError('   ')).toBe('Vui lòng nhập lý do hủy từ 1 đến 2000 ký tự.');
+    expect(bookingCancelReasonError('Đổi ý 😡')).toBeNull();
+    const d = deps(booking());
+    expect((await cancelBookingConservative(d, booking(), '😡😡')).kind).toBe('uncertain');
+    expect(d.cancelBooking).not.toHaveBeenCalled();
+  });
+
+  it('K7: a refused cancel keeps the server reason', async () => {
+    const d = deps(booking());
+    (d.cancelBooking as jest.Mock).mockRejectedValueOnce({ response: { status: 422, data: { error: { message: 'Lý do hủy cần có chữ hoặc số.' } } } });
+    expect(await cancelBookingConservative(d, booking(), 'Không cần nữa')).toMatchObject({ kind: 'retryable', refusal: 'Lý do hủy cần có chữ hoặc số.' });
+  });
 });

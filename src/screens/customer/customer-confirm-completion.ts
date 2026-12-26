@@ -1,3 +1,4 @@
+import { extractApiErrorMessage } from '../../utils/input-validation';
 import { orderDetailTarget } from './customer-order-detail';
 
 export interface CustomerCompletionGate {
@@ -200,10 +201,7 @@ export function createCustomerConfirmCompletionController(
           if (!sameSession(customerId, orderId)) return;
           markFromFreshOrder(fresh, false);
           publish({
-            error:
-              'Hệ thống đã từ chối xác nhận' +
-              (typeof status === 'number' ? ' (mã ' + status + ')' : '') +
-              '. Hãy kiểm tra trạng thái mới nhất.',
+            error: extractApiErrorMessage(error, 'Hệ thống đã từ chối xác nhận. Hãy kiểm tra trạng thái mới nhất.'),
           });
           return;
         }
