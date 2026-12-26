@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-27 05:24 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/quote-revise-send
+> Cập nhật lần cuối: 2026-12-27 06:11 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/quote-revise-hold
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-27 06:11 (UTC+7) | ToanAltF4 | fix/quote-revise-hold | Sửa báo giá (tiếp): màn công việc giữ màn chờ duyệt khi dấu gửi báo giá đang chờ, trước đây bị đổi sang form báo giá mới nên bản sửa không gửi
 - 2026-12-27 05:24 (UTC+7) | ToanAltF4 | fix/quote-revise-send | Sửa báo giá: màn chờ giữ form sửa trong lúc gửi (trước đây tải lại báo giá làm form bị gỡ, bản sửa không được gửi); câu báo mẫu GPS cũ khi check-in nói rõ bấm Lấy vị trí mới
 - 2026-12-27 04:13 (UTC+7) | ToanAltF4 | fix/booking-manage-readback | Huỷ/đổi lịch booking: bản trong máy đã cũ thì đọc lại máy chủ thay vì báo chưa xác minh
 - 2026-12-27 02:55 (UTC+7) | ToanAltF4 | fix/mobile-night-2712 | Gộp sửa lỗi đêm 27/12 (dùng chung, khách, thợ) lên bản vá Expo; tìm ngân hàng rút tiền khách bỏ dấu; màn bảo mật mở ô nhập mã khi đang chờ gửi lại
@@ -682,4 +683,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-21 10:26 (UTC+7) | hoangtruong01 | hoang_sm_ux | Hỗ trợ V3: khách trả lời phương án đặt lại (commandId + version), chọn lịch mới, xem đơn mới; cập nhật trực tiếp `support-case:updated`; màn SupportCaseStandalone; yêu cầu tiếp nối; câu chat `technician_replaced`.
 - 2026-12-21 02:50 (UTC+7) | Hgnv11 | dev | Linh kiện vào tổng thanh toán, màn bàn giao báo thiếu/sai linh kiện, banner cho thợ, phát sinh chỉ có linh kiện, giá và hóa đơn khi thay linh kiện cho yêu cầu đã giao thợ khác.
 - 2026-12-20 05:22 (UTC+7) | Hgnv11 | dev | Thẻ kết luận bảo hành: Được bảo hành (chọn Công và Linh kiện) và Không được bảo hành (bắt buộc ảnh bằng chứng); `covered_part`, `faultyPartIds`, khóa hoàn tất tới khi thay linh kiện.
-- 2026-12-20 03:28 (UTC+7) | Hgnv11 | dev | Đổi chữ thẻ kết luận bảo hành, ảnh bảo hành thành bản nháp trước khi gửi, thẻ thay linh kiện và "Lịch sử thay", bỏ mục Tiến trình ở chi tiết bảo hành của khách.
