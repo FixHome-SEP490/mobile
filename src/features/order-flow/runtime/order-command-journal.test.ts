@@ -28,13 +28,15 @@ it('unknown survives process resume and auth renewal; absent GET never unlocks',
   expect(resumed.list('user')[0].status).toBe('unknown');
   expect(resumed.list('another')).toEqual([]);
 });
-it('serializes only minimal allowlisted marker and rejects malformed restore', async () => {
+it('serializes only minimal allowlisted marker and discards a malformed restore', async () => {
   const s = storage(); const j = createOrderCommandJournal(s); await j.restore();
   await j.begin(key, { ...intent, token: 'SECRET', mediaUrl: 'PRIVATE', note: 'PII' } as typeof intent, 100);
   expect(s.value()).not.toMatch(/SECRET|PRIVATE|PII|token|mediaUrl|note/);
   const broken = createOrderCommandJournal({ getItem: async () => 'not json', setItem: async () => undefined });
-  await expect(broken.restore()).rejects.toThrow();
-  await expect(broken.begin(key, intent, 100)).rejects.toThrow();
+  // PO 27/12/2026: unreadable stored locks are dropped instead of closing every order write for good.
+  await broken.restore();
+  expect(broken.hasUnresolved(key)).toBe(false);
+  await expect(broken.begin(key, intent, 100)).resolves.toBe(true);
 });
 it('double tap cannot dispatch twice even while durable write is pending', async () => {
   const s = storage(); const j = createOrderCommandJournal(s); await j.restore();
@@ -107,4 +109,48 @@ it('adapter supports async readback and stays unknown if session revoked during 
   });
   // Must NOT have transitioned to resolved
   expect(j2.list('user').find(m => m.intentId === 'intent-3')?.status).toBe('unknown');
+});
+describe('expiry, sign-out and storage hiccups (PO 27/12/2026: no lock lives forever)', () => {
+  const TTL = 15 * 60_000;
+  it('an unknown marker stops locking the order after the TTL; one still being sent never expires', async () => {
+    let now = 1_000_000; const s = storage();
+    const j = createOrderCommandJournal(s, { ttlMs: TTL, now: () => now }); await j.restore();
+    await j.begin(key, intent); now += TTL * 2;
+    expect(j.hasUnresolved(key)).toBe(true); // still 'submitting' in this run
+    await j.mark('user', 'intent', 'unknown');
+    expect(j.hasUnresolved(key)).toBe(false);
+    expect(j.list('user')).toEqual([]);
+    const resumed = createOrderCommandJournal(s, { ttlMs: TTL, now: () => now }); await resumed.restore();
+    expect(resumed.hasUnresolved(key)).toBe(false);
+  });
+  it('a marker restored after a restart expires by its dispatch time', async () => {
+    const s = storage(); const j = createOrderCommandJournal(s); await j.restore();
+    await j.begin(key, intent, 100);
+    const early = createOrderCommandJournal(s, { ttlMs: TTL, now: () => 100 + TTL - 1 }); await early.restore();
+    expect(early.hasUnresolved(key)).toBe(true);
+    const late = createOrderCommandJournal(s, { ttlMs: TTL, now: () => 100 + TTL }); await late.restore();
+    expect(late.hasUnresolved(key)).toBe(false);
+  });
+  it('clear() drops every marker in memory and in storage', async () => {
+    const s = storage(); const j = createOrderCommandJournal(s); await j.restore();
+    await j.begin(key, intent, 100); await j.clear();
+    expect(j.hasUnresolved(key)).toBe(false); expect(JSON.parse(s.value()!)).toEqual([]);
+  });
+  it('one failed write does not poison later writes and a re-read reopens the journal', async () => {
+    let fail = true; let data: string | null = null;
+    const j = createOrderCommandJournal({ getItem: async () => data, setItem: async (_k: string, v: string) => { if (fail) throw new Error('disk'); data = v; } });
+    await j.restore();
+    await expect(j.begin(key, intent, 100)).rejects.toThrow();
+    expect(j.hasUnresolved(key)).toBe(true);
+    fail = false; await j.restore();
+    expect(j.hasUnresolved(key)).toBe(false);
+    await expect(j.begin(key, { ...intent, intentId: 'again' }, 100)).resolves.toBe(true);
+  });
+  it('releasing a marker survives a failed write', async () => {
+    let fail = false;
+    const j = createOrderCommandJournal({ getItem: async () => null, setItem: async () => { if (fail) throw new Error('disk'); } });
+    await j.restore(); await j.begin(key, intent, 100); fail = true;
+    await expect(j.mark('user', 'intent', 'failed-known')).resolves.toBeUndefined();
+    expect(j.hasUnresolved(key)).toBe(false);
+  });
 });

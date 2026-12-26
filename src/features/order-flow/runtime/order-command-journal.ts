@@ -43,39 +43,69 @@ function sanitize(value: unknown): OrderCommandMarker {
     ...(r.stableKey === undefined ? {} : { stableKey: r.stableKey }),
     ...(r.resultEntityId === undefined ? {} : { resultEntityId: r.resultEntityId }) };
 }
+/** Valid markers of a stored journal; unreadable data or rows are dropped instead of locking every order for good. */
+function parseStored(raw: string | null): { markers: OrderCommandMarker[]; dropped: boolean } {
+  if (raw === null) return { markers: [], dropped: false };
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { return { markers: [], dropped: true }; }
+  if (!Array.isArray(parsed)) return { markers: [], dropped: true };
+  const markers: OrderCommandMarker[] = [];
+  for (const value of parsed) { try { markers.push(sanitize(value)); } catch { /* dropped below */ } }
+  return { markers, dropped: markers.length !== parsed.length };
+}
+export interface OrderJournalOptions {
+  /**
+   * A marker older than this no longer locks anything and is dropped (PO 27/12: no lock lives forever).
+   * A command still being sent in this run ('submitting'/'verifying') is never expired underneath it.
+   */
+  ttlMs?: number;
+  now?: () => number;
+}
 /** No offline write queue: a marker is a durable lock, never a stored command body. */
-export function createOrderCommandJournal(storage: OrderJournalStorage) {
+export function createOrderCommandJournal(storage: OrderJournalStorage, options: OrderJournalOptions = {}) {
   let markers: OrderCommandMarker[] = [];
   let loaded = false;
   let damaged = false;
   let restoring: Promise<void> | null = null;
   let writes: Promise<void> = Promise.resolve();
   const listeners = new Set<() => void>();
+  const clock = options.now ?? Date.now;
   const emit = () => listeners.forEach(listener => listener());
   const requireReady = () => { if (!loaded || damaged) throw new Error('Command journal unavailable'); };
-  function persist() {
-    const data = JSON.stringify(markers);
-    writes = writes.then(() => storage.setItem(STORE_KEY, data)).catch(error => { damaged = true; throw error; });
-    return writes;
+  const expired = (m: OrderCommandMarker) => options.ttlMs !== undefined && m.status !== 'submitting' && m.status !== 'verifying'
+    && clock() - m.dispatchedAt >= options.ttlMs;
+  function live(): OrderCommandMarker[] {
+    const kept = markers.filter(m => !expired(m));
+    if (kept.length !== markers.length) markers = kept;
+    return markers;
+  }
+  function persist(strict = true) {
+    const data = JSON.stringify(live());
+    // A failed write must not poison every later write (the old chain stayed rejected for the whole run).
+    const op = writes.then(() => storage.setItem(STORE_KEY, data));
+    writes = op.catch(() => undefined);
+    return op.catch(error => { if (strict) { damaged = true; emit(); } throw error; });
   }
   return {
     restore(): Promise<void> {
-      if (loaded) return Promise.resolve();
+      if (loaded && !damaged) return Promise.resolve();
       if (restoring) return restoring;
       restoring = (async () => {
         try {
-          const raw = await storage.getItem(STORE_KEY);
-          const parsed: unknown = raw === null ? [] : JSON.parse(raw);
-          if (!Array.isArray(parsed)) throw new Error('Invalid command journal');
-          markers = parsed.map(sanitize).map(marker => unresolved(marker) ? { ...marker, status: 'unknown' as const } : marker);
-          loaded = true; emit();
-        } catch (error) { damaged = true; throw error; }
+          await writes;
+          const stored = parseStored(await storage.getItem(STORE_KEY));
+          markers = stored.markers.map(marker => unresolved(marker) ? { ...marker, status: 'unknown' as const } : marker);
+          loaded = true; damaged = false;
+          const before = markers.length;
+          if (stored.dropped || live().length !== before) await persist(false).catch(() => undefined);
+          emit();
+        } catch (error) { damaged = true; throw error; } finally { restoring = null; }
       })();
       return restoring;
     },
-    async begin(key: OrderSessionKey, intent: OrderCommandIntent, now = Date.now()): Promise<boolean> {
+    async begin(key: OrderSessionKey, intent: OrderCommandIntent, now = clock()): Promise<boolean> {
       requireReady();
-      if (markers.some(m => m.userId === key.userId && unresolved(m)
+      if (live().some(m => m.userId === key.userId && unresolved(m)
         && (m.entityId === intent.entityId || m.serviceOrderId === key.serviceOrderId))) return false;
       const marker = sanitize({ ...intent, userId: key.userId, role: key.role, serviceOrderId: key.serviceOrderId, dispatchedAt: now, status: 'submitting' });
       // Reserve synchronously before storage await so two taps cannot pass.
@@ -85,7 +115,10 @@ export function createOrderCommandJournal(storage: OrderJournalStorage) {
     async mark(userId: string, intentId: string, status: OrderCommandStatus): Promise<void> {
       requireReady();
       markers = markers.map(m => m.userId === userId && m.intentId === intentId ? { ...m, status } : m);
-      emit(); await persist();
+      emit();
+      // Releasing a lock (resolved/failed-known) must not fail on a storage hiccup; memory is already released.
+      if (status === 'resolved' || status === 'failed-known') await persist(false).catch(() => undefined);
+      else await persist();
     },
     async recordEntity(userId: string, intentId: string, entityId: string): Promise<void> {
       requireReady();
@@ -95,12 +128,18 @@ export function createOrderCommandJournal(storage: OrderJournalStorage) {
       emit(); await persist();
     },
     hasUnresolved(key: OrderSessionKey, entityId?: string): boolean {
-      // Corrupt/unread journal never grants a write. Auth token renewal cannot remove markers.
+      // An unread journal never grants a write (it is read again on the next restore). Auth token renewal cannot remove markers.
       if (!loaded || damaged) return true;
-      return markers.some(m => m.userId === key.userId && unresolved(m)
+      return live().some(m => m.userId === key.userId && unresolved(m)
         && (m.serviceOrderId === key.serviceOrderId || (entityId !== undefined && m.entityId === entityId)));
     },
-    list(userId: string): OrderCommandMarker[] { requireReady(); return markers.filter(m => m.userId === userId).map(m => ({ ...m })); },
+    list(userId: string): OrderCommandMarker[] { requireReady(); return live().filter(m => m.userId === userId).map(m => ({ ...m })); },
+    /** Sign-out or another account: every lock of the previous session goes (PO 27/12). */
+    async clear(): Promise<void> {
+      if (restoring) await restoring.catch(() => undefined);
+      markers = []; loaded = true; damaged = false; emit();
+      await persist(false).catch(() => undefined);
+    },
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
   };
 }

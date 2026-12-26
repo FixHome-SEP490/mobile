@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-26 23:20 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/call-history-rows
+> Cập nhật lần cuối: 2026-12-27 02:18 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/night-s
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -568,7 +568,8 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - Không có dữ liệu hay luồng giả (PO 07/10/2026): nạp ví chỉ qua VNPay, phản hồi không có `paymentUrl` là lỗi; nạp hay rút bị `backend` từ chối thì hiện đúng thông báo của server.
 - Chẩn đoán AI bắt buộc có mô tả, ảnh không bắt buộc (BRX-064).
 - Giao diện theo `FIXHOME-DESIGN-SYSTEM.md`: thuật ngữ tiếng Việt thống nhất, tiền dạng `1.250.000 ₫`, giờ theo UTC+7 qua `utils/vn-time`, không hiện mã lỗi cho người dùng.
-- Quản lý dịch vụ và admin không có giao diện trên mobile.
+- Quản lý dịch vụ và admin không có giao diện trên mobile. Từ 27/12/2026 app từ chối hẳn: đăng nhập, Google, mã OTP đăng ký và khôi phục phiên gặp vai trò khác customer/technician thì thu hồi phiên, xoá token và báo "Tài khoản quản trị chỉ dùng trên web FixHome."
+- PO 27/12/2026 (không kẹt vì mạng): dấu khoá lưu trên máy (journal `fixhome.entry-command-intents.v1`, `fixhome.order-command-intents.v1`) hết hạn sau 15 phút và bị xoá khi đăng xuất/đổi tài khoản (`services/session-cleanup.ts`, module khác đăng ký bằng `onSessionEnd`); dữ liệu journal hỏng thì bỏ thay vì khoá vĩnh viễn; GET rớt kết nối hoặc 502/503/504 tự thử lại một lần (không thử lại timeout hay lệnh ghi); route auth cần đăng nhập (xác thực email/SĐT, đăng xuất mọi thiết bị) được refresh 401 như mọi request; cache GET xoá khi đổi người dùng; đăng xuất chờ máy chủ tối đa 8 giây rồi vẫn hoàn tất trên máy.
 - PO 18/10/2026: cuộc gọi bắt đầu ở loa trong, có nút chuyển "Loa to"/"Loa nhỏ"; video khách gửi trong trò chuyện với trợ lý không đưa cho AI phân tích, chỉ lưu kèm booking cho thợ xem.
 
 - SEP-139 owner đã duyệt redesign toàn bộ hai role trên Backend dev mới: auto-start theo server, không bắt buộc khách nghiệm thu trước thanh toán, hỗ trợ Ví FixHome/VNPay/tiền mặt; invoice PAID khác order COMPLETED.
@@ -617,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-27 02:18 (UTC+7) | ToanAltF4 | fix/night-s | Sửa lỗi đêm 27/12 phần dùng chung: từ chối tài khoản quản trị trên mobile (đăng nhập, Google, OTP, khôi phục phiên), journal khoá có hạn 15 phút và xoá khi đăng xuất, client refresh route auth cần đăng nhập, thử lại GET rớt mạng, đăng xuất không treo, chat đổi cuộc trò chuyện/gửi 2 lần/ảnh token hết hạn/nối lại, cúp máy trước khi có callId, OTP gửi lại có đếm ngược, đăng ký từ lựa chọn kỹ thuật viên giữ vai trò.
 - 2026-12-26 23:20 (UTC+7) | ToanAltF4 | fix/call-history-rows | Khung chat hiện dòng ghi cuộc gọi thành mục lịch sử cuộc gọi (đi/đến, nhỡ màu đỏ, thời lượng), thay cho bong bóng tin nhắn tự động (BUG DETECTOR 297/298).
 - 2026-12-26 20:42 (UTC+7) | ToanAltF4 | fix/earnings-fees-labels | Thu nhập thợ (PO 26/12): biểu đồ vẽ thu nhập ròng (435), Hồ sơ hiện thu nhập ròng hoặc doanh thu chưa trừ phí (440), tách phí dịch vụ và phí linh kiện ở Thu nhập theo kỳ và ví (426/429), ô giá linh kiện thành Thành tiền (389/424/443); ghi §3.
 - 2026-12-26 19:58 (UTC+7) | ToanAltF4 | fix/mobile-2612-a | Sửa lỗi mobile đợt 26/12 (BUG DETECTOR 377-450): phiên đăng nhập, socket, chat, quyền máy, ví rút/nạp, KYC, hồ sơ, đặt lịch, sổ địa chỉ, nhiều thiết bị, hỗ trợ; bỏ khoản bảo đảm trên màn Hợp tác, ví báo rút được cả số dư sau khi dừng có hiệu lực
@@ -681,4 +683,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-18 13:06 (UTC+7) | hoangtruong01 | hoang_sm_ux | Thêm thẻ "Hỗ trợ đơn này" ở màn Thông tin đơn cho khách và kỹ thuật viên, đọc `waitingOn` và `nextStep` của hồ sơ hỗ trợ.
 - 2026-12-17 10:34 (UTC+7) | Hgnv11 | dev | Bảo hành ngoại lệ: thợ báo không đến được (sheet lý do), khách chọn buổi hẹn mới khi quản lý chấp nhận, trạng thái chờ xem xét.
 - 2026-12-16 18:47 (UTC+7) | hoangtruong01 | hoang_help | Kỹ thuật viên báo trễ được cho lượt nhiều thiết bị, mỗi lượt một dòng ở trang báo trễ.
-- 2026-12-16 18:44 (UTC+7) | hoangtruong01 | hoang_help | Thẻ báo trễ: lượt nhiều thiết bị đợi hoặc hủy cả lượt không trừ điểm, hiện giờ đã đồng ý đợi, ẩn hủy thường khi chưa trả lời, nút nhả đơn theo `canRelease`.

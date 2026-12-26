@@ -1,4 +1,5 @@
-import { authApi } from './auth.api';
+import { authApi, LOGOUT_SERVER_DEADLINE_MS } from './auth.api';
+import { useAuthStore } from '../store/auth.store';
 import apiClient, { refreshSession } from './client';
 import { storageService } from '../services/storage.service';
 import { UserRole, type UserInfo } from '../types';
@@ -210,7 +211,8 @@ describe('authApi', () => {
       await authApi.logout();
 
       expect(refreshSession).toHaveBeenCalledTimes(1);
-      expect(mockedClient.post).toHaveBeenNthCalledWith(1, '/auth/logout', { refreshToken: 'refresh-old' });
+      // The first try handles its own 401 (it must revoke the rotated token, not replay the old body).
+      expect(mockedClient.post).toHaveBeenNthCalledWith(1, '/auth/logout', { refreshToken: 'refresh-old' }, { skipAuthRefresh: true });
       expect(mockedClient.post).toHaveBeenNthCalledWith(2, '/auth/logout', { refreshToken: 'refresh-new' });
       expect(mockedStorage.removeToken).toHaveBeenCalled();
       expect(mockedStorage.removeRefreshToken).toHaveBeenCalled();
@@ -236,6 +238,61 @@ describe('authApi', () => {
       await authApi.logout();
 
       expect(mockedClient.post).toHaveBeenCalledTimes(1);
+      expect(mockedStorage.removeToken).toHaveBeenCalled();
+      expect(mockedStorage.removeRefreshToken).toHaveBeenCalled();
+    });
+  });
+
+  describe('sign-in of an account the app does not serve (27/12)', () => {
+    const manager = { ...user, id: 'manager-1', role: UserRole.SERVICE_MANAGER };
+    const session = { accessToken: 'access', refreshToken: 'refresh', user: manager };
+
+    it.each([
+      ['login', () => authApi.login({ email: 'sm@fixhome.test', password: 'x' })],
+      ['google', () => authApi.exchangeGoogleCode('code')],
+      ['otp', () => authApi.verifyRegisterOtp('sm@fixhome.test', '123456')],
+    ])('%s: revokes the new session, clears tokens and throws the web-only message', async (_name, signIn) => {
+      mockedClient.post.mockResolvedValueOnce({ data: { data: session } }).mockResolvedValueOnce({ data: {} });
+      mockedStorage.getRefreshToken.mockResolvedValue('refresh');
+      useAuthStore.setState({ isAuthenticated: false, user: null, token: null });
+
+      await expect(signIn()).rejects.toMatchObject({ name: 'NonMobileAccountError', message: 'Tài khoản quản trị chỉ dùng trên web FixHome.' });
+
+      expect(mockedClient.post).toHaveBeenLastCalledWith('/auth/logout', { refreshToken: 'refresh' }, { skipAuthRefresh: true });
+      expect(mockedStorage.removeToken).toHaveBeenCalled();
+      expect(mockedStorage.removeRefreshToken).toHaveBeenCalled();
+      expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    });
+
+    it('still refuses and clears tokens when the revoke cannot reach the server', async () => {
+      mockedClient.post.mockResolvedValueOnce({ data: { data: { ...session, user: { ...manager, role: UserRole.ADMIN } } } })
+        .mockRejectedValueOnce({ request: {}, isAxiosError: true });
+      mockedStorage.getRefreshToken.mockResolvedValue('refresh');
+      await expect(authApi.login({ email: 'admin@fixhome.test', password: 'x' })).rejects.toMatchObject({ name: 'NonMobileAccountError' });
+      expect(mockedStorage.removeToken).toHaveBeenCalled();
+    });
+
+    it('a customer or technician signs in normally', async () => {
+      mockedClient.post.mockResolvedValueOnce({ data: { data: { ...session, user: { ...manager, role: UserRole.TECHNICIAN } } } });
+      await expect(authApi.login({ email: 't@fixhome.test', password: 'x' })).resolves.toMatchObject({ accessToken: 'access' });
+      expect(mockedStorage.setToken).toHaveBeenCalledWith('access');
+      expect(mockedStorage.removeToken).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('sign-out never hangs on a dead network (27/12)', () => {
+    afterEach(() => { jest.useRealTimers(); });
+    it('finishes on the phone after the deadline even if the server never answers', async () => {
+      jest.useFakeTimers();
+      mockedStorage.getRefreshToken.mockResolvedValue('refresh');
+      mockedClient.post.mockImplementation(() => new Promise(() => undefined));
+      let done = false;
+      const pending = authApi.logout().then(() => { done = true; });
+      await jest.advanceTimersByTimeAsync(LOGOUT_SERVER_DEADLINE_MS - 1);
+      expect(done).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(done).toBe(true);
       expect(mockedStorage.removeToken).toHaveBeenCalled();
       expect(mockedStorage.removeRefreshToken).toHaveBeenCalled();
     });

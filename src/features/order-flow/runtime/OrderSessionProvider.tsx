@@ -8,9 +8,13 @@ import type { OrderResourceKind, OrderSessionKey, OrderSessionSnapshot } from '.
 import { createOrderReadCoordinator, type OrderReadCoordinator } from './order-read-coordinator';
 import { createOrderCommandJournal, type OrderCommandJournal } from './order-command-journal';
 import { orderReadDependencies } from './order-controller-adapters';
+import { onSessionEnd } from '../../../services/session-cleanup';
 
 // Non-secret minimal intent markers only. Private order/media snapshots are memory-only.
-export const orderCommandJournal = createOrderCommandJournal(AsyncStorage);
+// Locks expire like the entry journal (PO 27/12/2026) and go with the session that made them.
+export const ORDER_COMMAND_MARKER_TTL_MS = 15 * 60_000;
+export const orderCommandJournal = createOrderCommandJournal(AsyncStorage, { ttlMs: ORDER_COMMAND_MARKER_TTL_MS });
+onSessionEnd(() => orderCommandJournal.clear());
 // Stages that end before UNDER_REPAIR: once the order is past them no screen can verify their markers any more,
 // so a leftover unknown marker would lock every later task (capture, handover) for good.
 const PRE_REPAIR_OPERATIONS = ['en-route', 'check-in', 'face-upload', 'before-upload', 'repair-recovery', 'quote-create', 'quote-decision', 'evidence-delete'];
@@ -63,7 +67,10 @@ export function OrderSessionProvider({ serviceOrderId, coordinator: supplied, jo
       void coordinator.refreshOrderSession(key, 'focus');
     });
     const listener = AppState.addEventListener('change', state => {
-      if (active && state === 'active') void coordinator.refreshOrderSession(key, 'foreground');
+      if (!active || state !== 'active') return;
+      // Back in front: a journal that could not be read is read again, and an expired lock lets go.
+      void journal.restore().then(updateJournal, () => undefined);
+      void coordinator.refreshOrderSession(key, 'foreground');
     });
     return () => { active = false; unsubscribe(); listener.remove(); coordinator.invalidate(); };
   }, [coordinator, journal, key]);

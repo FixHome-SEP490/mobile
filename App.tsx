@@ -1,5 +1,6 @@
 // App.tsx - FixHome Mobile Entry Point
 import React, { useEffect, useState } from 'react';
+import { Alert } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
@@ -27,6 +28,7 @@ export default function App() {
         await restoreSession({
           isActive: () => mounted,
           onWaitingForNetwork: () => { if (mounted) setWaitingForNetwork(true); },
+          onRefused: (message) => Alert.alert('Không đăng nhập được', message),
         });
       } catch {
         // Protected screens remain unavailable until profile validation succeeds.

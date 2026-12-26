@@ -101,6 +101,10 @@ export default function ChatListScreen() {
       onConversationUpdated: () => {
         void load();
       },
+      // Messages that came while the connection was down: the list and unread counts are read again (27/12).
+      onReconnected: () => {
+        void load();
+      },
     });
     return unsubscribe;
   }, [load]);

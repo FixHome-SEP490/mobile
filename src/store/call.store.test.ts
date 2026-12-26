@@ -322,3 +322,40 @@ describe('bug 400: double tap and a microphone refused for good', () => {
     expect(store().notice).toBe('Bạn chưa cho FixHome dùng micro.');
   });
 });
+
+describe('hanging up before the server answers the invite (27/12)', () => {
+  it('cancels the call the server opens afterwards, so the other phone stops ringing', async () => {
+    let answer!: (value: { ok: boolean; callId?: string }) => void;
+    mockSocket.callInvite.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    const starting = store().startCall('conv-1', { name: 'Thợ Hai', role: 'Kỹ thuật viên' });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(store().status).toBe('outgoing');
+    await store().hangUp();
+    expect(store().status).toBe('idle');
+    expect(mockSocket.callCancel).not.toHaveBeenCalled();
+    answer({ ok: true, callId: 'late-call' });
+    await starting;
+    expect(mockSocket.callCancel).toHaveBeenCalledWith('late-call');
+    expect(store()).toMatchObject({ status: 'idle', callId: null });
+  });
+
+  it('a refused or offline invite after hang-up shows no end screen', async () => {
+    let answer!: (value: { ok: boolean; reason?: string }) => void;
+    mockSocket.callInvite.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    const starting = store().startCall('conv-1');
+    await jest.advanceTimersByTimeAsync(0);
+    await store().hangUp();
+    answer({ ok: false, reason: 'offline' });
+    await starting;
+    expect(store().status).toBe('idle');
+    expect(store().endInfo).toBeNull();
+    expect(mockSocket.callCancel).not.toHaveBeenCalled();
+  });
+
+  it('a call that is not hung up keeps its id (happy path unchanged)', async () => {
+    mockSocket.callInvite.mockResolvedValueOnce({ ok: true, callId: 'call-ok' });
+    await store().startCall('conv-1');
+    expect(store()).toMatchObject({ status: 'outgoing', callId: 'call-ok' });
+    expect(mockSocket.callCancel).not.toHaveBeenCalled();
+  });
+});

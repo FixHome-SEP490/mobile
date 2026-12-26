@@ -4,7 +4,9 @@ import { storageService } from './storage.service';
 import { useAuthStore } from '../store/auth.store';
 import { UserRole, type UserInfo } from '../types';
 
-jest.mock('../api/auth.api', () => ({ authApi: { getProfile: jest.fn() } }));
+jest.mock('../api/auth.api', () => ({ authApi: { getProfile: jest.fn(), logout: jest.fn(async () => undefined) } }));
+const mockLanding = jest.fn();
+jest.mock('../screens/technician/technician-onboarding', () => ({ technicianLandingRoute: () => mockLanding() }));
 jest.mock('./storage.service', () => ({ storageService: { getToken: jest.fn() } }));
 
 const getProfile = authApi.getProfile as jest.Mock;
@@ -68,5 +70,41 @@ describe('restoreSession (bug 394)', () => {
     getToken.mockResolvedValue(null);
     await restoreSession({ isActive: () => true });
     expect(getProfile).not.toHaveBeenCalled();
+  });
+
+  describe('accounts the app does not serve (27/12)', () => {
+    it.each([UserRole.SERVICE_MANAGER, UserRole.ADMIN])('signs a saved %s session out and says why', async (role) => {
+      getToken.mockResolvedValue('access');
+      getProfile.mockResolvedValue({ ...user, role });
+      const onRefused = jest.fn();
+      await restoreSession({ isActive: () => true, onRefused });
+      expect(authApi.logout).toHaveBeenCalled();
+      expect(useAuthStore.getState().isAuthenticated).toBe(false);
+      expect(onRefused).toHaveBeenCalledWith('Tài khoản quản trị chỉ dùng trên web FixHome.');
+    });
+  });
+
+  describe('approved technician opens on the workspace (27/12)', () => {
+    const tech = { ...user, id: 't1', role: UserRole.TECHNICIAN };
+    it('sets the approval with the session, so onboarding never mounts first', async () => {
+      getToken.mockResolvedValue('access');
+      getProfile.mockResolvedValue(tech);
+      mockLanding.mockResolvedValue('TechnicianMain');
+      await restoreSession({ isActive: () => true });
+      expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: true, technicianWorkspaceApproved: true });
+    });
+    it('a technician not approved (or whose status could not be read) lands on onboarding', async () => {
+      getToken.mockResolvedValue('access');
+      getProfile.mockResolvedValue(tech);
+      mockLanding.mockResolvedValue('TechnicianOnboarding');
+      await restoreSession({ isActive: () => true });
+      expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: true, technicianWorkspaceApproved: false });
+    });
+    it('a customer never asks for the technician status', async () => {
+      getToken.mockResolvedValue('access');
+      getProfile.mockResolvedValue(user);
+      await restoreSession({ isActive: () => true });
+      expect(mockLanding).not.toHaveBeenCalled();
+    });
   });
 });

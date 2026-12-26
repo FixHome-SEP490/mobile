@@ -1,7 +1,9 @@
 import axios from 'axios';
 import { extractApiErrorMessage } from '../../utils/input-validation';
+import { isNonMobileAccountError, NON_MOBILE_ACCOUNT_MESSAGE } from '../../utils/mobile-role';
 
 export function loginErrorMessage(error: unknown): string {
+  if (isNonMobileAccountError(error)) return NON_MOBILE_ACCOUNT_MESSAGE;
   if (axios.isAxiosError(error) && !error.response) {
     return 'Không thể kết nối với FixHome. Kiểm tra kết nối mạng rồi thử lại.';
   }
