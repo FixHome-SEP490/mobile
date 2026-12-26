@@ -4,6 +4,9 @@ import type { OrderCommandJournal, OrderCommandMarker } from '../runtime/order-c
 import { createOrderCommandAdapter, type CommandReadbackVerdict } from '../runtime/order-controller-adapters';
 import type { OrderReadCoordinator } from '../runtime/order-read-coordinator';
 import { NoFundedCashReservationError, type FundedCashReservation } from '../../../api/funded-checkout.api';
+import { extractApiErrorMessage } from '../../../utils/input-validation';
+import { formatVnd } from '../../../utils/format';
+import { isClearRejection, STALE_SUBMIT_MS } from './command-errors';
 import { cashFact, financialResult, hasCompletionRequest, invoiceFact, isUnresolvedMarker, m6Order, validateCashDeclaration,
   FINANCIAL_UNKNOWN, type CashDeclarationDto, type FinancialResult, type M6Phase } from '../customer/payment-facts';
 export interface TechnicianCashDependencies {
@@ -20,7 +23,8 @@ export interface CashDeclarationConfirmation { key: OrderSessionKey; invoiceId: 
 export type CashVoucherLookup = { status: 'unchecked' | 'checking' | 'none' | 'error' } | { status: 'held'; reservationId: string; dueVnd: number };
 export interface TechnicianCashState { phase: M6Phase; confirmation: CashDeclarationConfirmation | null; result: FinancialResult; message: string | null; voucher: CashVoucherLookup }
 export const CASH_VOUCHER_UNCHECKED = 'Chưa kiểm tra được voucher của khách. Chưa thể khai báo tiền mặt; hãy thử lại.';
-const cashDueMessage = (due: number) => `Khách đang dùng voucher. Số tiền mặt cần thu là ${due.toLocaleString('vi-VN')} ₫; hãy khai báo đúng số này.`;
+export const CASH_NOT_RECORDED = 'Chưa gửi được khai báo tiền mặt. Hệ thống chưa ghi nhận; hãy kiểm tra rồi gửi lại.';
+const cashDueMessage = (due: number) => `Khách đang dùng voucher. Số tiền mặt cần thu là ${formatVnd(due)}; hãy khai báo đúng số này.`;
 /** First declaration only; existing declarations are read/support, never silently overwritten. */
 export function createTechnicianCashController(deps: TechnicianCashDependencies) {
   let state: TechnicianCashState = { phase: 'idle', confirmation: null, result: 'unverified', message: null, voucher: { status: 'unchecked' } }, busy = false, epoch = 0;
@@ -51,11 +55,21 @@ export function createTechnicianCashController(deps: TechnicianCashDependencies)
       return error instanceof NoFundedCashReservationError ? { status: 'none' } : { status: 'error' };
     }
   }
-  function verdict(key: OrderSessionKey, m: OrderCommandMarker): CommandReadbackVerdict {
+  function verdict(key: OrderSessionKey, m: OrderCommandMarker, fresh = false): CommandReadbackVerdict {
     if (!order(key)) return 'unresolved';
     const s = deps.coordinator.getSnapshot(), cash = cashFact(s, key), invoice = invoiceFact(s, key);
-    return m.resultEntityId && cash?.id === m.resultEntityId && invoice?.id === m.entityId
-      && (cash.status === 'pending_confirmation' || cash.status === 'disputed' || (cash.status === 'confirmed' && invoice.status === 'paid')) ? 'resolved' : 'unresolved';
+    // The returned ID, or (when the answer was lost) the one declaration this technician holds on that invoice.
+    const ours = !!cash && invoice?.id === m.entityId && (m.resultEntityId ? cash.id === m.resultEntityId : cash.declaredByTechnicianId === key.userId);
+    if (ours && cash && invoice && (cash.status === 'pending_confirmation' || cash.status === 'disputed' || (cash.status === 'confirmed' && invoice.status === 'paid'))) return 'resolved';
+    // A fresh read with no declaration at all on the still-unpaid invoice: it never applied (one declaration per invoice, so a resend cannot double it).
+    return fresh && cash === null && invoice?.id === m.entityId && invoice.status === 'unpaid' ? 'failed-known' : 'unresolved';
+  }
+  async function settle(key: OrderSessionKey) {
+    const markers = pending(key).filter(m => m.status !== 'submitting' || Date.now() - m.dispatchedAt > STALE_SUBMIT_MS);
+    if (!markers.length) return;
+    await refresh(key);
+    const adapter = createOrderCommandAdapter(deps.journal, { isCurrent: k => !!order(k), refresh: async () => {} });
+    for (const m of markers) await adapter.verify(key, m.intentId, () => verdict(key, m, true));
   }
   function finish(key: OrderSessionKey, m?: OrderCommandMarker) {
     if (!same(key)) return;
@@ -79,6 +93,7 @@ export function createTechnicianCashController(deps: TechnicianCashDependencies)
       busy = true; const generation = ++epoch; publish({ phase: 'verifying', confirmation: null });
       try {
         await deps.journal.restore(); if (!same(key) || generation !== epoch) return;
+        if (deps.journal.hasUnresolved(key)) { await settle(key); if (!same(key) || generation !== epoch) return; }
         if (deps.journal.hasUnresolved(key)) { finish(key, pending(key)[0]); return; }
         await refresh(key); if (!same(key) || generation !== epoch) return;
         const invoice = eligible(key);
@@ -97,20 +112,30 @@ export function createTechnicianCashController(deps: TechnicianCashDependencies)
     invalidatePresentation() { epoch++; publish({ phase: 'idle', confirmation: null, result: 'unverified', message: null, voucher: { status: 'unchecked' } }); },
     async submitConfirmation() {
       const target = state.confirmation; if (!target || busy || state.phase !== 'confirming' || !matches(target)) return;
-      busy = true; let sent = false; const key = target.key, intentId = deps.newIntentId(); publish({ phase: 'submitting' });
+      busy = true; let sent = false, lastError: unknown; const key = target.key, intentId = deps.newIntentId(); publish({ phase: 'submitting' });
       try {
         const adapter = createOrderCommandAdapter(deps.journal, { isCurrent: k => !!order(k), refresh });
         await adapter.dispatch(key, { operation: 'cash-declare', intentId, entityId: target.invoiceId }, async () => {
           if (state.confirmation !== target || !matches(target)) return;
           sent = true; publish({ confirmation: null });
-          const row = financialRecord(target.voucher
-            ? await deps.transport.declareFundedCash!(key.serviceOrderId, target.voucher.reservationId, target.dto)
-            : await deps.transport.declareCash(key.serviceOrderId, target.dto));
+          let answer: unknown;
+          try {
+            answer = target.voucher
+              ? await deps.transport.declareFundedCash!(key.serviceOrderId, target.voucher.reservationId, target.dto)
+              : await deps.transport.declareCash(key.serviceOrderId, target.dto);
+          } catch (error) { lastError = error; throw error; }
+          const row = financialRecord(answer);
           if (typeof row?.id === 'string' && row.serviceOrderId === key.serviceOrderId && row.declaredByTechnicianId === key.userId
             && wholeVnd(row.declaredAmount) === target.dto.declaredAmount) await deps.journal.recordEntity(key.userId, intentId, row.id);
-        }, () => sent ? verdict(key, deps.journal.list(key.userId).find(m => m.intentId === intentId)!) : 'failed-known');
-        if (!sent) { const m = deps.journal.list(key.userId).find(m => m.intentId === intentId); if (m) await deps.journal.mark(key.userId, intentId, 'failed-known'); }
-        finish(key, deps.journal.list(key.userId).find(m => m.intentId === intentId));
+        }, () => sent ? verdict(key, deps.journal.list(key.userId).find(m => m.intentId === intentId)!, true) : 'failed-known');
+        const own = () => deps.journal.list(key.userId).find(m => m.intentId === intentId);
+        if (!sent) { if (own()) await deps.journal.mark(key.userId, intentId, 'failed-known'); }
+        // A clear 4xx is the server's "no": nothing was recorded, unless the read-back already found the declaration (e.g. a 409 for one sent before).
+        else if (isClearRejection(lastError) && own() && own()!.status !== 'resolved') await deps.journal.mark(key.userId, intentId, 'failed-known');
+        finish(key, own());
+        if (sent && own()?.status === 'failed-known' && same(key)) {
+          publish({ message: isClearRejection(lastError) ? extractApiErrorMessage(lastError, CASH_NOT_RECORDED) : CASH_NOT_RECORDED });
+        }
       } catch { if (same(key)) publish({ phase: 'unknown', confirmation: null, message: FINANCIAL_UNKNOWN }); }
       finally { busy = false; }
     },
@@ -123,8 +148,11 @@ export function createTechnicianCashController(deps: TechnicianCashDependencies)
         if (!markers.length) { publish({ phase: deps.journal.hasUnresolved(key) ? 'unknown' : 'idle' }); return; }
         await refresh(key);
         const adapter = createOrderCommandAdapter(deps.journal, { isCurrent: k => !!order(k), refresh: async () => {} });
-        for (const m of markers) await adapter.verify(key, m.intentId, () => verdict(key, m));
-        finish(key, deps.journal.list(key.userId).find(m => m.intentId === markers[0].intentId));
+        for (const m of markers) await adapter.verify(key, m.intentId, () => verdict(key, m, true));
+        const settled = markers.map(m => deps.journal.list(key.userId).find(x => x.intentId === m.intentId));
+        const open = settled.find(m => m && isUnresolvedMarker(m));
+        finish(key, open ?? settled[0]);
+        if (!open && settled.some(m => m?.status === 'failed-known') && same(key)) publish({ message: CASH_NOT_RECORDED });
       } catch { if (same(key)) publish({ phase: 'unknown', message: FINANCIAL_UNKNOWN }); }
       finally { busy = false; }
     },

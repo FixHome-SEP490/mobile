@@ -1,3 +1,4 @@
+import { formatVnd } from '../../utils/format';
 import { orderDetailTarget } from '../customer/customer-order-detail';
 import { isCostDecisionBlocked } from '../customer/customer-additional-cost-decision';
 import type { CreateAdditionalCostPayload } from '../../api/orders.api';
@@ -203,7 +204,7 @@ export function createCostProposalController(
       fieldErrors: {},
       confirming: true,
       revisingId: null,
-      proposedTotalText: `${line.total.toLocaleString('vi-VN')}đ`,
+      proposedTotalText: formatVnd(line.total),
       error: null,
     });
   }
@@ -230,7 +231,7 @@ export function createCostProposalController(
       fieldErrors: {},
       confirming: true,
       revisingId: costId,
-      proposedTotalText: `${line.total.toLocaleString('vi-VN')}đ`,
+      proposedTotalText: formatVnd(line.total),
       error: null,
     });
   }

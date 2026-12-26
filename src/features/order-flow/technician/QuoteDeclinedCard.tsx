@@ -8,7 +8,7 @@ import QuoteReportSheet, { QuoteCaseCard, type QuoteReportReceipt } from '../sha
 
 /**
  * Technician only: the customer refused the quote and the order is already over. "Kết thúc đơn" only records that the
- * technician saw it; "Báo SM xem xét" asks a manager to look at it. Neither cancels again nor moves money.
+ * technician saw it; "Gửi bộ phận hỗ trợ xem xét" asks a manager to look at it. Neither cancels again nor moves money.
  */
 export default function QuoteDeclinedCard({ orderCode, declined, onChanged }: { orderCode: string; declined: QuoteDeclined; onChanged?: () => void }) {
   const [reporting, setReporting] = useState(false);
@@ -41,7 +41,7 @@ export default function QuoteDeclinedCard({ orderCode, declined, onChanged }: { 
       <Text accessibilityRole="header" style={styles.title}>Khách đã từ chối báo giá</Text>
       <Text style={styles.text}>{[`Đơn #${orderCode}`, declined.declinedAt ? vnDateTimeString(declined.declinedAt) : ''].filter(Boolean).join(' · ')}</Text>
       {declined.reason ? <Text style={styles.text}>{`Lý do của khách: ${declined.reason}`}</Text> : null}
-      {receipt ? <QuoteCaseCard receipt={receipt} text={sent ? 'SM đang xem xét' : 'Báo giá này có hồ sơ với SM'} /> : null}
+      {receipt ? <QuoteCaseCard receipt={receipt} text={sent ? 'Bộ phận hỗ trợ FixHome đang xem xét' : 'Báo giá này đã gửi bộ phận hỗ trợ FixHome'} /> : null}
       {acknowledged ? <Text testID="quote-declined-done" accessibilityLiveRegion="polite" style={styles.text}>Bạn đã kết thúc đơn này. Đơn vẫn xem lại được trong lịch sử.</Text> : (
         <Pressable testID="quote-declined-finish" accessibilityRole="button" accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={() => void finish()}
           style={[styles.button, styles.primary, busy && styles.dim]}>
@@ -50,12 +50,12 @@ export default function QuoteDeclinedCard({ orderCode, declined, onChanged }: { 
       )}
       {declined.canReport && !sent ? (
         <Pressable testID="quote-declined-report" accessibilityRole="button" disabled={busy} onPress={() => setReporting(true)} style={[styles.button, styles.plain, busy && styles.dim]}>
-          <Text style={styles.plainText}>Báo SM xem xét</Text>
+          <Text style={styles.plainText}>Gửi bộ phận hỗ trợ xem xét</Text>
         </Pressable>
       ) : null}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-      <QuoteReportSheet quotationId={declined.quotationId} title="Báo SM xem xét" visible={reporting} onClose={() => setReporting(false)}
-        hint="Nêu vì sao bạn cho rằng báo giá hợp lý. SM xem và kết luận; đơn vẫn giữ trong lịch sử."
+      <QuoteReportSheet quotationId={declined.quotationId} title="Gửi bộ phận hỗ trợ xem xét" visible={reporting} onClose={() => setReporting(false)}
+        hint="Nêu vì sao bạn cho rằng báo giá hợp lý. Bộ phận hỗ trợ FixHome xem và kết luận; đơn vẫn giữ trong lịch sử."
         onReported={(value) => { setSent(value); onChanged?.(); }} />
     </View>
   );

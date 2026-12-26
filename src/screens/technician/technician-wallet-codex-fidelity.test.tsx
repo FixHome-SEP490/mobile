@@ -438,3 +438,47 @@ describe('technician wallet Codex fidelity (T-NATIVE-11A)', () => {
     await act(async () => renderer.unmount());
   });
 });
+describe('wallet M4/M5/M7 (27/12 device round)', () => {
+  it('M4: a greyed-out "Rút tiền" says why: nothing withdrawable and no payout account yet', async () => {
+    mockWalletApi.getMyWallet.mockResolvedValue({ ...summary, balance: 0, availableBalance: 0, withdrawableBalance: 0, pendingWithdrawal: 0, processingWithdrawal: 0, eligibleForJobs: false });
+    mockWalletApi.getMyBankAccount.mockResolvedValue(null);
+    mockWalletApi.getMyWithdrawals.mockResolvedValue({ data: [], meta: { page: 1, limit: 15, total: 0, totalPages: 1 } });
+    const renderer = await renderScreen();
+    const reason = renderer.root.findByProps({ testID: 'wallet-withdraw-blocked' });
+    const text = [reason.props.children].flat().join('');
+    expect(text).toContain('Chưa có số tiền rút được.'); expect(text).toContain('Hãy khai báo tài khoản nhận tiền trước.');
+    await act(async () => renderer.unmount());
+  });
+  it('M4: no reason line when withdrawing is possible', async () => {
+    mockWalletApi.getMyWallet.mockResolvedValue({ ...summary, pendingWithdrawal: 0, processingWithdrawal: 0 });
+    mockWalletApi.getMyWithdrawals.mockResolvedValue({ data: [], meta: { page: 1, limit: 15, total: 0, totalPages: 1 } });
+    const renderer = await renderScreen();
+    expect(renderer.root.findAllByProps({ testID: 'wallet-withdraw-blocked' })).toHaveLength(0);
+    await act(async () => renderer.unmount());
+  });
+  it('M5: the badge says "Dưới mức tối thiểu", never the removed deposit wording', async () => {
+    mockWalletApi.getMyWallet.mockResolvedValue({ ...summary, eligibleForJobs: false });
+    const renderer = await renderScreen();
+    const text = visibleText(renderer);
+    expect(text).toContain('Dưới mức tối thiểu'); expect(text).not.toContain('ký quỹ');
+    await act(async () => renderer.unmount());
+  });
+  it('M7: bank search ignores accents and case on short name, code and full name', async () => {
+    mockWalletApi.getMyBankAccount.mockResolvedValue(null);
+    mockWalletApi.listBanks.mockResolvedValue([
+      { bin: '970416', code: 'ACB', shortName: 'ACB', name: 'Ngân hàng TMCP Á Châu' },
+      { bin: '970436', code: 'VCB', shortName: 'Vietcombank', name: 'Ngân hàng TMCP Ngoại thương Việt Nam' },
+    ]);
+    const renderer = await renderScreen();
+    await act(async () => { renderer.root.find((n) => n.type === TouchableOpacity && n.props.accessibilityLabel === 'Khai báo tài khoản nhận tiền').props.onPress(); });
+    const search = () => renderer.root.find((n) => n.props.accessibilityLabel === 'Tìm ngân hàng' && typeof n.props.onChangeText === 'function');
+    const options = () => renderer.root.findAll((n) => n.type === TouchableOpacity && String(n.props.accessibilityLabel ?? '').startsWith('Chọn ngân hàng')).map((n) => n.props.accessibilityLabel);
+    for (const query of ['a chau', 'Á CHÂU', 'acb']) {
+      await act(async () => { search().props.onChangeText(query); });
+      expect(options()).toEqual(['Chọn ngân hàng ACB']);
+    }
+    await act(async () => { search().props.onChangeText('ngoai thuong'); });
+    expect(options()).toEqual(['Chọn ngân hàng Vietcombank']);
+    await act(async () => renderer.unmount());
+  });
+});
