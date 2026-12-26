@@ -58,7 +58,15 @@ export default function QuotationWaitingScreen() {
   const underReview = !!sentQuote?.dispute && sentQuote.dispute.status !== 'REASONABLE';
   const canRevise = !!sentQuote && (!underReview || sentQuote.dispute?.status === 'REVISION_REQUESTED') && order?.status === 'EN_ROUTE' && order.arrivalVerified === true
     && String(order.pricingMode ?? '').toUpperCase() === 'INSPECTION_REQUIRED';
-  const [editingId, setEditingId] = useState<string | null>(null);
+  // T6: the edit keeps its own copy of the quote. Sending re-reads the quotes (briefly "loading") and then shows the new
+  // version; neither may unmount the form mid-send, or its controller loses ownership and the revision is never sent.
+  const [editFromQuote, setEditFromQuote] = useState<typeof sentQuote>(null);
+  const orderReady = snapshot?.order.status === 'ready';
+  const editTargetGone = !!editFromQuote && orderReady && quotationsReady && (
+    !current
+    || order?.status !== 'EN_ROUTE'
+    || (!!latest && latest.id === editFromQuote.id && String(latest.status).toUpperCase() !== 'SENT')
+  );
 
   const recovery = useMemo(
     () => (key && snapshot ? getRestoredQuotationRecovery(journal, key, snapshot) : { hasRecovery: false as const, isUnresolved: false as const }),
@@ -67,7 +75,7 @@ export default function QuotationWaitingScreen() {
   const showRecovery = recovery.hasRecovery && recovery.operation === 'quote-create';
 
   const busy = state.phase === 'submitting' || state.phase === 'verifying';
-  const editing = !!editingId && editingId === sentQuote?.id && canRevise;
+  const editing = !!editFromQuote && !editTargetGone;
   const refreshing = snapshot?.order.status === 'loading' || snapshot?.resources.quotations.status === 'loading';
 
   const approved = latest && String(latest.status).toUpperCase() === 'APPROVED';
@@ -91,8 +99,8 @@ export default function QuotationWaitingScreen() {
   // The refusal stays readable, with its two actions, after the order left the technician.
   const declined = (snapshot?.access === 'current' || snapshot?.access === 'historical') && orderValue?.id === key?.serviceOrderId ? orderValue?.quoteDeclined : null;
 
-  if (editing && sentQuote) {
-    return <QuotationFormScreen key={sentQuote.id} editFrom={sentQuote} onExitEdit={() => setEditingId(null)} />;
+  if (editing && editFromQuote) {
+    return <QuotationFormScreen key={editFromQuote.id} editFrom={editFromQuote} onExitEdit={() => setEditFromQuote(null)} />;
   }
 
   if (!current || !order) {
@@ -194,7 +202,7 @@ export default function QuotationWaitingScreen() {
               accessibilityRole="button"
               accessibilityHint="Gửi bản báo giá đã sửa thay cho bản đang chờ khách duyệt"
               disabled={busy}
-              onPress={() => { if (!busy) setEditingId(sentQuote.id); }}
+              onPress={() => { if (!busy) setEditFromQuote(sentQuote); }}
               style={({ pressed }) => [styles.detailRow, pressed && styles.pressedRow]}
             >
               <View style={styles.detailTile} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
