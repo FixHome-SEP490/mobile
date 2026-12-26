@@ -1,4 +1,5 @@
 // src/types/navigation.types.ts
+import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { OtpChannel } from './auth.types';
 /** The description, assistant session and uploaded chat media a manual service pick keeps (AI unavailable: booking must not lose them). */
 export type BookingCarry = {
@@ -8,7 +9,7 @@ export type BookingCarry = {
 };
 
 export type RootStackParamList = {
-  Auth: undefined;
+  Auth: NavigatorScreenParams<AuthStackParamList> | undefined;
   CustomerRoleChoice: undefined;
   CustomerOnboarding: undefined;
   CustomerGuestHome: undefined;
@@ -148,8 +149,9 @@ export type RootStackParamList = {
 };
 
 export type AuthStackParamList = {
-  Login: undefined;
-  Register: undefined;
+  /** intendedRole: came from "Tôi là kỹ thuật viên", so "Đăng ký" opens with that role picked. */
+  Login: { intendedRole?: 'customer' | 'technician' } | undefined;
+  Register: { role?: 'customer' | 'technician' } | undefined;
   /** resendCooldown: số giây máy chủ còn chặn gửi mã mới (đã gửi mã trong 60 giây trước). */
   VerifyRegisterOtp: { email: string; channel?: OtpChannel; resendCooldown?: number };
   ForgotPassword: undefined;

@@ -19,6 +19,7 @@ import * as Linking from 'expo-linking';
 import { APP_CONFIG } from '../constants';
 import { translateApiMessage, looksUntranslated } from '../utils/api-error-messages';
 import { NETWORK_ERROR } from '../utils/input-validation';
+import { isNonMobileAccountError, NON_MOBILE_ACCOUNT_MESSAGE } from '../utils/mobile-role';
 
 /**
  * Cho phép trình duyệt đóng lại sạch sẽ sau khi xác thực xong. Gọi một lần ở
@@ -114,6 +115,7 @@ export function googleCallbackErrorMessage(reason: string): string {
  * Không bao giờ để lộ câu tiếng Anh hay mã lỗi.
  */
 export function googleSignInErrorMessage(err: unknown): string {
+  if (isNonMobileAccountError(err)) return NON_MOBILE_ACCOUNT_MESSAGE;
   const e = err as { response?: { status?: unknown; data?: { error?: { message?: unknown } } }; isAxiosError?: boolean; request?: unknown } | null;
   if (e && typeof e === 'object' && (e.isAxiosError || e.response !== undefined || e.request !== undefined)) {
     const status = e.response?.status;

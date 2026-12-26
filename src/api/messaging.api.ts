@@ -1,5 +1,6 @@
 // src/api/messaging.api.ts
-import apiClient from './client';
+import apiClient, { refreshSession } from './client';
+import { tokenExpiresSoon } from '../utils/token-expiry';
 import { storageService } from '../services/storage.service';
 import { apiUrl, toVideoLink, type UploadProgressOptions, type VideoLink } from './media.api';
 
@@ -188,11 +189,19 @@ export const messagingApi = {
     return toVideoLink(unwrap<VideoLink>(res.data), '/messages/attachment/stream/');
   },
 
-  /** Source for an `<Image>` of a chat photo: the bytes sit behind the bearer token (no public link exists). */
-  async getAttachmentPhotoSource(messageId: string): Promise<{ uri: string; headers: Record<string, string> }> {
-    const token = await storageService.getToken();
+  /**
+   * Source for an `<Image>` of a chat photo: the bytes sit behind the bearer token (no public link exists).
+   * <Image> cannot ride the axios refresh path, so an expired access token is renewed here first; `attempt`
+   * makes a retry a new source so the image really loads again (27/12: an expired token failed it for good).
+   */
+  async getAttachmentPhotoSource(messageId: string, attempt = 0): Promise<{ uri: string; headers: Record<string, string> }> {
+    let token = await storageService.getToken();
+    if (token && tokenExpiresSoon(token)) {
+      try { token = await refreshSession(); } catch { /* offline: try with what we have, the tile offers a retry */ }
+    }
+    const path = `/messages/${encodeURIComponent(messageId)}/attachment`;
     return {
-      uri: apiUrl(`/messages/${encodeURIComponent(messageId)}/attachment`),
+      uri: apiUrl(attempt > 0 ? `${path}?attempt=${attempt}` : path),
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     };
   },

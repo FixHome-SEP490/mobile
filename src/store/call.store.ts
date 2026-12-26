@@ -79,6 +79,8 @@ let connectTimer: ReturnType<typeof setTimeout> | null = null;
 let inAppRingtone = false;
 /** A call is being started (microphone/invite in flight): a second tap must not start another one. */
 let startingCall = false;
+/** Bumped by every new call attempt and every reset: an invite answer for an older attempt is stale. */
+let inviteAttempt = 0;
 
 /** A microphone refused for good gets the "Mở Cài đặt" button; anything else is a short notice. */
 function microphoneProblem(error: unknown): string | null {
@@ -114,6 +116,7 @@ export const useCallStore = create<CallState>()((set, get) => {
   }
 
   function reset() {
+    inviteAttempt += 1;
     stopMedia();
     if (endTimer) clearTimeout(endTimer);
     endTimer = null;
@@ -215,7 +218,13 @@ export const useCallStore = create<CallState>()((set, get) => {
     }
     set({ conversationId, role: 'caller', status: 'outgoing', peer: peer ?? get().peer, isLoudspeaker: false, isMuted: false });
     if (!peer) void loadPeer(conversationId);
+    const attempt = ++inviteAttempt;
     const result = await chatSocketService.callInvite(conversationId);
+    // Hung up (or the call ended) while the invite was on its way: the other phone must stop ringing (27/12).
+    if (attempt !== inviteAttempt || get().status !== 'outgoing' || get().conversationId !== conversationId) {
+      if (result.ok && result.callId) void chatSocketService.callCancel(result.callId);
+      return;
+    }
     if (!result.ok || !result.callId) {
       if (result.reason === 'offline') {
         return showEnd({ title: 'Không liên lạc được', detail: `${peerName()} hiện không mở ứng dụng. Họ sẽ thấy cuộc gọi nhỡ của bạn.`, canRedial: true, failed: true });

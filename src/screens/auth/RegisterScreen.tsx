@@ -5,7 +5,7 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Keyboa
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { AuthStackParamList, RootStackParamList, OtpChannel } from '../../types';
 import { authApi } from '../../api/auth.api';
@@ -31,13 +31,17 @@ import BackButton from '../../components/BackButton';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
 
 
+/** Seconds the server refuses a new registration code after sending one (auth.service generateAndSendOtp). */
+export const REGISTER_RESEND_COOLDOWN_SECONDS = 60;
+
 export default function RegisterScreen() {
   const { colors, spacing, fontSize, isDark } = useAppTheme();
   const styles = getStyles(colors, spacing, fontSize);
   const navigation = useNavigation<NativeStackNavigationProp<AuthStackParamList & RootStackParamList>>();
   
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState<'customer' | 'technician'>('customer');
+  const initialRole = useRoute<RouteProp<AuthStackParamList, 'Register'>>().params?.role;
+  const [role, setRole] = useState<'customer' | 'technician'>(initialRole === 'technician' ? 'technician' : 'customer');
   const isTechnician = role === 'technician';
   // Kênh nhận mã OTP xác thực tài khoản. SMS cần số điện thoại.
   const [verifyChannel, setVerifyChannel] = useState<OtpChannel>('EMAIL');
@@ -186,7 +190,8 @@ export default function RegisterScreen() {
         role,
         verifyChannel,
       });
-      navigation.reset({ index: 0, routes: [{ name: 'VerifyRegisterOtp', params: { email: trimmedEmail, channel: verifyChannel } }] });
+      // The server just sent a code and refuses another for 60 seconds: "Gửi lại" counts down from the start.
+      navigation.reset({ index: 0, routes: [{ name: 'VerifyRegisterOtp', params: { email: trimmedEmail, channel: verifyChannel, resendCooldown: REGISTER_RESEND_COOLDOWN_SECONDS } }] });
     } catch (error: unknown) {
       // Đăng ký lại một email chưa xác thực trong vòng 60 giây: máy chủ đã lưu
       // thông tin mới nhưng chưa gửi mã mới. Mã vừa gửi trước đó vẫn dùng được,

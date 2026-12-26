@@ -20,7 +20,10 @@ interface AuthSessionSnapshot {
 
 type SessionAwareRequestConfig = InternalAxiosRequestConfig & {
   _retry?: boolean;
+  _netRetry?: boolean;
   _authSession?: AuthSessionSnapshot;
+  /** The caller handles a 401 itself (logout revokes the refresh token it sent in the body). */
+  skipAuthRefresh?: boolean;
 };
 
 interface ActiveRefresh {
@@ -69,6 +72,28 @@ function assertCurrentAuthSession(session: AuthSessionSnapshot): void {
 
 function isAuthEndpoint(url?: string): boolean {
   return Boolean(url?.startsWith('/auth/') || url?.includes('/auth/'));
+}
+
+/**
+ * Routes that need no access token: a 401 there is a wrong password/code, never an expired session, so it
+ * must not trigger a refresh. Signed-in auth routes (verify email/phone, logout of every device) do refresh
+ * like any other request (27/12: an expired 15-minute token used to fail them for good).
+ */
+const PUBLIC_AUTH_ROUTES = ['login', 'register', 'refresh', 'google', 'verify-register-otp', 'resend-register-otp', 'forgot-password', 'reset-password', 'availability'];
+export function isPublicAuthEndpoint(url?: string): boolean {
+  const match = /(?:^|\/)auth\/([a-z-]+)/.exec(url ?? '');
+  return !!match && PUBLIC_AUTH_ROUTES.includes(match[1]);
+}
+
+/** One quiet retry for a read that hit a dropped connection or a gateway blip (not a timeout: that already waited). */
+const GET_RETRY_DELAY_MS = 700;
+function shouldRetryRead(error: AxiosError, request: SessionAwareRequestConfig | undefined): boolean {
+  if (!request || request._netRetry || (request.method ?? 'get').toLowerCase() !== 'get') return false;
+  if (request.signal && (request.signal as AbortSignal).aborted) return false;
+  if (axios.isCancel(error) || error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT' || error.code === 'ERR_CANCELED') return false;
+  const status = error.response?.status;
+  if (status === undefined) return Boolean(error.isAxiosError || error.request !== undefined);
+  return status === 502 || status === 503 || status === 504;
 }
 
 async function clearAuthForMatchingSession(
@@ -177,6 +202,14 @@ export function clearApiCache(): void {
   getCache.clear();
 }
 
+// Another person signing in on this phone must never be served the previous account's cached reads,
+// including reads made before the profile was known (restore reads /me with no user in the store yet).
+if (typeof useAuthStore?.subscribe === 'function') {
+  useAuthStore.subscribe((state, previous) => {
+    if (state.isAuthenticated !== previous.isAuthenticated || state.user?.id !== previous.user?.id) clearApiCache();
+  });
+}
+
 function cacheKey(config: InternalAxiosRequestConfig): string | null {
   if ((config.method ?? 'get').toLowerCase() !== 'get' || isAuthEndpoint(config.url)) return null;
   if (config.responseType && config.responseType !== 'json') return null; // never keep photo/video bytes in memory
@@ -260,6 +293,12 @@ apiClient.interceptors.response.use(
       DeviceEventEmitter.emit('fixhome:phone-not-verified');
     }
 
+    if (shouldRetryRead(error, originalRequest) && originalRequest?._authSession && isCurrentAuthSession(originalRequest._authSession)) {
+      originalRequest._netRetry = true;
+      await new Promise<void>((resolve) => setTimeout(resolve, GET_RETRY_DELAY_MS));
+      if (isCurrentAuthSession(originalRequest._authSession)) return apiClient(originalRequest);
+    }
+
     if (error.response?.status !== 401 || !originalRequest) {
       return Promise.reject(error);
     }
@@ -279,8 +318,8 @@ apiClient.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    // Authentication endpoints are not replayed automatically.
-    if (isAuthEndpoint(originalRequest.url)) {
+    // Public authentication endpoints (and callers that handle the 401 themselves) are not replayed.
+    if (isPublicAuthEndpoint(originalRequest.url) || originalRequest.skipAuthRefresh) {
       return Promise.reject(error);
     }
 

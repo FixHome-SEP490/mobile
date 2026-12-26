@@ -103,6 +103,8 @@ export default function ChatThreadScreen() {
   const [peerTyping, setPeerTyping] = useState(false);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
 
+  // Synchronous send lock: two quick taps before React re-renders must not send the text twice (27/12).
+  const sendingRef = useRef(false);
   const typingSentAt = useRef(0);
   const lastFailedSend = useRef<{ content: string; clientMessageId: string } | null>(null);
   const typingStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -142,6 +144,23 @@ export default function ChatThreadScreen() {
   // ------------------------------------------------------------ initial load
 
   const [reloadKey, setReloadKey] = useState(0);
+
+  // The same screen shown for another conversation (a push for chat B while chat A is open) starts clean:
+  // no messages, draft, edit or send state of the previous thread may leak into it (27/12).
+  const shownConversation = useRef(conversationId);
+  useEffect(() => {
+    if (shownConversation.current === conversationId) return;
+    shownConversation.current = conversationId;
+    setMessages([]);
+    setConversation(null);
+    setNextBefore(null);
+    setEditing(null);
+    setDraft('');
+    setPeerTyping(false);
+    setLoadFailed(false);
+    setLoading(true);
+    lastFailedSend.current = null;
+  }, [conversationId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -260,7 +279,8 @@ export default function ChatThreadScreen() {
 
   const handleSend = useCallback(async () => {
     const content = draft.trim();
-    if (!content || sending || !canSend) return;
+    if (!content || sendingRef.current || sending || !canSend) return;
+    sendingRef.current = true;
 
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
@@ -274,6 +294,7 @@ export default function ChatThreadScreen() {
       } catch {
         Alert.alert('Không sửa được tin nhắn', 'Vui lòng thử lại.');
       } finally {
+        sendingRef.current = false;
         setSending(false);
       }
       return;
@@ -318,6 +339,7 @@ export default function ChatThreadScreen() {
       }
       setDraft(content);
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   }, [draft, sending, canSend, editing, conversationId, myId, upsert]);

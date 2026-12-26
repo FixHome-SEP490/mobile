@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import LoginScreen from './LoginScreen';
 const mockBack = jest.fn(), mockReset = jest.fn();
 let mockPrevious = 'CustomerGuestHome';
-jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ getParent: () => ({ canGoBack: () => true, goBack: mockBack, reset: mockReset, getState: () => ({ index: 1, routes: [{ name: mockPrevious }, { name: 'Auth' }] }) }) }) }));
+jest.mock('@react-navigation/native', () => ({ useRoute: () => ({ params: undefined }), useNavigation: () => ({ getParent: () => ({ canGoBack: () => true, goBack: mockBack, reset: mockReset, getState: () => ({ index: 1, routes: [{ name: mockPrevious }, { name: 'Auth' }] }) }) }) }));
 jest.mock('../../navigation/root-navigation', () => ({ handoffAuthenticatedRoute: jest.fn() }));
 jest.mock('../../store', () => ({ useAuthStore: Object.assign(() => ({ setAuth: jest.fn() }), { getState: () => ({ user: null }) }) }));
 jest.mock('../../api/auth.api', () => ({ authApi: { login: jest.fn() } }));

@@ -40,6 +40,8 @@ export function useChatUnreadCount(): number {
     void chatSocketService.connect();
     const unsubscribe = chatSocketService.subscribe({
       onConversationUpdated: () => void refresh(),
+      // Messages that came while the connection was down (27/12).
+      onReconnected: () => void refresh(),
     });
     return unsubscribe;
   }, [isAuthenticated, refresh]);

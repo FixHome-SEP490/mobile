@@ -13,7 +13,7 @@ import { authApi } from '../../api/auth.api';
 import { useAuthStore } from '../../store';
 import { UserRole } from '../../types';
 import { handoffAuthenticatedRoute } from '../../navigation/root-navigation';
-import { extractApiErrorMessage } from '../../utils/input-validation';
+import { extractApiErrorMessage, otpCooldownSeconds } from '../../utils/input-validation';
 import BackButton from '../../components/BackButton';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
 
@@ -35,6 +35,8 @@ export default function VerifyRegisterOtpScreen() {
   const [cooldown, setCooldown] = useState(() => Math.max(0, Math.ceil(resendCooldown ?? 0)));
   const [alreadyActive, setAlreadyActive] = useState(false);
   const inputRef = useRef<TextInputInstance>(null);
+  // Synchronous lock: two quick taps (or the auto-submit plus a tap) must not send twice.
+  const busyRef = useRef(false);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -50,7 +52,7 @@ export default function VerifyRegisterOtpScreen() {
   };
 
   const handleVerify = async (otpOverride?: string) => {
-    if (loading || resending) return;
+    if (busyRef.current || loading || resending) return;
     const finalOtp = (typeof otpOverride === 'string' ? otpOverride : otp).trim();
     setError(null);
     if (!/^[0-9]{6}$/.test(finalOtp)) {
@@ -59,6 +61,7 @@ export default function VerifyRegisterOtpScreen() {
     }
 
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    busyRef.current = true;
     setLoading(true);
     try {
       const result = await authApi.verifyRegisterOtp(email, finalOtp, channel);
@@ -73,14 +76,16 @@ export default function VerifyRegisterOtpScreen() {
       setAlreadyActive(/đã được kích hoạt/i.test(message));
       setError(message);
     } finally {
+      busyRef.current = false;
       setLoading(false);
     }
   };
 
   const handleResend = async () => {
-    if (loading || resending || cooldown > 0) return;
+    if (busyRef.current || loading || resending || cooldown > 0) return;
     Haptics.selectionAsync();
     setError(null);
+    busyRef.current = true;
     setResending(true);
     try {
       const result = await authApi.resendRegisterOtp(email, channel);
@@ -88,8 +93,12 @@ export default function VerifyRegisterOtpScreen() {
       const seconds = Math.max(0, Math.ceil((resendAt - Date.now()) / 1000));
       setCooldown(seconds || 60);
     } catch (err: unknown) {
+      // The server still refuses a new code: count down what it said instead of leaving the button live.
+      const waitSeconds = otpCooldownSeconds(err);
+      if (waitSeconds !== null) setCooldown(waitSeconds);
       setError(extractApiErrorMessage(err, 'Không thể gửi lại mã OTP. Vui lòng thử lại sau.'));
     } finally {
+      busyRef.current = false;
       setResending(false);
     }
   };
