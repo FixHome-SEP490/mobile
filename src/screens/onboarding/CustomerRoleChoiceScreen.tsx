@@ -71,7 +71,7 @@ export default function CustomerRoleChoiceScreen() {
           accessibilityLabel="Tiếp tục với vai trò kỹ thuật viên"
           disabled={leaving}
           accessibilityState={{ disabled: leaving }}
-          onPress={() => { void markCustomerFirstRunSeen(); navigation.navigate('Auth'); }}
+          onPress={() => { void markCustomerFirstRunSeen(); navigation.navigate('Auth', { screen: 'Login', params: { intendedRole: 'technician' } }); }}
         >
           <View style={[styles.iconTile, styles.technicianIcon]}>
             <Wrench size={24} color={colors.surface} />

@@ -269,9 +269,30 @@ it('a quote the manager asked to send again: says so with the conclusion, and on
     return shown;
   };
   const asked = await text([old]);
-  expect(asked).toContain('SM yêu cầu bạn gửi báo giá mới cho đơn này.');
+  expect(asked).toContain('Bộ phận hỗ trợ FixHome yêu cầu bạn gửi báo giá mới cho đơn này.');
   expect(asked).toContain('Tiền công cao hơn mức chung');
-  expect(await text([{ ...old, technicianId: 'tech-0' }])).not.toContain('SM yêu cầu bạn gửi báo giá mới');
-  expect(await text([old, { ...old, id: 'q2', version: 2, status: 'APPROVED', dispute: null }])).not.toContain('SM yêu cầu bạn gửi báo giá mới');
-  expect(await text([])).not.toContain('SM yêu cầu bạn gửi báo giá mới');
+  expect(await text([{ ...old, technicianId: 'tech-0' }])).not.toContain('Bộ phận hỗ trợ FixHome yêu cầu bạn gửi báo giá mới');
+  expect(await text([old, { ...old, id: 'q2', version: 2, status: 'APPROVED', dispute: null }])).not.toContain('Bộ phận hỗ trợ FixHome yêu cầu bạn gửi báo giá mới');
+  expect(await text([])).not.toContain('Bộ phận hỗ trợ FixHome yêu cầu bạn gửi báo giá mới');
+});
+
+it('T6: editing a waiting quote starts from its lines, note and parts, sends them as the new version, and back leaves edit mode', async () => {
+  const onExitEdit = jest.fn();
+  const editFrom = { id: 'quote-1', serviceOrderId: 'order-1', technicianId: 'tech-1', status: 'SENT', version: 2, note: 'Thay tụ',
+    items: [{ type: 'labor' as const, description: 'Công thay tụ', quantity: 1, unitPrice: 250000, warrantyDaysSnapshot: 30 }],
+    partDeclarations: [{ name: 'Tụ 35uF', brandModel: null, quantity: 1, source: 'technician_bought', referencePriceVnd: 180000, note: null, warrantyDays: 90 }] } as any;
+  let r!: ReturnType<typeof create>;
+  await act(async () => { r = create(<QuotationFormScreen editFrom={editFrom} onExitEdit={onExitEdit} />); });
+  const text = JSON.stringify(r.toJSON());
+  expect(text).toContain('Sửa báo giá'); expect(text).toContain('Bản sửa sẽ thay cho báo giá lần');
+  await act(async () => { r.root.findByProps({ testID: 'quote-review' }).props.onPress(); });
+  expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({
+    note: 'Thay tụ',
+    items: [expect.objectContaining({ description: 'Công thay tụ', quantity: '1', unitPrice: '250000', warrantyDays: '30' })],
+    partDeclarations: [expect.objectContaining({ name: 'Tụ 35uF', referencePriceVnd: 180000 })],
+  }));
+  await act(async () => { r.root.findByProps({ testID: 'quote-review-cancel' }).props.onPress(); });
+  await act(async () => { r.root.findAll(node => node.props?.accessibilityLabel === 'Quay lại')[0].props.onPress(); });
+  expect(onExitEdit).toHaveBeenCalledTimes(1); expect(mockNavigate).not.toHaveBeenCalled();
+  await act(async () => r.unmount());
 });

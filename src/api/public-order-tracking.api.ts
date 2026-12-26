@@ -2,6 +2,11 @@ import type { AxiosInstance } from 'axios';
 import apiClient from './client';
 import type { CanonicalOrderStatus } from './orders.api';
 
+/** C24: "090 123 4567" or "090-123-4567" is the same number; +84 becomes 0 like the server's normalizePhone. */
+export function normalizeTrackingPhone(value: string): string {
+  return value.replace(/[\s.\-()]/g, '').replace(/^\+84/, '0');
+}
+
 const TRACKING_WINDOW_MS = 60_000;
 const TRACKING_LIMIT = 5;
 const DEFAULT_429_BACKOFF_MS = 60_000;
@@ -145,7 +150,7 @@ export function createPublicOrderTrackingApi(client: MutableApiClient, now: () =
         const response = await client.post('/service-orders/public/track', {
           // Order codes are upper case (FH-20261112-7ABFF410); a code typed or pasted in lower case still finds the order.
           orderCode: query.orderCode.trim().toUpperCase(),
-          phone: query.phone.trim(),
+          phone: normalizeTrackingPhone(query.phone),
         });
         return normalizePublicOrderTracking(globalData(response.data));
       } catch (error) {

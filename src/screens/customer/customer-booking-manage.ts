@@ -1,6 +1,20 @@
 import type { BookingItem } from '../../api/bookings.api';
 import type { BookingSchedule } from '../../utils/booking-session';
 import { vnParts } from '../../utils/vn-time';
+import { containsUnsafeText, extractApiErrorMessage, textLength } from '../../utils/input-validation';
+import { isServerRefusal } from './customer-request-outcome';
+
+const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+
+/** Local check of a cancel reason, like the other free-text fields: 1-2000 characters with a letter or digit. */
+export function bookingCancelReasonError(reason: string): string | null {
+  const trimmed = reason.trim();
+  const length = textLength(trimmed);
+  if (length < 1 || length > 2000) return 'Vui lòng nhập lý do hủy từ 1 đến 2000 ký tự.';
+  if (!HAS_LETTER_OR_DIGIT.test(trimmed)) return 'Lý do hủy cần có chữ hoặc số, không chỉ emoji hay ký hiệu.';
+  if (containsUnsafeText(trimmed)) return 'Lý do hủy không được chứa ký tự điều khiển hay ký tự vô hình.';
+  return null;
+}
 
 export function canCancelBookingConservative(booking: BookingItem): boolean {
   return (
@@ -16,6 +30,8 @@ export function canRescheduleBookingConservative(
 ): boolean {
   return (
     !booking.serviceOrderId &&
+    // The server allows one reschedule per booking.
+    (booking.rescheduleCount ?? 0) < 1 &&
     ['SUBMITTED', 'MATCHING'].includes(
       String(booking.status).toUpperCase(),
     )
@@ -26,8 +42,13 @@ export type BookingMutationResult =
   | { kind: 'cancelled'; booking: BookingItem }
   | { kind: 'rescheduled'; booking: BookingItem }
   | { kind: 'linked'; booking: BookingItem }
-  | { kind: 'retryable'; booking: BookingItem }
-  | { kind: 'uncertain'; booking: BookingItem | null };
+  | { kind: 'retryable'; booking: BookingItem; refusal?: string }
+  | { kind: 'uncertain'; booking: BookingItem | null; refusal?: string };
+
+/** The server's Vietnamese reason when it clearly refused (4xx other than 408/429), else undefined. */
+function refusalOf(error: unknown, fallback: string): string | undefined {
+  return isServerRefusal(error) ? extractApiErrorMessage(error, fallback) : undefined;
+}
 
 export interface BookingMutationDeps {
   getCustomerId: () => string | null;
@@ -67,28 +88,29 @@ export async function cancelBookingConservative(
     !customerId ||
     !sameOwner(booking, customerId) ||
     !canCancelBookingConservative(booking) ||
-    trimmed.length < 1 ||
-    trimmed.length > 2000
+    bookingCancelReasonError(trimmed) !== null
   ) {
     return { kind: 'uncertain', booking: null };
   }
 
+  let refusal: string | undefined;
   try {
     await deps.cancelBooking(booking.id, trimmed);
-  } catch {
-    // Never blind-repost; owner GET below is authoritative.
+  } catch (error) {
+    // Never blind-repost; owner GET below is authoritative. A clear refusal keeps its reason.
+    refusal = refusalOf(error, 'Chưa hủy được yêu cầu. Hãy làm mới rồi thử lại.');
   }
 
   const fresh = await freshOwned(deps, booking.id, customerId);
-  if (!fresh) return { kind: 'uncertain', booking: null };
+  if (!fresh) return { kind: 'uncertain', booking: null, ...(refusal ? { refusal } : {}) };
   if (String(fresh.status).toUpperCase() === 'CANCELLED') {
     return { kind: 'cancelled', booking: fresh };
   }
   if (fresh.serviceOrderId) return { kind: 'linked', booking: fresh };
   if (canCancelBookingConservative(fresh)) {
-    return { kind: 'retryable', booking: fresh };
+    return { kind: 'retryable', booking: fresh, ...(refusal ? { refusal } : {}) };
   }
-  return { kind: 'uncertain', booking: fresh };
+  return { kind: 'uncertain', booking: fresh, ...(refusal ? { refusal } : {}) };
 }
 
 /** The server picks the exact window, so read-back compares the chosen day and session instead. */
@@ -112,20 +134,22 @@ export async function rescheduleBookingConservative(
     return { kind: 'uncertain', booking: null };
   }
 
+  let refusal: string | undefined;
   try {
     await deps.reschedule(booking.id, schedule);
-  } catch {
-    // Unknown PATCH outcome: reconcile by GET, never blind retry.
+  } catch (error) {
+    // Unknown PATCH outcome: reconcile by GET, never blind retry. A clear refusal keeps its reason.
+    refusal = refusalOf(error, 'Chưa đổi được lịch. Hãy làm mới rồi thử lại.');
   }
 
   const fresh = await freshOwned(deps, booking.id, customerId);
-  if (!fresh) return { kind: 'uncertain', booking: null };
+  if (!fresh) return { kind: 'uncertain', booking: null, ...(refusal ? { refusal } : {}) };
   if (fresh.serviceOrderId) return { kind: 'linked', booking: fresh };
   if (appliedSchedule(fresh, schedule)) {
     return { kind: 'rescheduled', booking: fresh };
   }
   if (canRescheduleBookingConservative(fresh)) {
-    return { kind: 'retryable', booking: fresh };
+    return { kind: 'retryable', booking: fresh, ...(refusal ? { refusal } : {}) };
   }
-  return { kind: 'uncertain', booking: fresh };
+  return { kind: 'uncertain', booking: fresh, ...(refusal ? { refusal } : {}) };
 }

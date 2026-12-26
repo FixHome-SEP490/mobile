@@ -18,12 +18,39 @@ it('explicit receipt amount is captured once, no prefill and no duplicate declar
   expect(f.c.getState()).toMatchObject({ phase: 'resolved', result: 'cash-pending' }); expect(f.server.invoice!.paymentStatus).toBe('unpaid');
   await f.c.requestDeclaration({ declaredAmount: 120000 }); await f.c.submitConfirmation(); expect(f.transport.declareCash).toHaveBeenCalledTimes(1);
 });
-it('409 can persist disputed declaration; without causal ID remains locked and does not pretend failed', async () => {
+it('409 with the technician declaration already on the invoice reads as recorded, never as failed, and is not sent again', async () => {
   const f = setup(); f.transport.declareCash.mockImplementation(async () => { f.server.cash = {declaredByTechnicianId: 'tech', declaredAt: '2026-10-14T00:00:00Z', technicianNotes: null,  id: 'cash', serviceOrderId: 'order', declaredAmount: 119000, status: 'disputed' }; throw { response: { status: 409 } }; });
   await f.c.requestDeclaration({ declaredAmount: 119000 }); await f.c.submitConfirmation();
-  expect(f.c.getState()).toMatchObject({ phase: 'unknown', result: 'cash-disputed' });
+  expect(f.c.getState()).toMatchObject({ phase: 'resolved', result: 'cash-disputed' });
   const c = createTechnicianCashController({ ...f.deps, journal: createOrderCommandJournal(f.storage) }); await c.verify();
-  await c.requestDeclaration({ declaredAmount: 120000 }); await c.submitConfirmation(); expect(f.transport.declareCash).toHaveBeenCalledTimes(1); expect(c.getState().phase).toBe('unknown');
+  await c.requestDeclaration({ declaredAmount: 120000 }); await c.submitConfirmation(); expect(f.transport.declareCash).toHaveBeenCalledTimes(1); expect(c.getState().phase).toBe('denied');
+});
+it('a clear 4xx refusal releases the declaration with the server reason so it can be fixed and sent again', async () => {
+  const f = setup();
+  f.transport.declareCash.mockImplementationOnce(async () => { throw { response: { status: 422, data: { success: false, error: { code: 'VALIDATION_FAILED', message: 'Số tiền khai báo không khớp hóa đơn' } } } }; });
+  await f.c.requestDeclaration({ declaredAmount: 119000 }); await f.c.submitConfirmation();
+  expect(f.c.getState()).toMatchObject({ phase: 'failed-known', message: 'Số tiền khai báo không khớp hóa đơn' });
+  await f.c.requestDeclaration({ declaredAmount: 120000 }); await f.c.submitConfirmation();
+  expect(f.transport.declareCash).toHaveBeenCalledTimes(2); expect(f.c.getState().phase).toBe('resolved');
+});
+it('a lost declaration is released when the fresh read shows no declaration; kept while the read-back fails', async () => {
+  const f = setup();
+  f.transport.declareCash.mockImplementationOnce(async () => { throw new Error('timeout'); });
+  await f.c.requestDeclaration({ declaredAmount: 120000 }); await f.c.submitConfirmation();
+  expect(f.c.getState()).toMatchObject({ phase: 'failed-known', message: expect.stringContaining('Chưa gửi được khai báo') });
+  const g = setup();
+  g.transport.declareCash.mockImplementationOnce(async () => { g.server.failOrder = true; throw { response: { status: 503 } }; });
+  await g.c.requestDeclaration({ declaredAmount: 120000 }); await g.c.submitConfirmation();
+  expect(g.c.getState().phase).toBe('unknown');
+  // The next tap reads the server first and, finding nothing recorded, lets the declaration go out once more.
+  g.server.failOrder = false; await g.c.requestDeclaration({ declaredAmount: 120000 }); await g.c.submitConfirmation();
+  expect(g.transport.declareCash).toHaveBeenCalledTimes(2); expect(g.c.getState().phase).toBe('resolved');
+});
+it('a declaration that landed but lost its answer resolves from the read-back without a second send', async () => {
+  const f = setup(); const real = f.transport.declareCash.getMockImplementation()!;
+  f.transport.declareCash.mockImplementationOnce(async (id, dto) => { await real(id, dto); throw new Error('timeout'); });
+  await f.c.requestDeclaration({ declaredAmount: 120000 }); await f.c.submitConfirmation();
+  expect(f.c.getState()).toMatchObject({ phase: 'resolved', result: 'cash-pending' }); expect(f.transport.declareCash).toHaveBeenCalledTimes(1);
 });
 it.each([-1, 1.1, 1000000000000, NaN])('invalid cash amount %p never sends', async declaredAmount => {
   const f = setup(); await f.c.requestDeclaration({ declaredAmount }); await f.c.submitConfirmation(); expect(f.transport.declareCash).not.toHaveBeenCalled();

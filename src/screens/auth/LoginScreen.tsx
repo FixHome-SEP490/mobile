@@ -4,7 +4,7 @@ import React, { useState, useRef } from 'react';
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Keyboard, Platform, ActivityIndicator, StatusBar, Image, TextInputInstance } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList, AuthStackParamList } from '../../types';
 import { useAuthStore } from '../../store';
@@ -30,6 +30,7 @@ export default function LoginScreen() {
   const styles = getStyles(colors, spacing, fontSize);
   const navigation = useNavigation<NativeStackNavigationProp<AuthStackParamList & RootStackParamList>>();
   const { setAuth } = useAuthStore();
+  const intendedRole = useRoute<RouteProp<AuthStackParamList, 'Login'>>().params?.intendedRole;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -37,6 +38,8 @@ export default function LoginScreen() {
   const [error, setError] = useState<string | null>(null);
   // Email của tài khoản chưa xác thực OTP, để mở lại màn nhập mã.
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+  // Chưa kích hoạt nhưng đăng nhập bằng SĐT: màn nhập mã cần email, nên chỉ đường cho họ (27/12).
+  const [pendingByPhone, setPendingByPhone] = useState(false);
 
   const passwordRef = useRef<TextInputInstance>(null);
   // Shared synchronous lock covers taps before React flushes loading state.
@@ -66,6 +69,7 @@ export default function LoginScreen() {
     setLoading(true);
     setError(null);
     setPendingEmail(null);
+    setPendingByPhone(false);
     try {
       const result = await authApi.login({ email, password });
       setAuth(result.accessToken, result.user);
@@ -78,7 +82,10 @@ export default function LoginScreen() {
         loginErrorMessage(err),
       );
       const identifier = email.trim();
-      if (isPendingVerificationError(err) && isEmailAddress(identifier)) setPendingEmail(identifier);
+      if (isPendingVerificationError(err)) {
+        if (isEmailAddress(identifier)) setPendingEmail(identifier);
+        else setPendingByPhone(true);
+      }
     } finally {
       authAttemptInFlight.current = false;
       setLoading(false);
@@ -159,6 +166,10 @@ export default function LoginScreen() {
               >
                 <Text style={styles.forgotPasswordText}>Nhập mã xác thực để kích hoạt tài khoản</Text>
               </TouchableOpacity>
+            )}
+
+            {pendingByPhone && !pendingEmail && (
+              <Text style={styles.pendingHint}>Nhập email đã đăng ký vào ô bên dưới rồi đăng nhập lại để mở màn nhập mã xác thực.</Text>
             )}
 
             <View style={styles.inputGroup}>
@@ -259,7 +270,7 @@ export default function LoginScreen() {
 
             <View style={[styles.registerRow, { marginTop: 16 }]}>
               <Text style={styles.registerText}>Chưa có tài khoản? </Text>
-              <TouchableOpacity style={styles.linkButton} accessibilityRole="button" accessibilityLabel="Đăng ký tài khoản" disabled={loading || googleLoading} onPress={() => navigation.navigate('Register')}>
+              <TouchableOpacity style={styles.linkButton} accessibilityRole="button" accessibilityLabel="Đăng ký tài khoản" disabled={loading || googleLoading} onPress={() => navigation.navigate('Register', intendedRole ? { role: intendedRole } : undefined)}>
                 <Text style={styles.registerLink}>Đăng ký ngay</Text>
               </TouchableOpacity>
             </View>
@@ -272,6 +283,7 @@ export default function LoginScreen() {
 
 const getStyles = (colors: any, spacing: any, fontSize: any) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
+  pendingHint: { fontSize: 13, lineHeight: 19, color: colors.textSecondary, marginBottom: 12 },
   keyboardAvoiding: { flex: 1, backgroundColor: colors.background },
   scrollView: { flex: 1, backgroundColor: colors.background },
   scrollContent: { flexGrow: 1, padding: spacing.lg, paddingTop: spacing.md, paddingBottom: 40, width: '100%', maxWidth: 480, alignSelf: 'center' },

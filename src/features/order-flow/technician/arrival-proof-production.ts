@@ -40,7 +40,15 @@ export async function captureFreshOrderPosition(): Promise<FreshOrderPosition> {
   } catch {
     // no recent fix: take a new one
   }
-  return fromLocation(await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }));
+  return fromLocation(await withTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }), GPS_FIX_TIMEOUT_MS));
+}
+/** A cold GPS fix indoors can hang for minutes; the screen gets an error it can retry instead of a spinner that never ends. */
+export const GPS_FIX_TIMEOUT_MS = 20_000;
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('GPS fix timed out')), ms);
+    work.then(value => { clearTimeout(timer); resolve(value); }, error => { clearTimeout(timer); reject(error); });
+  });
 }
 /** `skipPatch`: the OS background task already sends the positions, so this one only watches for "near the address". */
 export function createProductionOrderLocationTracker(runtime: ArrivalProofRuntime, extra: { onNear?: () => void; skipPatch?: () => boolean } = {}) {

@@ -29,6 +29,7 @@ import {
 import { useAuthStore } from '../../store';
 import { ordersApi, type ServiceOrderItem } from '../../api/orders.api';
 import { technicianOnboardingApi, type OnboardingStatusResponse } from '../../api/technician-onboarding.api';
+import { walletApi } from '../../api/wallet.api';
 import { resolveOnboardingView } from './technician-onboarding';
 import { createHomeOrdersReadGuard, openJobs, pickPriorityJob, weeklyStats } from './technician-home';
 import { serviceOrderDisplayView } from './technician-status';
@@ -134,6 +135,16 @@ export default function TechnicianHomeScreen() {
     technicianOnboardingApi.getStatus().then(setOnboarding).catch(() => {});
   }, []);
   useFocusEffect(loadOnboarding);
+  // M3: below the wallet minimum no new job can arrive even while the schedule says "receiving". One read per focus
+  // (no polling); a failed read keeps what was last known.
+  const [walletShort, setWalletShort] = useState<{ minimumBalance: number } | null>(null);
+  useFocusEffect(useCallback(() => {
+    let alive = true;
+    walletApi.getMyWallet()
+      .then((w) => { if (alive) setWalletShort(w.eligibleForJobs === false ? { minimumBalance: w.minimumBalance } : null); })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, []));
   // Admin xác nhận danh tính, đã gặp, duyệt hồ sơ... đều bắn thông báo: đọc lại trạng thái ngay, không đợi mở lại màn.
   useLiveRefresh(['notification:new', 'realtime:resync'], loadOnboarding);
 
@@ -308,14 +319,16 @@ export default function TechnicianHomeScreen() {
                 <View
                   style={[
                     styles.dot,
-                    { backgroundColor: (availability.status?.receiving ?? availability.isAvailable) ? colors.tone.success.fg : colors.muted },
+                    { backgroundColor: walletShort ? colors.tone.danger.fg : (availability.status?.receiving ?? availability.isAvailable) ? colors.tone.success.fg : colors.muted },
                   ]}
                 />
                 <View style={{ flexShrink: 1 }}>
-                  <Text style={styles.rowTitle}>
-                    {availability.status?.title ?? (availability.isAvailable ? 'Sẵn sàng nhận việc' : 'Đang tạm nghỉ')}
+                  <Text style={styles.rowTitle} testID="home-availability-title">
+                    {walletShort ? 'Tạm dừng nhận việc mới' : availability.status?.title ?? (availability.isAvailable ? 'Sẵn sàng nhận việc' : 'Đang tạm nghỉ')}
                   </Text>
-                  {!!availability.status?.detail && <Text style={styles.caption}>{availability.status.detail}</Text>}
+                  {walletShort
+                    ? <Text style={styles.caption}>{`Số dư ví dưới mức tối thiểu ${formatVnd(walletShort.minimumBalance)}. Nạp thêm để nhận việc mới.`}</Text>
+                    : !!availability.status?.detail && <Text style={styles.caption}>{availability.status.detail}</Text>}
                 </View>
               </View>
               <Switch
@@ -332,6 +345,18 @@ export default function TechnicianHomeScreen() {
             {availability.toggling && (
               <Text style={styles.caption}>Đang cập nhật…</Text>
             )}
+            {walletShort ? (
+              <TouchableOpacity
+                testID="home-wallet-short-link"
+                onPress={() => rootNavigation.navigate('TechnicianWallet')}
+                style={styles.textBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel="Mở Ví để nạp tiền"
+              >
+                <Text style={[styles.textBtnLabel, { color: colors.primaryStrong }]}>Mở Ví</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         )}
 

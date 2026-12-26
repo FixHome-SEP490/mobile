@@ -112,7 +112,8 @@ export function normalizeOrderResource<K extends OrderResourceKind>(kind: K, pay
       if (fromStatus === undefined || (fromStatus !== null && !statuses.includes(fromStatus)) || !statuses.includes(toStatus)
         || typeof row.createdAt !== 'string' || !Number.isFinite(Date.parse(row.createdAt))) throw new Error('Invalid history');
       return { id: row.id, serviceOrderId: orderId, fromStatus, toStatus,
-        actorRole: typeof row.actorRole === 'string' ? row.actorRole : null, reason: typeof row.reason === 'string' ? row.reason : null, createdAt: row.createdAt };
+        actorRole: typeof row.actorRole === 'string' ? row.actorRole : null, reason: typeof row.reason === 'string' ? row.reason : null,
+        ...(typeof row.title === 'string' && row.title.trim() ? { title: row.title.trim() } : {}), createdAt: row.createdAt };
     }) as OrderResourceData[K];
   }
   if (kind === 'evidence') {

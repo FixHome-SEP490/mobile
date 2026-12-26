@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import type { CameraOrderAsset } from './arrival-proof-controller';
 import { shrinkPhotoForUpload } from '../../../services/shrink-photo';
+import { isPermanentlyDenied, showPermissionProblem } from '../../../utils/permission-settings';
 
 const MAX_BYTES = 10 * 1024 * 1024;
 /** The longest side the server and the KYC downscale keep (1600 px). */
@@ -82,14 +83,20 @@ export async function captureCameraPhoto(): Promise<CameraCaptureResult> {
     if (shot === 'cancelled') return { ok: false, reason: 'cancelled', message: 'Bạn đã hủy chụp ảnh.' };
     return { ok: true, asset: { source: 'camera', uri: shot.uri, name: `capture-${Date.now()}.jpg`, type: 'image/jpeg', sizeBytes: shot.fileSize } };
   }
-  let granted = false;
+  let permission: ImagePicker.CameraPermissionResponse | null = null;
   try {
-    granted = (await ImagePicker.requestCameraPermissionsAsync()).granted === true;
+    permission = await ImagePicker.requestCameraPermissionsAsync();
   } catch {
-    granted = false;
+    permission = null;
   }
-  if (!granted) {
-    return { ok: false, reason: 'permission', message: 'Bạn chưa cho phép dùng camera. Hãy mở cài đặt thiết bị để cho phép, sau đó chụp lại.' };
+  if (permission?.granted !== true) {
+    // S7/T8: refused for good, the phone no longer asks: only its Cài đặt page can turn the camera back on.
+    if (isPermanentlyDenied(permission)) {
+      const message = 'Bạn đã tắt quyền camera cho FixHome. Hãy bật lại trong Cài đặt của máy rồi chụp lại.';
+      showPermissionProblem('Cần quyền camera', 'Bạn đã tắt quyền camera cho FixHome.', true);
+      return { ok: false, reason: 'permission', message };
+    }
+    return { ok: false, reason: 'permission', message: 'Bạn chưa cho phép dùng camera. Hãy bấm chụp lại và chọn Cho phép.' };
   }
   const shot = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
   if (shot.canceled || !shot.assets?.[0]) {

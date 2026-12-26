@@ -1,3 +1,4 @@
+import { formatVnd } from '../../utils/format';
 // src/screens/customer/ai-chat-logic.ts
 //
 // The rules the web assistant follows (PO 18/10/2026: the app's assistant works
@@ -258,7 +259,7 @@ export function photoLabel(messages: LabelledMessage[], messageIndex: number, im
 export function priceBreakdown(reply: Pick<AiReply, 'priceEstimate'>): string | null {
   const price = reply.priceEstimate;
   if (!price || !price.partsMax || price.labourMin == null) return null;
-  const money = (value: number) => `${value.toLocaleString('vi-VN')}đ`;
+  const money = (value: number) => formatVnd(value);
   const labour = price.labourMax && price.labourMax > price.labourMin
     ? `${money(price.labourMin)} – ${money(price.labourMax)}`
     : money(price.labourMin);

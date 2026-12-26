@@ -45,7 +45,7 @@ describe('useTechnicianAvailability', () => {
     await mount();
     await act(async () => { await current().toggle(); });
     expect(profileApi.updateMyProfile).not.toHaveBeenCalled();
-    expect(Alert.alert).toHaveBeenCalledWith('Ví chưa đủ mức ký quỹ', expect.stringContaining('200.000'));
+    expect(Alert.alert).toHaveBeenCalledWith('Ví chưa đủ mức tối thiểu', expect.stringContaining('200.000'));
   });
 
   it('switches on when the wallet is eligible', async () => {

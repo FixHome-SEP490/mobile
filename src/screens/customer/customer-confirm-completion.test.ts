@@ -175,7 +175,9 @@ describe('customer confirm completion controller', () => {
 
       expect(post(h)).toHaveBeenCalledTimes(1);
       expect(h.state().needsVerify).toBe(false);
-      expect(h.state().error).toContain(String(status));
+      // No HTTP status in copy (rules 27/12).
+      expect(h.state().error).toContain("Hệ thống đã từ chối xác nhận");
+      expect(h.state().error).not.toContain(String(status));
     },
   );
 

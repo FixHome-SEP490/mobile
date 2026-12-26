@@ -37,6 +37,7 @@ import { useReduceMotion } from '../../hooks/useReduceMotion';
 import StatusBadge from '../../components/StatusBadge';
 import type { StatusView } from './technician-status';
 import { formatVnd } from '../../utils/format';
+import { matchesSearch } from '../../utils/search-text';
 import type { RootStackParamList } from '../../types';
 import type { WalletTransaction, WalletTxType, WithdrawalRequest } from '../../types/wallet.types';
 import { confirmAction } from '../../utils/confirm-action';
@@ -189,16 +190,16 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
   const summaryMetrics = summary ? getWalletSummaryDisplayRows(summary) : [];
 
   const selectedBank = state.banks.find((b) => b.bin === bankBin) ?? null;
-  const visibleBanks = useMemo(() => {
-    const query = bankSearch.trim().toLowerCase();
-    if (!query) return state.banks;
-    return state.banks.filter(
-      (b) =>
-        b.shortName.toLowerCase().includes(query) ||
-        b.code.toLowerCase().includes(query) ||
-        b.name.toLowerCase().includes(query),
-    );
-  }, [bankSearch, state.banks]);
+  // M7: accents and case ignored ("a chau" finds "Á Châu"), on the short name, code and full name.
+  const visibleBanks = useMemo(
+    () => state.banks.filter((b) => matchesSearch(bankSearch, b.shortName, b.code, b.name)),
+    [bankSearch, state.banks],
+  );
+  // M4: a greyed-out "Rút tiền" always says why.
+  const withdrawBlockedReason = !summary || canWithdraw ? null
+    : openWithdrawal ? 'Đang có lệnh rút tiền chưa xong.'
+      : summary.withdrawableBalance <= 0 ? 'Chưa có số tiền rút được.'
+        : `Số tiền rút được ${formatVnd(summary.withdrawableBalance)} chưa đạt mức rút tối thiểu ${formatVnd(minimumWithdrawal)}.`;
 
   const onRefresh = () => {
     void controllerRef.current?.refreshAll();
@@ -354,7 +355,7 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
                 view={
                   summary.eligibleForJobs
                     ? { label: 'Đủ điều kiện nhận việc', tone: 'success', icon: 'CheckCircle2' }
-                    : { label: 'Dưới mức ký quỹ', tone: 'danger', icon: 'AlertTriangle' }
+                    : { label: 'Dưới mức tối thiểu', tone: 'danger', icon: 'AlertTriangle' }
                 }
               />
               <Text style={styles.heroMinBalance}>Mức tối thiểu để nhận việc: {formatVnd(summary.minimumBalance)}</Text>
@@ -384,6 +385,11 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
                   <Text style={styles.secondaryBtnText}>Rút tiền</Text>
                 </TouchableOpacity>
             </View>
+            {withdrawBlockedReason ? (
+              <Text testID="wallet-withdraw-blocked" style={styles.heroMinBalance}>
+                {withdrawBlockedReason}{!state.bankAccount ? ' Hãy khai báo tài khoản nhận tiền trước.' : ''}
+              </Text>
+            ) : null}
 
             {!summary.eligibleForJobs && !balanceNegative && (
               <Banner

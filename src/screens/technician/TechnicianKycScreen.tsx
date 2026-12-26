@@ -13,6 +13,7 @@ import {
 import { useRoute, type RouteProp } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
+import { isPermanentlyDenied, showPermissionProblem } from '../../utils/permission-settings';
 import * as Haptics from 'expo-haptics';
 import { AlertTriangle, Camera, Clock, ShieldCheck, XCircle, type LucideIcon } from 'lucide-react-native';
 import { fontSize, spacing, useAppTheme, type Tone } from '../../constants/theme';
@@ -171,12 +172,12 @@ export function TechnicianKycForm({ onChanged }: { onChanged?: () => void }) {
   };
 
   const pickFromLibrary = async (key: KycSlot['key']) => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert(
-        'Cần quyền truy cập',
-        'Vui lòng cấp quyền thư viện ảnh trong Cài đặt để chọn ảnh CCCD.',
-      );
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync().catch(() => null);
+    if (!permission?.granted) {
+      // T8: refused for good, only the phone's Cài đặt page can give it back.
+      showPermissionProblem('Cần quyền thư viện ảnh', isPermanentlyDenied(permission)
+        ? 'Bạn đã tắt quyền thư viện ảnh cho FixHome.'
+        : 'Hãy cho phép FixHome xem thư viện ảnh để chọn ảnh CCCD.', isPermanentlyDenied(permission));
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: 'images', quality: 0.85 });
@@ -184,9 +185,11 @@ export function TechnicianKycForm({ onChanged }: { onChanged?: () => void }) {
   };
 
   const pickFromCamera = async (key: KycSlot['key'], front: boolean) => {
-    const permission = await ImagePicker.requestCameraPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert('Cần quyền truy cập', 'Vui lòng cấp quyền camera trong Cài đặt để chụp ảnh.');
+    const permission = await ImagePicker.requestCameraPermissionsAsync().catch(() => null);
+    if (!permission?.granted) {
+      showPermissionProblem('Cần quyền camera', isPermanentlyDenied(permission)
+        ? 'Bạn đã tắt quyền camera cho FixHome.'
+        : 'Hãy cho phép FixHome dùng camera để chụp ảnh.', isPermanentlyDenied(permission));
       return;
     }
     const result = await ImagePicker.launchCameraAsync({

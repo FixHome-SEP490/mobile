@@ -18,6 +18,10 @@ import { geoApi, type PlaceSuggestion } from '../../api/geo.api';
 import { usersApi, type AddressData, type CreateAddressRequest } from '../../api/users.api';
 import { useAppTheme } from '../../constants/theme';
 import { stripPlusCode } from '../../utils/vn-text';
+import { extractApiErrorMessage } from '../../utils/input-validation';
+import { addressWriteClock, CUSTOMER_ADDRESS_WRITE_TTL_MS, geocodedAddressText, normalizeAddressComparable } from './customer-address-write';
+import { isServerRefusal } from './customer-request-outcome';
+import { useAuthStore } from '../../store/auth.store';
 import {
   confirmExactPin,
   isValidCoordinates,
@@ -40,6 +44,8 @@ export type BookingAddressCreateAttempt = {
   posting?: boolean;
   /** Process-local attempt identity prevents a late old response from clearing a newer attempt. */
   attemptToken?: number;
+  /** When the write started; an unanswered lock older than the TTL no longer blocks the editor. */
+  startedAt?: number;
 };
 
 type Props = {
@@ -69,9 +75,23 @@ const EMPTY_AREA: Area = { ward: '', district: '', province: '' };
 // A fresh app process still requires manual account-history reconciliation.
 const addressAttemptLedger = new Map<string, BookingAddressCreateAttempt>();
 let nextAddressAttemptToken = 0;
-export function getBookingAddressAttempt(ownerId: string) {
-  return addressAttemptLedger.get(ownerId) ?? null;
+export function getBookingAddressAttempt(ownerId: string, now = Date.now()) {
+  const attempt = addressAttemptLedger.get(ownerId);
+  if (attempt && !attempt.posting && attempt.startedAt !== undefined
+    && now - attempt.startedAt > CUSTOMER_ADDRESS_WRITE_TTL_MS) {
+    addressAttemptLedger.delete(ownerId);
+    return null;
+  }
+  return attempt ?? null;
 }
+/** Logout or account change: no address lock survives into another session. */
+export function clearAllBookingAddressAttempts() {
+  addressAttemptLedger.clear();
+}
+// Optional call: some screen tests replace the store with a bare mock.
+useAuthStore.subscribe?.((state, previous) => {
+  if (!state.isAuthenticated || state.user?.id !== previous.user?.id) clearAllBookingAddressAttempts();
+});
 export function rememberBookingAddressAttempt(ownerId: string, attempt: BookingAddressCreateAttempt) {
   addressAttemptLedger.set(ownerId, attempt);
 }
@@ -85,8 +105,7 @@ const matchingStorageCoordinate = (actual: number, requested: number) =>
   && roundStorageCoordinate(actual) === roundStorageCoordinate(requested);
 
 function isDefinitiveAddressError(error: unknown): boolean {
-  const status = (error as { response?: { status?: unknown } } | null)?.response?.status;
-  return typeof status === 'number' && [400, 401, 403, 404, 422].includes(status);
+  return isServerRefusal(error);
 }
 
 /**
@@ -211,7 +230,7 @@ export default function CustomerBookingAddressEditor({
 
   const chooseSuggestion = (suggestion: PlaceSuggestion) => {
     cancelPending();
-    setLine1(stripPlusCode(suggestion.description));
+    setLine1(geocodedAddressText(suggestion.description));
     setArea({
       ward: suggestion.ward || '',
       district: suggestion.district || '',
@@ -230,7 +249,7 @@ export default function CustomerBookingAddressEditor({
       if (generation.current !== request || !ownerValid()) return;
       const decision = resolveReverseLookup(pinRef.current, point, result);
       if (decision.kind !== 'resolved') return;
-      setLine1(result.formattedAddress || '');
+      setLine1(geocodedAddressText(result.formattedAddress));
       const resolvedArea = canonicalCustomerAddressArea(result);
       setArea(resolvedArea);
       setMessage(result.formattedAddress && resolvedArea.district && resolvedArea.province
@@ -325,8 +344,9 @@ export default function CustomerBookingAddressEditor({
       && (confirmedId
         ? address.id === confirmedId
         : !baselineIds.current.has(address.id))
-      && address.label === request.label
-      && address.line1 === request.line1
+      // The server stores text NFC-normalised with collapsed spaces.
+      && normalizeAddressComparable(address.label) === normalizeAddressComparable(request.label)
+      && normalizeAddressComparable(address.line1) === normalizeAddressComparable(request.line1)
       && typeof request.lat === 'number'
       && typeof request.lng === 'number'
       // Backend stores decimal(10,7), so GET may round GPS precision.
@@ -346,7 +366,19 @@ export default function CustomerBookingAddressEditor({
       if (!ownerValid()) return;
       const found = matchingSaved(all);
       if (found) onSaved(found, all);
-      else setMessage('Chưa tìm thấy duy nhất địa chỉ mới khớp. Không gửi lại; hãy kiểm tra sau trong danh sách địa chỉ.');
+      else if (getBookingAddressAttempt(ownerUserId)?.posting) {
+        setMessage('Yêu cầu lưu vẫn đang chờ máy chủ trả lời. Hãy kiểm tra lại sau ít giây.');
+      } else if (!knownIdRef.current && !getBookingAddressAttempt(ownerUserId)?.knownId) {
+        // The read-back proves the unanswered POST did not land: release the lock so the person can save again.
+        clearBookingAddressAttempt(ownerUserId);
+        saveAttemptRef.current = false;
+        submitted.current = null;
+        baselineIds.current = new Set(all.map((address) => address.id));
+        setSaveAttempted(false);
+        setKnownId(null);
+        onAttemptCleared?.();
+        setMessage('Địa chỉ chưa được lưu trên máy chủ. Bạn có thể bấm Lưu lại.');
+      } else setMessage('Chưa tìm thấy địa chỉ vừa tạo trong danh sách. Hãy thử kiểm tra lại sau ít phút.');
     } catch {
       if (ownerValid()) setMessage('Không tải được danh sách địa chỉ. Giữ khóa tránh tạo trùng; hãy thử kiểm tra lại.');
     } finally {
@@ -367,8 +399,8 @@ export default function CustomerBookingAddressEditor({
     });
     if (decision.kind !== 'confirmed') return;
     const payload: CreateAddressRequest = {
-      label: label.trim(),
-      line1: line1.trim(),
+      label: normalizeAddressComparable(label),
+      line1: normalizeAddressComparable(line1),
       ward: area.ward,
       district: area.district,
       province: area.province,
@@ -382,7 +414,7 @@ export default function CustomerBookingAddressEditor({
     submitted.current = payload;
     const attemptToken = ++nextAddressAttemptToken;
     onAttemptStart?.({
-      payload, baselineIds: Array.from(baselineIds.current), knownId: null, posting: true, attemptToken,
+      payload, baselineIds: Array.from(baselineIds.current), knownId: null, posting: true, attemptToken, startedAt: addressWriteClock(),
     });
     setSaveAttempted(true);
     setSaving(true);
@@ -451,7 +483,7 @@ export default function CustomerBookingAddressEditor({
           setSaveAttempted(false);
           setKnownId(null);
           onAttemptCleared?.();
-          setMessage('Máy chủ từ chối địa chỉ. Kiểm tra lại thông tin và chọn lại ghim nếu cần trước khi lưu.');
+          setMessage(extractApiErrorMessage(error, 'Máy chủ từ chối địa chỉ. Kiểm tra lại thông tin và chọn lại ghim nếu cần trước khi lưu.'));
         } else {
           setMessage('Chưa rõ địa chỉ đã được lưu hay chưa. Không gửi lại để tránh trùng; hãy kiểm tra danh sách.');
         }

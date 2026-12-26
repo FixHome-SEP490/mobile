@@ -1,3 +1,4 @@
+import { formatVnd } from '../../utils/format';
 import { useAppTheme } from '../../constants/theme';
 // src/screens/customer/CustomerAIChatScreen.tsx
 //
@@ -1047,7 +1048,7 @@ function DiagnosisCard({ reply }: { reply: AiReply }) {
 
   const priceLabel = useMemo(() => {
     if (!price) return null;
-    const money = (value: number) => `${value.toLocaleString('vi-VN')}đ`;
+    const money = (value: number) => formatVnd(value);
     if (price.max && price.max > price.min) {
       return `${money(price.min)} – ${money(price.max)}`;
     }

@@ -3,11 +3,21 @@ import type { EntryAttemptJournal } from '../runtime/entry-attempt-journal';
 import { isPendingVisitLimitError, isServiceAreaPausedError, pendingVisitLimitMessage, serviceAreaPausedMessage } from '../../../screens/customer/customer-booking-create';
 import { inspectionFeePolicyFromError, isInspectionFeeConsentError, type InspectionFeePolicy } from '../../../api/inspection-fee.api';
 import { guaranteeRefusal, type GuaranteeRefusal } from '../../../api/booking-guarantee.api';
+import { extractApiErrorMessage } from '../../../utils/input-validation';
+import { isServerRefusal } from '../../../screens/customer/customer-request-outcome';
+
+/** An unanswered create older than this whose read-back shows nothing is treated as never sent. */
+export const BOOKING_CREATE_MARKER_TTL_MS = 30 * 60 * 1000;
+/** The server may still be writing just after a timeout; an empty read-back proves nothing before this. */
+export const BOOKING_CREATE_SETTLE_MS = 45 * 1000;
+export const BOOKING_REFUSED_FALLBACK = 'Chưa tạo được yêu cầu. Kiểm tra lại thông tin rồi thử lại.';
 export interface BookingAttemptResult { phase: 'idle' | 'submitting' | 'verifying' | 'unknown' | 'denied' | 'resolved'; bookingId?: string; provenUnsent?: true; limitReached?: string; areaPaused?: string; draftConflict?: string; inspectionFeeChanged?: true;
   /** The policy the server sent with the fee refusal, when it sent one. */
   inspectionFeePolicy?: InspectionFeePolicy | null;
   /** The optional guarantee was refused; nothing was saved. */
-  guaranteeRefused?: GuaranteeRefusal }
+  guaranteeRefused?: GuaranteeRefusal;
+  /** The server refused for another reason (4xx); nothing was saved. Vietnamese reason to show. */
+  refused?: string }
 export function createBookingAttemptController(deps: {
   journal: EntryAttemptJournal;
   api: { createBooking: (dto: CreateBookingDto) => Promise<Pick<BookingItem, 'id' | 'customerId'>>; getBooking: (id: string) => Promise<Pick<BookingItem, 'id' | 'customerId'>> };
@@ -66,8 +76,45 @@ export function createBookingAttemptController(deps: {
         if (dispatched && typeof draftConflict === 'string') {
           try { await deps.journal.resolve(owner, intentId); return { phase: 'denied', provenUnsent: true, draftConflict }; } catch { /* keep unknown */ }
         }
+        // Any other clear refusal (phone not verified, booking suspended, slot in the past...): nothing was saved.
+        if (dispatched && isServerRefusal(error)) {
+          try { await deps.journal.resolve(owner, intentId); return { phase: 'denied', provenUnsent: true, refused: extractApiErrorMessage(error, BOOKING_REFUSED_FALLBACK) }; } catch { /* keep unknown */ }
+        }
         return { phase: dispatched ? 'unknown' : 'denied' };
       }
     },
   };
+}
+
+/**
+ * Read-back for a create that got no answer and no booking id: compares the customer's bookings
+ * now with the ids seen before sending. No new booking (after the settle delay) proves the request
+ * did not land and releases the lock; exactly one new booking is adopted; otherwise still unknown.
+ */
+export async function settleUnconfirmedBookingCreate(
+  deps: { journal: EntryAttemptJournal; isCurrent: (owner: string) => boolean },
+  owner: string,
+  currentRows: readonly Pick<BookingItem, 'id' | 'customerId'>[],
+  now = Date.now(),
+): Promise<BookingAttemptResult> {
+  await deps.journal.restore();
+  if (!deps.isCurrent(owner)) return { phase: 'denied' };
+  const marker = deps.journal.list(owner).find(r => r.kind === 'booking-create' && !r.resolved);
+  if (!marker || marker.kind !== 'booking-create') return { phase: 'idle', provenUnsent: true };
+  if (marker.confirmedId) return { phase: 'unknown' };
+  const age = now - marker.createdAt;
+  const fresh = marker.baselineIds
+    ? currentRows.filter(row => row.customerId === owner && !marker.baselineIds!.includes(row.id))
+    : [];
+  if (fresh.length === 1) {
+    await deps.journal.recordId(owner, marker.intentId, fresh[0].id);
+    await deps.journal.resolve(owner, marker.intentId);
+    return deps.isCurrent(owner) ? { phase: 'resolved', bookingId: fresh[0].id } : { phase: 'denied' };
+  }
+  const provenAbsent = marker.baselineIds ? fresh.length === 0 && age >= BOOKING_CREATE_SETTLE_MS : age >= BOOKING_CREATE_MARKER_TTL_MS;
+  if (provenAbsent) {
+    await deps.journal.resolve(owner, marker.intentId);
+    return { phase: 'idle', provenUnsent: true };
+  }
+  return { phase: 'unknown' };
 }

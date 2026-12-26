@@ -34,7 +34,7 @@ it('shows the refusal; "Kết thúc đơn" is recorded once on a double tap and 
   expect(text(r)).toContain('Bạn đã kết thúc đơn này');
 });
 
-it('"Báo SM xem xét" needs a reason, keeps one request id on a retry and then opens the case', async () => {
+it('"Gửi bộ phận hỗ trợ xem xét" needs a reason, keeps one request id on a retry and then opens the case', async () => {
   const r = await open();
   await act(async () => { at(r, 'quote-declined-report').onPress(); });
   await act(async () => { at(r, 'quote-report-send').onPress(); });

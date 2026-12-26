@@ -72,7 +72,8 @@ it('Customer continues to Guest Home and Technician still opens Auth', async () 
   await act(async () => tree.unmount());
   await render(<CustomerRoleChoiceScreen />);
   await press('Tiếp tục với vai trò kỹ thuật viên');
-  expect(mockNavigate).toHaveBeenCalledWith('Auth');
+  // 27/12: the technician choice carries the role so Đăng ký opens with Kỹ thuật viên picked.
+  expect(mockNavigate).toHaveBeenCalledWith('Auth', { screen: 'Login', params: { intendedRole: 'technician' } });
   expect(mockMarkSeen).toHaveBeenCalled();
 });
 
@@ -119,7 +120,7 @@ it('registers without opening a session, then requires email OTP', async () => {
   await press('Đăng ký tài khoản');
   expect(mockApi.register).toHaveBeenCalledWith({ fullName: 'Native Test', email: 'native-test@example.com', password: 'NativeTest!123', phoneNumber: '0901234567', role: 'customer', verifyChannel: 'EMAIL' });
   // Bug 416: the raw password never travels in navigation params.
-  expect(mockReset).toHaveBeenCalledWith({ index: 0, routes: [{ name: 'VerifyRegisterOtp', params: { email: 'native-test@example.com', channel: 'EMAIL' } }] });
+  expect(mockReset).toHaveBeenCalledWith({ index: 0, routes: [{ name: 'VerifyRegisterOtp', params: { email: 'native-test@example.com', channel: 'EMAIL', resendCooldown: 60 } }] });
   expect(mockSetAuth).not.toHaveBeenCalled();
 });
 

@@ -2,7 +2,7 @@
 //
 // The photo or video inside a chat bubble (PO 18/10/2026). A photo loads with the bearer token (no public link
 // exists); a video streams through a short-lived link, only after it is tapped, and "Thử lại" asks for a new link.
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Ionicons } from '@expo/vector-icons';
@@ -28,13 +28,27 @@ export default function ChatAttachmentView({
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
   const [viewing, setViewing] = useState(false);
+  // Each new photo attempt re-reads the token (renewed when expired); one silent retry, then "Chạm để thử lại".
+  const [attempt, setAttempt] = useState(0);
+  const autoRetried = useRef(false);
 
   useEffect(() => {
     if (isVideo || localUri || messageId.startsWith('local-')) return;
     let live = true;
-    messagingApi.getAttachmentPhotoSource(messageId).then((s) => { if (live) setPhoto(s); }, () => { if (live) setFailed(true); });
+    messagingApi.getAttachmentPhotoSource(messageId, attempt).then((s) => { if (live) setPhoto(s); }, () => { if (live) setFailed(true); });
     return () => { live = false; };
-  }, [messageId, isVideo, localUri]);
+  }, [messageId, isVideo, localUri, attempt]);
+
+  const onPhotoError = useCallback(() => {
+    if (localUri) { setFailed(true); return; }
+    if (!autoRetried.current) { autoRetried.current = true; setAttempt((n) => n + 1); return; }
+    setFailed(true);
+  }, [localUri]);
+  const retryPhoto = useCallback(() => {
+    setFailed(false);
+    setPhoto(null);
+    setAttempt((n) => n + 1);
+  }, []);
 
   const open = useCallback(async () => {
     setLoading(true);
@@ -72,7 +86,11 @@ export default function ChatAttachmentView({
         )
       ) : photo && !failed ? (
         <TouchableOpacity style={styles.fill} activeOpacity={0.9} onPress={() => setViewing(true)} accessibilityRole="imagebutton" accessibilityLabel="Xem ảnh lớn">
-          <Image source={photo} style={styles.fill} resizeMode="cover" onError={() => setFailed(true)} accessibilityLabel="Ảnh trong cuộc trò chuyện" />
+          <Image source={photo} style={styles.fill} resizeMode="cover" onError={onPhotoError} accessibilityLabel="Ảnh trong cuộc trò chuyện" />
+        </TouchableOpacity>
+      ) : failed && !localUri && !messageId.startsWith('local-') ? (
+        <TouchableOpacity style={styles.center} onPress={retryPhoto} accessibilityRole="button" accessibilityLabel="Tải lại ảnh">
+          <Text style={[styles.note, { color: textColor }]}>Chưa tải được ảnh. Chạm để thử lại.</Text>
         </TouchableOpacity>
       ) : (
         <View style={styles.center}>

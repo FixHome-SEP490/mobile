@@ -1,5 +1,8 @@
 import type { MySupportCase, MySupportThread, SupportCaseStatus, SupportGeneralCategory } from '../../api/support-cases.api';
 import { caseStatusLabel, caseTypeLabel } from '../order-flow/aftercare/support-case-copy';
+import { containsUnsafeText, extractApiErrorMessage, textLength } from '../../utils/input-validation';
+
+const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 
 /** N01 + L03: wording and rules for general support cases and historical appeals (backend contract "N01 + L03"). */
 
@@ -21,9 +24,17 @@ export function generalCategoriesFor(role: 'customer' | 'technician'): SupportGe
   return role === 'customer' ? all : all.filter((c) => c !== 'booking_help');
 }
 
-/** The local check before sending; the server's 10–2000 after trim is the rule. */
+/** Characters the way the server counts them (one emoji is one character), after trimming. */
+export function supportMessageLength(text: string): number {
+  return textLength(text.trim());
+}
+
+/** The local check before sending; the server's 10–2000 after trim, with a letter or digit, is the rule. */
 export function supportMessageError(text: string): string | null {
-  const length = text.trim().length;
+  const trimmed = text.trim();
+  const length = supportMessageLength(text);
+  if (length > 0 && !HAS_LETTER_OR_DIGIT.test(trimmed)) return 'Mô tả cần có chữ hoặc số, không chỉ emoji hay ký hiệu.';
+  if (containsUnsafeText(trimmed)) return 'Mô tả không được chứa ký tự điều khiển hay ký tự vô hình.';
   if (length < SUPPORT_MESSAGE_MIN) return `Mô tả ít nhất ${SUPPORT_MESSAGE_MIN} ký tự.`;
   if (length > SUPPORT_MESSAGE_MAX) return `Mô tả tối đa ${SUPPORT_MESSAGE_MAX} ký tự.`;
   return null;
@@ -83,7 +94,7 @@ export function createFailure(error: unknown, kind: 'general' | 'appeal'): Creat
     return { message: 'Đơn này chưa thể khiếu nại: đơn chưa hủy hoặc bạn vẫn đang phụ trách đơn.' };
   }
   if (status === 403) return { message: 'Tài khoản của bạn hiện không gửi được yêu cầu hỗ trợ.' };
-  if (status === 400 || status === 422) return { message: 'Thông tin chưa hợp lệ. Vui lòng kiểm tra lại nội dung.' };
+  if (status === 400 || status === 422) return { message: extractApiErrorMessage(error, 'Thông tin chưa hợp lệ. Vui lòng kiểm tra lại nội dung.') };
   if (status === 401) return { message: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.' };
   return { message: 'Chưa chắc yêu cầu đã được gửi. Bấm Gửi lại, hệ thống sẽ không tạo trùng.', safeRetry: true };
 }

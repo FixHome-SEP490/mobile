@@ -243,10 +243,11 @@ describe('sanitizeCostRequest (production helper)', () => {
 });
 
 describe('costMoneyText (bigint-safe helper)', () => {
+  // C28: money reads one way across the app (formatVnd: "250.000 ₫").
   it('renders finite numbers and exact numeric strings', () => {
-    expect(costMoneyText(250000)).toBe('250.000đ');
-    expect(costMoneyText('250000')).toBe('250.000đ');
-    expect(costMoneyText(0)).toBe('0đ');
+    expect(costMoneyText(250000)).toBe('250.000\u00a0₫');
+    expect(costMoneyText('250000')).toBe('250.000\u00a0₫');
+    expect(costMoneyText(0)).toBe('0\u00a0₫');
   });
 
   it.each([[NaN], [Infinity], [-5], [1.5], ['12.5'], ['abc'], [''], [null], [undefined], [{}]])(

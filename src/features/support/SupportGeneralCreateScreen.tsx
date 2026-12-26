@@ -9,7 +9,7 @@ import { newCommandId } from '../../utils/command-id';
 import { lightTheme as colors, spacing } from '../../constants/theme';
 import { ReadOnlyNotice, Section, TaskScreenShell } from '../order-flow/shared/TaskScreenShell';
 import {
-  SUPPORT_MESSAGE_MAX, createFailure, generalCategoriesFor, generalCategoryLabel, supportMessageError,
+  SUPPORT_MESSAGE_MAX, createFailure, generalCategoriesFor, generalCategoryLabel, supportMessageError, supportMessageLength,
 } from './support-general';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -98,7 +98,7 @@ export default function SupportGeneralCreateScreen() {
         accessibilityLabel="Mô tả vấn đề cần hỗ trợ" />
       <View style={styles.counterRow}>
         <Text style={styles.hint}>Không ghi mật khẩu, mã OTP hay số thẻ.</Text>
-        <Text style={styles.hint}>{message.trim().length}/{SUPPORT_MESSAGE_MAX}</Text>
+        <Text style={styles.hint}>{supportMessageLength(message)}/{SUPPORT_MESSAGE_MAX}</Text>
       </View>
     </Section>
     {touched && messageError ? <Text style={styles.fieldError} accessibilityRole="alert">{messageError}</Text> : null}

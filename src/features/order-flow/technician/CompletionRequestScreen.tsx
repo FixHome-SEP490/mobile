@@ -63,10 +63,19 @@ export default function CompletionRequestScreen() {
     : [];
   const partPrice = (p: (typeof billedParts)[number]) => (p.source === 'customer_supplied' || !Number.isFinite(p.referencePriceVnd) ? 0 : p.referencePriceVnd);
   const partsSum = billedParts.reduce((sum, p) => sum + partPrice(p), 0);
-  const laborSum = Number.isFinite(Number(order?.laborTotal)) ? Number(order?.laborTotal) : 0;
   // #421: the payout estimate comes with the order read, the parts list with its own read. When the parts change the
   // estimate is stale until the order is read again, so it is hidden ("Đang cập nhật") and the order is reloaded once.
-  const preview = order?.technicianNetPreview ?? null;
+  const rawPreview = order?.technicianNetPreview ?? null;
+  // A fixed-price order has no labour total until its invoice: the package price is its labour (server's own estimate first,
+  // else price × quantity). An older server sent an estimate built on 0 labour for such an order: it is not shown.
+  const orderLabor = Number(order?.laborTotal);
+  const fixedLabor = String(order?.pricingMode ?? '').toUpperCase() === 'FIXED_PRICE' && Number.isFinite(Number(order?.fixedUnitPrice)) && Number(order?.fixedUnitPrice) > 0
+    ? Number(order?.fixedUnitPrice) * Math.max(1, Number(order?.quantity) || 1) : 0;
+  const previewLabor = typeof rawPreview?.laborTotal === 'number' && Number.isFinite(rawPreview.laborTotal) ? rawPreview.laborTotal : null;
+  const laborSum = Number.isFinite(orderLabor) && orderLabor > 0 ? orderLabor
+    : fixedLabor > 0 ? (previewLabor !== null && previewLabor > 0 ? previewLabor : fixedLabor)
+      : Number.isFinite(orderLabor) ? orderLabor : 0;
+  const preview = rawPreview && !(fixedLabor > 0 && previewLabor === 0) ? rawPreview : null;
   const partsSignature = snapshot?.resources.parts.status === 'ready' ? billedParts.map(p => `${p.id}:${partPrice(p)}`).join('|') : null;
   const previewStale = !!preview && (
     (typeof preview.partsTotal === 'number' && preview.partsTotal !== partsSum)
@@ -124,7 +133,7 @@ export default function CompletionRequestScreen() {
   const submitConfirm = () => {
     if (!sheetValid || busy) return;
     setConfirming(false);
-    void controller.submitConfirmation().then(() => navigation.navigate('OrderTask'));
+    void controller.submitConfirmation().then(() => { if (controller.getState().phase === 'resolved') navigation.navigate('OrderTask'); });
   };
 
   if (!current || !order) {
@@ -173,11 +182,10 @@ export default function CompletionRequestScreen() {
           <DetailRow key={p.id} label={`${p.name} × ${p.quantity}`} value={p.source === 'customer_supplied' ? 'Khách có sẵn' : formatVnd(partPrice(p))} />
         ))}
         <DetailRow label="Khách thanh toán" value={formatVnd(laborSum + partsSum)} />
-        {order.technicianNetPreview ? <>
-          <DetailRow label="Hoa hồng (trên tiền công)" value={`- ${formatVnd(order.technicianNetPreview.commissionAmount)}`} />
-          {order.technicianNetPreview.partsWarrantyOpsFee > 0 ? <DetailRow label="Phí vận hành bảo hành (trên linh kiện)" value={`- ${formatVnd(order.technicianNetPreview.partsWarrantyOpsFee)}`} /> : null}
-          <DetailRow label="Bạn nhận (ước tính)" value={netUnsure ? 'Đang cập nhật…' : formatVnd(order.technicianNetPreview.net)} />
-
+        {preview ? <>
+          <DetailRow label="Phí dịch vụ (trên tiền công)" value={`- ${formatVnd(preview.commissionAmount)}`} />
+          {preview.partsWarrantyOpsFee > 0 ? <DetailRow label="Phí linh kiện (trên tiền linh kiện)" value={`- ${formatVnd(preview.partsWarrantyOpsFee)}`} /> : null}
+          <DetailRow label="Bạn nhận (ước tính)" value={netUnsure ? 'Đang cập nhật…' : formatVnd(preview.net)} />
         </> : null}
       </View>
       <ReadOnlyNotice>

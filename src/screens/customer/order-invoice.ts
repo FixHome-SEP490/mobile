@@ -1,3 +1,4 @@
+import { formatVnd } from '../../utils/format';
 import { vnDateTimeString } from '../../utils/vn-time';
 /**
  * S2 invoice READ-ONLY controller. Fetches `GET /service-orders/:id/invoice`
@@ -73,7 +74,7 @@ function statusOf(error: unknown): number | undefined {
 /** Valid money only: finite numbers >= 0 render; negative/NaN/unknown fall back. */
 function moneyText(value: unknown): string | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
-    ? `${value.toLocaleString('vi-VN')}đ`
+    ? formatVnd(value)
     : null;
 }
 

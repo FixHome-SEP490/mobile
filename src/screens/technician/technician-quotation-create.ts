@@ -3,6 +3,8 @@
  * FixHome sells and quotes no parts: quotations are labor only.
  */
 
+import { formatVnd } from '../../utils/format';
+
 export const QUOTE_DESCRIPTION_MAX = 2000;
 export const QUOTE_QUANTITY_MIN = 1;
 export const QUOTE_QUANTITY_MAX = 1000;
@@ -58,7 +60,7 @@ export function validateQuoteDraft(draft: QuoteDraft): {
   }
   const unitPrice = parseInteger(draft.unitPrice);
   if (unitPrice === null || unitPrice < QUOTE_UNIT_PRICE_MIN || unitPrice > QUOTE_UNIT_PRICE_MAX) {
-    errors.unitPrice = `Đơn giá là số nguyên từ ${QUOTE_UNIT_PRICE_MIN} đến ${QUOTE_UNIT_PRICE_MAX}đ.`;
+    errors.unitPrice = `Đơn giá là số nguyên từ ${formatVnd(QUOTE_UNIT_PRICE_MIN)} đến ${formatVnd(QUOTE_UNIT_PRICE_MAX)}.`;
   }
   const note = draft.note.trim();
   if (note.length > QUOTE_NOTE_MAX) {
@@ -73,3 +75,4 @@ export function validateQuoteDraft(draft: QuoteDraft): {
     errors,
   };
 }
+

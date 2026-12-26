@@ -647,7 +647,7 @@ export default function OrderReviewCard({
               ]}
               accessibilityLabel="Nhận xét đánh giá dịch vụ"
             />
-            <Text style={styles.counterText}>
+            <Text style={[styles.counterText, combinedLength > REVIEW_COMMENT_MAX_LENGTH && { color: dangerTone.text }]}>
               {combinedLength}/{REVIEW_COMMENT_MAX_LENGTH}
             </Text>
           </View>

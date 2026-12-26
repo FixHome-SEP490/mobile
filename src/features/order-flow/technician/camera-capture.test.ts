@@ -84,3 +84,28 @@ it('re-checks camera permission before upload and fails closed on error', async 
   requestPermission.mockRejectedValueOnce(new Error('os'));
   expect(await confirmCameraPermission()).toBe(false);
 });
+
+describe('S7/T8 camera refused for good', () => {
+  const RN = jest.requireActual('react-native') as typeof import('react-native');
+  it('offers "Mở Cài đặt" only when the phone will not ask again, and never opens the camera', async () => {
+    const alert = jest.spyOn(RN.Alert, 'alert').mockImplementation(() => undefined);
+    const openSettings = jest.spyOn(RN.Linking, 'openSettings').mockResolvedValue(undefined as never);
+    requestPermission.mockResolvedValueOnce({ granted: false, canAskAgain: false });
+    const result = await captureCameraPhoto();
+    expect(result).toMatchObject({ ok: false, reason: 'permission', message: expect.stringContaining('Cài đặt') });
+    expect(launchCamera).not.toHaveBeenCalled();
+    const buttons = alert.mock.calls[0][2] as { text: string; onPress?: () => void }[];
+    expect(buttons.map(b => b.text)).toEqual(['Để sau', 'Mở Cài đặt']);
+    buttons[1].onPress?.(); expect(openSettings).toHaveBeenCalled();
+    alert.mockClear();
+    requestPermission.mockResolvedValueOnce({ granted: false, canAskAgain: true });
+    const again = await captureCameraPhoto();
+    expect(again).toMatchObject({ ok: false, reason: 'permission', message: expect.stringContaining('Cho phép') });
+    expect(alert).not.toHaveBeenCalled();
+    alert.mockRestore(); openSettings.mockRestore();
+  });
+  it('a failing permission request is a plain refusal, not a crash', async () => {
+    requestPermission.mockRejectedValueOnce(new Error('native'));
+    await expect(captureCameraPhoto()).resolves.toMatchObject({ ok: false, reason: 'permission' });
+  });
+});
