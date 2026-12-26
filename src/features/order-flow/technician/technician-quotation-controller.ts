@@ -94,7 +94,7 @@ function validatePartDeclarations(rawParts: unknown): PartDeclarationInput[] | u
 
     const referencePriceVnd = parseSafeInteger(p.referencePriceVnd);
     if (referencePriceVnd === null || referencePriceVnd < 0 || referencePriceVnd > PART_DECL_PRICE_MAX) {
-      throw new Error(`Giá linh kiện thứ ${index + 1} phải từ 0 đến ${PART_DECL_PRICE_MAX}đ.`);
+      throw new Error(`Thành tiền linh kiện thứ ${index + 1} phải từ 0 đến ${PART_DECL_PRICE_MAX}đ.`);
     }
 
     let warrantyDays: number | undefined;

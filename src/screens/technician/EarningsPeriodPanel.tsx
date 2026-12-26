@@ -7,6 +7,7 @@ import { formatDistance } from '../../utils/geo-route';
 import { iconStroke, useAppTheme } from '../../constants/theme';
 import { formatVnd } from '../../utils/format';
 import { periodRange, type EarningsPeriod } from './earnings-period';
+import { feeSplit, serviceFeeLabel } from './earnings-net';
 
 const PAGE_SIZE = 10;
 const LABELS: Record<EarningsPeriod, string> = { day: 'Ngày', week: 'Tuần', month: 'Tháng' };
@@ -59,6 +60,7 @@ export default function EarningsPeriodPanel({ nowMs }: { nowMs?: number }) {
   // A reading that belongs to another period is not shown while the new one loads.
   const travel = travelRead?.period === `${range.from}|${range.to}` ? travelRead.stats : null;
   const page = Math.ceil(rows.length / PAGE_SIZE);
+  const fees = summary ? feeSplit(summary) : null;
   return (
     <View testID="earnings-period-panel" style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
       <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>Thu nhập theo kỳ (từ máy chủ)</Text>
@@ -87,11 +89,21 @@ export default function EarningsPeriodPanel({ nowMs }: { nowMs?: number }) {
           <Text style={small}>Chưa tải được thu nhập.</Text>
           <Pressable accessibilityRole="button" onPress={() => void load(1)} style={styles.nav}><Text style={{ color: colors.primaryStrong, fontWeight: '700' }}>Thử lại</Text></Pressable>
         </View>
-      ) : summary ? (
+      ) : summary && fees ? (
         <>
           <Text testID="earnings-net" style={[styles.big, { color: colors.text }]}>{formatVnd(summary.totalNet)}</Text>
-          <Text style={small}>Thực nhận sau phí{summary.commissionRatePercent != null ? ` (phí ${summary.commissionRatePercent}%)` : ''} · {summary.totalCompletedOrders} đơn hoàn thành</Text>
-          <Text style={small}>Tổng đơn {formatVnd(summary.totalGross)} · Phí nền tảng {formatVnd(summary.totalCommission)}</Text>
+          <Text testID="earnings-net-caption" style={small}>{`Thu nhập ròng (đã trừ phí) · ${summary.totalCompletedOrders} đơn hoàn thành`}</Text>
+          {/* Bugs 426/429 (PO 26/12/2026): revenue, then the service fee (its rate is on labour only) and the parts fee apart. */}
+          <Text testID="earnings-revenue" style={small}>{`Doanh thu (công + linh kiện) ${formatVnd(fees.revenue)}`}</Text>
+          {fees.serviceFee != null && fees.partsFee != null ? (
+            <>
+              <Text testID="earnings-service-fee" style={small}>{`${serviceFeeLabel(summary.commissionRatePercent)} ${formatVnd(fees.serviceFee)}`}</Text>
+              <Text testID="earnings-parts-fee" style={small}>{`Phí linh kiện ${formatVnd(fees.partsFee)}`}</Text>
+            </>
+          ) : (
+            <Text testID="earnings-platform-fee" style={small}>{`Phí nền tảng ${formatVnd(fees.platformFee)}`}</Text>
+          )}
+          {fees.shippingShare > 0 ? <Text testID="earnings-shipping-share" style={small}>{`Phí vận chuyển linh kiện bạn chịu ${formatVnd(fees.shippingShare)}`}</Text> : null}
           {travel && travel.trips > 0 ? (
             <View style={[styles.travelPill, { backgroundColor: colors.primarySoft }]}>
               <Navigation size={14} strokeWidth={iconStroke} color={colors.primaryStrong} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
@@ -105,6 +117,9 @@ export default function EarningsPeriodPanel({ nowMs }: { nowMs?: number }) {
               <View style={{ flex: 1 }}>
                 <Text style={{ ...text, fontWeight: '600' }}>#{p.orderCode} · {p.serviceName ?? 'Dịch vụ'}</Text>
                 <Text style={small}>{p.date}{p.customer ? ` · ${p.customer}` : ''} · {p.paid ? 'Đã thanh toán' : 'Chưa thanh toán'}</Text>
+                {p.serviceFee != null && p.partsFee != null ? (
+                  <Text testID={`earnings-row-fees-${p.orderId}`} style={small}>{`Doanh thu ${formatVnd(p.gross)} · Phí dịch vụ ${formatVnd(p.serviceFee)}${p.partsFee > 0 ? ` · Phí linh kiện ${formatVnd(p.partsFee)}` : ''}`}</Text>
+                ) : null}
               </View>
               <Text style={{ ...text, fontWeight: '700' }}>{formatVnd(p.net)}</Text>
             </View>

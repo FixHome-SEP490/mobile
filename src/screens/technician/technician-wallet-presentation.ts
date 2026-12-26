@@ -33,6 +33,40 @@ export function getWalletSummaryDisplayRows(
 /** #417: the generic label for parts money deducted on an older order (no "FixHome cấp": the warehouse flow was removed). */
 export const FIXHOME_PARTS_LABEL = 'Phí linh kiện';
 
+export type EarningBreakdownLine = { key: string; label: string; value: number; minus?: boolean; bold?: boolean };
+
+const pctText = (v: number) => String(v).replace('.', ',');
+const pctOf = (rate: number) => Math.round(rate * 1000) / 10;
+
+/**
+ * Lines of one order's wallet credit, from the invoice snapshot (bug 429, PO 26/12/2026): the service fee
+ * with its rate on labour, and the parts fee with its rate on parts, apart. The parts fee is the server's
+ * `partsWarrantyOpsFee`; only an invoice that does not carry it falls back to the remainder.
+ */
+export function earningBreakdownLines(invoice: Record<string, unknown>, credited: number): EarningBreakdownLine[] {
+  const n = (key: string) => (Number.isFinite(Number(invoice[key])) ? Number(invoice[key]) : 0);
+  const has = (key: string) => invoice[key] != null && invoice[key] !== '' && Number.isFinite(Number(invoice[key]));
+  const labor = n('laborTotal'), parts = n('partsTotal'), grand = n('grandTotal');
+  const serviceFee = n('commissionAmount'), fixHome = n('fixHomePartsTotal'), shipping = n('shippingFee');
+  const partsFee = has('partsWarrantyOpsFee')
+    ? n('partsWarrantyOpsFee')
+    : Math.max(0, grand - serviceFee - fixHome - shipping - credited);
+  const servicePct = pctOf(n('commissionRateSnapshot'));
+  const partsPct = has('partsWarrantyOpsRateSnapshot')
+    ? pctOf(n('partsWarrantyOpsRateSnapshot'))
+    : parts > 0 ? Math.round(partsFee / parts * 1000) / 10 : 0;
+  const lines: EarningBreakdownLine[] = [{ key: 'labor', label: 'Tiền công', value: labor }];
+  if (parts > 0) lines.push({ key: 'parts', label: 'Linh kiện', value: parts });
+  lines.push({ key: 'grand', label: 'Khách thanh toán', value: grand, bold: true });
+  if (serviceFee > 0) lines.push({ key: 'serviceFee', label: `Phí dịch vụ${servicePct > 0 ? ` (${pctText(servicePct)}% tiền công)` : ''}`, value: serviceFee, minus: true });
+  if (partsFee > 0) lines.push({ key: 'partsFee', label: `Phí linh kiện${partsPct > 0 ? ` (${pctText(partsPct)}% tiền linh kiện)` : ''}`, value: partsFee, minus: true });
+  // #417: the warehouse flow is gone; an older order that still carries this amount shows it under the generic label.
+  if (fixHome > 0) lines.push({ key: 'fixHome', label: FIXHOME_PARTS_LABEL, value: fixHome, minus: true });
+  if (shipping > 0) lines.push({ key: 'shipping', label: 'Phí vận chuyển', value: shipping, minus: true });
+  lines.push({ key: 'credited', label: 'Thực nhận vào ví', value: credited, bold: true });
+  return lines;
+}
+
 export function maskAccountNumber(
 accountNumber: string | null | undefined): string {
   const value = accountNumber?.trim() ?? '';

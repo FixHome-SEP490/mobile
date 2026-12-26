@@ -89,7 +89,7 @@ export function validatePartDeclarationRows(rows: PartDeclarationRow[]): Record<
     const pStr = row.referencePriceVnd.trim();
     const p = DIGITS.test(pStr) ? Number(pStr) : NaN;
     if (row.source !== 'customer_supplied' && (!Number.isSafeInteger(p) || p < 0 || p > PART_PRICE_MAX)) {
-      e.referencePriceVnd = 'Nhập giá linh kiện (đ) từ 0 trở lên.';
+      e.referencePriceVnd = 'Nhập thành tiền linh kiện (đ) từ 0 trở lên.';
     }
 
     const wStr = row.warrantyDays.trim();
@@ -273,11 +273,11 @@ export default function PartDeclarationEditor({
               {row.source !== 'customer_supplied' && <View style={styles.col}>
                 <View style={styles.field}>
                   <Text style={styles.fieldLabel}>
-                    Giá linh kiện (đ) <Text style={styles.required}>*</Text>
+                    Thành tiền linh kiện (đ) <Text style={styles.required}>*</Text>
                   </Text>
                   <TextInput
                     testID={id('price')}
-                    accessibilityLabel={`Giá linh kiện ${index + 1}`}
+                    accessibilityLabel={`Thành tiền linh kiện ${index + 1}, tổng tiền cho số lượng bên cạnh`}
                     editable={!disabled}
                     value={row.referencePriceVnd}
                     keyboardType="number-pad"
@@ -290,6 +290,8 @@ export default function PartDeclarationEditor({
                     placeholderTextColor={colors.muted}
                     style={[styles.input, !!rowErr?.referencePriceVnd && styles.inputError]}
                   />
+                  {/* Bugs 389/424/443: the server takes this number as the line total, not a unit price. */}
+                  <Text testID={id('price-help')} style={styles.fieldHelp}>Tổng tiền cho số lượng bên cạnh</Text>
                   {rowErr?.referencePriceVnd ? (
                     <Text accessibilityRole="alert" style={styles.error}>{rowErr.referencePriceVnd}</Text>
                   ) : null}

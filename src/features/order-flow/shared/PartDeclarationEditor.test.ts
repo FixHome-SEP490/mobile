@@ -25,11 +25,11 @@ describe('PartDeclarationEditor helpers', () => {
     expect(errs[r1.key]).toMatchObject({
       name: expect.stringMatching(/tên/i),
       quantity: expect.stringMatching(/1 đến 100/),
-      referencePriceVnd: expect.stringMatching(/giá linh kiện/i),
+      referencePriceVnd: expect.stringMatching(/thành tiền linh kiện/i),
     });
     expect(errs[r2.key]).toMatchObject({
       quantity: expect.stringMatching(/1 đến 100/),
-      referencePriceVnd: expect.stringMatching(/giá linh kiện/i),
+      referencePriceVnd: expect.stringMatching(/thành tiền linh kiện/i),
     });
   });
 

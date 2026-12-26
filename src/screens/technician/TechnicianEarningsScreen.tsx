@@ -15,8 +15,24 @@ import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { fetchAllOrders, summarizeEarnings, type EarningsBucket } from './technician-earnings';
 import BackButton from '../../components/BackButton';
 import EarningsPeriodPanel from './EarningsPeriodPanel';
+import { technicianEarningsApi } from '../../api/technician-earnings.api';
+import { fetchPayoutsInRange, netBuckets, netChartRange, type NetBucket } from './earnings-net';
 
 type Period = 'week' | 'month';
+
+/**
+ * Net income per week / month from the earnings API (bug 435). `null`: the list was cut short, so it would
+ * under-report a week and is not shown as net income. `undefined`: the read failed; keep the last figures.
+ */
+async function readNetBuckets(): Promise<{ weeks: NetBucket[]; months: NetBucket[] } | null | undefined> {
+  const now = Date.now();
+  try {
+    const res = await fetchPayoutsInRange((q) => technicianEarningsApi.getMyEarnings(q), netChartRange(now));
+    return res.complete ? netBuckets(res.payouts, now) : null;
+  } catch {
+    return undefined;
+  }
+}
 const CHART_HEIGHT = 140;
 
 export default function TechnicianEarningsScreen({ embedded = false }: { embedded?: boolean }) {
@@ -34,6 +50,8 @@ export default function TechnicianEarningsScreen({ embedded = false }: { embedde
   const [loadError, setLoadError] = useState(false);
   const [loadedAt, setLoadedAt] = useState(0);
   const [period, setPeriod] = useState<Period>('week');
+  // Bug 435: the chart plots net income (after fees) from the earnings API, never the order value.
+  const [net, setNet] = useState<{ weeks: NetBucket[]; months: NetBucket[] } | null>(null);
   const aliveRef = useRef(true);
   // Once a server page confirms historical access, never reinsert its former full DTO this mount.
   const revokedOrderIdsRef = useRef<Set<string>>(new Set());
@@ -46,6 +64,7 @@ export default function TechnicianEarningsScreen({ embedded = false }: { embedde
   }, []);
 
   const load = useCallback(async () => {
+    const netTask = readNetBuckets();
     try {
       const all = await fetchAllOrders(
         (page, size) => ordersApi.getTechnicianJobsPage(page, size),
@@ -64,11 +83,12 @@ export default function TechnicianEarningsScreen({ embedded = false }: { embedde
       setLoadError(false);
     } catch {
       if (aliveRef.current) setLoadError(true);
-    } finally {
-      if (aliveRef.current) {
-        setLoading(false);
-        setRefreshing(false);
-      }
+    }
+    const netRead = await netTask;
+    if (aliveRef.current) {
+      if (netRead !== undefined) setNet(netRead);
+      setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -77,9 +97,12 @@ export default function TechnicianEarningsScreen({ embedded = false }: { embedde
   }, [load]);
 
   const summary = useMemo(() => (loadedAt ? summarizeEarnings(orders, loadedAt) : null), [orders, loadedAt]);
-  const buckets: EarningsBucket[] = summary ? (period === 'week' ? summary.weeks : summary.months) : [];
+  const orderBuckets: EarningsBucket[] = summary ? (period === 'week' ? summary.weeks : summary.months) : [];
+  const netPeriod = net ? (period === 'week' ? net.weeks : net.months) : null;
+  const buckets: (EarningsBucket | NetBucket)[] = netPeriod ?? orderBuckets;
   const max = Math.max(1, ...buckets.map((b) => b.amount));
-  const current = buckets[buckets.length - 1];
+  const current = orderBuckets[orderBuckets.length - 1];
+  const netCurrent = netPeriod ? netPeriod[netPeriod.length - 1] : null;
 
   useLiveRefresh(['wallet:updated', 'order:updated'], (batch) => { if (listsNeedRead(batch)) void load(); });
 
@@ -161,11 +184,19 @@ export default function TechnicianEarningsScreen({ embedded = false }: { embedde
             })}
           </View>
 
-          <View style={styles.card}>
-            <Text style={styles.caption}>Giá trị các đơn hoàn thành đã tải</Text>
-            <Text style={styles.big}>{formatVnd(current?.amount ?? 0)}</Text>
-            <Text style={styles.body}>{current?.count ?? 0} đơn hoàn thành</Text>
-          </View>
+          {netCurrent ? (
+            <View style={styles.card} testID="earnings-current-net">
+              <Text style={styles.caption}>{period === 'week' ? 'Thu nhập ròng tuần này' : 'Thu nhập ròng tháng này'}</Text>
+              <Text style={styles.big}>{formatVnd(netCurrent.amount)}</Text>
+              <Text style={styles.body}>{`${netCurrent.count} đơn hoàn thành · Doanh thu (công + linh kiện) ${formatVnd(netCurrent.gross)}`}</Text>
+            </View>
+          ) : (
+            <View style={styles.card}>
+              <Text style={styles.caption}>Giá trị các đơn hoàn thành đã tải</Text>
+              <Text style={styles.big}>{formatVnd(current?.amount ?? 0)}</Text>
+              <Text style={styles.body}>{current?.count ?? 0} đơn hoàn thành</Text>
+            </View>
+          )}
 
           <View style={[styles.note, { backgroundColor: truncated || loadError ? colors.tone.warning.bg : colors.primarySoft }]}>
             <Info size={18} color={truncated || loadError ? colors.tone.warning.fg : colors.primaryStrong} strokeWidth={1.75} />
@@ -178,10 +209,12 @@ export default function TechnicianEarningsScreen({ embedded = false }: { embedde
 
           <View style={styles.card}>
             <Text style={styles.sectionTitle}>{period === 'week' ? '8 tuần gần nhất' : '6 tháng gần nhất'}</Text>
+            <Text testID="earnings-chart-caption" style={styles.caption}>{netPeriod ? 'Thu nhập ròng (đã trừ phí)' : 'Giá trị đơn hoàn thành (chưa trừ phí)'}</Text>
             <View
+              testID="earnings-chart"
               style={styles.chart}
               accessible
-              accessibilityLabel={`Biểu đồ thu nhập. ${buckets.map((b) => `${b.label}: ${formatVnd(b.amount)}`).join('; ')}`}
+              accessibilityLabel={`${netPeriod ? 'Biểu đồ thu nhập ròng' : 'Biểu đồ giá trị đơn hoàn thành'}. ${buckets.map((b) => `${b.label}: ${formatVnd(b.amount)}`).join('; ')}`}
             >
               {buckets.map((b, i) => {
                 const last = i === buckets.length - 1;
