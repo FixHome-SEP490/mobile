@@ -8,7 +8,7 @@ import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../../constants/keyboard';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { useReduceMotion } from '../../../hooks/useReduceMotion';
 import { newCommandId } from '../../../utils/command-id';
-import { extractApiErrorMessage } from '../../../utils/input-validation';
+import { containsUnsafeText, extractApiErrorMessage, textLength } from '../../../utils/input-validation';
 import { WarrantyPhotos } from '../aftercare/WarrantyPhotos';
 
 export const REPORT_REASON_MIN = 10;
@@ -49,7 +49,11 @@ export default function QuoteReportSheet({ quotationId, title, hint, items = [],
   const command = useRef<{ print: string; id: string } | null>(null);
   const lock = useRef(false);
   const text = reason.trim();
-  const problem = text.length < REPORT_REASON_MIN ? `Vui lòng nhập lý do từ ${REPORT_REASON_MIN} ký tự.` : '';
+  const problem = text && !/[\p{L}\p{N}]/u.test(text) ? 'Lý do cần có chữ hoặc số, không chỉ emoji hay ký hiệu.'
+    : containsUnsafeText(text) ? 'Lý do không được chứa ký tự điều khiển hay ký tự vô hình.'
+      : textLength(text) < REPORT_REASON_MIN ? `Vui lòng nhập lý do từ ${REPORT_REASON_MIN} ký tự.` : '';
+  /** After a report is sent the sheet starts empty next time (C20). */
+  const resetForm = () => { setReason(''); setPicked([]); setPhotos([]); setTouched(false); setError(''); command.current = null; };
 
   const send = async () => {
     setTouched(true);
@@ -62,6 +66,7 @@ export default function QuoteReportSheet({ quotationId, title, hint, items = [],
       const receipt = await ordersApi.reportQuotation(quotationId, {
         requestId: command.current.id, reason: text, ...(picked.length ? { itemIds: picked } : {}), ...(photos.length ? { evidenceRefs: photos } : {}),
       });
+      resetForm();
       onReported(receipt);
       onClose();
     } catch (e) {
@@ -94,7 +99,8 @@ export default function QuoteReportSheet({ quotationId, title, hint, items = [],
             <WarrantyPhotos urls={photos} onChange={setPhotos} onUploaded={() => undefined} onBusy={setUploading} disabled={busy} max={3} />
             {error ? <Text testID="quote-report-error" accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
           </ScrollView>
-          <Pressable testID="quote-report-send" accessibilityRole="button" accessibilityState={{ disabled: busy || uploading, busy }} disabled={busy || uploading}
+          <Pressable testID="quote-report-send" accessibilityRole="button" accessibilityLabel={busy ? 'Đang gửi' : error ? 'Gửi lại' : 'Gửi FixHome xem xét'}
+            accessibilityState={{ disabled: busy || uploading, busy }} disabled={busy || uploading}
             onPress={() => void send()} style={[styles.button, styles.primary, (busy || uploading) && styles.dim]}>
             <Text style={styles.primaryText}>{busy ? 'Đang gửi…' : uploading ? 'Đang tải ảnh…' : error ? 'Gửi lại' : 'Gửi FixHome xem xét'}</Text>
           </Pressable>

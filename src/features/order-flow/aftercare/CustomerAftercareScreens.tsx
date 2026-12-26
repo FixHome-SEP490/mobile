@@ -95,7 +95,13 @@ export function CustomerReviewScreen() {
   return (
     <TaskScreenShell title="Đánh giá dịch vụ" onBack={() => { controller.cancelConfirmation(); navigation.goBack(); }} primary={footer.primary} secondary={footer.secondary}>
       {state.review.status === 'error' ? (
-        <ReadOnlyNotice tone="error">Chưa tải được đánh giá. Hãy quay lại và mở lại màn hình này để thử lại.</ReadOnlyNotice>
+        <View style={{ gap: spacing.sm }}>
+          <ReadOnlyNotice tone="error">Chưa tải được đánh giá. Kiểm tra kết nối rồi thử lại.</ReadOnlyNotice>
+          <TouchableOpacity testID="review-load-retry" accessibilityRole="button" accessibilityLabel="Thử tải lại đánh giá"
+            onPress={() => void controller.loadReview()} style={{ minHeight: 44, justifyContent: 'center', alignItems: 'center' }}>
+            <Text style={{ color: colors.primaryStrong, fontSize: 15, fontWeight: '600' }}>Thử lại</Text>
+          </TouchableOpacity>
+        </View>
       ) : (
         <OrderReviewCard
           reviewState={reviewCardState}
