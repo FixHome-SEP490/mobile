@@ -119,3 +119,23 @@ describe('L02 cancel preview', () => {
     await act(async () => r.unmount());
   });
 });
+
+it('says why the cancel check stays off for a blank or emoji-only reason (bug 380)', async () => {
+  mockState.phase = 'idle'; mockState.result = 'unverified'; mockState.confirmation = null;
+  mockController.canCancel.mockReturnValue(true); mockRole = 'customer'; mockFetch.mockResolvedValue(null);
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } }}><OrderExceptionScreen /></SafeAreaProvider>); });
+  const texts = () => renderer.root.findAllByType(Text).map(text => String(text.props.children));
+  const button = () => renderer.root.findAllByType(TouchableOpacity).find(node => node.findAllByType(Text).some(text => text.props.children === 'Kiểm tra điều kiện hủy'));
+  await act(async () => renderer.root.findByType(TextInput).props.onChangeText('   '));
+  expect(texts()).toContain('Nhập lý do hủy để kiểm tra điều kiện hủy.');
+  act(() => button()?.props.onPress?.());
+  expect(mockController.prepareCancellation).not.toHaveBeenCalled();
+  await act(async () => renderer.root.findByType(TextInput).props.onChangeText('😀😀😀'));
+  expect(texts().some(text => text.startsWith('Lý do hủy cần có chữ hoặc số'))).toBe(true);
+  act(() => button()?.props.onPress?.());
+  expect(mockController.prepareCancellation).not.toHaveBeenCalled();
+  await act(async () => renderer.root.findByType(TextInput).props.onChangeText('Đổi lịch khác'));
+  expect(texts().some(text => text.includes('Lý do hủy cần') || text.startsWith('Nhập lý do hủy'))).toBe(false);
+  await act(async () => renderer.unmount());
+});

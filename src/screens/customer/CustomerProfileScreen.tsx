@@ -162,7 +162,8 @@ export default function CustomerProfileScreen() {
   const [focusedProfileField, setFocusedProfileField] = useState<'name' | 'phone' | null>(null);
 
   const hasProfileChanges = editName.trim() !== name.trim() || editPhone.trim() !== phone.trim();
-  const isProfileSaveReady = editName.trim().length > 0 && hasProfileChanges;
+  // Bug 439: a blank name used to disable the button silently; let save explain it like every other name error.
+  const isProfileSaveReady = hasProfileChanges;
   const canSaveProfile = isProfileSaveReady && !savingProfile;
 
   const [editAddressId, setEditAddressId] = useState<string | null>(null);

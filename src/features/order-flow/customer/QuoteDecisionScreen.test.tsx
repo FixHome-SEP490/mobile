@@ -518,7 +518,7 @@ describe('unreasonable quote and guarantee', () => {
     expect(report).toHaveBeenCalledTimes(1);
     expect(report).toHaveBeenCalledWith(QUOTE_ID, expect.objectContaining({ reason: 'Giá công thợ quá cao', itemIds: ['labor-1'] }));
     expect(flat(r)).toContain('HS-1');
-    expect(flat(r)).toContain('SM đang xem xét');
+    expect(flat(r)).toContain('FixHome đang xem xét');
     expect(has(r, 'quote-approve') && !r.root.findByProps({ testID: 'quote-approve' }).props.disabled).toBe(false);
     expect(has(r, 'quote-report')).toBe(false);
     await act(async () => { r.root.findByProps({ testID: 'quote-case-chat' }).props.onPress(); });

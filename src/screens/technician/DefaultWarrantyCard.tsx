@@ -16,6 +16,8 @@ export default function DefaultWarrantyCard({ saved, onSaved }: { saved: number 
   const days = Number(draft);
   const valid = draft !== '' && Number.isInteger(days) && days >= 0 && days <= MAX_WARRANTY_DAYS;
   const dirty = toAll || draft !== (saved == null ? '' : String(saved));
+  // Bug 440: the save button just greyed out for a blank or too-large number; say why.
+  const issue = valid ? null : draft === '' ? 'Nhập số ngày bảo hành, từ 0 đến ' + MAX_WARRANTY_DAYS + '.' : `Bảo hành công tối đa ${MAX_WARRANTY_DAYS} ngày.`;
 
   const save = async () => {
     if (!valid || saving) return;
@@ -52,6 +54,7 @@ export default function DefaultWarrantyCard({ saved, onSaved }: { saved: number 
         />
         <Text style={{ color: colors.text }}>ngày</Text>
       </View>
+      {dirty && issue ? <Text testID="default-warranty-error" accessibilityLiveRegion="polite" style={{ color: colors.error }}>{issue}</Text> : null}
       <View style={styles.row}>
         <Switch testID="default-warranty-all" value={toAll} onValueChange={setToAll} accessibilityLabel="Áp dụng cho mọi dịch vụ" />
         <Text style={[styles.hint, { color: colors.textSecondary, flex: 1 }]}>Áp dụng cho mọi dịch vụ (ghi đè số ngày riêng)</Text>

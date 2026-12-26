@@ -16,6 +16,7 @@ import {
 import { walletApi } from '../../api/wallet.api';
 import { formatVnd } from '../../utils/format';
 import { newCommandId } from '../../utils/command-id';
+import { validateDescriptionText } from '../../utils/input-validation';
 import {
   EXIT_REASON_LABEL, formatCooperationTime, jobThresholdText, obligationLines, obligationsDone, previewReserveText, receiptReserveText,
   returnStatusText, securityHoldLines, termsFor,
@@ -96,7 +97,11 @@ export default function TechnicianCooperationScreen() {
   const resetExit = () => { setStep('overview'); setReason(null); setReasonText(''); dropPreview(); };
   const samePreview = (p: ExitPreview | null): p is ExitPreview => !!p && p.reasonCode === reason
     && (reason !== 'OTHER' || (p.reasonText ?? '') === reasonText.trim());
-  const otherValid = reason !== 'OTHER' || reasonText.trim().length >= 5;
+  // Bug 434: blank or emoji-only "Lý do khác" used to fail silently or go through.
+  const otherError = reason !== 'OTHER' ? ''
+    : [...reasonText.trim()].length < 5 ? 'Nhập lý do ít nhất 5 ký tự.'
+    : validateDescriptionText(reasonText.trim()).replace('Mô tả', 'Lý do');
+  const otherValid = !otherError;
 
   const loadPreview = async () => {
     if (!reason || !otherValid || busy) return;
@@ -292,6 +297,7 @@ export default function TechnicianCooperationScreen() {
         </View>
         {reason === 'OTHER' ? <TextInput accessibilityLabel="Lý do khác" placeholder="Lý do (ít nhất 5 ký tự)" value={reasonText}
           onChangeText={(t) => { setReasonText(t); if (preview || busy) dropPreview(); }} maxLength={500} multiline style={s.input} /> : null}
+        {reason === 'OTHER' && otherError ? <Text accessibilityLiveRegion="polite" style={{ color: colors.error }}>{otherError}</Text> : null}
         {!preview ? <CoopButton s={s} testID="cooperation-preview" primary label={busy ? 'Đang kiểm tra…' : 'Xem trước'} disabled={busy || !reason || !otherValid} onPress={() => void loadPreview()} /> : null}
       </View>
       {preview ? (

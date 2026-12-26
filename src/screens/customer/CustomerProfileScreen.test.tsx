@@ -773,6 +773,20 @@ describe('Customer profile and address validation messages', () => {
     alert.mockRestore();
   });
 
+  it('explains a blank (spaces only) name instead of silently disabling save (bug 439)', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const tree = await mountScreen();
+    await act(async () => { findButton(tree, 'Chỉnh sửa hồ sơ')!.props.onPress(); });
+    await act(async () => { findTextInput(tree, 'Họ và tên')!.props.onChangeText('   '); });
+    const save = tree.root.findAllByType(TouchableOpacity).find((node) =>
+      node.findAllByType(Text).some((text) => text.props.children === 'Lưu thay đổi'));
+    expect(save!.props.disabled).toBe(false);
+    await act(async () => { save!.props.onPress(); await flushPromises(); });
+    expect(mockUpdateProfile).not.toHaveBeenCalled();
+    expect(alert).toHaveBeenCalledWith('Lỗi', 'Họ tên không được bỏ trống');
+    alert.mockRestore();
+  });
+
   it('titles the address check as an update when an existing address is being edited', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     mockGetAddresses.mockResolvedValue([{

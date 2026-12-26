@@ -300,6 +300,7 @@ export default function TechnicianProfileScreen() {
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.scrollContent,
           { paddingBottom: TAB_BAR_CLEARANCE + Math.max(insets.bottom, 16) },

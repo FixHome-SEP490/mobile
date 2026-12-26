@@ -11,7 +11,7 @@ export const REJECT_WHOLE_ORDER_WARNING =
 export const APPROVE_NOT_PAYMENT_NOTE =
   'Duyệt báo giá chưa phải thanh toán.';
 
-export const UNDER_REVIEW_MESSAGE = 'SM đang xem xét báo giá này nên chưa thể duyệt hoặc từ chối.';
+export const UNDER_REVIEW_MESSAGE = 'FixHome đang xem xét báo giá này nên chưa thể duyệt hoặc từ chối.';
 function isUnderReviewError(error: unknown): boolean {
   const data = (error as { response?: { data?: { error?: { code?: unknown }; code?: unknown } } } | null)?.response?.data;
   return (data?.error?.code ?? data?.code) === 'QUOTATION_UNDER_REVIEW';

@@ -293,7 +293,7 @@ export default function VisitGroupsPanel({ search, onOpen, onScroll, bottomInset
       ListEmptyComponent={error ? undefined : (
         <View style={styles.empty} testID="visit-groups-empty">
           <Text style={styles.title}>{search.trim() || filter !== 'all' ? 'Không có lượt sửa phù hợp' : emptyTitle ?? 'Chưa có lượt sửa nhiều thiết bị'}</Text>
-          <Text style={styles.hint}>{search.trim() ? 'Hãy đổi từ khóa tìm kiếm.' : filter !== 'all' ? 'Hãy chọn bộ lọc khác.' : 'Khi bạn đặt từ 2 thiết bị trong một lần, lượt sửa sẽ hiện ở đây.'}</Text>
+          <Text style={styles.hint}>{search.trim() ? 'Hãy đổi từ khóa tìm kiếm.' : filter !== 'all' ? 'Hãy chọn bộ lọc khác.' : assigned ? 'Lượt sửa nhiều thiết bị bạn nhận sẽ hiện ở đây.' : 'Khi bạn đặt từ 2 thiết bị trong một lần, lượt sửa sẽ hiện ở đây.'}</Text>
         </View>
       )}
       ListFooterComponent={loadingMore ? (

@@ -189,7 +189,7 @@ describe('createCustomerQuotationDecisionController', () => {
     expect(ctrl.confirm(action)).toBe(true);
     await ctrl.submit();
     expect(ctrl.getState().phase).toBe('denied');
-    expect(ctrl.getState().message).toContain('SM đang xem xét');
+    expect(ctrl.getState().message).toContain('FixHome đang xem xét');
     expect(journal.hasUnresolved(key)).toBe(false);
   });
 

@@ -336,6 +336,8 @@ export default function CustomerBookingsScreen() {
   ) => {
     const dateStr = activityCardWhen(order.scheduledAt, order.createdAt, 'Gần đây');
     const showTotal = typeof order.grandTotal === 'number' && order.status !== 'CANCELLED';
+    // Bug 382: before any quote the total is 0, which read as "free"; say the price is still coming instead.
+    const awaitingQuote = showTotal && order.grandTotal === 0 && order.status !== 'COMPLETED';
     return (
       <View style={styles.card}>
         <View style={styles.cardInfo}>
@@ -372,7 +374,7 @@ export default function CustomerBookingsScreen() {
           {showTotal ? (
             <View style={styles.orderPriceBlock}>
               <Text style={styles.orderPriceLabel}>Tổng thanh toán</Text>
-              <Text style={styles.amount}>{formatVnd(order.grandTotal)}</Text>
+              <Text style={styles.amount}>{awaitingQuote ? 'Chờ báo giá' : formatVnd(order.grandTotal)}</Text>
             </View>
           ) : (
             <View />
