@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { NOT_OPENABLE, UNKNOWN_RESULT } from '../shared/notice-copy';
-import { Text, TouchableOpacity, View } from 'react-native';
+import { Linking, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useTechnicianArrivalProof } from './useTechnicianArrivalProof';
 import { captureFreshOrderPosition } from './arrival-proof-production';
-import type { FreshOrderPosition } from './arrival-proof-controller';
+import { MOCKED_LOCATION_MESSAGE, type FreshOrderPosition } from './arrival-proof-controller';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
@@ -24,7 +24,7 @@ export default function ArrivalCheckInScreen() {
   const navigation = useNavigation<any>();
   // Position draft is keyed by session/order owner: revocation or reassignment
   // hides it without an effect-driven reset. No cached or fake coordinates.
-  const [draft, setDraft] = useState<{ owner: string | null; position: FreshOrderPosition | null; error: string | null }>({
+  const [draft, setDraft] = useState<{ owner: string | null; position: FreshOrderPosition | null; error: string | null; settings?: boolean }>({
     owner: null,
     position: null,
     error: null,
@@ -39,6 +39,7 @@ export default function ArrivalCheckInScreen() {
   const owner = key ? `${key.userId}/${key.sessionGeneration}/${key.serviceOrderId}` : null;
   const position = !revoked && draft.owner === owner ? draft.position : null;
   const captureError = !revoked && draft.owner === owner ? draft.error : null;
+  const showSettings = !revoked && draft.owner === owner && draft.settings === true;
   const alreadyVerified = !revoked && (order?.arrivalVerified === true || order?.status === 'UNDER_REPAIR');
   const hasFreshSample = !!position && position.permission === 'granted';
   const canConfirm = !revoked && !busy && !alreadyVerified && hasFreshSample && order?.status === 'EN_ROUTE';
@@ -50,7 +51,13 @@ export default function ArrivalCheckInScreen() {
     try {
       const sample = await captureFreshOrderPosition();
       if (sample.permission !== 'granted') {
-        setDraft({ owner, position: null, error: 'Không có quyền vị trí. Hãy mở cài đặt thiết bị để cho phép, sau đó lấy lại vị trí.' });
+        // #396: a refused permission is granted only in the system settings: offer the way there.
+        setDraft({ owner, position: null, error: 'Không có quyền vị trí. Hãy mở cài đặt thiết bị để cho phép, sau đó lấy lại vị trí.', settings: true });
+        return;
+      }
+      if (sample.mocked === true) {
+        // #411: a mock-location fix is never shown as a usable sample.
+        setDraft({ owner, position: null, error: MOCKED_LOCATION_MESSAGE });
         return;
       }
       setDraft({ owner, position: sample, error: null });
@@ -116,6 +123,17 @@ export default function ArrivalCheckInScreen() {
         </ReadOnlyNotice>
       )}
       {captureError ? <ReadOnlyNotice>{captureError}</ReadOnlyNotice> : null}
+      {showSettings ? (
+        <TouchableOpacity
+          testID="open-location-settings"
+          accessibilityRole="button"
+          onPress={() => { void Linking.openSettings(); }}
+          style={{ minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: colors.primaryStrong, alignItems: 'center', justifyContent: 'center' }}
+        >
+          <Text style={{ color: colors.primaryStrong, fontWeight: '700', fontSize: 14 }}>Mở Cài đặt</Text>
+        </TouchableOpacity>
+      ) : null}
+
       {state.phase === 'denied' && state.message ? <ReadOnlyNotice>{state.message}</ReadOnlyNotice> : null}
       {state.phase === 'unknown' ? (
         <ReadOnlyNotice>{UNKNOWN_RESULT}</ReadOnlyNotice>

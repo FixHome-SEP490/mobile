@@ -1,4 +1,4 @@
-import { buildBookingWindow, buildCustomerBookingWindow, validateBookingFields } from './booking-window';
+import { bookingDescriptionRequired, buildBookingWindow, buildCustomerBookingWindow, validateBookingFields } from './booking-window';
 import { vnWallClockToDate as vn } from './vn-time';
 
 // Clock times are Vietnam times; calendar dates are what the date picker returns.
@@ -137,5 +137,21 @@ describe('Booking request input contract', () => {
     expect(validateBookingFields({ serviceId: SERVICE_ID, addressId: ADDRESS_ID, description: '  Tủ lạnh không mát  ', quantity: 2 }))
       .toEqual({ serviceId: SERVICE_ID, addressId: ADDRESS_ID, description: 'Tủ lạnh không mát', quantity: 2 });
     expect(() => validateBookingFields({ serviceId: SERVICE_ID, addressId: ADDRESS_ID, description: 'Sửa quạt', quantity: 0 })).toThrow();
+  });
+});
+
+describe('description optional for a firm price (bug 418)', () => {
+  const SERVICE = '11111111-1111-4111-8111-111111111111';
+  const ADDRESS = '22222222-2222-4222-8222-222222222222';
+  it('is required only when the technician quotes on site', () => {
+    expect(bookingDescriptionRequired({ pricingMode: 'fixed_price' }, null)).toBe(false);
+    expect(bookingDescriptionRequired({ pricingMode: 'inspection_quote' }, 'AC-01-02')).toBe(false);
+    expect(bookingDescriptionRequired({ pricingMode: 'inspection_quote' }, null)).toBe(true);
+    expect(bookingDescriptionRequired(null, null)).toBe(true);
+  });
+  it('an empty description on a firm price is left out of the request, not refused', () => {
+    expect(validateBookingFields({ serviceId: SERVICE, addressId: ADDRESS, description: '  ', descriptionOptional: true }))
+      .toEqual({ serviceId: SERVICE, addressId: ADDRESS });
+    expect(() => validateBookingFields({ serviceId: SERVICE, addressId: ADDRESS, description: '  ' })).toThrow('Vui lòng mô tả sự cố');
   });
 });

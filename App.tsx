@@ -7,8 +7,7 @@ import { MenuProvider } from 'react-native-popup-menu';
 import AppNavigator from './src/navigation/AppNavigator';
 import BootstrapSplash from './src/components/BootstrapSplash';
 import { hasSeenCustomerFirstRun } from './src/services/customer-first-run';
-import { storageService } from './src/services/storage.service';
-import { authApi } from './src/api/auth.api';
+import { restoreSession } from './src/services/session-bootstrap';
 import { useAuthStore } from './src/store/auth.store';
 import { startPush } from './src/services/push.service';
 
@@ -18,18 +17,17 @@ startPush();
 export default function App() {
   const isLoading = useAuthStore(state => state.isLoading);
   const [firstRunSeen, setFirstRunSeen] = useState<boolean | null>(null);
+  const [waitingForNetwork, setWaitingForNetwork] = useState(false);
   useEffect(() => {
     let mounted = true;
     void (async () => {
       try {
         const seen = await hasSeenCustomerFirstRun();
         if (mounted) setFirstRunSeen(seen);
-        const token = await storageService.getToken();
-        if (token) {
-          const user = await authApi.getProfile();
-          const currentToken = await storageService.getToken();
-          if (mounted && currentToken) useAuthStore.getState().setAuth(currentToken, user);
-        }
+        await restoreSession({
+          isActive: () => mounted,
+          onWaitingForNetwork: () => { if (mounted) setWaitingForNetwork(true); },
+        });
       } catch {
         // Protected screens remain unavailable until profile validation succeeds.
         if (mounted) useAuthStore.getState().logout();
@@ -39,7 +37,9 @@ export default function App() {
     })();
     return () => { mounted = false; };
   }, []);
-  if (isLoading || firstRunSeen === null) return <BootstrapSplash />;
+  if (isLoading || firstRunSeen === null) {
+    return <BootstrapSplash message={waitingForNetwork ? 'Không có kết nối mạng. Đang thử kết nối lại…' : undefined} />;
+  }
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <BottomSheetModalProvider>

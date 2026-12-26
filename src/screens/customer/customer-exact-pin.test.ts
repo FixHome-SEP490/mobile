@@ -76,7 +76,7 @@ describe('customer exact pin decisions', () => {
     })).toEqual({ kind: 'preserve-legacy', coordinates: { lat: 0, lng: 106 } });
   });
 
-  it('does not invent coordinates for an unchanged legacy address without a valid pin', () => {
+  it('does not invent coordinates for an unchanged legacy address without a valid pin, and asks for a pin first (bug 415)', () => {
     const legacy = addressPinAfterManualEdit('Địa chỉ cũ', {
       line1: 'Địa chỉ cũ',
       lat: null,
@@ -91,7 +91,7 @@ describe('customer exact pin decisions', () => {
       district: 'Quận cũ',
       pin: legacy,
       legacyAddress: { line1: 'Địa chỉ cũ', lat: null, lng: Number.NaN },
-    })).toEqual({ kind: 'preserve-legacy' });
+    })).toEqual({ kind: 'blocked', reason: 'legacy-without-pin' });
   });
 
   it('blocks a text-only edit to a legacy address: Backend needs a lat/lng pin for a changed address', () => {

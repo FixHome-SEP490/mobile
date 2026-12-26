@@ -3,6 +3,8 @@ import type {
   CustomerKycGender,
   CustomerKycMimeType,
 } from '../../api/customer-verification.api';
+import { parseVnDateInput } from '../../utils/format';
+import { isAddressText, isPersonName, validateDescriptionText } from '../../utils/input-validation';
 
 export type { CustomerKycDocumentType, CustomerKycGender, CustomerKycMimeType };
 
@@ -45,9 +47,30 @@ export function vnCalendarDate(date = new Date()): VnCalendarDate {
   return { year: get('year'), month: get('month'), day: get('day') };
 }
 
+/** Bug 438: the birth date may be typed as 25/08/1990 (as on the card) or 1990-08-25; the server gets 1990-08-25. */
+export function kycDateOfBirthIso(value: string): string | null {
+  const text = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  return parseVnDateInput(text);
+}
+
+/** A saved 1990-08-25 is shown as 25/08/1990, the way it is typed. */
+export function kycDateOfBirthDisplay(value: string | null | undefined): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '');
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : value ?? '';
+}
+
+/** Bug 418: spaces typed or pasted inside the CCCD number ("079 1234 56789") are dropped. */
+export function normalizeCitizenIdInput(value: string): string {
+  return value.replace(/\s+/g, '');
+}
+
+const MAX_REALISTIC_AGE = 120;
+
 export function validateVnDateOfBirth(value: string, today = vnCalendarDate()): string | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return 'Nhập ngày sinh theo định dạng YYYY-MM-DD.';
+  const iso = kycDateOfBirthIso(value);
+  const match = iso ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso) : null;
+  if (!match) return 'Nhập ngày sinh theo dạng ngày/tháng/năm, ví dụ 25/08/1990.';
   const [, yearText, monthText, dayText] = match;
   const year = Number(yearText), month = Number(monthText), day = Number(dayText);
   const date = new Date(Date.UTC(year, month - 1, day));
@@ -55,6 +78,8 @@ export function validateVnDateOfBirth(value: string, today = vnCalendarDate()): 
     return 'Ngày sinh không hợp lệ hoặc trước năm 1900.';
   }
   const age = today.year - year - (today.month < month || (today.month === month && today.day < day) ? 1 : 0);
+  // Bug 418: a year like 1900 passed; more than 120 years old is a typing mistake.
+  if (age > MAX_REALISTIC_AGE) return 'Năm sinh chưa đúng, hãy kiểm tra lại.';
   return age >= 18 ? null : 'Bạn phải đủ 18 tuổi theo ngày Việt Nam.';
 }
 
@@ -66,11 +91,15 @@ export function validateCustomerKycForm(
   const name = form.fullName.trim();
   const address = form.address.trim();
   if (name.length < 2 || name.length > 200) errors.fullName = 'Họ và tên cần từ 2 đến 200 ký tự.';
+  else if (!isPersonName(name)) errors.fullName = 'Họ và tên chỉ gồm chữ cái, khoảng trắng, dấu nháy, gạch nối và dấu chấm (không có số hay biểu tượng).';
   const dateError = validateVnDateOfBirth(form.dateOfBirth, today);
   if (dateError) errors.dateOfBirth = dateError;
   if (!['male', 'female', 'other'].includes(form.gender)) errors.gender = 'Chọn giới tính.';
   if (!/^\d{12}$/.test(form.citizenIdNumber)) errors.citizenIdNumber = 'Số CCCD phải gồm đúng 12 chữ số.';
   if (address.length < 5 || address.length > 500) errors.address = 'Địa chỉ cần từ 5 đến 500 ký tự.';
+  // Bug 438: five emoji are not an address.
+  else if (validateDescriptionText(address)) errors.address = 'Địa chỉ cần có chữ hoặc số, không chỉ emoji hay ký hiệu.';
+  else if (!isAddressText(address)) errors.address = 'Địa chỉ bắt đầu bằng chữ hoặc số và chỉ gồm chữ, số, khoảng trắng và dấu , . / ( ) # & : ; - (không có biểu tượng).';
   return errors;
 }
 
@@ -123,4 +152,10 @@ export function validateCustomerKycDocuments(
   if (documents.some(document => !validDocument(document, userId))) return 'Thông tin ảnh CCCD chưa hợp lệ. Hãy chọn lại ảnh.';
   if (front[0].storageObjectPath === back[0].storageObjectPath) return 'Hai mặt CCCD phải là hai tệp riêng biệt.';
   return null;
+}
+
+/** A 400/422 on submit is a definite refusal (invalid field): nothing was saved, the form stays editable. */
+export function isKycValidationRefusal(err: unknown): boolean {
+  const status = (err as { response?: { status?: unknown } } | null)?.response?.status;
+  return status === 400 || status === 422;
 }

@@ -1,5 +1,5 @@
 import { authApi } from './auth.api';
-import apiClient from './client';
+import apiClient, { refreshSession } from './client';
 import { storageService } from '../services/storage.service';
 import { UserRole, type UserInfo } from '../types';
 
@@ -9,6 +9,7 @@ jest.mock('./client', () => ({
     get: jest.fn(),
     post: jest.fn(),
   },
+  refreshSession: jest.fn(),
 }));
 
 jest.mock('../services/storage.service', () => ({
@@ -191,6 +192,52 @@ describe('authApi', () => {
       await expect(
         authApi.resetPassword('customer@fixhome.test', '123456', 'NewSecure123!'),
       ).rejects.toMatchObject({ response: { data: { message: 'Mã OTP đã hết hạn' } } });
+    });
+  });
+
+  describe('logout with an expired access token (bug 399)', () => {
+    it('refreshes once and revokes the rotated refresh token', async () => {
+      const tokens = ['refresh-old', 'refresh-new'];
+      mockedStorage.getRefreshToken.mockImplementation(async () => tokens[0]);
+      (refreshSession as jest.Mock).mockImplementation(async () => {
+        tokens.shift();
+        return 'access-new';
+      });
+      mockedClient.post
+        .mockRejectedValueOnce({ response: { status: 401 } })
+        .mockResolvedValueOnce({ data: { data: { ok: true } } });
+
+      await authApi.logout();
+
+      expect(refreshSession).toHaveBeenCalledTimes(1);
+      expect(mockedClient.post).toHaveBeenNthCalledWith(1, '/auth/logout', { refreshToken: 'refresh-old' });
+      expect(mockedClient.post).toHaveBeenNthCalledWith(2, '/auth/logout', { refreshToken: 'refresh-new' });
+      expect(mockedStorage.removeToken).toHaveBeenCalled();
+      expect(mockedStorage.removeRefreshToken).toHaveBeenCalled();
+    });
+
+    it('does not refresh when logout fails for another reason, and still clears local tokens', async () => {
+      mockedStorage.getRefreshToken.mockResolvedValue('refresh-old');
+      mockedClient.post.mockRejectedValueOnce({ request: {}, isAxiosError: true });
+
+      await authApi.logout();
+
+      expect(refreshSession).not.toHaveBeenCalled();
+      expect(mockedClient.post).toHaveBeenCalledTimes(1);
+      expect(mockedStorage.removeToken).toHaveBeenCalled();
+      expect(mockedStorage.removeRefreshToken).toHaveBeenCalled();
+    });
+
+    it('still clears local tokens when the refresh is refused', async () => {
+      mockedStorage.getRefreshToken.mockResolvedValue('refresh-old');
+      (refreshSession as jest.Mock).mockRejectedValue({ response: { status: 401 } });
+      mockedClient.post.mockRejectedValueOnce({ response: { status: 401 } });
+
+      await authApi.logout();
+
+      expect(mockedClient.post).toHaveBeenCalledTimes(1);
+      expect(mockedStorage.removeToken).toHaveBeenCalled();
+      expect(mockedStorage.removeRefreshToken).toHaveBeenCalled();
     });
   });
 });

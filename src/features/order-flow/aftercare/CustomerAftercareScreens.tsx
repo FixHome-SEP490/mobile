@@ -6,7 +6,7 @@ import {
   warrantyCoverageKindLabel,
   warrantyCoverageUiStatus,
 } from '../../../screens/customer/customer-warranty';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { CalendarClock, ChevronRight, Clock, Info, Package, Pencil, ShieldCheck, XCircle } from 'lucide-react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useCustomerAftercare } from '../customer/useCustomerAftercare';
@@ -517,7 +517,19 @@ export function WarrantyClaimCreateScreen() {
       }}
     >
       {!covered.length ? (
-        <Loading>Đang xác minh phạm vi bảo hành…</Loading>
+        // Bug 412: a failed read used to spin here forever with nothing to press.
+        state.coverages.status === 'error' || state.claims.status === 'error' ? (
+          <>
+            <ReadOnlyNotice tone="error">Chưa tải được phạm vi bảo hành của đơn. Hãy thử lại.</ReadOnlyNotice>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Tải lại phạm vi bảo hành" disabled={state.phase === 'verifying'} onPress={() => void controller.loadWarranty()} style={wStyles.retryButton}>
+              <Text style={wStyles.retryText}>Thử lại</Text>
+            </TouchableOpacity>
+          </>
+        ) : state.coverages.status === 'ready' ? (
+          <ReadOnlyNotice>Đơn này chưa có thông tin phạm vi bảo hành.</ReadOnlyNotice>
+        ) : (
+          <Loading>Đang xác minh phạm vi bảo hành…</Loading>
+        )
       ) : (
         <>
           {stage === 0 ? <>
@@ -664,6 +676,8 @@ export function WarrantyClaimCreateScreen() {
 
 const linkText = { color: colors.primaryStrong, fontSize: 15, fontWeight: '600' as const };
 const wStyles = StyleSheet.create({
+  retryButton: { minHeight: 48, borderWidth: 1, borderColor: colors.border, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
+  retryText: { color: colors.primaryStrong, fontSize: 15, fontWeight: '600' },
   heroCard: {
     backgroundColor: colors.surface,
     borderRadius: 16,

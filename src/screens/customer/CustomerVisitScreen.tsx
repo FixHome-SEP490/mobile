@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Alert, Linking, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Linking, Modal, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CheckCircle2, Clock, MapPin, MessageCircle, Phone, User } from 'lucide-react-native';
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -47,6 +47,7 @@ import {
   type VisitPayMethod,
 } from './customer-visit';
 import InvitedTechnicians from './InvitedTechnicians';
+import { VISIT_CANCEL_OTHER, VISIT_CANCEL_REASONS, VISIT_CANCEL_REASON_MAX, acceptedInvitationTechnician, resolveVisitCancelReason, type VisitCancelChoice } from './visit-cancel-reasons';
 import GuaranteeCard from '../../features/order-flow/shared/GuaranteeCard';
 import PillText from '../../components/PillText';
 
@@ -80,6 +81,12 @@ export default function CustomerVisitScreen() {
   const [checkoutError, setCheckoutError] = useState('');
   const [message, setMessage] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
+  // Bug 450 (BR-032): the customer says why the whole visit is cancelled; that reason is what is sent.
+  const [cancelReasonOpen, setCancelReasonOpen] = useState(false);
+  const [cancelChoice, setCancelChoice] = useState<VisitCancelChoice | null>(null);
+  const [cancelOther, setCancelOther] = useState('');
+  const [cancelReasonError, setCancelReasonError] = useState<string | null>(null);
+  const cancelReasonRef = useRef('');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [truncated, setTruncated] = useState<Record<string, boolean>>({});
   const [rescheduleOpen, setRescheduleOpen] = useState(false);
@@ -164,6 +171,8 @@ export default function CustomerVisitScreen() {
   // While a late notice waits for an answer, its card holds the cancellation that costs no points.
   const canCancelVisit = !!actions?.canCancel && !(lateOrder && delayNoticeState(lateOrder)?.kind === 'ask');
   const lead = visit?.items.find((item) => item.booking?.id === visit.leadBookingId)?.booking ?? null;
+  // Bug 450: after a cancel the orders no longer name the technician; the accepted invitation still does.
+  const shownTechnician = technician ?? (visit?.status === 'cancelled' ? acceptedInvitationTechnician(lead?.invitations) : null);
   const devices = visit?.items ?? [];
   const resolved = checkout ? checkout.devices.filter((d) => d.state !== 'open').length : 0;
   // With a held voucher the visit is paid at the server-calculated due; a cash declaration made against it keeps the hold past the 15 minutes.
@@ -255,7 +264,8 @@ export default function CustomerVisitScreen() {
     let stale = false;
     await run(async () => {
       try {
-        await (token ? visitGroupsApi.cancel(visitGroupId, 'Khách hủy lượt sửa', token) : visitGroupsApi.cancel(visitGroupId, 'Khách hủy lượt sửa'));
+        const reason = cancelReasonRef.current;
+        await (token ? visitGroupsApi.cancel(visitGroupId, reason, token) : visitGroupsApi.cancel(visitGroupId, reason));
       } catch (error) {
         if (!token || !isCancelPreviewStale(error)) throw error;
         stale = true;
@@ -264,6 +274,17 @@ export default function CustomerVisitScreen() {
       return 'Đã hủy lượt sửa.';
     }, 'Chưa hủy được lượt sửa.');
     if (stale) await confirmCancel(token);
+  };
+
+  const openCancelReasons = () => {
+    setCancelChoice(null); setCancelOther(''); setCancelReasonError(null); setCancelReasonOpen(true);
+  };
+  const continueCancel = () => {
+    const result = resolveVisitCancelReason(cancelChoice, cancelOther);
+    if ('error' in result) { setCancelReasonError(result.error); return; }
+    cancelReasonRef.current = result.reason;
+    setCancelReasonOpen(false);
+    void confirmCancel();
   };
 
   const pay = () => {
@@ -380,9 +401,9 @@ export default function CustomerVisitScreen() {
             <View style={styles.row}>
               <View style={styles.flex}>
                 <Text style={styles.cardTitle}>Lượt sửa · {devices.length} thiết bị</Text>
-                <View style={styles.iconLine} accessible accessibilityLabel={technician ? `Kỹ thuật viên: ${technician.fullName}` : 'Chưa có kỹ thuật viên'}>
+                <View style={styles.iconLine} accessible accessibilityLabel={shownTechnician ? `Kỹ thuật viên: ${shownTechnician.fullName}` : 'Chưa có kỹ thuật viên'}>
                   <User size={16} color={colors.textSecondary} strokeWidth={1.75} style={styles.lineIcon} />
-                  <Text style={[styles.hint, styles.flex]} numberOfLines={1}>{technician ? technician.fullName : 'Chưa có kỹ thuật viên'}</Text>
+                  <Text style={[styles.hint, styles.flex]} numberOfLines={1}>{shownTechnician ? shownTechnician.fullName : 'Chưa có kỹ thuật viên'}</Text>
                 </View>
               </View>
               {!!technician?.phoneNumber && (
@@ -627,7 +648,7 @@ export default function CustomerVisitScreen() {
                 </TouchableOpacity>
               )}
               {canCancelVisit && (
-                <TouchableOpacity style={[styles.secondaryBtn, styles.flex, blockedNow ? { opacity: 0.5 } : null]} onPress={() => void confirmCancel()} disabled={busy || previewing || !!blockedNow} accessibilityRole="button" accessibilityState={{ disabled: busy || previewing || !!blockedNow }} accessibilityHint={blockedNow ?? undefined} testID="visit-cancel">
+                <TouchableOpacity style={[styles.secondaryBtn, styles.flex, blockedNow ? { opacity: 0.5 } : null]} onPress={openCancelReasons} disabled={busy || previewing || !!blockedNow} accessibilityRole="button" accessibilityState={{ disabled: busy || previewing || !!blockedNow }} accessibilityHint={blockedNow ?? undefined} testID="visit-cancel">
                   <Text style={[styles.secondaryText, { color: tone('danger').text }]}>Hủy lượt sửa</Text>
                 </TouchableOpacity>
               )}
@@ -654,6 +675,35 @@ export default function CustomerVisitScreen() {
         )}
         </>
       )}
+
+      <Modal visible={cancelReasonOpen} transparent animationType="slide" onRequestClose={() => setCancelReasonOpen(false)}>
+        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(15, 23, 42, 0.45)' }}>
+          <View style={[styles.card, { borderBottomLeftRadius: 0, borderBottomRightRadius: 0, paddingBottom: Math.max(16, insets.bottom) }]} testID="visit-cancel-reasons">
+            <Text style={styles.cardTitle}>Vì sao bạn hủy lượt sửa?</Text>
+            {([...VISIT_CANCEL_REASONS, VISIT_CANCEL_OTHER] as VisitCancelChoice[]).map((choice, index) => (
+              <TouchableOpacity key={choice} testID={`visit-cancel-reason-${index}`} accessibilityRole="radio" accessibilityState={{ selected: cancelChoice === choice }}
+                onPress={() => { setCancelChoice(choice); setCancelReasonError(null); }}
+                style={[styles.secondaryBtn, { alignItems: 'flex-start' }, cancelChoice === choice && { borderColor: colors.primaryStrong }]}>
+                <Text style={styles.value}>{choice}</Text>
+              </TouchableOpacity>
+            ))}
+            {cancelChoice === VISIT_CANCEL_OTHER && (
+              <TextInput testID="visit-cancel-other" accessibilityLabel="Lý do hủy khác" placeholder="Nhập lý do hủy" placeholderTextColor={colors.textSecondary}
+                value={cancelOther} onChangeText={(value) => { setCancelOther(value); setCancelReasonError(null); }} maxLength={VISIT_CANCEL_REASON_MAX} multiline
+                style={{ minHeight: 88, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.text, textAlignVertical: 'top' }} />
+            )}
+            {cancelReasonError ? <Text style={[styles.hint, { color: tone('danger').text }]} accessibilityRole="alert">{cancelReasonError}</Text> : null}
+            <View style={styles.row}>
+              <TouchableOpacity style={[styles.secondaryBtn, styles.flex]} onPress={() => setCancelReasonOpen(false)} accessibilityRole="button" testID="visit-cancel-keep">
+                <Text style={styles.secondaryText}>Giữ lại lượt sửa</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.primaryBtn, styles.flex]} onPress={continueCancel} accessibilityRole="button" testID="visit-cancel-continue">
+                <Text style={styles.primaryText}>Tiếp tục</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {visit && lead && (
         <BookingRescheduleSheet

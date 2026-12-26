@@ -23,7 +23,15 @@ describe('delay report draft', () => {
     expect(delayDraftErrors({ ...full, confirmed: false }).confirm).toContain('xác nhận');
   });
 
+  it('#417 counts an emoji as one character like the server and requires letters or digits', () => {
+    // 5 emoji are 10 UTF-16 units: the old count let them through, the server counts 5 and refuses.
+    expect(delayDraftErrors({ ...full, reason: '😀😀😀😀😀' }).reason).toContain('10');
+    expect(delayDraftErrors({ ...full, reason: '😀😀😀😀😀😀😀😀😀😀😀' }).reason).toContain('chữ hoặc số');
+    expect(delayDraftErrors({ ...full, reason: 'Chờ linh kiện 😀' }).reason).toBeUndefined();
+  });
+
   it('reports every missing piece at once, not only the first', () => {
+
     const empty: DelayDraft = { orderId: null, reasonCode: null, reason: '', photoCount: 0, confirmed: false, minutes: null };
     expect(Object.keys(delayDraftErrors(empty)).sort()).toEqual(['confirm', 'minutes', 'order', 'photos', 'reason', 'reasonCode']);
   });

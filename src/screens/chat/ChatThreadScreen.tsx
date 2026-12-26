@@ -37,6 +37,7 @@ import TypingDots from './TypingDots';
 import { useAppTheme } from '../../constants/theme';
 import { vnTimeString } from '../../utils/vn-time';
 import BackButton from '../../components/BackButton';
+import { showPermissionProblem } from '../../utils/permission-settings';
 
 type ThreadRoute = RouteProp<RootStackParamList, 'ChatThread'>;
 
@@ -51,6 +52,15 @@ function clockOf(iso: string): string {
 
 function newClientMessageId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * The id for a text about to be sent (bug 401). Re-sending the same text after a failed send keeps the
+ * failed attempt's id: on a timeout the first attempt may already be saved, and the server only
+ * recognises the retry as the same message when the id is the same, so no duplicate appears.
+ */
+export function clientIdForSend(content: string, lastFailed: { content: string; clientMessageId: string } | null): string {
+  return lastFailed && lastFailed.content === content ? lastFailed.clientMessageId : newClientMessageId();
 }
 
 
@@ -93,6 +103,7 @@ export default function ChatThreadScreen() {
   const [editing, setEditing] = useState<ChatMessage | null>(null);
 
   const typingSentAt = useRef(0);
+  const lastFailedSend = useRef<{ content: string; clientMessageId: string } | null>(null);
   const typingStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const peerTypingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -143,7 +154,8 @@ export default function ChatThreadScreen() {
         setConversation(meta);
         setMessages([...page.data].reverse());
         setNextBefore(page.nextBefore);
-        await messagingApi.markRead(conversationId);
+        // Marking as read is a side effect: when it fails the messages are still shown (bug 416).
+        void messagingApi.markRead(conversationId).catch(() => undefined);
       } catch {
         if (!cancelled) setLoadFailed(true);
       } finally {
@@ -190,6 +202,9 @@ export default function ChatThreadScreen() {
           .listMessages(conversationId, { limit: PAGE_SIZE })
           .then((page) => page.data.forEach(upsert))
           .catch(() => undefined);
+        // Whether this person may still write can change while offline (order finished, invitation
+        // lapsed, warranty reopened), so the send state is read again too (bug 416).
+        void messagingApi.getConversation(conversationId).then(setConversation).catch(() => undefined);
       },
     });
 
@@ -263,7 +278,7 @@ export default function ChatThreadScreen() {
       return;
     }
 
-    const clientMessageId = newClientMessageId();
+    const clientMessageId = clientIdForSend(content, lastFailedSend.current);
     const optimistic: ChatMessage = {
       id: `local-${clientMessageId}`,
       conversationId,
@@ -285,8 +300,10 @@ export default function ChatThreadScreen() {
         content,
         clientMessageId,
       );
+      lastFailedSend.current = null;
       upsert(saved);
     } catch (error) {
+      lastFailedSend.current = { content, clientMessageId };
       setMessages((prev) => prev.filter((m) => m.clientMessageId !== clientMessageId));
       if (isConversationClosedError(error)) {
         Alert.alert('Cuộc trò chuyện đã khoá', 'Đơn đã hoàn tất nên không nhắn thêm được.');
@@ -375,8 +392,8 @@ export default function ChatThreadScreen() {
 
   const choosePick = useCallback(async (source: PickSource) => {
     try {
-      const { picked, problem } = await pickChatAttachment(source);
-      if (problem) Alert.alert('Chưa gửi được', problem);
+      const { picked, problem, needsSettings } = await pickChatAttachment(source);
+      if (problem) showPermissionProblem('Chưa gửi được', problem, needsSettings === true);
       else if (picked) startAttachment(picked);
     } catch {
       Alert.alert('Chưa gửi được', 'Không mở được thư viện hoặc camera. Vui lòng thử lại.');

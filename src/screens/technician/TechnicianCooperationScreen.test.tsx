@@ -79,7 +79,9 @@ it('stops in two steps: preview shows the consequences, confirm sends the previe
   await press(r, 'cooperation-preview');
   expect(api.preview).toHaveBeenCalledWith('TEMPORARY_BREAK', undefined);
   expect(texts(r)).toContain('Việc đang làm: 2 đơn');
-  expect(texts(r)).toContain('Khoản bảo đảm: Chưa áp dụng');
+  // PO 26/12/2026: no reserve any more; only the job minimum stays in the wallet until old work ends.
+  expect(texts(r)).not.toContain('Khoản bảo đảm');
+  expect(texts(r)).toContain('Số dư tối thiểu để nhận việc ở lại trong ví tới khi các việc trên kết thúc, phần trên mức vẫn rút được.');
   await press(r, 'cooperation-next');
   expect(r.root.findByProps({ testID: 'cooperation-confirm' }).props.disabled).toBe(true);
   await press(r, 'cooperation-accept-policy');
@@ -300,7 +302,7 @@ it('FINAL F11: no hold yet and an unread threshold are said plainly, never shown
   api.getMine.mockResolvedValue({ ...active, jobMinimumBalanceVnd: null, securityHold: null });
   const r = await render();
   expect(texts(r)).toContain('Ngưỡng nhận việc: chưa đọc được');
-  expect(texts(r)).toContain('Khoản bảo đảm: chưa giữ khoản nào');
+  expect(texts(r)).not.toContain('Khoản bảo đảm');
 });
 
 it('L06: answers a shown request with its id and version, keeps id and guards for a retry of the same text, and explains a version change', async () => {

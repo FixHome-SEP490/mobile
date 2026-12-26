@@ -42,7 +42,9 @@ import { confirmedCustomerAddressWrite, customerProfileAddressWrites } from './c
 import { mediaApi } from '../../api/media.api';
 import { geoApi, type PlaceSuggestion } from '../../api/geo.api';
 import { useAppTheme } from '../../constants/theme';
-import { extractApiErrorMessage, validateFullName, validatePhoneNumber } from '../../utils/input-validation';
+import { extractApiErrorMessage, normalizePhoneNumber } from '../../utils/input-validation';
+import { stripPlusCode } from '../../utils/vn-text';
+import { mergeUpdatedProfile, planProfileUpdate } from './customer-profile-update';
 import { persistCustomerAvatar } from './customer-avatar-upload';
 import { avatarErrorMessage, withPersistedAvatar } from '../../services/avatar-upload';
 import AccountLogoutAction from '../../components/account/AccountLogoutAction';
@@ -96,6 +98,9 @@ export default function CustomerProfileScreen() {
   const [isAvatarModalVisible, setAvatarModalVisible] = useState(false);
   const profileSheetRef = useRef<BottomSheetModal>(null);
   const addressSheetRef = useRef<BottomSheetModal>(null);
+  // Bug 437: the sheet reopened where it was last scrolled (below the first address, the new one under the handle).
+  const addressScrollRef = useRef<{ scrollTo: (options: { x?: number; y?: number; animated?: boolean }) => void } | null>(null);
+  const scrollAddressSheetToTop = useCallback(() => { addressScrollRef.current?.scrollTo({ y: 0, animated: false }); }, []);
   const addressSnapPoints = useMemo(() => ['90%'], []);
 
   const handlePickImage = async () => {
@@ -303,9 +308,10 @@ export default function CustomerProfileScreen() {
     resetAddressDraft();
   }, [invalidateAddressRequests, resetAddressDraft]);
 
-  const handleAddressSheetAnimate = useCallback((_fromIndex: number, toIndex: number) => {
+  const handleAddressSheetAnimate = useCallback((fromIndex: number, toIndex: number) => {
     if (toIndex === -1 && addressSheetOpenRef.current) finishAddressEditor();
-  }, [finishAddressEditor]);
+    if (fromIndex === -1 && toIndex >= 0) scrollAddressSheetToTop();
+  }, [finishAddressEditor, scrollAddressSheetToTop]);
 
   const startNewAddressEditor = useCallback(() => {
     addressSessionIdRef.current += 1;
@@ -313,8 +319,9 @@ export default function CustomerProfileScreen() {
     resetAddressDraft();
     addressSheetOpenRef.current = true;
     setMapCameraVersion((version) => version + 1);
+    scrollAddressSheetToTop();
     addressSheetRef.current?.present();
-  }, [invalidateAddressRequests, resetAddressDraft, setMapCameraVersion]);
+  }, [invalidateAddressRequests, resetAddressDraft, setMapCameraVersion, scrollAddressSheetToTop]);
 
   useEffect(() => {
     screenMountedRef.current = true;
@@ -398,33 +405,38 @@ export default function CustomerProfileScreen() {
     if (!isProfileSessionCurrent(session.user?.id, session.sessionGeneration)) return;
     // Same rules as the web profile and the backend DTO, so the person reads a
     // Vietnamese reason instead of the backend's English validation sentence.
-    const profileIssue = validateFullName(editName) || validatePhoneNumber(editPhone);
-    if (profileIssue) {
-      Alert.alert('Lỗi', profileIssue);
+    // Only changed fields are checked and sent (bug 384).
+    const plan = planProfileUpdate({ fullName: name, phoneNumber: phone }, { fullName: editName, phoneNumber: editPhone });
+    if (plan.kind === 'error') {
+      Alert.alert('Lỗi', plan.message);
+      return;
+    }
+    if (plan.kind === 'unchanged') {
+      profileSheetRef.current?.dismiss();
+      return;
+    }
+    // The server keeps a saved number when the field is sent empty, so saying "success" would be wrong.
+    if (!editPhone.trim() && phone.trim()) {
+      Alert.alert('Chưa đổi được số điện thoại', 'Không thể xoá số điện thoại đã lưu. Bạn có thể đổi sang số khác.');
       return;
     }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setProfileBusyGeneration(session.sessionGeneration);
     try {
-      const payload = {
-        fullName: editName.trim(),
-        phoneNumber: editPhone.trim() || undefined,
-      };
+      const payload = plan.payload.phoneNumber
+        ? { ...plan.payload, phoneNumber: normalizePhoneNumber(plan.payload.phoneNumber) }
+        : plan.payload;
 
       const updated = await usersApi.updateProfile(payload);
       if (!isProfileSessionCurrent(session.user?.id, session.sessionGeneration)) return;
 
       setName(updated.fullName || editName.trim());
-      setPhone(updated.phoneNumber || editPhone.trim());
+      setPhone(updated.phoneNumber || normalizePhoneNumber(editPhone));
 
       const current = useAuthStore.getState();
       if (current.token && current.user) {
-        setAuth(current.token, {
-          ...current.user,
-          fullName: updated.fullName,
-          phoneNumber: updated.phoneNumber,
-          avatarUrl: avatarUrl || undefined,
-        });
+        // A new number starts unverified on the server: never keep the old number's badge.
+        setAuth(current.token, mergeUpdatedProfile(current.user, updated, avatarUrl || undefined));
       }
       profileSheetRef.current?.dismiss();
       Alert.alert('Thành công', 'Cập nhật thông tin thành công!');
@@ -507,6 +519,8 @@ export default function CustomerProfileScreen() {
     if (decision.kind === 'blocked') {
       const hint = decision.reason === 'administrative-area'
         ? 'Chọn tỉnh/thành và phường/xã phía trên để lưu vị trí.'
+        : decision.reason === 'legacy-without-pin'
+          ? 'Địa chỉ này chưa có vị trí trên bản đồ. Hãy chọn đúng vị trí và xác nhận trước khi lưu, kể cả khi chỉ đổi tên gợi nhớ.'
         : addressPin.status === 'candidate'
           ? 'Ghim đỏ chỉ là gợi ý. Chạm lên bản đồ đúng điểm cần sửa, rồi bấm “Xác nhận vị trí”.'
           : 'Hãy chọn vị trí chính xác trên bản đồ rồi xác nhận trước khi lưu.';
@@ -712,7 +726,7 @@ export default function CustomerProfileScreen() {
     setAddressSuggestions([]);
     setAddressSearchMessage(null);
     setAddressReverseRetryAvailable(false);
-    setAddressDetail(suggestion.description);
+    setAddressDetail(stripPlusCode(suggestion.description));
     setAddressWard(suggestion.ward || '');
     setAddressDistrict(suggestion.district || '');
     setAddressProvince(suggestion.province || '');
@@ -1283,6 +1297,8 @@ export default function CustomerProfileScreen() {
         )}
       >
         <BottomSheetScrollView
+          ref={addressScrollRef as never}
+          testID="address-sheet-scroll"
           contentContainerStyle={[styles.modalContent, isDarkMode && styles.cardDark]}
           keyboardShouldPersistTaps="handled"
         >
@@ -1335,6 +1351,7 @@ export default function CustomerProfileScreen() {
                     <TouchableOpacity
                       onPress={() => handleEditAddress(addr)}
                       style={styles.iconBtn}
+                      hitSlop={4}
                       accessibilityRole="button"
                       accessibilityLabel={`Sửa địa chỉ ${addr.label}`}
                     >
@@ -1343,6 +1360,7 @@ export default function CustomerProfileScreen() {
                     <TouchableOpacity
                       onPress={() => handleDeleteAddress(addr.id)}
                       style={styles.iconBtn}
+                      hitSlop={4}
                       accessibilityRole="button"
                       accessibilityLabel={`Xoá địa chỉ ${addr.label}`}
                     >
@@ -1432,10 +1450,10 @@ export default function CustomerProfileScreen() {
                     style={styles.suggestionItem}
                     onPress={() => handleSelectSuggestion(s)}
                     accessibilityRole="button"
-                    accessibilityLabel={`Chọn gợi ý địa chỉ: ${s.description}`}
+                    accessibilityLabel={`Chọn gợi ý địa chỉ: ${stripPlusCode(s.description)}`}
                     accessibilityHint="Vị trí gợi ý chưa được xác nhận."
                   >
-                    <Text style={[styles.suggestionText, isDarkMode && styles.textDark]} numberOfLines={2}>{s.description}</Text>
+                    <Text style={[styles.suggestionText, isDarkMode && styles.textDark]} numberOfLines={2}>{stripPlusCode(s.description)}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
@@ -1582,6 +1600,8 @@ export default function CustomerProfileScreen() {
                 ? 'Nhập tên gợi nhớ và địa chỉ chi tiết để tiếp tục.'
                 : addressSaveLocation.reason === 'administrative-area'
                   ? 'Chọn tỉnh/thành và phường/xã phía trên để lưu vị trí.'
+                  : addressSaveLocation.reason === 'legacy-without-pin'
+                    ? 'Địa chỉ này chưa có vị trí trên bản đồ. Hãy chọn đúng vị trí và xác nhận trước khi lưu, kể cả khi chỉ đổi tên gợi nhớ.'
                   : Platform.OS === 'web'
                     ? 'Dùng ứng dụng di động để đặt và xác nhận ghim chính xác.'
                     : addressPin.status === 'candidate'
@@ -1780,7 +1800,7 @@ const getStyles = (colors: any) => StyleSheet.create({
   addressErrorText: { fontSize: 13, lineHeight: 19, color: colors.text, marginBottom: 4 },
   addressRetryBtn: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   addressRetryText: { fontSize: 13, lineHeight: 19, fontWeight: '700', color: colors.primary },
-  iconBtn: { width: 40, height: 40, borderRadius: 20, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.surface },
+  iconBtn: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.surface },
   locationBtn: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 16, backgroundColor: colors.primaryTint, borderRadius: 12, alignSelf: 'stretch', justifyContent: 'center' },
   locationBtnText: { color: colors.primary, fontSize: 13, fontWeight: '600' },
   defaultBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.primaryTint, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },

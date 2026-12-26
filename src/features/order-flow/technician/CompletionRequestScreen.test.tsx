@@ -160,3 +160,64 @@ it('approved part blocks handover with part name; afterMinimum shows after-photo
   expect(renderer.root.findByProps({ testID: 'completion-open-sheet' }).props.disabled).toBe(true);
   await act(async () => renderer.unmount());
 });
+
+describe('#421 payout estimate follows the parts list', () => {
+  const part = (id: string, price: number) => ({
+    id, serviceOrderId: 'order-1', quotationId: 'q1', additionalCostRequestId: null, name: `Linh kiện ${id}`, brandModel: null, quantity: 1, source: 'technician_bought',
+    referencePriceVnd: price, note: null, status: 'installed', billed: true, serial: null, noSerial: false, noOldPart: false, noOldPartReason: null, oldPartDisposition: null,
+    receiptRequired: false, receiptAmountVnd: null, notUsedReason: null, installedAt: null, photos: { partOld: [], partNew: [], partInstalled: [], partReceipt: [] }, missing: [],
+  });
+  const withPreview = (partsTotal: number) => {
+    mockSnapshot.order = readyResource({
+      ...(mockSnapshot.order as any).data, laborTotal: 200000,
+      technicianNetPreview: { laborTotal: 200000, partsTotal, commissionAmount: 20000, partsWarrantyOpsFee: 0, net: 180000 + partsTotal },
+    } as any, 1, 1);
+  };
+
+  it('shows the estimate when it was computed from the same parts', async () => {
+    withPreview(300000);
+    mockSnapshot.resources.parts = readyResource([part('p1', 300000)] as any, 1, 1);
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CompletionRequestScreen />); });
+    const text = JSON.stringify(renderer.toJSON());
+    expect(text).toContain('480.000');
+    expect(text).not.toContain('Đang cập nhật');
+    expect(mockRefresh).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+
+  it('hides a stale estimate and reloads the order once', async () => {
+    withPreview(0);
+    mockSnapshot.resources.parts = readyResource([part('p1', 300000)] as any, 1, 1);
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CompletionRequestScreen />); });
+    let text = JSON.stringify(renderer.toJSON());
+    expect(text).toContain('500.000');
+    expect(text).toContain('Đang cập nhật…');
+    expect(text).not.toContain('180.000');
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    await act(async () => { renderer.update(<CompletionRequestScreen />); });
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    withPreview(300000);
+    await act(async () => { renderer.update(<CompletionRequestScreen />); });
+    text = JSON.stringify(renderer.toJSON());
+    expect(text).toContain('480.000');
+    expect(text).not.toContain('Đang cập nhật');
+    await act(async () => renderer.unmount());
+  });
+
+  it('reloads the order when a part is added while the screen is open', async () => {
+    mockSnapshot.order = readyResource({
+      ...(mockSnapshot.order as any).data, laborTotal: 200000,
+      technicianNetPreview: { commissionAmount: 20000, partsWarrantyOpsFee: 0, net: 180000 },
+    } as any, 1, 1);
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CompletionRequestScreen />); });
+    expect(mockRefresh).not.toHaveBeenCalled();
+    mockSnapshot = { ...mockSnapshot, resources: { ...mockSnapshot.resources, parts: readyResource([part('p1', 300000)] as any, 2, 2) } };
+    await act(async () => { renderer.update(<CompletionRequestScreen />); });
+    expect(mockRefresh).toHaveBeenCalledWith('parts-changed');
+    expect(JSON.stringify(renderer.toJSON())).toContain('Đang cập nhật…');
+    await act(async () => renderer.unmount());
+  });
+});

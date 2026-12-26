@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   RefreshControl,
   Alert,
+  Linking,
   StatusBar,
   TextInput,
 } from 'react-native';
@@ -138,11 +139,16 @@ export default function TechnicianJobsScreen() {
           lat: position.coords.latitude,
           lng: position.coords.longitude,
           accuracy: position.coords.accuracy,
+          mocked: position.mocked,
         };
       },
       postCheckIn: (id, coords) => ordersApi.checkIn(id, coords),
       getOrderDetail: (id) => ordersApi.getOrder(id),
-      notify: (title, message) => Alert.alert(title, message),
+      notify: (title, message, action) => Alert.alert(title, message, action
+        ? [{ text: 'Để sau', style: 'cancel' }, { text: action.label, onPress: action.onPress }]
+        : undefined),
+      openSettings: () => { void Linking.openSettings(); },
+
       refreshJobs: () => loader.refresh(true),
       onAccessDenied: () => { void loader.refresh(true); },
       setBusy: (orderId) => setCheckInBusy(orderId),

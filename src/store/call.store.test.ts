@@ -40,9 +40,11 @@ jest.mock('../services/call-native', () => ({ get callAudio() { return mockAudio
 jest.mock('../services/webrtc-call.service', () => {
   class CallMediaError extends Error {
     kind: string;
-    constructor(kind: string, message: string) {
+    permanent: boolean;
+    constructor(kind: string, message: string, permanent = false) {
       super(message);
       this.kind = kind;
+      this.permanent = permanent;
     }
   }
   return { CallMediaError, get webRtcCallService() { return mockMedia; } };
@@ -63,6 +65,8 @@ jest.mock('react-native', () => ({
 }));
 const mockAppState = appStateDouble();
 const mockExitApp = mockAppState.exitApp;
+const mockShowPermissionProblem = jest.fn();
+jest.mock('../utils/permission-settings', () => ({ showPermissionProblem: (...args: unknown[]) => mockShowPermissionProblem(...args) }));
 const mockClearPushGroup = jest.fn();
 jest.mock('../services/push-state', () => ({ clearPushGroup: (group: string) => mockClearPushGroup(group) }));
 jest.mock('../api/messaging.api', () => ({
@@ -251,14 +255,24 @@ describe('ringing on the phone while the app is closed or in the background (PO 
     expect(mockAudio.startRingtone).not.toHaveBeenCalled();
   });
 
-  it('"Từ chối" declines that call and steps the app back', async () => {
-    handleCallIntent({ action: 'decline', callId: 'call-7', conversationId: 'conv-7' });
+  it('"Từ chối" declines that call and steps the app back when the notification opened the app', async () => {
+    handleCallIntent({ action: 'decline', callId: 'call-7', conversationId: 'conv-7', leaveAfter: true });
     await incoming();
     await Promise.resolve();
     await Promise.resolve();
     expect(mockSocket.callReject).toHaveBeenCalledWith('call-7');
     expect(store().status).toBe('idle');
     expect(mockExitApp).toHaveBeenCalled();
+  });
+
+  it('"Từ chối" on the notification while the app is open declines but keeps the app open (bug 400)', async () => {
+    await incoming('call-9');
+    handleCallIntent({ action: 'decline', callId: 'call-9', conversationId: 'conv-7', leaveAfter: false });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mockSocket.callReject).toHaveBeenCalledWith('call-9');
+    expect(store().status).toBe('idle');
+    expect(mockExitApp).not.toHaveBeenCalled();
   });
 
   it('applies a button at once when that call already rings in the app, and never to another call', async () => {
@@ -276,5 +290,35 @@ describe('ringing on the phone while the app is closed or in the background (PO 
     await incoming();
     expect(store().status).toBe('incoming');
     expect(mockAudio.startRingtone).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('bug 400: double tap and a microphone refused for good', () => {
+  it('a second tap while the first call is still starting does not start another call', async () => {
+    let releaseMic!: () => void;
+    mockMedia.acquireMicrophone.mockImplementationOnce(() => new Promise<void>((resolve) => { releaseMic = resolve; }));
+    mockSocket.callInvite.mockResolvedValue({ ok: true, callId: 'call-1' });
+    const first = store().startCall('conv-1', { name: 'Thợ Hai', role: 'Kỹ thuật viên' });
+    const second = store().startCall('conv-1', { name: 'Thợ Hai', role: 'Kỹ thuật viên' });
+    releaseMic();
+    await Promise.all([first, second]);
+    expect(mockMedia.acquireMicrophone).toHaveBeenCalledTimes(1);
+    expect(mockSocket.callInvite).toHaveBeenCalledTimes(1);
+    expect(store()).toMatchObject({ status: 'outgoing', callId: 'call-1' });
+  });
+
+  it('offers "Mở Cài đặt" when the microphone is refused for good', async () => {
+    mockMedia.acquireMicrophone.mockRejectedValueOnce(new CallMediaError('permission-denied', 'Bạn chưa cho FixHome dùng micro.', true));
+    await store().startCall('conv-1');
+    expect(mockShowPermissionProblem).toHaveBeenCalledWith('Gọi thoại', expect.any(String), true);
+    expect(store().notice).toBeNull();
+    expect(mockSocket.callInvite).not.toHaveBeenCalled();
+  });
+
+  it('keeps the short notice when the microphone can still be asked for', async () => {
+    mockMedia.acquireMicrophone.mockRejectedValueOnce(new CallMediaError('permission-denied', 'Bạn chưa cho FixHome dùng micro.'));
+    await store().startCall('conv-1');
+    expect(mockShowPermissionProblem).not.toHaveBeenCalled();
+    expect(store().notice).toBe('Bạn chưa cho FixHome dùng micro.');
   });
 });

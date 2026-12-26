@@ -619,6 +619,20 @@ describe('CustomerProfileScreen C16 account presentation', () => {
     expect(findButton(tree, 'Xoá địa chỉ Nhà')).toBeDefined();
     expect(findButton(tree, 'Sửa địa chỉ Quê')).toBeDefined();
     expect(findButton(tree, 'Xoá địa chỉ Quê')).toBeDefined();
+    // Bug 437: Sửa/Xoá are full 44pt targets.
+    expect(StyleSheet.flatten(findButton(tree, 'Xoá địa chỉ Quê')!.props.style).width).toBeGreaterThanOrEqual(44);
+    expect(StyleSheet.flatten(findButton(tree, 'Sửa địa chỉ Quê')!.props.style).height).toBeGreaterThanOrEqual(44);
+  });
+
+  it('bug 437: opening the address sheet again starts at the top, with the first address visible', async () => {
+    const tree = await mountScreen();
+    await act(async () => { await flushPromises(); });
+    const scroll = tree.root.findAll((node) => node.props.testID === 'address-sheet-scroll' && !!node.instance?.scrollTo)[0];
+    const scrollTo = jest.spyOn(scroll.instance, 'scrollTo').mockImplementation(() => {});
+    const addressMenu = tree.root.findAllByType(TouchableOpacity).find((node) =>
+      node.findAllByType(Text).some((text) => text.props.children === 'Địa chỉ sửa chữa'));
+    act(() => addressMenu?.props.onPress());
+    expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: false });
   });
 });
 
@@ -757,6 +771,40 @@ describe('Customer profile and address validation messages', () => {
     await act(async () => { save!.props.onPress(); await flushPromises(); });
     expect(mockUpdateProfile).not.toHaveBeenCalled();
     expect(alert).toHaveBeenCalledWith('Lỗi', 'SĐT không hợp lệ (VD: 0901234567)');
+    alert.mockRestore();
+  });
+
+  it('says the saved phone cannot be removed instead of reporting a false success (bug 416)', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const withPhone = { ...mockCustomer, phoneNumber: '0901234567', isPhoneVerified: true };
+    mockAuthState = { ...mockAuthState, user: withPhone };
+    mockGetProfile.mockResolvedValue(withPhone);
+    const tree = await mountScreen();
+    await act(async () => { findButton(tree, 'Chỉnh sửa hồ sơ')!.props.onPress(); });
+    await act(async () => { findTextInput(tree, 'Số điện thoại')!.props.onChangeText(''); });
+    const save = tree.root.findAllByType(TouchableOpacity).find((node) =>
+      node.findAllByType(Text).some((text) => text.props.children === 'Lưu thay đổi'));
+    await act(async () => { save!.props.onPress(); await flushPromises(); });
+    expect(mockUpdateProfile).not.toHaveBeenCalled();
+    expect(alert).toHaveBeenCalledWith('Lỗi', 'Chưa thể xoá số điện thoại đã lưu. Bạn có thể nhập số mới để thay.');
+    alert.mockRestore();
+  });
+
+  it('sends a +84 number in the server form and drops the old verified badge (bugs 406, 416)', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const withPhone = { ...mockCustomer, phoneNumber: '0901234567', isPhoneVerified: true };
+    mockAuthState = { ...mockAuthState, user: withPhone };
+    mockGetProfile.mockResolvedValue(withPhone);
+    mockUpdateProfile.mockResolvedValueOnce({ ...mockCustomer, phoneNumber: '0912345678' });
+    const tree = await mountScreen();
+    await act(async () => { findButton(tree, 'Chỉnh sửa hồ sơ')!.props.onPress(); });
+    await act(async () => { findTextInput(tree, 'Số điện thoại')!.props.onChangeText('+84912345678'); });
+    const save = tree.root.findAllByType(TouchableOpacity).find((node) =>
+      node.findAllByType(Text).some((text) => text.props.children === 'Lưu thay đổi'));
+    mockSetAuth.mockClear();
+    await act(async () => { save!.props.onPress(); await flushPromises(); });
+    expect(mockUpdateProfile).toHaveBeenCalledWith(expect.objectContaining({ phoneNumber: '0912345678' }));
+    expect(mockSetAuth).toHaveBeenLastCalledWith('test-token', expect.objectContaining({ phoneNumber: '0912345678', isPhoneVerified: false }));
     alert.mockRestore();
   });
 

@@ -25,12 +25,13 @@ export function createProductionArrivalProofController(runtime: ArrivalProofRunt
 }
 function fromLocation(p: Location.LocationObject): FreshOrderPosition {
   return { source: 'os', permission: 'granted', lat: p.coords.latitude, lng: p.coords.longitude,
-    accuracyMeters: p.coords.accuracy ?? Number.NaN, timestamp: p.timestamp };
+    accuracyMeters: p.coords.accuracy ?? Number.NaN, timestamp: p.timestamp, ...(p.mocked === true ? { mocked: true } : {}) };
 }
 /** UI calls at point of use, after explaining permission; never destination GPS. */
 export async function captureFreshOrderPosition(): Promise<FreshOrderPosition> {
   const permission = await Location.requestForegroundPermissionsAsync();
-  if (!permission.granted) return { source: 'os', permission: 'denied', lat: Number.NaN, lng: Number.NaN, accuracyMeters: Number.NaN, timestamp: Date.now() };
+  if (!permission.granted) return { source: 'os', permission: 'denied', lat: Number.NaN, lng: Number.NaN, accuracyMeters: Number.NaN, timestamp: Date.now(), canAskAgain: permission.canAskAgain };
+
   // The live watcher keeps the OS fix warm: a good fix from the last 10 s is as fresh as a new one and returns at once,
   // while a cold GPS fix can take a minute. Without one, ask for a new High-accuracy sample as before.
   try {

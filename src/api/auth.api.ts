@@ -1,5 +1,6 @@
 // src/api/auth.api.ts
-import apiClient from './client';
+import apiClient, { refreshSession } from './client';
+import { isAuthRejection } from '../utils/request-errors';
 import { storageService } from '../services/storage.service';
 import { useAuthStore } from '../store/auth.store';
 import type {
@@ -175,7 +176,17 @@ export const authApi = {
     useAuthStore.getState().beginSessionTransition();
     try {
       const refreshToken = await storageService.getRefreshToken();
-      await apiClient.post('/auth/logout', { refreshToken });
+      try {
+        await apiClient.post('/auth/logout', { refreshToken });
+      } catch (err) {
+        // The logout route sits behind the access-token guard. When the 15-minute access token has
+        // already expired, rotate once through the shared refresh path and revoke the new refresh
+        // token, otherwise the old session would stay alive on the server.
+        if (!isAuthRejection(err) || !refreshToken) throw err;
+        await refreshSession();
+        const rotated = await storageService.getRefreshToken();
+        await apiClient.post('/auth/logout', { refreshToken: rotated ?? refreshToken });
+      }
     } catch {
       // ignore network error on logout
     }

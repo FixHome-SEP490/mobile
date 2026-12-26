@@ -19,7 +19,7 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { AuthStackParamList } from '../../types';
 import { authApi } from '../../api/auth.api';
-import { extractApiErrorMessage } from '../../utils/input-validation';
+import { extractApiErrorMessage, otpCooldownSeconds, validateEmail } from '../../utils/input-validation';
 import BackButton from '../../components/BackButton';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
 
@@ -36,8 +36,10 @@ export default function ForgotPasswordScreen() {
     if (loading) return;
     setError(null);
     const trimmedEmail = email.trim();
-    if (!trimmedEmail || !trimmedEmail.includes('@')) {
-      setError('Vui lòng nhập email hợp lệ.');
+    // Cùng luật email với máy chủ, để a@b.c hay abc@gmail..com bị chặn ngay tại đây.
+    const emailIssue = validateEmail(trimmedEmail);
+    if (emailIssue) {
+      setError(emailIssue + '.');
       return;
     }
 
@@ -47,6 +49,14 @@ export default function ForgotPasswordScreen() {
       await authApi.forgotPassword(trimmedEmail);
       navigation.navigate('ResetPassword', { email: trimmedEmail });
     } catch (err: unknown) {
+      // "Vui lòng đợi N giây" chỉ xảy ra với email có tài khoản, nên hiện câu đó
+      // là để lộ email đã đăng ký. Xử lý y như gửi thành công: sang màn nhập mã
+      // (mã gửi trước đó vẫn dùng được) và đếm ngược nút gửi lại.
+      const waitSeconds = otpCooldownSeconds(err);
+      if (waitSeconds !== null) {
+        navigation.navigate('ResetPassword', { email: trimmedEmail, resendCooldown: waitSeconds });
+        return;
+      }
       setError(extractApiErrorMessage(err, 'Không thể gửi mã OTP. Vui lòng thử lại.'));
     } finally {
       setLoading(false);

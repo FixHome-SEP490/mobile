@@ -30,7 +30,7 @@ import { useAuthStore } from '../../store';
 import { ordersApi, type ServiceOrderItem } from '../../api/orders.api';
 import { technicianOnboardingApi, type OnboardingStatusResponse } from '../../api/technician-onboarding.api';
 import { resolveOnboardingView } from './technician-onboarding';
-import { createHomeOrdersReadGuard, pickPriorityJob, weeklyStats } from './technician-home';
+import { createHomeOrdersReadGuard, openJobs, pickPriorityJob, weeklyStats } from './technician-home';
 import { serviceOrderDisplayView } from './technician-status';
 import { techOrderDetailTarget } from './technician-order-detail';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -172,7 +172,10 @@ export default function TechnicianHomeScreen() {
   };
 
   const week = weeklyStats(orders, loadedAt);
-  const priority = pickPriorityJob(orders);
+  // Orders and loadedAt are set together, so the read time ranks them (no clock read during render).
+  const priority = pickPriorityJob(orders, loadedAt);
+  // #386: several open jobs are counted on the card, with the way to all of them.
+  const openCount = openJobs(orders).length;
   const todayKey = loadedAt ? vnDateString(loadedAt, VN_DATE) : '';
   const todayJobs = loadedAt
     ? orders
@@ -362,7 +365,7 @@ export default function TechnicianHomeScreen() {
                   accessibilityLabel={`Công việc ${priority.code || ''} ${priority.serviceName || ''}`.trim()}
                   style={styles.heroInfo}
                 >
-                  <Text style={styles.heroEyebrow}>MỘT CÔNG VIỆC ĐANG MỞ</Text>
+                  <Text style={styles.heroEyebrow}>{openCount > 1 ? `${openCount} CÔNG VIỆC ĐANG MỞ` : 'MỘT CÔNG VIỆC ĐANG MỞ'}</Text>
                   <Text style={styles.heroTitle}>{priority.serviceName || 'Dịch vụ sửa chữa'}</Text>
                   <View style={styles.heroBadgeRow}>
                     <StatusBadge view={serviceOrderDisplayView(priority)} />
@@ -393,6 +396,18 @@ export default function TechnicianHomeScreen() {
                     {priorityOpensDetail ? 'Tiếp tục công việc' : 'Xử lý công việc'}
                   </Text>
                 </TouchableOpacity>
+                {openCount > 1 ? (
+                  <TouchableOpacity
+                    testID="home-open-jobs-all"
+                    onPress={() => navigation.navigate('Jobs')}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Xem cả ${openCount} công việc đang mở`}
+                    style={styles.heroAllLink}
+                  >
+                    <Text style={[styles.heroMeta, styles.heroAllText]}>{`Xem cả ${openCount} công việc đang mở`}</Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
             ) : invitationCount > 0 ? (
               <TouchableOpacity
@@ -625,6 +640,9 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
   heroBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   heroMeta: { fontSize: 14, lineHeight: 20, color: colors.primaryTint },
   heroSubtle: { opacity: 0.9 },
+  heroAllLink: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  heroAllText: { fontWeight: '700', textDecorationLine: 'underline' },
+
   heroCta: {
     marginTop: 4,
     minHeight: 56,

@@ -21,11 +21,11 @@ jest.mock('../../store', () => ({ useAuthStore: Object.assign(() => ({ setAuth: 
 jest.mock('../../navigation/root-navigation', () => ({ handoffAuthenticatedRoute: (name: string) => mockReset({ index: 0, routes: [{ name }] }) }));
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ navigate: mockNavigate, reset: mockReset, goBack: jest.fn() }),
-  useRoute: () => ({ params: { email: 'native-test@example.com', password: 'NativeTest!123' } }),
+  useRoute: () => ({ params: { email: 'native-test@example.com' } }),
 }));
 jest.mock('../../services/customer-first-run', () => ({ markCustomerFirstRunSeen: () => mockMarkSeen() }));
 jest.mock('../../services/google-auth.service', () => ({
-  startGoogleSignIn: jest.fn(), GoogleSignInCancelled: class extends Error {},
+  startGoogleSignIn: jest.fn(), GoogleSignInCancelled: class extends Error {}, googleSignInErrorMessage: () => 'Đăng nhập bằng Google không thành công. Vui lòng thử lại.',
 }));
 jest.mock('../technician/technician-onboarding', () => ({ technicianLandingRoute: async () => 'TechnicianOnboarding' }));
 jest.mock('expo-haptics', () => ({ impactAsync: jest.fn(), selectionAsync: jest.fn(), ImpactFeedbackStyle: { Medium: 'medium' } }));
@@ -43,7 +43,7 @@ jest.mock('lucide-react-native', () => {
 });
 
 type Node = { props: Record<string, any> };
-type Tree = { root: { findByProps: (props: Record<string, unknown>) => Node; findAllByType: (type: unknown) => Node[] }; unmount: () => void };
+type Tree = { root: { findByProps: (props: Record<string, unknown>) => Node; findAllByType: (type: unknown) => Node[]; findAllByProps: (props: Record<string, unknown>) => Node[] }; unmount: () => void };
 const { act, create } = jest.requireActual('react-test-renderer') as {
   act: (callback: () => void | Promise<void>) => Promise<void>;
   create: (element: React.ReactElement) => Tree;
@@ -118,7 +118,8 @@ it('registers without opening a session, then requires email OTP', async () => {
   await fill('Số điện thoại', '0901234567');
   await press('Đăng ký tài khoản');
   expect(mockApi.register).toHaveBeenCalledWith({ fullName: 'Native Test', email: 'native-test@example.com', password: 'NativeTest!123', phoneNumber: '0901234567', role: 'customer', verifyChannel: 'EMAIL' });
-  expect(mockReset).toHaveBeenCalledWith({ index: 0, routes: [{ name: 'VerifyRegisterOtp', params: { email: 'native-test@example.com', password: 'NativeTest!123', channel: 'EMAIL' } }] });
+  // Bug 416: the raw password never travels in navigation params.
+  expect(mockReset).toHaveBeenCalledWith({ index: 0, routes: [{ name: 'VerifyRegisterOtp', params: { email: 'native-test@example.com', channel: 'EMAIL' } }] });
   expect(mockSetAuth).not.toHaveBeenCalled();
 });
 
@@ -271,4 +272,91 @@ it('keeps server rate-limit errors visible without navigating or creating a sess
   expect(mockSetAuth).not.toHaveBeenCalled();
   expect(tree.root.findByProps({ accessibilityRole: 'alert' })).toBeDefined();
   expect(tree.root.findByProps({ accessibilityLabel: 'Gửi mã OTP' }).props.disabled).toBe(false);
+});
+
+async function fillRegister(overrides: { password?: string; phone?: string } = {}) {
+  await fill('Họ và tên', 'Native Test');
+  await fill('Email', 'native-test@example.com');
+  await fill('Mật khẩu', overrides.password ?? 'NativeTest!123');
+  await fill('Xác nhận mật khẩu', overrides.password ?? 'NativeTest!123');
+  if (overrides.phone !== undefined) await fill('Số điện thoại', overrides.phone);
+}
+
+it('a wrong OTP only shows the error and never logs in again with a password (bug 416)', async () => {
+  mockApi.verifyRegisterOtp.mockRejectedValueOnce({ response: { status: 400, data: { error: { message: 'Mã OTP không đúng. Bạn còn 4 lần thử.' } } } });
+  await render(<VerifyRegisterOtpScreen />);
+  await fill('Mã OTP gồm 6 số', '000000');
+  expect(mockApi.login).not.toHaveBeenCalled();
+  expect(mockSetAuth).not.toHaveBeenCalled();
+  expect(tree.root.findByProps({ accessibilityRole: 'alert' })).toBeDefined();
+  expect(() => tree.root.findByProps({ accessibilityLabel: 'Về trang đăng nhập' })).toThrow();
+});
+
+it('an account already activated by an earlier lost response is sent to login (bug 416)', async () => {
+  mockApi.verifyRegisterOtp.mockRejectedValueOnce({ response: { status: 400, data: { error: { message: 'Tài khoản này đã được kích hoạt trước đó. Vui lòng đăng nhập.' } } } });
+  await render(<VerifyRegisterOtpScreen />);
+  await fill('Mã OTP gồm 6 số', '123456');
+  expect(mockApi.login).not.toHaveBeenCalled();
+  await press('Về trang đăng nhập');
+  expect(mockReset).toHaveBeenCalledWith({ index: 0, routes: [{ name: 'Login' }] });
+});
+
+it('registering an unverified email again within 60 s opens OTP entry with the countdown (bug 403)', async () => {
+  mockApi.register.mockRejectedValueOnce({ response: { status: 400, data: { error: { message: 'Vui lòng đợi 37 giây trước khi yêu cầu mã OTP mới' } } } });
+  await render(<RegisterScreen />);
+  await fillRegister();
+  await press('Đăng ký tài khoản');
+  expect(mockReset).toHaveBeenCalledWith({ index: 0, routes: [{ name: 'VerifyRegisterOtp', params: { email: 'native-test@example.com', channel: 'EMAIL', resendCooldown: 37 } }] });
+  expect(Alert.alert).not.toHaveBeenCalled();
+});
+
+it('login of an account that never entered its OTP offers the way back to OTP entry (bug 403)', async () => {
+  mockApi.login.mockRejectedValueOnce({ response: { status: 403, data: { error: { message: 'Tài khoản chưa được kích hoạt. Vui lòng xác thực mã OTP gửi về email để hoàn tất đăng ký.' } } } });
+  await render(<LoginScreen />);
+  await fill('Email hoặc Số điện thoại', ' native-test@example.com ');
+  await fill('Mật khẩu', 'NativeTest!123');
+  await press('Đăng nhập');
+  await press('Nhập mã xác thực');
+  expect(mockNavigate).toHaveBeenCalledWith('VerifyRegisterOtp', { email: 'native-test@example.com' });
+});
+
+it('register blocks a password over 72 bytes before calling the server (bug 405)', async () => {
+  await render(<RegisterScreen />);
+  await fillRegister({ password: 'Aa1!' + 'ể'.repeat(30) });
+  await press('Đăng ký tài khoản');
+  expect(mockApi.register).not.toHaveBeenCalled();
+  expect(Alert.alert).toHaveBeenCalledWith('Lỗi', 'Mật khẩu quá dài, tối đa 72 byte');
+});
+
+it('register accepts +84 and sends the number the way the server stores it (bug 416)', async () => {
+  mockApi.register.mockResolvedValue({ email: 'native-test@example.com' });
+  await render(<RegisterScreen />);
+  await fillRegister({ phone: '+84901234567' });
+  await press('Đăng ký tài khoản');
+  expect(mockApi.register).toHaveBeenCalledWith(expect.objectContaining({ phoneNumber: '0901234567' }));
+});
+
+it.each(['a@b.c', 'abc@gmail..com', 'abc'])('forgot password refuses %s like the server does (bug 405)', async (email) => {
+  await render(<ForgotPasswordScreen />);
+  await fill('Email', email);
+  await press('Gửi mã OTP');
+  expect(mockApi.forgotPassword).not.toHaveBeenCalled();
+  expect(tree.root.findByProps({ accessibilityRole: 'alert' })).toBeDefined();
+});
+
+it('forgot password treats the 60 s wait like success so it does not reveal the email exists (bug 416)', async () => {
+  mockApi.forgotPassword.mockRejectedValueOnce({ response: { status: 400, data: { error: { message: 'Vui lòng đợi 50 giây trước khi yêu cầu mã OTP mới' } } } });
+  await render(<ForgotPasswordScreen />);
+  await fill('Email', 'native-test@example.com');
+  await press('Gửi mã OTP');
+  expect(mockNavigate).toHaveBeenCalledWith('ResetPassword', { email: 'native-test@example.com', resendCooldown: 50 });
+  expect(tree.root.findAllByProps({ accessibilityRole: 'alert' })).toHaveLength(0);
+});
+
+it('reset password cannot resend right away, the code was just sent (bug 416)', async () => {
+  await render(<ResetPasswordScreen />);
+  const resend = tree.root.findByProps({ accessibilityLabel: 'Gửi lại OTP' });
+  expect(resend.props.disabled).toBe(true);
+  await act(async () => { await resend.props.onPress(); });
+  expect(mockApi.forgotPassword).not.toHaveBeenCalled();
 });

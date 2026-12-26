@@ -17,6 +17,7 @@ import MapView, { Marker } from '../../components/AddressMap';
 import { geoApi, type PlaceSuggestion } from '../../api/geo.api';
 import { usersApi, type AddressData, type CreateAddressRequest } from '../../api/users.api';
 import { useAppTheme } from '../../constants/theme';
+import { stripPlusCode } from '../../utils/vn-text';
 import {
   confirmExactPin,
   isValidCoordinates,
@@ -210,7 +211,7 @@ export default function CustomerBookingAddressEditor({
 
   const chooseSuggestion = (suggestion: PlaceSuggestion) => {
     cancelPending();
-    setLine1(suggestion.description);
+    setLine1(stripPlusCode(suggestion.description));
     setArea({
       ward: suggestion.ward || '',
       district: suggestion.district || '',
@@ -474,9 +475,9 @@ export default function CustomerBookingAddressEditor({
       {searching && <ActivityIndicator accessibilityLabel="Đang tìm địa chỉ" color={colors.primary} />}
       {suggestions.map((suggestion) => (
         <TouchableOpacity key={suggestion.placeId} accessibilityRole="button"
-          accessibilityLabel={`Chọn gợi ý địa chỉ: ${suggestion.description}`}
+          accessibilityLabel={`Chọn gợi ý địa chỉ: ${stripPlusCode(suggestion.description)}`}
           style={[styles.suggestion, { backgroundColor: colors.primarySoft }]} onPress={() => chooseSuggestion(suggestion)}>
-          <Text style={{ color: colors.text }}>{suggestion.description}</Text>
+          <Text style={{ color: colors.text }}>{stripPlusCode(suggestion.description)}</Text>
         </TouchableOpacity>
       ))}
       <View style={[styles.mapWrap, { borderColor: colors.border }]}>

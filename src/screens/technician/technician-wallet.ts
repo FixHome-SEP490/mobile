@@ -10,6 +10,7 @@ import type {
   WithdrawalRequest,
 } from '../../types/wallet.types';
 import { extractApiErrorMessage, isPersonName } from '../../utils/input-validation';
+import { parseWholeVndInput } from '../../features/order-flow/shared/m6-amount-input';
 
 export const MIN_TOP_UP = 10_000;
 export const MAX_TOP_UP = 50_000_000;
@@ -18,6 +19,20 @@ export const MAX_TOP_UP = 50_000_000;
  * minimumWithdrawal; this is only the fallback for an older backend.
  */
 export const MIN_WITHDRAWAL = 10_000;
+/** #417: the server's cap (a guard against a typo of extra zeros). */
+export const MAX_WITHDRAWAL = 500_000_000;
+/** #397: "500.000.000" is 11 characters; a couple more leave room for a trailing "đ", nothing for a pasted essay. */
+export const MONEY_INPUT_MAX_LENGTH = 13;
+/** #397: shown when the text is not a whole amount (decimals, a sign, letters, wrong grouping). */
+export const MONEY_FORMAT_MESSAGE = 'Nhập số tiền bằng chữ số, ví dụ 150.000';
+
+/**
+ * #397: strict reading of an amount typed by the technician. Digits with optional thousand dots only: "150000.5", "100.000,50"
+ * and "-50000" are refused (NaN) instead of being reshaped into another amount by stripping every non-digit.
+ */
+export function parseMoneyText(text: string): number {
+  return parseWholeVndInput(text, { min: 0, max: Number.MAX_SAFE_INTEGER }) ?? Number.NaN;
+}
 
 export interface WalletUiState {
   loading: boolean;
@@ -110,7 +125,8 @@ export interface WalletDeps {
 }
 
 export function validateTopUp(amount: number): string | null {
-  if (!Number.isSafeInteger(amount) || amount < MIN_TOP_UP || amount > MAX_TOP_UP) {
+  if (!Number.isSafeInteger(amount)) return MONEY_FORMAT_MESSAGE;
+  if (amount < MIN_TOP_UP || amount > MAX_TOP_UP) {
     return `Số tiền nạp từ ${MIN_TOP_UP.toLocaleString('vi-VN')}đ đến ${MAX_TOP_UP.toLocaleString('vi-VN')}đ`;
   }
   return null;
@@ -125,7 +141,12 @@ export function validateWithdrawal(
   withdrawableBalance: number,
   minimum: number = MIN_WITHDRAWAL,
 ): string | null {
-  if (!Number.isSafeInteger(amount) || amount < minimum) {
+  if (!Number.isSafeInteger(amount)) return MONEY_FORMAT_MESSAGE;
+  // #417: a very long number is too much, not too little.
+  if (amount > MAX_WITHDRAWAL) {
+    return `Số tiền rút tối đa ${MAX_WITHDRAWAL.toLocaleString('vi-VN')}đ mỗi lần`;
+  }
+  if (amount < minimum) {
     return `Số tiền rút tối thiểu ${minimum.toLocaleString('vi-VN')}đ`;
   }
   if (amount > withdrawableBalance) {
@@ -191,6 +212,10 @@ const OPEN_WITHDRAWAL_MESSAGE = {
   PENDING: 'Bạn đang có một yêu cầu rút tiền chờ xử lý.',
   PROCESSING: 'Bạn đang có một lệnh rút đang được chuyển về ngân hàng.',
 } as const;
+
+/** #407: the answer never came; the balance and withdrawals were read again. */
+export const WITHDRAW_UNCLEAR_MESSAGE =
+  'Chưa rõ kết quả rút tiền. Số dư và lịch sử rút tiền đã được tải lại, hãy kiểm tra trước khi rút lại để tránh rút hai lần.';
 
 export function createWalletController(
   deps: WalletDeps,
@@ -412,18 +437,21 @@ export function createWalletController(
    * Withdraw and get the payout result back at once, or null when nothing was
    * sent (a validation error, or the server refused before moving money).
    */
-  async function submitWithdrawal(amount: number): Promise<WithdrawalDecision | null> {
-    if (withdrawSubmitting || state.withdrawBusy) return null;
-    const technicianId = deps.getTechnicianId();
-    if (!technicianId || !state.summary) return null;
+  /**
+   * #397: every check the app can make before money moves, so the screen asks for confirmation only for an amount that would be
+   * sent. Publishes the reason and returns false when it would not.
+   */
+  function checkWithdrawal(amount: number): boolean {
+    if (withdrawSubmitting || state.withdrawBusy) return false;
+    if (!deps.getTechnicianId() || !state.summary) return false;
     if (!state.bankAccount) {
       publish({ withdrawError: 'Bạn cần khai báo tài khoản ngân hàng nhận tiền trước khi rút.' });
-      return null;
+      return false;
     }
     const open = openWithdrawalOf(state);
     if (open) {
       publish({ withdrawError: OPEN_WITHDRAWAL_MESSAGE[open] });
-      return null;
+      return false;
     }
     const validationError = validateWithdrawal(
       amount,
@@ -432,8 +460,23 @@ export function createWalletController(
     );
     if (validationError) {
       publish({ withdrawError: validationError });
-      return null;
+      return false;
     }
+    if (state.withdrawError) publish({ withdrawError: null });
+    return true;
+  }
+
+  /** #397: same idea for a top-up before VNPay opens. */
+  function checkTopUp(amount: number): boolean {
+    const validationError = validateTopUp(amount);
+    publish({ topUpError: validationError });
+    return validationError === null;
+  }
+
+  async function submitWithdrawal(amount: number): Promise<WithdrawalDecision | null> {
+    if (!checkWithdrawal(amount)) return null;
+    const technicianId = deps.getTechnicianId();
+    if (!technicianId) return null;
     withdrawSubmitting = true;
     publish({ withdrawBusy: true, withdrawError: null });
     try {
@@ -448,9 +491,19 @@ export function createWalletController(
         denyAccess();
         return null;
       }
+      const status = statusOf(error);
+      // #407: no answer (timeout, network) or a server fault: the payout may have happened. The endpoint takes no idempotency
+      // key, so never invite a blind retry: read the balance and the withdrawals again first (an open payout then blocks a
+      // second one through openWithdrawalOf) and say what to check.
+      if (status === undefined || (status >= 500 && !errorCodeOf(error))) {
+
+        publish({ withdrawBusy: false, withdrawError: WITHDRAW_UNCLEAR_MESSAGE });
+        await refreshAll();
+        return null;
+      }
       const message = extractApiErrorMessage(
         error,
-        statusOf(error) === 409
+        status === 409
           ? OPEN_WITHDRAWAL_MESSAGE.PENDING
           : 'Rút tiền không thành công. Vui lòng thử lại.',
       );
@@ -484,5 +537,8 @@ export function createWalletController(
     reconcileTopUp,
     submitBankAccount,
     submitWithdrawal,
+    checkWithdrawal,
+    checkTopUp,
   };
+
 }

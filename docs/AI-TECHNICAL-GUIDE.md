@@ -50,7 +50,9 @@ index.ts
 `AppNavigator` selects auth/customer/technician flows from session state. `src/services` wraps
 native capabilities such as SecureStore. `src/api/client.ts` centralizes URL, timeout, secure token
 attachment, and session refresh: on 401 it runs one shared `/auth/refresh` per session and replays
-only GET/HEAD/OPTIONS requests; mutations are not replayed automatically. `src/constants/config.ts`
+the original request once (writes included, since the 401 comes from the auth guard before any
+handler runs); a failed refresh replays nothing. Only a 401 on refresh ends the session; offline,
+5xx and 429 keep it. `src/constants/config.ts`
 reads Expo public configuration (`EXPO_PUBLIC_API_BASE_URL` takes priority, and
 `EXPO_PUBLIC_APP_NAME`). Native development derives the Backend host from Expo/Metro LAN
 metadata on port 3000. Web keeps localhost; Android with loopback Metro keeps the emulator
@@ -124,8 +126,10 @@ to Service Manager/Support. Backend remains the authority on every transition.
 - Treat deep links, remote images, user text, AI data, and API URLs as untrusted.
 - Do not embed server/API-provider secrets in `EXPO_PUBLIC_*`, `app.json`, assets, or JS bundles.
 - Session refresh lives only in `src/api/client.ts`: one shared `/auth/refresh` per session, replay
-  only GET/HEAD/OPTIONS, and clear tokens when refresh fails or a replayed request still gets 401.
-  Do not add a second refresh path.
+  the original request once after a successful refresh, and clear tokens only when refresh is
+  refused (401, missing or malformed tokens) or a replayed request still gets 401. Offline, 5xx and
+  429 keep the session. Logout and the chat socket use the exported `refreshSession()`; do not add a
+  second refresh path.
 - Request native permissions only at point of use, explain purpose, and handle denial safely.
 - Validate upload type/size locally for UX and require Backend enforcement.
 - Review auth, RBAC/IDOR, transport, local storage, input, deep link, upload, secret, data exposure,

@@ -15,12 +15,16 @@ import { handoffAuthenticatedRoute } from '../../navigation/root-navigation';
 import GoogleSignInButton from '../../components/GoogleSignInButton';
 import {
   GoogleSignInCancelled,
+  googleSignInErrorMessage,
   startGoogleSignIn,
 } from '../../services/google-auth.service';
 import {
   extractApiErrorMessage,
+  normalizePhoneNumber,
+  otpCooldownSeconds,
   validateEmail,
   validateFullName,
+  validatePassword,
   validatePhoneNumber,
 } from '../../utils/input-validation';
 import BackButton from '../../components/BackButton';
@@ -80,7 +84,7 @@ export default function RegisterScreen() {
   // Kết quả gắn với giá trị đã kiểm tra, nên sửa lại ô nhập thì cờ trùng tự hết hiệu lực.
   const [checked, setChecked] = useState({ email: '', phone: '', emailTaken: false, emailPending: false, phoneTaken: false });
   const emailKey = isEmailValid ? email.trim() : '';
-  const phoneKey = isPhoneValid ? phone.trim() : '';
+  const phoneKey = isPhoneValid ? normalizePhoneNumber(phone) : '';
   useEffect(() => {
     if (!emailKey && !phoneKey) return;
     let stale = false;
@@ -138,16 +142,7 @@ export default function RegisterScreen() {
       if (result.user.role === UserRole.CUSTOMER || result.user.role === UserRole.TECHNICIAN) handoffAuthenticatedRoute(result.user.role === UserRole.CUSTOMER ? 'CustomerMain' : 'TechnicianMain');
     } catch (err: unknown) {
       if (err instanceof GoogleSignInCancelled) return;
-      const envelope = (
-        err as { response?: { data?: { error?: { message?: string } } } }
-      )?.response?.data?.error?.message;
-      Alert.alert(
-        'Lỗi đăng ký',
-        envelope ||
-          (err instanceof Error
-            ? err.message
-            : 'Đăng ký bằng Google thất bại. Vui lòng thử lại.'),
-      );
+      Alert.alert('Lỗi đăng ký', googleSignInErrorMessage(err));
     } finally {
       setGoogleLoading(false);
     }
@@ -172,21 +167,35 @@ export default function RegisterScreen() {
       Alert.alert('Lỗi', 'Mật khẩu chưa đủ mạnh. Vui lòng kiểm tra lại các yêu cầu.');
       return;
     }
+    // Máy chủ chỉ nhận mật khẩu tối đa 72 byte (chữ có dấu tốn 2-3 byte mỗi ký tự).
+    const passwordIssue = validatePassword(password);
+    if (passwordIssue) {
+      Alert.alert('Lỗi', passwordIssue);
+      return;
+    }
 
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setIsLoading(true);
+    const trimmedEmail = email.trim();
     try {
-      const trimmedEmail = email.trim();
       await authApi.register({
         fullName: fullName.trim(),
         email: trimmedEmail,
         password,
-        phoneNumber: phone.trim() || undefined,
+        phoneNumber: normalizePhoneNumber(phone) || undefined,
         role,
         verifyChannel,
       });
-      navigation.reset({ index: 0, routes: [{ name: 'VerifyRegisterOtp', params: { email: trimmedEmail, password, channel: verifyChannel } }] });
+      navigation.reset({ index: 0, routes: [{ name: 'VerifyRegisterOtp', params: { email: trimmedEmail, channel: verifyChannel } }] });
     } catch (error: unknown) {
+      // Đăng ký lại một email chưa xác thực trong vòng 60 giây: máy chủ đã lưu
+      // thông tin mới nhưng chưa gửi mã mới. Mã vừa gửi trước đó vẫn dùng được,
+      // nên đưa người dùng sang màn nhập mã thay vì kẹt ở thông báo lỗi.
+      const waitSeconds = otpCooldownSeconds(error);
+      if (waitSeconds !== null) {
+        navigation.reset({ index: 0, routes: [{ name: 'VerifyRegisterOtp', params: { email: trimmedEmail, channel: verifyChannel, resendCooldown: waitSeconds } }] });
+        return;
+      }
       // Phong bì lỗi của backend là `{ error: { message, details } }`, không có
       // khoá `message` ở cấp ngoài, nên trước đây mọi lỗi validation đều rơi về
       // câu chung chung.

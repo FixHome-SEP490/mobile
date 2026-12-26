@@ -65,7 +65,21 @@ describe('customer booking create safety helpers', () => {
     expect(getBookingDescriptionSuggestions('UNKNOWN', category)[0]).toBe(firstSymptom);
   });
 
+  it('#445(1) a fridge or washer in the "Điện lạnh" category never gets air-conditioner symptoms', () => {
+    for (const code of ['SUA_TU_LANH', 'FR-01']) {
+      const list = getBookingDescriptionSuggestions(code, 'Điện lạnh');
+      expect(list[0]).toBe('Tủ không lạnh / kém lạnh');
+      expect(list).not.toContain('Chảy nước dàn lạnh');
+      expect(list).not.toContain('Bám tuyết ống đồng');
+    }
+    expect(getBookingDescriptionSuggestions('WM-01', 'Điện lạnh')[0]).toBe('Máy không vắt / vắt yếu');
+    expect(getBookingDescriptionSuggestions('SUA_MAY_GIAT', 'Điện lạnh')).not.toContain('Máy không mát / kém lạnh');
+    expect(getBookingDescriptionSuggestions('UNKNOWN', 'Tủ lạnh')[0]).toBe('Tủ không lạnh / kém lạnh');
+    expect(getBookingDescriptionSuggestions('SUA_DIEU_HOA', 'Điện lạnh')[0]).toBe('Máy không mát / kém lạnh');
+  });
+
   it('prioritizes a known service over category and uses defaults without catalog metadata', () => {
+
     expect(getBookingDescriptionSuggestions(' lap_tv_gia_treo ', 'Điện lạnh')[0]).toBe('Đã có giá treo TV');
     expect(getBookingDescriptionSuggestions()).toEqual([
       'Thiết bị không lên nguồn', 'Phát ra tiếng ồn lạ', 'Cần bảo dưỡng vệ sinh', 'Hỏng linh kiện / cần thay mới',

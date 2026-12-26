@@ -10,10 +10,11 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RouteProp } from '@react-navigation/native';
 import type { AuthStackParamList } from '../../types';
 import { authApi } from '../../api/auth.api';
-import { extractApiErrorMessage, validatePassword } from '../../utils/input-validation';
+import { extractApiErrorMessage, otpCooldownSeconds, validatePassword } from '../../utils/input-validation';
 import BackButton from '../../components/BackButton';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
 
+const RESEND_COOLDOWN_SECONDS = 60;
 const PASSWORD_RULE_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).+$/;
 
 export default function ResetPasswordScreen() {
@@ -21,7 +22,7 @@ export default function ResetPasswordScreen() {
   const styles = getStyles(colors, spacing, fontSize);
   const navigation = useNavigation<NativeStackNavigationProp<AuthStackParamList>>();
   const route = useRoute<RouteProp<AuthStackParamList, 'ResetPassword'>>();
-  const { email } = route.params;
+  const { email, resendCooldown } = route.params;
 
   const [otp, setOtp] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -31,7 +32,8 @@ export default function ResetPasswordScreen() {
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [cooldown, setCooldown] = useState(0);
+  // Mã vừa được gửi ở màn trước, nên nút gửi lại khoá 60 giây ngay từ đầu.
+  const [cooldown, setCooldown] = useState(() => Math.max(0, Math.ceil(resendCooldown ?? RESEND_COOLDOWN_SECONDS)));
   const inputRef = useRef<TextInputInstance>(null);
 
   useEffect(() => {
@@ -90,8 +92,15 @@ export default function ResetPasswordScreen() {
     setResending(true);
     try {
       await authApi.forgotPassword(email);
-      setCooldown(60);
+      setCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (err: unknown) {
+      // Lỗi chờ 60 giây chỉ có ở email đã đăng ký: không hiện câu đó (lộ email),
+      // chỉ đếm ngược như khi gửi thành công.
+      const waitSeconds = otpCooldownSeconds(err);
+      if (waitSeconds !== null) {
+        setCooldown(waitSeconds);
+        return;
+      }
       setError(extractApiErrorMessage(err, 'Không thể gửi lại mã OTP. Vui lòng thử lại sau.'));
     } finally {
       setResending(false);

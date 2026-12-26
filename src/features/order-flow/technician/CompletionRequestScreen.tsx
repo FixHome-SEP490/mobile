@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
@@ -64,6 +64,34 @@ export default function CompletionRequestScreen() {
   const partPrice = (p: (typeof billedParts)[number]) => (p.source === 'customer_supplied' || !Number.isFinite(p.referencePriceVnd) ? 0 : p.referencePriceVnd);
   const partsSum = billedParts.reduce((sum, p) => sum + partPrice(p), 0);
   const laborSum = Number.isFinite(Number(order?.laborTotal)) ? Number(order?.laborTotal) : 0;
+  // #421: the payout estimate comes with the order read, the parts list with its own read. When the parts change the
+  // estimate is stale until the order is read again, so it is hidden ("Đang cập nhật") and the order is reloaded once.
+  const preview = order?.technicianNetPreview ?? null;
+  const partsSignature = snapshot?.resources.parts.status === 'ready' ? billedParts.map(p => `${p.id}:${partPrice(p)}`).join('|') : null;
+  const previewStale = !!preview && (
+    (typeof preview.partsTotal === 'number' && preview.partsTotal !== partsSum)
+    || (typeof preview.laborTotal === 'number' && preview.laborTotal !== laborSum)
+  );
+  const seenPartsSignature = useRef<string | null>(null);
+  // The order read the parts change happened after; a newer read clears it (derived, no effect).
+  const orderReadVersion = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
+  const [partsChangedAtRead, setPartsChangedAtRead] = useState<{ read: typeof orderReadVersion } | null>(null);
+  const partsChangedSinceRead = partsChangedAtRead !== null && partsChangedAtRead.read === orderReadVersion;
+  useEffect(() => {
+    if (partsSignature === null) return;
+    const previous = seenPartsSignature.current;
+    seenPartsSignature.current = partsSignature;
+    if (previous === null || previous === partsSignature) return;
+    setPartsChangedAtRead({ read: orderReadVersion });
+    void refresh('parts-changed');
+  }, [partsSignature, refresh, orderReadVersion]);
+  const staleRefreshFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!previewStale || partsSignature === null || staleRefreshFor.current === partsSignature) return;
+    staleRefreshFor.current = partsSignature;
+    void refresh('parts-changed');
+  }, [previewStale, partsSignature, refresh]);
+  const netUnsure = previewStale || partsChangedSinceRead;
   const afterMinimum = snapshot?.proofPolicy?.afterMinimum;
   const afterTooFew = evidence !== null && typeof afterMinimum === 'number' && Number.isInteger(afterMinimum) && afterMinimum > 0 && evidence.length < afterMinimum;
   const knownBlockers: string[] = [];
@@ -148,7 +176,8 @@ export default function CompletionRequestScreen() {
         {order.technicianNetPreview ? <>
           <DetailRow label="Hoa hồng (trên tiền công)" value={`- ${formatVnd(order.technicianNetPreview.commissionAmount)}`} />
           {order.technicianNetPreview.partsWarrantyOpsFee > 0 ? <DetailRow label="Phí vận hành bảo hành (trên linh kiện)" value={`- ${formatVnd(order.technicianNetPreview.partsWarrantyOpsFee)}`} /> : null}
-          <DetailRow label="Bạn nhận (ước tính)" value={formatVnd(order.technicianNetPreview.net)} />
+          <DetailRow label="Bạn nhận (ước tính)" value={netUnsure ? 'Đang cập nhật…' : formatVnd(order.technicianNetPreview.net)} />
+
         </> : null}
       </View>
       <ReadOnlyNotice>

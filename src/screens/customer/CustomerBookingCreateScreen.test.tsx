@@ -425,6 +425,8 @@ afterEach(() => {
 });
 
 it('shows and focuses the required description error when review is requested blank', async () => {
+  // Bug 418 (rule changed): only a service quoted on site needs a description; a fixed price does not.
+  mockGetServices.mockResolvedValue({ data: [{ ...service, pricingMode: 'inspection_required' }], total: 1 });
   const renderer = await renderScreen();
   const continueActions = findActions(renderer, 'Tiếp tục: Chọn địa chỉ');
   expect(continueActions).toHaveLength(1);
@@ -438,6 +440,18 @@ it('shows and focuses the required description error when review is requested bl
   );
   expect(mockGetMyBookingsPage).not.toHaveBeenCalled();
   expect(mockCreateBooking).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});
+
+it('bug 418: a fixed-price service goes on to the address step without a description', async () => {
+  const renderer = await renderScreen();
+  const continueActions = findActions(renderer, 'Tiếp tục: Chọn địa chỉ');
+  await act(async () => {
+    (continueActions[0].props.onPress as () => void)();
+    await flushPromises();
+  });
+  expect(textContent(renderer.root)).not.toContain('Vui lòng mô tả sự cố để tiếp tục.');
+  expect(textContent(renderer.root)).toContain('Địa chỉ & thời gian');
   await act(async () => renderer.unmount());
 });
 

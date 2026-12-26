@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import ReputationCard from '../../components/ReputationCard';
 import ContactVerificationCard from '../../components/account/ContactVerificationCard';
 import DefaultWarrantyCard from './DefaultWarrantyCard';
@@ -59,6 +59,7 @@ import type { StatusView } from './technician-status';
 import { NO_RATING_TEXT, formatRating, ratingValue } from '../../utils/rating';
 import { avatarErrorMessage, updateMyAvatar } from '../../services/avatar-upload';
 import AccountLogoutAction from '../../components/account/AccountLogoutAction';
+import { singleFlight } from '../../utils/single-flight';
 import PillText from '../../components/PillText';
 
 // Match Customer account clearance above the floating bar, plus the bottom inset.
@@ -250,18 +251,21 @@ export default function TechnicianProfileScreen() {
     void loadTechnicianProfile();
   }, [loadTechnicianProfile]));
 
-  const performLogout = async () => {
+  const [loggingOut, setLoggingOut] = useState(false);
+  // A second tap (or a second confirm) while logging out is ignored.
+  const performLogout = useMemo(() => singleFlight(async () => {
     if (!reduceMotion) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     await authApi.logout();
     logout();
-  };
+  }, setLoggingOut), [logout, reduceMotion]);
 
   const handleLogout = () => {
+    if (loggingOut) return;
     // Alert.alert does not open on React Native Web.
     if (Platform.OS === 'web') { void performLogout(); return; }
     Alert.alert('Đăng xuất', 'Bạn có chắc chắn muốn đăng xuất?', [
       { text: 'Hủy', style: 'cancel' },
-      { text: 'Đăng xuất', style: 'destructive', onPress: performLogout },
+      { text: 'Đăng xuất', style: 'destructive', onPress: () => { void performLogout(); } },
     ]);
   };
 
@@ -552,7 +556,7 @@ export default function TechnicianProfileScreen() {
         </View>
 
         <View style={styles.logoutSpacer} />
-        <AccountLogoutAction onPress={handleLogout} />
+        <AccountLogoutAction onPress={handleLogout} disabled={loggingOut} busy={loggingOut} />
       </ScrollView>
 
       <Modal visible={isAvatarModalVisible} transparent={true} animationType={reduceMotion ? 'none' : 'fade'} onRequestClose={() => setAvatarModalVisible(false)}>

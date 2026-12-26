@@ -14,6 +14,8 @@ import { vnDateTimeString } from '../../../utils/vn-time';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import { parseWholeVndInput } from '../shared/m6-amount-input';
+import { formatVnd } from '../../../utils/format';
+import { CASH_DISPUTE_REASON_MAX, cashAgreeWarning, cashDisputeReasonError } from './cash-confirmation-copy';
 
 interface FrozenCashSheet {
   agreed: boolean;
@@ -22,6 +24,7 @@ interface FrozenCashSheet {
   settlementId: string;
   invoiceId: string;
   amount: number;
+  declaredAmount?: number;
   ownerKey: string;
 }
 
@@ -76,8 +79,9 @@ export default function CashConfirmationScreen() {
   const openSheet = () => {
     if (!current || frozen || !awaiting || !cash || !invoice || !ownerKey) return;
     if (!agreed) {
-      if (!reason.trim()) {
-        setFormError('Hãy nhập lý do chênh lệch để kỹ thuật viên đối soát.');
+      const reasonIssue = cashDisputeReasonError(reason);
+      if (reasonIssue) {
+        setFormError(reasonIssue);
         return;
       }
       setFormError(null);
@@ -91,7 +95,7 @@ export default function CashConfirmationScreen() {
       return;
     }
     setFormError(null);
-    setSheet({ agreed: true, ...(confirmedAmount === undefined ? {} : { confirmedAmount }), settlementId: cash.id, invoiceId: invoice.id, amount: invoice.amount, ownerKey });
+    setSheet({ agreed: true, ...(confirmedAmount === undefined ? {} : { confirmedAmount }), declaredAmount: Number(cash.declaredAmount), settlementId: cash.id, invoiceId: invoice.id, amount: invoice.amount, ownerKey });
     void controller.requestCashConfirmation({ agreed: true, ...(confirmedAmount === undefined ? {} : { confirmedAmount }) });
   };
 
@@ -207,6 +211,7 @@ export default function CashConfirmationScreen() {
                 multiline
                 value={reason}
                 onChangeText={setReason}
+                maxLength={CASH_DISPUTE_REASON_MAX}
                 placeholder="Mô tả số tiền thực tế bạn đã trả"
                 placeholderTextColor={colors.muted}
                 style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 8, minHeight: 96, paddingHorizontal: spacing.md, paddingVertical: 12, fontSize: 16, color: colors.text, backgroundColor: colors.surface, textAlignVertical: 'top' }}
@@ -220,8 +225,12 @@ export default function CashConfirmationScreen() {
           <Text style={{ fontSize: 16, fontWeight: '700', color: colors.tone.warning.text }}>
             {sheet.agreed ? 'Xác nhận đã trả tiền mặt' : 'Xác nhận báo chênh lệch'}
           </Text>
-          <DetailRow label="Số tiền hóa đơn" value={sheet.amount} />
-          {sheet.agreed && sheet.confirmedAmount !== undefined ? <DetailRow label="Số tiền bạn đã trả" value={sheet.confirmedAmount} /> : null}
+          {/* Bug 413: money is formatted, and 0 reads "0 ₫" instead of "no information". */}
+          <DetailRow label="Số tiền hóa đơn" value={formatVnd(sheet.amount)} />
+          {sheet.agreed && sheet.confirmedAmount !== undefined ? <DetailRow label="Số tiền bạn đã trả" value={formatVnd(sheet.confirmedAmount)} /> : null}
+          {sheet.agreed && cashAgreeWarning(sheet.declaredAmount, sheet.confirmedAmount) ? (
+            <Text testID="cash-agree-warning" style={{ color: colors.tone.warning.text, fontSize: 14, lineHeight: 20 }}>{cashAgreeWarning(sheet.declaredAmount, sheet.confirmedAmount)}</Text>
+          ) : null}
           {!sheet.agreed ? <DetailRow label="Lý do chênh lệch" value={sheet.disputeReason} /> : null}
           <TouchableOpacity
             testID="cash-confirm-cancel"

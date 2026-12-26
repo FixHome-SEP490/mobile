@@ -30,7 +30,11 @@ export function getWalletSummaryDisplayRows(
   ];
 }
 
-export function maskAccountNumber(accountNumber: string | null | undefined): string {
+/** #417: the generic label for parts money deducted on an older order (no "FixHome cấp": the warehouse flow was removed). */
+export const FIXHOME_PARTS_LABEL = 'Phí linh kiện';
+
+export function maskAccountNumber(
+accountNumber: string | null | undefined): string {
   const value = accountNumber?.trim() ?? '';
   if (!value) return '—';
   return value.length > 4 ? `•••• ${value.slice(-4)}` : value;

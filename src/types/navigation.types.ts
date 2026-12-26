@@ -150,9 +150,11 @@ export type RootStackParamList = {
 export type AuthStackParamList = {
   Login: undefined;
   Register: undefined;
-  VerifyRegisterOtp: { email: string; password: string; channel?: OtpChannel };
+  /** resendCooldown: số giây máy chủ còn chặn gửi mã mới (đã gửi mã trong 60 giây trước). */
+  VerifyRegisterOtp: { email: string; channel?: OtpChannel; resendCooldown?: number };
   ForgotPassword: undefined;
-  ResetPassword: { email: string };
+  /** resendCooldown: số giây còn phải chờ trước khi gửi lại mã (mặc định 60). */
+  ResetPassword: { email: string; resendCooldown?: number };
 };
 
 export type CustomerTabParamList = {

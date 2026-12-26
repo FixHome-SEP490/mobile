@@ -199,11 +199,20 @@ export function TechnicianKycForm({ onChanged }: { onChanged?: () => void }) {
 
   const handleSlotPress = (slot: KycSlot) => {
     const key = slot.key;
-    Alert.alert(key === 'face' ? 'Ảnh chân dung' : 'Ảnh CCCD/CMND', 'Chọn nguồn ảnh', [
+    // #417: the portrait is compared with the ID card face, so it is taken with the front camera now, never picked from the gallery.
+    if (key === 'face') {
+      Alert.alert('Ảnh chân dung', 'Chụp ảnh chân dung bằng camera trước.', [
+        { text: 'Hủy', style: 'cancel' },
+        { text: 'Chụp ảnh', onPress: () => pickFromCamera(key, true) },
+      ]);
+      return;
+    }
+    Alert.alert('Ảnh CCCD/CMND', 'Chọn nguồn ảnh', [
       { text: 'Hủy', style: 'cancel' },
       { text: 'Thư viện ảnh', onPress: () => pickFromLibrary(key) },
-      { text: 'Chụp ảnh', onPress: () => pickFromCamera(key, key === 'face') },
+      { text: 'Chụp ảnh', onPress: () => pickFromCamera(key, false) },
     ]);
+
   };
 
   const canSubmit = slots.every((slot) => slot.asset && slot.mimeType);

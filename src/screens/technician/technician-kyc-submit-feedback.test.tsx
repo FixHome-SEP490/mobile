@@ -91,3 +91,13 @@ test('says what is happening while uploading and while the faces are compared, a
   expect(text()).toContain('Nộp hồ sơ xác minh');
   expect(submit().props.disabled).toBe(false); // ảnh đã chọn được giữ để chụp lại
 });
+
+test('#417 the portrait is taken with the camera only; the ID card sides may still come from the gallery', async () => {
+  await act(async () => { screen = create(<TechnicianKycScreen />); });
+  await act(async () => { slots()[2].props.onPress(); });
+  const portraitActions = (alertSpy.mock.calls.at(-1)?.[2] as { text: string }[]).map((action) => action.text);
+  expect(portraitActions).toEqual(['Hủy', 'Chụp ảnh']);
+  await act(async () => { slots()[0].props.onPress(); });
+  const cardActions = (alertSpy.mock.calls.at(-1)?.[2] as { text: string }[]).map((action) => action.text);
+  expect(cardActions).toContain('Thư viện ảnh');
+});

@@ -200,6 +200,17 @@ export function bookingMediaIds(photoUploadIds: string[], fromChat: ChatAttachme
   return ids;
 }
 
+/**
+ * Bug 418: how many chat photos and videos will not go with the booking because the booking's own photos and the
+ * server limits (5 photos, 2 videos) leave no room. Same order as bookingMediaIds, so the note matches what is sent.
+ */
+export function chatMediaLeftOut(bookingPhotoCount: number, fromChat: ChatAttachmentId[], maxPhotos: number): { photos: number; videos: number } {
+  const sentIds = new Set(bookingMediaIds(Array.from({ length: bookingPhotoCount }, (_, i) => `__own_${i}`), fromChat, maxPhotos));
+  const unique = fromChat.filter((item, index) => !!item.uploadId && fromChat.findIndex((other) => other.uploadId === item.uploadId) === index);
+  const left = unique.filter((item) => !sentIds.has(item.uploadId));
+  return { photos: left.filter((item) => item.kind === 'image').length, videos: left.filter((item) => item.kind === 'video').length };
+}
+
 /** "2 ảnh, 1 video" for the note on the booking form. */
 export function chatAttachmentSummary(fromChat: ChatAttachmentId[]): string {
   const photos = fromChat.filter((item) => item.kind === 'image').length;

@@ -141,3 +141,29 @@ it('guarantee and voucher together: "Còn phải trả" is what the server charg
   expect(rows(renderer, 'Còn phải trả')).toEqual([expect.stringMatching(/^40\.000/)]);
   await act(async () => renderer.unmount());
 });
+
+it('bug 413: the confirmation sheet shows formatted money and 0 as "0 ₫"; bug 418 warns before agreeing to 0', async () => {
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<CashConfirmationScreen />); });
+  await act(async () => { renderer.root.findByProps({ testID: 'cash-confirmed-amount' }).props.onChangeText('0'); });
+  await act(async () => { renderer.root.findByProps({ testID: 'cash-open-sheet' }).props.onPress(); });
+  expect(mockRequestCashConfirmation).toHaveBeenCalledWith({ agreed: true, confirmedAmount: 0 });
+  mockPaymentState = { ...baseState, phase: 'confirming', confirmation: { key: mockSnapshot.key, invoiceId: 'invoice-1', amount: 120000, method: 'cash', settlementId: 'cash-1', cashDto: { agreed: true, confirmedAmount: 0 } } };
+  await act(async () => { renderer.update(<CashConfirmationScreen />); });
+  expect(rows(renderer, 'Số tiền hóa đơn')).toEqual(['120.000 ₫']);
+  expect(rows(renderer, 'Số tiền bạn đã trả')).toEqual(['0 ₫']);
+  expect(String(renderer.root.findByProps({ testID: 'cash-agree-warning' }).props.children)).toMatch(/0\s₫/);
+  await act(async () => renderer.unmount());
+});
+
+it('bug 418: a discrepancy reason of only emoji is refused and the field is capped', async () => {
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<CashConfirmationScreen />); });
+  await act(async () => { renderer.root.findByProps({ testID: 'cash-choice-dispute' }).props.onPress(); });
+  expect(renderer.root.findByProps({ testID: 'cash-dispute-reason' }).props.maxLength).toBe(2000);
+  await act(async () => { renderer.root.findByProps({ testID: 'cash-dispute-reason' }).props.onChangeText('😀😀😀'); });
+  await act(async () => { renderer.root.findByProps({ testID: 'cash-open-sheet' }).props.onPress(); });
+  expect(mockRequestCashConfirmation).not.toHaveBeenCalled();
+  expect(JSON.stringify(renderer.toJSON())).toContain('chữ hoặc số');
+  await act(async () => renderer.unmount());
+});

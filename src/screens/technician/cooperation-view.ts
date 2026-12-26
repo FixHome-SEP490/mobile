@@ -24,6 +24,16 @@ export function obligationLines(o: Obligations | null): string[] {
 
 export const obligationsDone = (o: Obligations | null) => !!o && !o.activeOrders && !o.activeWarranties && !o.openClaims;
 
+/** PO 26/12/2026: khoản bảo đảm đã bỏ; chỉ số dư tối thiểu ở lại trong ví tới khi việc cũ kết thúc. */
+export const MINIMUM_KEPT_LINE = 'Số dư tối thiểu để nhận việc ở lại trong ví tới khi các việc trên kết thúc, phần trên mức vẫn rút được';
+export const MINIMUM_NOTE = 'Số dư cần có để nhận đơn mới. Khi còn hợp tác bạn không rút phần này, phần trên mức vẫn rút được. Dừng hợp tác có hiệu lực thì rút được cả số dư.';
+
+/** Chỉ hiện dòng khoản bảo đảm khi máy chủ còn báo một khoản cũ (số tiền > 0 hoặc khoản dùng lại). */
+export const hasPreviewReserve = (r: ExitPreview['reserve']) => !!r && (r.amountVnd > 0 || !!r.sharedHold);
+
+/** Biên nhận cũ có khoản bảo đảm thật thì mới hiện dòng đó. */
+export const hasReserveRecord = (reserve: ExitReceipt['reserve']) => !!reserve && (reserve.state === 'HELD' || reserve.state === 'RELEASED' || reserve.state === 'OWNER_REVIEW');
+
 /** Khoản bảo đảm ở bước xem trước. */
 export function previewReserveText(r: ExitPreview['reserve']): string {
   if (r.status === 'NOT_APPLIED') return r.amountVnd > 0 ? `Khoản bảo đảm: ${vnd(r.amountVnd)} · Chưa áp dụng` : 'Khoản bảo đảm: Chưa áp dụng';

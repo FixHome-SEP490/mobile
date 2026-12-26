@@ -78,8 +78,10 @@ import { useAuthStore } from '../../store';
 import { UserRole, type RootStackParamList } from '../../types';
 import { extractApiErrorMessage } from '../../utils/input-validation';
 import BookingSessionPicker from '../../components/BookingSessionPicker';
-import { bookingMediaIds, chatAttachmentSummary, type ChatAttachmentId } from './ai-chat-logic';
+import { bookingMediaIds, chatAttachmentSummary, chatMediaLeftOut, type ChatAttachmentId } from './ai-chat-logic';
 import { scheduleSummary, type BookingSchedule } from '../../utils/booking-session';
+import { formatAddressText, vnIncludes } from '../../utils/vn-text';
+import { bookingDescriptionRequired } from '../../utils/booking-window';
 import {
   buildBookingReviewSnapshot,
   type BookingPhotoPreview,
@@ -133,6 +135,11 @@ export function clearBookingCreateRuntimeForTest(ownerId: string) {
 }
 
 const MAX_BOOKING_PHOTOS = 5;
+/** Bug 418: say which chat media will not be sent instead of dropping them silently. */
+function chatLeftOutNote(left: { photos: number; videos: number }): string {
+  const parts = [left.photos ? `${left.photos} ảnh` : '', left.videos ? `${left.videos} video` : ''].filter(Boolean);
+  return parts.length ? ` Mỗi yêu cầu gửi tối đa ${MAX_BOOKING_PHOTOS} ảnh và 2 video, nên ${parts.join(', ')} từ trò chuyện sẽ không được gửi kèm.` : '';
+}
 const MAX_BOOKING_PHOTO_BYTES = 10 * 1024 * 1024;
 const BOOKING_PHOTO_TTL_MS = 2 * 60 * 60 * 1000;
 
@@ -530,7 +537,7 @@ export default function CustomerBookingCreateScreen() {
       const { request, photos } = visibleReviewSnapshot;
       setServiceId(request.serviceId);
       setAddressId(request.addressId);
-      setDescription(request.description);
+      setDescription(request.description ?? '');
       if (request.mode === 'urgent') setSchedule({ mode: 'urgent' });
       else if (request.date && request.slot) setSchedule({ mode: 'scheduled', date: request.date, slot: request.slot });
       setCustomerNote(request.customerNote ?? '');
@@ -700,7 +707,10 @@ export default function CustomerBookingCreateScreen() {
   const curDescription = onMain ? description : activeExtra?.description ?? '';
   const curPhotos: BookingPhotoDraft[] = onMain ? bookingPhotos : activeExtra?.photos ?? [];
   const curTouched = onMain ? descriptionTouched : !!activeExtra && touchedKeys.includes(activeExtra.key);
-  const curDescriptionError = curTouched && !curDescription.trim()
+  // Bug 418: a firm price (fixed or a confirmed tier) needs no description for a one-device booking, as on the server.
+  const mainDescriptionOptional = extras.length === 0 && !bookingDescriptionRequired(selectedService, showDeviceDetails ? device.code : null);
+  const curDescriptionOptional = onMain && mainDescriptionOptional;
+  const curDescriptionError = curTouched && !curDescription.trim() && !curDescriptionOptional
     ? curIsOther ? 'Vui lòng mô tả công việc bạn cần hỗ trợ để tiếp tục.' : 'Vui lòng mô tả sự cố để tiếp tục.'
     : '';
   const touchCur = () => {
@@ -738,7 +748,7 @@ export default function CustomerBookingCreateScreen() {
   const pickerServices = services.filter((service) => {
     if (pickerCategoryId && service.categoryId !== pickerCategoryId) return false;
     const q = pickerQuery.trim().toLowerCase();
-    return q === '' || service.name.toLowerCase().includes(q);
+    return vnIncludes(service.name, q);
   });
 
   const openInlineAddressEditor = () => {
@@ -851,7 +861,7 @@ export default function CustomerBookingCreateScreen() {
     if (reviewDisabled || (customerOwnerId && submittingOwnersRef.current.has(customerOwnerId))) return;
     setReviewError('');
     setDescriptionTouched(true);
-    if (!description.trim()) {
+    if (!description.trim() && !mainDescriptionOptional) {
       scrollRef.current?.scrollTo({ y: descriptionTopRef.current, animated: true });
       descriptionInputRef.current?.focus();
       return;
@@ -1057,7 +1067,7 @@ export default function CustomerBookingCreateScreen() {
         ownerUserId,
         serviceId: request.serviceId,
         addressId: request.addressId,
-        description: request.description,
+        description: request.description ?? '',
         preferredStartAt: request.preferredStartAt,
         preferredEndAt: request.preferredEndAt,
         baselineIds,
@@ -1192,7 +1202,7 @@ export default function CustomerBookingCreateScreen() {
       return;
     }
     setDescriptionTouched(true);
-    if (!description.trim()) {
+    if (!description.trim() && !mainDescriptionOptional) {
       setActiveTab('main');
       descriptionInputRef.current?.focus();
       return;
@@ -1747,11 +1757,13 @@ export default function CustomerBookingCreateScreen() {
 
               <Text
                 accessibilityRole="header"
-                accessibilityLabel={`${curDescriptionLabel}, bắt buộc`}
+                accessibilityLabel={`${curDescriptionLabel}, ${curDescriptionOptional ? 'không bắt buộc' : 'bắt buộc'}`}
                 style={[styles.sectionTitle, { color: colors.text, marginTop: 0 }]}
               >
                 {curDescriptionLabel}
-                <Text style={{ color: colors.error }}> *</Text>
+                {curDescriptionOptional
+                  ? <Text style={{ color: colors.textSecondary, fontWeight: '400' }}> (không bắt buộc)</Text>
+                  : <Text style={{ color: colors.error }}> *</Text>}
               </Text>
               <TextInput
                 ref={descriptionInputRef}
@@ -1882,7 +1894,7 @@ export default function CustomerBookingCreateScreen() {
               {onMain && chatAttachments.length > 0 && (
                 <View testID="booking-chat-attachments" style={[styles.chatAttachments, { backgroundColor: colors.tone.warning.bg }]}>
                   <Text style={{ flex: 1, color: colors.tone.warning.text, fontSize: 13, lineHeight: 19 }}>
-                    {`Gửi kèm từ trò chuyện với trợ lý: ${chatAttachmentSummary(chatAttachments)}. Kỹ thuật viên xem được trước khi nhận đơn.`}
+                    {`Gửi kèm từ trò chuyện với trợ lý: ${chatAttachmentSummary(chatAttachments)}. Kỹ thuật viên xem được trước khi nhận đơn.${chatLeftOutNote(chatMediaLeftOut(bookingPhotos.length, chatAttachments, MAX_BOOKING_PHOTOS))}`}
                   </Text>
                   <TouchableOpacity
                     accessibilityRole="button"
@@ -1931,9 +1943,7 @@ export default function CustomerBookingCreateScreen() {
                   {selectedAddress.label || 'Địa chỉ'}
                 </Text>
                 <Text style={{ color: colors.textSecondary }}>
-                  {[selectedAddress.line1, selectedAddress.ward, selectedAddress.district, selectedAddress.province]
-                    .filter(Boolean)
-                    .join(', ')}
+                  {formatAddressText([selectedAddress.line1, selectedAddress.ward, selectedAddress.district, selectedAddress.province])}
                 </Text>
                 <Text style={{ color: selectedAddressReady ? colors.success : colors.error }}>
                   {selectedAddressReady ? 'Đã có vị trí GPS để đặt lịch' : 'Cần cập nhật vị trí GPS'}
@@ -2103,7 +2113,7 @@ export default function CustomerBookingCreateScreen() {
             }];
 
           const fullAddress = isVisit
-            ? [selectedAddress?.line1, selectedAddress?.ward, selectedAddress?.district, selectedAddress?.province].filter(Boolean).join(', ')
+            ? formatAddressText([selectedAddress?.line1, selectedAddress?.ward, selectedAddress?.district, selectedAddress?.province])
             : visibleReviewSnapshot!.addressDescription;
           const addressDisplay = isVisit
             ? [selectedAddress?.label, fullAddress].filter(Boolean).join(' · ')
@@ -2479,9 +2489,7 @@ export default function CustomerBookingCreateScreen() {
                   {addressId === address.id ? ' ✓' : ''}
                 </Text>
                 <Text style={{ color: colors.textSecondary }}>
-                  {[address.line1, address.ward, address.district, address.province]
-                    .filter(Boolean)
-                    .join(', ')}
+                  {formatAddressText([address.line1, address.ward, address.district, address.province])}
                 </Text>
                 <Text style={{ color: ready ? colors.success : colors.error }}>
                   {ready ? 'Đã có vị trí GPS để đặt lịch' : 'Cần cập nhật vị trí GPS'}

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import type { InvitationItem } from '../../../api/bookings.api';
 import { useAppTheme } from '../../../constants/theme';
+import { visitServiceTitle } from '../../../utils/visit-label';
 
 export interface InvitationDecisionViewProps {
   invitation: InvitationItem;
@@ -42,6 +43,11 @@ export default function InvitationDecisionView({
   const booking = invitation.booking;
   const disabled = !actionable || inFlight !== null;
   const busy = inFlight !== null;
+  // #445(2): accepting a visit takes every device, so the button names them all.
+  const devices = invitation.visitDevices;
+  const jobName = devices && devices.length > 1
+    ? visitServiceTitle(devices.map((d) => d.booking?.serviceName || d.deviceLabel))
+    : booking?.serviceName ?? '';
 
   return (
     <View
@@ -79,7 +85,7 @@ export default function InvitationDecisionView({
           <TouchableOpacity
             testID="invitation-accept"
             accessibilityRole="button"
-            accessibilityLabel={`Nhận việc ${booking?.serviceName ?? ''}`}
+            accessibilityLabel={`Nhận việc ${jobName}`.trim()}
             accessibilityState={{ disabled, busy: inFlight === 'ACCEPT' }}
             disabled={disabled}
             onPress={() => {
@@ -96,7 +102,8 @@ export default function InvitationDecisionView({
             }}
           >
             <Text style={{ color: colors.surface, fontWeight: '700', fontSize: 16, lineHeight: 24 }}>
-              {inFlight === 'ACCEPT' ? 'Đang xác minh…' : 'Nhận việc'}
+              {inFlight === 'ACCEPT' ? 'Đang xác minh…' : devices && devices.length > 1 ? `Nhận việc cả ${devices.length} thiết bị` : 'Nhận việc'}
+
             </Text>
           </TouchableOpacity>
           {confirmingDecline ? (
