@@ -133,6 +133,8 @@ export function createCustomerAftercareController(deps: CustomerAftercareDepende
     const phase = marker?.status === 'resolved' ? 'resolved' : marker?.status === 'failed-known' ? 'failed-known' : 'unknown';
     publish({ phase, confirmation: null, message: phase === 'unknown' ? FINANCIAL_UNKNOWN : phase === 'failed-known' && sent ? AFTERCARE_NOT_SENT : null });
   }
+  // Night 27/12: a reload that worked left "Chưa tải được dữ liệu để kiểm tra" on screen until the next tap; it goes with the reload.
+  function clearReadFailure() { if (state.message === AFTERCARE_READ_FAILED && !state.confirmation) publish({ phase: 'idle', message: null }); }
   async function prepare(operation: Confirmation['operation'], id: string, input: unknown) {
     const key = deps.getKey(); if (!key || !same(key) || busy) return;
     busy = true; const generation = ++epoch; publish({ phase: 'verifying', confirmation: null });
@@ -171,8 +173,8 @@ export function createCustomerAftercareController(deps: CustomerAftercareDepende
         || (presentationKey && !sameOrderSession(key, presentationKey))) { purge(); return; }
       if (state.confirmation && !matches(state.confirmation)) { epoch++; publish({ confirmation: null, ...(busy ? {} : { phase: 'idle' as const }) }); }
     },
-    async loadReview() { const key = deps.getKey(); if (key && same(key) && !busy) { busy = true; try { await refresh(key, 'review'); } finally { settle(); } } },
-    async loadWarranty() { const key = deps.getKey(); if (key && same(key) && !busy) { busy = true; try { await refresh(key, 'warranty'); } finally { settle(); } } },
+    async loadReview() { const key = deps.getKey(); if (key && same(key) && !busy) { busy = true; try { await refresh(key, 'review'); if (state.review.status === 'ready') clearReadFailure(); } finally { settle(); } } },
+    async loadWarranty() { const key = deps.getKey(); if (key && same(key) && !busy) { busy = true; try { await refresh(key, 'warranty'); if (state.coverages.status === 'ready' && state.claims.status === 'ready') clearReadFailure(); } finally { settle(); } } },
     async restoredMarkers() { const key = deps.getKey(); if (!key || !same(key)) return []; await deps.journal.restore(); return same(key) ? markers(key) : []; },
     async submitConfirmation() {
       const t = state.confirmation; if (!t || busy || state.phase !== 'confirming' || !matches(t)) return;

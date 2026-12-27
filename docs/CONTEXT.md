@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-27 18:25 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/visit-cancel-offline
+> Cập nhật lần cuối: 2026-12-27 18:40 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/review-stale-check-error
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-27 18:40 (UTC+7) | ToanAltF4 | fix/review-stale-check-error | Hậu mãi: tải lại đánh giá/bảo hành thành công thì xoá dòng Chưa tải được dữ liệu để kiểm tra (bug 502)
 - 2026-12-27 18:25 (UTC+7) | ToanAltF4 | fix/visit-cancel-offline | Lượt sửa nhiều thiết bị: thông báo kết quả (huỷ/thanh toán lỗi) cuộn về đầu để khách thấy (bug 501)
 - 2026-12-27 18:00 (UTC+7) | ToanAltF4 | fix/orders-list-first-load | Hoạt động: bộ lọc Đang xử lý trống ghi đúng câu; nút Về đơn của tôi/Về danh sách công việc mở đúng tab (bug 499, 500)
 - 2026-12-27 17:22 (UTC+7) | ToanAltF4 | fix/visit-send-unknown-retry | Đặt nhiều thiết bị: gửi mất mạng không còn khoá nút; nút Kiểm tra lại gửi lại cùng khoá chống trùng (bug 498)
@@ -682,4 +683,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 > - 2026-10-07 14:43 (UTC+7) | ToanAltF4 | docs/repo-context | Tạo file context theo bộ quy tắc chung của bốn repo, ghi hiện trạng sau đợt sửa lỗi ngày 07/10/2026
 - 2026-12-23 09:58 (UTC+7) | hoangtruong01 | hoang_sm_r3 | FINAL F11: màn hợp tác tách Ngưỡng nhận việc với Khoản bảo đảm (dùng chung, sổ thử nghiệm, lý do chưa trả, lần kiểm tra gần nhất).
 - 2026-12-23 09:42 (UTC+7) | hoangtruong01 | hoang_sm_r3 | FINAL F06: "FixHome đã xem" theo mã tin của mốc đọc (REST và sự kiện), không so giờ làm tròn; test badge không giảm trước khi dòng thời gian sẵn sàng.
-- 2026-12-23 09:35 (UTC+7) | hoangtruong01 | hoang_sm_r3 | FINAL F05: khu vực tạm dừng trả `SERVICE_AREA_PAUSED`, app hiện lý do, nút Chọn địa chỉ khác và giữ nháp ở đặt lịch một máy và nhiều thiết bị.
