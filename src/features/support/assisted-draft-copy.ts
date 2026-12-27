@@ -12,8 +12,9 @@ export const ASSISTED_DRAFT_NOT_BOOKED = 'Chưa tạo đơn cho đến khi bạn
 const WEEKDAYS = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
 const SESSION: Record<BookingSlot, string> = { morning: 'Buổi sáng', afternoon: 'Buổi chiều', evening: 'Buổi tối' };
 
-/** "Thứ 6, 26/12/2026 · Buổi sáng (8:00 - 12:00)" from the calendar date and slot the server stores. */
-export function assistedScheduleText(schedule: AssistedDraft['schedule']): string {
+/** "Tới ngay", or "Thứ 6, 26/12/2026 · Buổi sáng (8:00 - 12:00)" from the calendar date and slot the server stores. */
+export function assistedScheduleText(schedule: { mode?: 'scheduled' | 'urgent'; date: string | null; slot: string | null }): string {
+  if (schedule.mode === 'urgent') return 'Tới ngay';
   const match = schedule.date ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(schedule.date) : null;
   const day = match ? `${WEEKDAYS[new Date(Date.UTC(+match[1], +match[2] - 1, +match[3])).getUTCDay()]}, ${match[3]}/${match[2]}/${match[1]}` : 'Chưa có ngày';
   const slot = schedule.slot as BookingSlot | null;
@@ -51,7 +52,7 @@ export function assistedBlockText(draft: Pick<AssistedDraft, 'availability' | 'q
   const a = draft.availability;
   if (a?.customerSuspended) return 'Tài khoản của bạn đang tạm khóa đặt lịch nên chưa xác nhận được.';
   if (a?.areaPaused) return 'Khu vực của địa chỉ này đang tạm dừng nhận lịch.';
-  if (a && !a.slotValid) return 'Buổi hẹn này không còn đặt được. Bấm “Chỉnh sửa” ở màn đặt dịch vụ để chọn buổi khác.';
+  if (a && !a.slotValid) return 'Buổi hẹn này không còn đặt được. Hãy chọn buổi khác.';
   if (a && !a.pendingVisitQuotaOk) return 'Bạn đang có đủ số lịch chờ cho phép. Hãy hoàn tất hoặc hủy bớt rồi xác nhận.';
   if (draft.quoteChanged && draft.currentQuote) return 'Giá đã thay đổi so với lúc FixHome gửi. Xem giá mới trước khi xác nhận.';
   return null;

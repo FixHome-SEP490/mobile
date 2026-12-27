@@ -19,7 +19,8 @@ type Load = { status: 'loading' } | { status: 'ready'; draft: AssistedDraft } | 
 type Changed = { name: string; from: string; to: string }[];
 
 /**
- * D2 M2: the customer reviews a booking draft FixHome prepared and accepts it. The detail is read fresh on open; accept
+ * D2 M2: the customer reviews a booking draft FixHome prepared and accepts it. Since SM-02 (27/12/2026) a draft for one
+ * device opens the booking form instead (see AssistedDraftCard); this screen stays for a visit with several devices. The detail is read fresh on open; accept
  * sends the draft version and the fingerprint of the quote shown here. When the price changed in between (409
  * ASSISTED_DRAFT_QUOTE_CHANGED) nothing is booked: the new price is shown and the customer must confirm again, with a new
  * operation key. A reply that never arrived keeps the same key, so sending again never books twice. On success the
@@ -82,7 +83,8 @@ export default function AssistedBookingConfirmScreen() {
   /** What the customer is about to confirm: the draft as prepared, or with the customer's own changes and their price. */
   const draft: AssistedDraft | null = stored && applied ? {
     ...stored, address: applied.address, currentQuote: applied.preview.quote, availability: applied.preview.availability, quoteChanged: false,
-    schedule: applied.form.schedule?.mode === 'scheduled' ? { date: applied.form.schedule.date, slot: applied.form.schedule.slot } : stored.schedule,
+    schedule: applied.form.schedule?.mode === 'scheduled' ? { mode: 'scheduled', date: applied.form.schedule.date, slot: applied.form.schedule.slot }
+      : applied.form.schedule ? { mode: 'urgent', date: null, slot: null } : stored.schedule,
   } : stored;
   const form = applied?.form ?? (stored?.request ? draftToEdit(stored.request, stored.currentQuote ?? stored.quote) : null);
   const fingerprint = draft?.currentQuote?.fingerprint ?? '';

@@ -33,7 +33,7 @@ export function draftToEdit(request: AssistedRequest, quote: AssistedQuote | nul
   const quantity = Number(data.quantity ?? 1);
   return {
     addressId: text(data.addressId),
-    schedule: text(data.date) && BOOKING_SLOTS.includes(slot) ? { mode: 'scheduled', date: text(data.date), slot } : null,
+    schedule: data.mode === 'urgent' ? { mode: 'urgent' } : text(data.date) && BOOKING_SLOTS.includes(slot) ? { mode: 'scheduled', date: text(data.date), slot } : null,
     quantity: Number.isInteger(quantity) && quantity >= 1 ? quantity : 1,
     note: text(data.customerNote),
     items: rowsOf(request).map((row, index) => {
@@ -77,7 +77,12 @@ export function applyEdit(request: AssistedRequest, edit: DraftEdit): AssistedRe
   const data: Rec = single ? patchRow(request.data, edit.items[0])
     : { ...request.data, items: rowsOf(request).map((row, index) => patchRow(row, edit.items[index])) };
   data.addressId = edit.addressId;
-  if (edit.schedule?.mode === 'scheduled') { data.date = edit.schedule.date; data.slot = edit.schedule.slot; }
+  if (edit.schedule) {
+    // "Tới ngay" is refused when a date or a session comes with it.
+    delete data.date; delete data.slot;
+    data.mode = edit.schedule.mode;
+    if (edit.schedule.mode === 'scheduled') { data.date = edit.schedule.date; data.slot = edit.schedule.slot; }
+  }
   put(data, 'customerNote', edit.note.trim());
   if (single) data.quantity = edit.quantity;
   return { kind: request.kind, data };

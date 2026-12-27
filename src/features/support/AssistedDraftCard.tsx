@@ -39,6 +39,12 @@ function OpenBookingLink({ draft }: { draft: AssistedDraft }) {
   </Pressable>;
 }
 
+/** "Đặt dịch vụ": one device opens the booking form filled from the draft; a visit with several devices keeps its own review. */
+function openDraft(navigation: { navigate: (name: string, params: object) => void }, draft: AssistedDraft): void {
+  if (draft.kind === 'visit_group') navigation.navigate('AssistedBookingConfirm', { draftId: draft.id });
+  else navigation.navigate('CustomerBookingCreate', { assistedDraft: draft.id });
+}
+
 /** The draft inside the support chat, under the newest message that carries it: what it books, its state and the way on. */
 export function AssistedDraftChatCard({ draft }: { draft: AssistedDraft }) {
   const navigation = useNavigation<any>();
@@ -50,7 +56,7 @@ export function AssistedDraftChatCard({ draft }: { draft: AssistedDraft }) {
     <AssistedDraftSummary draft={draft} />
     {open ? <>
       <Text style={styles.meta}>{ASSISTED_DRAFT_NOT_BOOKED}</Text>
-      <Pressable testID="support-chat-draft-book" accessibilityRole="button" onPress={() => navigation.navigate('AssistedBookingConfirm', { draftId: draft.id })} style={styles.primaryWide}>
+      <Pressable testID="support-chat-draft-book" accessibilityRole="button" onPress={() => openDraft(navigation, draft)} style={styles.primaryWide}>
         <Text style={styles.primaryText}>{ASSISTED_DRAFT_BOOK}</Text>
       </Pressable>
     </> : null}
@@ -64,7 +70,7 @@ type Load = { status: 'loading' } | { status: 'none' } | { status: 'ready'; draf
  * D2 card "Đơn nháp từ FixHome" inside any support case of the customer (27/12/2026). Reads the newest draft of the case,
  * and for a waiting one the detail (quote recomputed now, address, availability). Reads again when the case screen
  * reads again (`refreshKey`) and when a draft notice or a `support-chat:draft` for this case arrives. The customer declines here (optional note);
- * accepting goes to the confirmation screen. Nothing is booked from this card.
+ * accepting goes through the booking form. Nothing is booked from this card.
  */
 export default function AssistedDraftCard({ caseId, refreshKey }: { caseId: string; refreshKey: number }) {
   const navigation = useNavigation<any>();
@@ -158,7 +164,7 @@ export default function AssistedDraftCard({ caseId, refreshKey }: { caseId: stri
         <Text style={styles.secondaryText}>Từ chối</Text>
       </Pressable> : null}
       {draft.canAccept ? <Pressable testID="assisted-draft-review" accessibilityRole="button" disabled={stale}
-        onPress={() => navigation.navigate('AssistedBookingConfirm', { draftId: draft.id })} style={styles.primary}>
+        onPress={() => openDraft(navigation, draft)} style={styles.primary}>
         <Text style={styles.primaryText}>{ASSISTED_DRAFT_BOOK}</Text>
       </Pressable> : null}
     </View> : null}

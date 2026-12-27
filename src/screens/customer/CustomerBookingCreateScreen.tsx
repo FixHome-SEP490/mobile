@@ -52,6 +52,10 @@ import {
 import PendingVisitLimitBanner from '../../components/PendingVisitLimitBanner';
 import ServiceAreaPausedBanner from '../../components/ServiceAreaPausedBanner';
 import PhoneVerifyNotice from '../../components/account/PhoneVerifyNotice';
+import { useAssistedDraftBooking } from '../../features/support/useAssistedDraftBooking';
+import { AssistedBookingClosed, AssistedBookingIntro, AssistedQuantity, AssistedReviewStatus, assistedReviewBlock } from '../../features/support/AssistedBookingParts';
+import { ASSISTED_DRAFT_CONFIRM, ASSISTED_DRAFT_TITLE, assistedLineText } from '../../features/support/assisted-draft-copy';
+import type { DraftEdit } from '../../features/support/assisted-draft-edit';
 import { createProductionBookingAttempt, entryAttemptJournal } from '../../features/order-flow/runtime/entry-attempt-production';
 import { settleUnconfirmedBookingCreate, type BookingAttemptResult } from '../../features/order-flow/customer/booking-create-attempt';
 
@@ -160,6 +164,8 @@ interface BookingPhotoDraft extends BookingPhotoPreview {
   uploadUncertain?: boolean;
 }
 
+const photoUploadFresh = (photo: BookingPhotoDraft): boolean => !!photo.uploadExpiresAt && photo.uploadExpiresAt > Date.now();
+
 function bookingPhotoType(
   mimeType?: string | null,
   fileName?: string | null,
@@ -245,13 +251,16 @@ export default function CustomerBookingCreateScreen() {
   const userId = useAuthStore((state) => state.user?.id ?? null);
   const customerOwnerId =
     isAuthenticated && userRole === UserRole.CUSTOMER ? userId : null;
-  const durableBlocked = useSyncExternalStore(entryAttemptJournal.subscribe,
+  // SM-02: opened on a draft FixHome prepared. The form is the same; what is sent is only that draft's own accept, so the
+  // safety state of an ordinary create (journal, runtime locks, saved draft) neither applies to it nor is touched by it.
+  const assistedId = route.params?.assistedDraft ?? '';
+  const journalBlocked = useSyncExternalStore(entryAttemptJournal.subscribe,
     () => !customerOwnerId || entryAttemptJournal.blocked(customerOwnerId, 'booking-create'));
+  const durableBlocked = !assistedId && journalBlocked;
   useEffect(() => { void entryAttemptJournal.restore().catch(() => undefined); }, []);
-  const prefill = route.params?.prefill;
-  const prefillServiceId = prefill?.serviceId;
+  const prefill = assistedId ? undefined : route.params?.prefill;
   // Stack pushes create a new initiation; service identity also fences route reuse.
-  const flowId = `${route.key}:${prefillServiceId ?? ''}`;
+  const flowId = `${route.key}:${assistedId ? `assisted:${assistedId}` : prefill?.serviceId ?? ''}`;
   const flowIdRef = useRef(flowId);
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [addresses, setAddresses] = useState<AddressData[]>([]);
@@ -275,11 +284,13 @@ export default function CustomerBookingCreateScreen() {
   // Session booking (web parity): a morning/afternoon of a day, or "tới ngay". Nothing is pre-selected.
   const [schedule, setSchedule] = useState<BookingSchedule | null>(null);
   const [customerNote, setCustomerNote] = useState('');
+  /** Only a draft from FixHome carries a quantity here; a booking the customer makes is for one device. */
+  const [quantity, setQuantity] = useState(1);
   /** Photos and videos the customer sent the assistant, already uploaded, for the technician (PO 18/10/2026). */
   const [chatAttachments, setChatAttachments] = useState<ChatAttachmentId[]>(() => chatNotes(prefill?.attachmentUploadIds));
   // Keep one owner-bound draft while moving between dedicated booking scenes.
   const [bookingStage, setBookingStage] = useState<0 | 1>(() =>
-    customerOwnerId && (runtimeCreateStates[customerOwnerId]?.flowId === flowId
+    customerOwnerId && !assistedId && (runtimeCreateStates[customerOwnerId]?.flowId === flowId
       || runtimeCompletedCreates.get(customerOwnerId)?.has(flowId)
       || runtimeCreateStates[customerOwnerId]?.kind === 'uncertain'
       || runtimeReviewSnapshots.get(customerOwnerId)?.flowId === flowId) ? 1 : 0);
@@ -337,6 +348,23 @@ export default function CustomerBookingCreateScreen() {
   const createStateByOwnerRef = useRef<Record<string, CustomerCreateState>>(runtimeCreateStates);
   const [reviewSnapshot, setReviewSnapshot] = useState<BookingReviewSnapshot | null>(null);
   const [reviewError, setReviewError] = useState('');
+  const assisted = useAssistedDraftBooking(assistedId, customerOwnerId, (_draft, form) => {
+    const [item] = form.items;
+    setServiceId((existing) => (existing === item.serviceId ? existing : ''));
+    setDeviceState({ serviceId: item.serviceId, attrs: item.attributes, code: item.variantCode, preview: null });
+    setDescription(item.description);
+    setDescriptionTouched(false);
+    setAddressId(form.addressId);
+    setSchedule(form.schedule);
+    setQuantity(form.quantity);
+    setCustomerNote(form.note);
+    setReviewSnapshot(null);
+    setReviewError('');
+    setBookingStage(0);
+  });
+  const assistedRequest = assisted.draft?.request;
+  const prefillServiceId = !assistedId ? prefill?.serviceId
+    : assistedRequest?.kind === 'booking' && typeof assistedRequest.data.serviceId === 'string' ? assistedRequest.data.serviceId : null;
   const [pendingLimit, setPendingLimit] = useState('');
   // FINAL F05: the address the server refused as a paused area; cleared once another address is chosen.
   const [areaPaused, setAreaPaused] = useState<{ addressId: string; message: string } | null>(null);
@@ -439,14 +467,14 @@ export default function CustomerBookingCreateScreen() {
     setExtras([]);
     setActiveTab('main');
     const state = customerOwnerId ? runtimeCreateStates[customerOwnerId] : null;
-    setBookingStage((customerOwnerId && runtimeCompletedCreates.get(customerOwnerId)?.has(flowId))
-      || (state && (state.kind === 'uncertain' || state.flowId === flowId)) ? 1 : 0);
+    setBookingStage(!assistedId && ((customerOwnerId && runtimeCompletedCreates.get(customerOwnerId)?.has(flowId))
+      || (state && (state.kind === 'uncertain' || state.flowId === flowId))) ? 1 : 0);
     setAddressEditorOpen(false);
     setSchedule(null);
     setCustomerNote('');
     setLoadError('');
     setLoading(Boolean(customerOwnerId));
-  }, [customerOwnerId, flowId, prefill?.description, prefill?.attachmentUploadIds]);
+  }, [customerOwnerId, flowId, assistedId, prefill?.description, prefill?.attachmentUploadIds]);
 
   const loadOptions = useCallback(async () => {
     const generation = ++loadGenerationRef.current;
@@ -460,6 +488,8 @@ export default function CustomerBookingCreateScreen() {
       if (loadGenerationRef.current === generation) setLoading(false);
       return;
     }
+    // The draft says which service to read; this runs again once it is in.
+    if (assistedId && !prefillServiceId) return;
 
     setLoading(true);
     setLoadError('');
@@ -510,6 +540,8 @@ export default function CustomerBookingCreateScreen() {
       });
       if (savedOk) setAddressId((existing) => {
         if (saved.some((address) => address.id === existing)) return existing;
+        // The address of the draft was removed meanwhile: the customer chooses, never another address on its own.
+        if (assistedId) return '';
         return saved.find((address) => address.isDefault)?.id ?? saved[0]?.id ?? '';
       });
     } catch {
@@ -518,7 +550,7 @@ export default function CustomerBookingCreateScreen() {
     } finally {
       if (isCurrentLoad()) setLoading(false);
     }
-  }, [flowId, isAuthenticated, prefillServiceId, userId, userRole]);
+  }, [flowId, assistedId, isAuthenticated, prefillServiceId, userId, userRole]);
 
   useFocusEffect(
     useCallback(() => {
@@ -529,23 +561,30 @@ export default function CustomerBookingCreateScreen() {
     }, [loadOptions]),
   );
 
-  const ownerState = customerOwnerId ? createStateByOwner[customerOwnerId] ?? null : null;
+  const ownerState = customerOwnerId && !assistedId ? createStateByOwner[customerOwnerId] ?? null : null;
   // Uncertain writes remain owner-wide locks even when a different draft opens.
   const completedFlow = customerOwnerId ? runtimeCompletedCreates.get(customerOwnerId)?.get(flowId) : null;
   const currentOwnerCreateState = completedFlow ?? (ownerState?.kind === 'created' && ownerState.flowId !== flowId
     ? null : ownerState);
   const pendingReview = customerOwnerId ? runtimeReviewSnapshots.get(customerOwnerId) : null;
-  const visibleReviewSnapshot = currentOwnerCreateState?.kind === 'created'
+  const visibleReviewSnapshot = currentOwnerCreateState?.kind === 'created' || (assistedId && assisted.view !== 'open')
     ? null : reviewSnapshot?.ownerUserId === customerOwnerId
     ? reviewSnapshot
     : pendingReview?.flowId === flowId ? pendingReview.snapshot
       : currentOwnerCreateState?.kind === 'in-flight' && currentOwnerCreateState.flowId === flowId
         ? currentOwnerCreateState.snapshot : null;
   usePreventRemove(Boolean(visibleReviewSnapshot), () => {
-    if (!customerOwnerId || !runtimeSubmittingOwners.has(customerOwnerId)) dismissReview();
+    if (!assisted.busy && (assistedId || !customerOwnerId || !runtimeSubmittingOwners.has(customerOwnerId))) dismissReview();
   });
 
   const dismissReview = () => {
+    if (assistedId) {
+      if (assisted.busy) return;
+      // The form still holds what was reviewed; only the review closes.
+      setReviewSnapshot(null);
+      setReviewError('');
+      return;
+    }
     if (customerOwnerId && runtimeSubmittingOwners.has(customerOwnerId)) return;
     // Editing after a remount must restore the reviewed draft, not empty inputs.
     if (visibleReviewSnapshot && customerOwnerId && !runtimeSubmittingOwners.has(customerOwnerId)) {
@@ -576,7 +615,7 @@ export default function CustomerBookingCreateScreen() {
     setReviewError('');
   };
   const visibleReviewError = reviewError || (pendingReview?.flowId === flowId ? pendingReview.error ?? '' : '');
-  const isSubmitting = customerOwnerId
+  const isSubmitting = assistedId ? assisted.busy : customerOwnerId
     ? submittingByOwner[customerOwnerId] === true
     : false;
   const isReconciling = customerOwnerId
@@ -631,14 +670,14 @@ export default function CustomerBookingCreateScreen() {
   const autoOpenedPickerRef = useRef(false);
   useEffect(() => {
     if (autoOpenedPickerRef.current) return;
-    if (loading || loadError || selectedService || services.length === 0) return;
+    if (assistedId || loading || loadError || selectedService || services.length === 0) return;
     autoOpenedPickerRef.current = true;
     presentPicker();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, loadError, selectedService, services]);
+  }, [assistedId, loading, loadError, selectedService, services]);
 
 
-  const tabsOn = multiDeviceEnabled && !isAiFlow;
+  const tabsOn = multiDeviceEnabled && !isAiFlow && !assistedId;
   // Máy 2 and 3 of the assistant's list become tabs once the catalogue is in; Máy 1's photos fill the form.
   const aiDevicesLoadedFor = useRef('');
   useEffect(() => {
@@ -701,7 +740,8 @@ export default function CustomerBookingCreateScreen() {
   ];
 
   // Same rule as the server: a device quoted on site needs the customer's consent to the inspection fee.
-  const singleNeedsInspectionFee = !!selectedService && deviceNeedsInspectionFee({
+  // A booking made from a draft never carries that fee.
+  const singleNeedsInspectionFee = !assistedId && !!selectedService && deviceNeedsInspectionFee({
     catalogV2: isCatalogV2ServiceCode(selectedService.code), pricingMode: selectedService.pricingMode, preview: showDeviceDetails ? device.preview : null,
   });
   const visitNeedsInspectionFee = () => visitDevices().some((d) => {
@@ -873,6 +913,12 @@ export default function CustomerBookingCreateScreen() {
     if (!next.some((photo) => photo.uploadUncertain)) setPhotoUploadError('');
   };
 
+  /** What the form holds, in the shape of the draft it came from. */
+  const assistedEdit = (): DraftEdit => ({
+    addressId, schedule, quantity, note: customerNote,
+    items: [{ serviceId, serviceName: selectedService?.name ?? '', description, attributes: device.attrs, variantCode: device.code }],
+  });
+
   const requestReview = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     if (reviewDisabled || (customerOwnerId && submittingOwnersRef.current.has(customerOwnerId))) return;
@@ -885,6 +931,8 @@ export default function CustomerBookingCreateScreen() {
       return;
     }
     if (customerNoteError) { setReviewError(customerNoteError); return; }
+    const linkProblem = assistedId ? draftTextProblem([description, customerNote].join('\n')) : null;
+    if (linkProblem) { setReviewError(linkProblem); return; }
     if (!isAuthenticated || userRole !== UserRole.CUSTOMER || !userId) {
       Alert.alert(
         'Cần tài khoản khách hàng',
@@ -914,6 +962,7 @@ export default function CustomerBookingCreateScreen() {
         schedule: schedule ?? undefined,
         customerNote,
         aiSessionId: prefill?.aiSessionId ?? null,
+        ...(assistedId ? { quantity } : {}),
         ...(showDeviceDetails ? { deviceAttributes: device.attrs, selectedVariantCode: device.code, preview: device.preview } : {}),
         photos: bookingPhotos.map(({ uri, name, type, sizeBytes }) => ({
           uri,
@@ -923,9 +972,114 @@ export default function CustomerBookingCreateScreen() {
         })),
       });
       setReviewSnapshot(snapshot);
+      if (assistedId) void assisted.price(assistedEdit());
     } catch (error) {
       setReviewError(error instanceof Error ? error.message : 'Kiểm tra lại thông tin đặt lịch.');
     }
+  };
+
+  /** Uploads what is not uploaded yet. Null: a photo is not settled (the reason is on screen), so nothing may be sent. */
+  const uploadSnapshotPhotos = async (snapshot: BookingReviewSnapshot, sameSubmissionSession: () => boolean): Promise<string[] | null> => {
+    const { ownerUserId } = snapshot;
+    const photoUploadIds: string[] = [];
+    for (const photo of snapshot.photos) {
+      if (!sameSubmissionSession()) return null;
+      const currentPhoto = bookingPhotosRef.current.find((item) => item.uri === photo.uri);
+      if (!currentPhoto) {
+        setPhotoUploadError('Ảnh đã chọn không còn trong yêu cầu. Hãy kiểm tra lại ảnh.');
+        return null;
+      }
+      if (currentPhoto.uploadUncertain || uncertainPhotoUrisForOwner(ownerUserId).has(photo.uri)) {
+        setPhotoUploadError('Không thể xác nhận ảnh đã tải lên. Hãy xóa ảnh đó hoặc chọn ảnh khác.');
+        return null;
+      }
+
+      let uploadId = currentPhoto.uploadId;
+      if (!uploadId || !photoUploadFresh(currentPhoto)) {
+        // Lock this URI for its original owner BEFORE the request crosses the network.
+        const photoAttemptUris = uncertainPhotoUrisForOwner(ownerUserId);
+        photoAttemptUris.add(photo.uri);
+        setUploadingPhotoUri(photo.uri);
+        try {
+          const uploaded = await mediaApi.uploadBookingPhoto({
+            uri: photo.uri,
+            name: photo.name,
+            type: photo.type,
+          });
+          if (!sameSubmissionSession() || ownerUserId !== customerOwnerId) return null;
+          if (photoUploadIds.includes(uploaded.uploadId)) {
+            uncertainPhotoUrisForOwner(ownerUserId).add(photo.uri);
+            updateBookingPhotos(bookingPhotosRef.current.map((item) => item.uri === photo.uri
+              ? { ...item, uploadUncertain: true }
+              : item));
+            setPhotoUploadError('Một ảnh chưa nhận được mã tải lên riêng. Hãy xóa ảnh đó hoặc chọn ảnh khác.');
+            return null;
+          }
+
+          uploadId = uploaded.uploadId;
+          updateBookingPhotos(bookingPhotosRef.current.map((item) => item.uri === photo.uri
+            ? {
+              ...item,
+              uploadId,
+              uploadExpiresAt: Date.now() + BOOKING_PHOTO_TTL_MS,
+              uploadUncertain: false,
+            }
+            : item));
+          // Remove the retry lock only after receiving and storing the upload ID
+          // for the SAME currently authenticated owner.
+          photoAttemptUris.delete(photo.uri);
+        } catch (uploadError) {
+          // The server answered with a refusal: nothing was stored, so the photo is not "uncertain"
+          // and the customer can simply retry. Only a missing answer (timeout/network) keeps the lock.
+          const status = (uploadError as { response?: { status?: unknown } } | null)?.response?.status;
+          if (typeof status === 'number') {
+            photoAttemptUris.delete(photo.uri);
+            if (sameSubmissionSession() && ownerUserId === customerOwnerId) {
+              setPhotoUploadError(`${extractApiErrorMessage(uploadError, 'Máy chủ không nhận ảnh này.')} Yêu cầu chưa được tạo; hãy thử lại hoặc đổi ảnh khác.`);
+            }
+            return null;
+          }
+          // Never drop A's uncertain retry guard just because B logged in.
+          photoAttemptUris.add(photo.uri);
+          if (sameSubmissionSession() && ownerUserId === customerOwnerId) {
+            updateBookingPhotos(bookingPhotosRef.current.map((item) => item.uri === photo.uri
+              ? { ...item, uploadUncertain: true }
+              : item));
+            setPhotoUploadError('Không thể xác nhận ảnh đã tải lên. Hãy xóa ảnh đó hoặc chọn ảnh khác. Yêu cầu chưa được tạo.');
+          }
+          return null;
+        } finally {
+          if (sameSubmissionSession() && ownerUserId === customerOwnerId) {
+            setUploadingPhotoUri(null);
+          }
+        }
+      }
+
+      if (!uploadId || photoUploadIds.includes(uploadId)) {
+        setPhotoUploadError('Mã ảnh tải lên không hợp lệ hoặc bị trùng. Hãy kiểm tra lại ảnh.');
+        return null;
+      }
+      photoUploadIds.push(uploadId);
+    }
+    return photoUploadIds;
+  };
+
+  /** SM-02: the only send of the form opened on a draft from FixHome: that draft's accept, never a create of its own. */
+  const confirmAssisted = async (snapshot: BookingReviewSnapshot) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const originSession = useAuthStore.getState().sessionGeneration;
+    const sameSession = () => isCurrentAuthenticatedCustomer(snapshot.ownerUserId)
+      && useAuthStore.getState().sessionGeneration === originSession && flowIdRef.current === flowId;
+    const refusal = await assisted.confirm(async () => {
+      const uploaded = await uploadSnapshotPhotos(snapshot, sameSession);
+      return uploaded && sameSession() ? uploaded : null;
+    }, guarantee.consent);
+    if (!refusal || !sameSession()) return;
+    const guaranteeRefused = guaranteeRefusal(refusal);
+    if (guaranteeRefused) { guarantee.onRefused(guaranteeRefused); return; }
+    setReviewSnapshot(null);
+    if (isPendingVisitLimitError(refusal)) setPendingLimit(pendingVisitLimitMessage(refusal));
+    else setAreaPaused({ addressId, message: serviceAreaPausedMessage(refusal) });
   };
 
   const submit = async (snapshot: BookingReviewSnapshot) => {
@@ -978,86 +1132,8 @@ export default function CustomerBookingCreateScreen() {
     let baselineIds: string[] | null = null;
 
     try {
-      const photoUploadIds: string[] = [];
-      for (const photo of snapshot.photos) {
-        if (!sameSubmissionSession()) return;
-        const currentPhoto = bookingPhotosRef.current.find((item) => item.uri === photo.uri);
-        if (!currentPhoto) {
-          setPhotoUploadError('Ảnh đã chọn không còn trong yêu cầu. Hãy kiểm tra lại ảnh.');
-          return;
-        }
-        if (currentPhoto.uploadUncertain || uncertainPhotoUrisForOwner(ownerUserId).has(photo.uri)) {
-          setPhotoUploadError('Không thể xác nhận ảnh đã tải lên. Hãy xóa ảnh đó hoặc chọn ảnh khác.');
-          return;
-        }
-
-        let uploadId = currentPhoto.uploadId;
-        if (!uploadId || !currentPhoto.uploadExpiresAt || currentPhoto.uploadExpiresAt <= Date.now()) {
-          // Lock this URI for its original owner BEFORE the request crosses the network.
-          const photoAttemptUris = uncertainPhotoUrisForOwner(ownerUserId);
-          photoAttemptUris.add(photo.uri);
-          setUploadingPhotoUri(photo.uri);
-          try {
-            const uploaded = await mediaApi.uploadBookingPhoto({
-              uri: photo.uri,
-              name: photo.name,
-              type: photo.type,
-            });
-            if (!sameSubmissionSession() || ownerUserId !== customerOwnerId) return;
-            if (photoUploadIds.includes(uploaded.uploadId)) {
-              uncertainPhotoUrisForOwner(ownerUserId).add(photo.uri);
-              updateBookingPhotos(bookingPhotosRef.current.map((item) => item.uri === photo.uri
-                ? { ...item, uploadUncertain: true }
-                : item));
-              setPhotoUploadError('Một ảnh chưa nhận được mã tải lên riêng. Hãy xóa ảnh đó hoặc chọn ảnh khác.');
-              return;
-            }
-
-            uploadId = uploaded.uploadId;
-            updateBookingPhotos(bookingPhotosRef.current.map((item) => item.uri === photo.uri
-              ? {
-                ...item,
-                uploadId,
-                uploadExpiresAt: Date.now() + BOOKING_PHOTO_TTL_MS,
-                uploadUncertain: false,
-              }
-              : item));
-            // Remove the retry lock only after receiving and storing the upload ID
-            // for the SAME currently authenticated owner.
-            photoAttemptUris.delete(photo.uri);
-          } catch (uploadError) {
-            // The server answered with a refusal: nothing was stored, so the photo is not "uncertain"
-            // and the customer can simply retry. Only a missing answer (timeout/network) keeps the lock.
-            const status = (uploadError as { response?: { status?: unknown } } | null)?.response?.status;
-            if (typeof status === 'number') {
-              photoAttemptUris.delete(photo.uri);
-              if (sameSubmissionSession() && ownerUserId === customerOwnerId) {
-                setPhotoUploadError(`${extractApiErrorMessage(uploadError, 'Máy chủ không nhận ảnh này.')} Yêu cầu chưa được tạo; hãy thử lại hoặc đổi ảnh khác.`);
-              }
-              return;
-            }
-            // Never drop A's uncertain retry guard just because B logged in.
-            photoAttemptUris.add(photo.uri);
-            if (sameSubmissionSession() && ownerUserId === customerOwnerId) {
-              updateBookingPhotos(bookingPhotosRef.current.map((item) => item.uri === photo.uri
-                ? { ...item, uploadUncertain: true }
-                : item));
-              setPhotoUploadError('Không thể xác nhận ảnh đã tải lên. Hãy xóa ảnh đó hoặc chọn ảnh khác. Yêu cầu chưa được tạo.');
-            }
-            return;
-          } finally {
-            if (sameSubmissionSession() && ownerUserId === customerOwnerId) {
-              setUploadingPhotoUri(null);
-            }
-          }
-        }
-
-        if (!uploadId || photoUploadIds.includes(uploadId)) {
-          setPhotoUploadError('Mã ảnh tải lên không hợp lệ hoặc bị trùng. Hãy kiểm tra lại ảnh.');
-          return;
-        }
-        photoUploadIds.push(uploadId);
-      }
+      const photoUploadIds = await uploadSnapshotPhotos(snapshot, sameSubmissionSession);
+      if (!photoUploadIds) return;
 
       if (!sameSubmissionSession()) return;
       setPhotoUploadError('');
@@ -1316,7 +1392,8 @@ export default function CustomerBookingCreateScreen() {
     if (existing || !mountedRef.current) { setDraftBusy(false); return; }
     await writeDraft(null, true);
   };
-  const topUpGuarantee = () => { void keepDraftForTopUp(); openGuaranteeTopUp(navigation, guarantee); };
+  // A form opened on FixHome's draft is never kept as the customer's own draft: that would be a second way to book it.
+  const topUpGuarantee = () => { if (!assistedId) void keepDraftForTopUp(); openGuaranteeTopUp(navigation, guarantee); };
   // While that save runs its draft version is not known yet; sending waits for it. Never true without a guarantee.
   const keepingDraft = draftBusy && !!guarantee.policy;
 
@@ -1450,7 +1527,8 @@ export default function CustomerBookingCreateScreen() {
 
   /** One step back inside this screen (address editor → review → previous stage), or false when none is left. */
   const stepBack = (): boolean => {
-    if (leavingRef.current) return false;
+    if (leavingRef.current || (assistedId && assisted.view !== 'open')) return false;
+    if (assistedId && assisted.busy) return true;
     if (addressEditorOpen) { setAddressEditorOpen(false); return true; }
     if (visitReview && !visitBusy) { setVisitReview(false); return true; }
     if (visibleReviewSnapshot && !visibleCreatedBookingId) { dismissReview(); return true; }
@@ -1485,9 +1563,21 @@ export default function CustomerBookingCreateScreen() {
   }, [visibleCreatedBookingId]);
   const showReceipt = !!visibleCreatedBookingId && stalledHandoffId === visibleCreatedBookingId;
 
+  // The draft became a booking: it opens in place of the form, and Back returns to where the draft was opened.
+  const openAssistedResult = (ids: { bookingId: string | null; visitGroupId: string | null }) => {
+    leavingRef.current = true;
+    if (ids.visitGroupId) navigation.replace('CustomerVisit', { visitGroupId: ids.visitGroupId });
+    else if (ids.bookingId) navigation.replace('CustomerBookingDetail', { bookingId: ids.bookingId });
+  };
+  const openAssistedResultRef = useRef(openAssistedResult);
+  useLayoutEffect(() => { openAssistedResultRef.current = openAssistedResult; });
+  const assistedBooked = assisted.booked;
+  useEffect(() => { if (assistedBooked) openAssistedResultRef.current(assistedBooked); }, [assistedBooked]);
+
   const backBtn = <BackButton onPress={() => { if (!stepBack()) navigation.goBack(); }} />;
 
-  const headerTitleText = addressEditorOpen && bookingStage === 1 && !visibleReviewSnapshot && !visibleCreatedBookingId ? 'Chọn địa chỉ'
+  const headerTitleText = assistedId && assisted.view !== 'open' ? ASSISTED_DRAFT_TITLE
+    : addressEditorOpen && bookingStage === 1 && !visibleReviewSnapshot && !visibleCreatedBookingId ? 'Chọn địa chỉ'
     : visibleReviewSnapshot || visitReview ? 'Kiểm tra lần cuối'
     : bookingStage === 0 ? 'Tình trạng cần sửa' : 'Địa chỉ & thời gian';
   const headerBar = (
@@ -1563,6 +1653,16 @@ export default function CustomerBookingCreateScreen() {
     );
   }
 
+  if (assistedId && assisted.view !== 'open') {
+    return (
+      <SafeAreaView style={[styles.page, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
+        {headerBar}
+        <AssistedBookingClosed state={assisted} onOpenBooking={openAssistedResult} onBack={() => navigation.goBack()}
+          onOpenSeveral={() => navigation.replace('AssistedBookingConfirm', { draftId: assistedId })} />
+      </SafeAreaView>
+    );
+  }
+
   if (addressEditorOpen && bookingStage === 1 && !visibleReviewSnapshot && !visibleCreatedBookingId) {
     return (
       <SafeAreaView style={[styles.page, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
@@ -1631,6 +1731,7 @@ export default function CustomerBookingCreateScreen() {
             {!!draftNotice && <Text testID="booking-draft-notice" accessibilityLiveRegion="polite" style={[styles.note, { color: colors.textSecondary }]}>{draftNotice}</Text>}
             {bookingStage === 0 && (
               <>
+            {!!assistedId && <AssistedBookingIntro state={assisted} />}
 
             {tabsOn && extras.length === 0 && (
               <TouchableOpacity
@@ -1645,7 +1746,12 @@ export default function CustomerBookingCreateScreen() {
               </TouchableOpacity>
             )}
             <Text style={[styles.sectionTitle, { color: colors.text, marginTop: 0 }]}>Dịch vụ</Text>
-            {services.length === 0 && (
+            {!!assistedId && !selectedService && (
+              <Text testID="assisted-service-gone" accessibilityRole="alert" style={{ color: colors.error }}>
+                Dịch vụ trong đơn này hiện không nhận đặt. Hãy nhắn FixHome để đổi dịch vụ.
+              </Text>
+            )}
+            {!assistedId && services.length === 0 && (
               <Text style={{ color: colors.textSecondary }}>
                 Chưa có dịch vụ khả dụng. Vui lòng thử lại sau.
               </Text>
@@ -1716,7 +1822,8 @@ export default function CustomerBookingCreateScreen() {
             ) : !!curService ? (
               <TouchableOpacity
                 accessibilityRole="button"
-                accessibilityLabel={`Dịch vụ đã chọn: ${curService.name}. Chạm để đổi dịch vụ.`}
+                accessibilityLabel={assistedId ? `Dịch vụ FixHome đã chọn: ${curService.name}` : `Dịch vụ đã chọn: ${curService.name}. Chạm để đổi dịch vụ.`}
+                disabled={!!assistedId}
                 style={[styles.option, { borderColor: colors.primary, backgroundColor: colors.surface }]}
                 onPress={() => openPicker(onMain ? 'main' : activeExtra?.key)}
               >
@@ -1740,13 +1847,14 @@ export default function CustomerBookingCreateScreen() {
                   )}
                   <View style={styles.serviceCopy}>
                     <Text style={{ color: colors.text, fontWeight: '700' }}>{curService.name}</Text>
+                    {!!assistedId && <Text style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 18 }}>Muốn đổi dịch vụ, hãy nhắn FixHome.</Text>}
                   </View>
-                  <View style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }} accessible={false}>
+                  {!assistedId && <View style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }} accessible={false}>
                     <Pencil size={20} color={colors.primary} strokeWidth={1.75} />
-                  </View>
+                  </View>}
                 </View>
               </TouchableOpacity>
-            ) : services.length > 0 ? (
+            ) : services.length > 0 && !assistedId ? (
               <TouchableOpacity
                 accessibilityRole="button"
                 style={[styles.option, { borderColor: colors.border, backgroundColor: colors.surface }]}
@@ -1789,8 +1897,10 @@ export default function CustomerBookingCreateScreen() {
               </View>
             )}
 
+            {!!assistedId && !!curService && <AssistedQuantity value={quantity} disabled={reviewDisabled} onChange={setQuantity} />}
+
             {deviceForms.map((d) => (
-              <View key={`${d.key}:${d.serviceId}`} style={d.key === (onMain ? 'main' : activeTab) ? undefined : styles.hiddenForm}>
+              <View key={`${d.key}:${d.serviceId}${assistedId ? `:${assisted.draft?.version}` : ''}`} style={d.key === (onMain ? 'main' : activeTab) ? undefined : styles.hiddenForm}>
                 <ServiceDeviceDetails
                   serviceId={d.serviceId}
                   deviceAttributes={d.attrs}
@@ -2161,8 +2271,10 @@ export default function CustomerBookingCreateScreen() {
               serviceCode: selectedService?.code,
               description: visibleReviewSnapshot!.request.description,
               priceLabel: 'Giá dịch vụ',
-              priceValue: visibleReviewSnapshot!.pricingLabel,
-              quantity: visibleReviewSnapshot!.request.quantity ?? 1,
+              priceValue: !assistedId ? visibleReviewSnapshot!.pricingLabel
+                : assisted.quote ? assisted.quote.lines.map((line) => [assistedLineText(line), line.scope].filter(Boolean).join(' · ')).join('\n')
+                  : assisted.pricing ? 'Đang tính giá…' : 'Chưa có giá',
+              quantity: assistedId ? undefined : visibleReviewSnapshot!.request.quantity ?? 1,
               photos: visibleReviewSnapshot!.photos.map((p, n) => ({ uri: p.uri, alt: `Ảnh đính kèm ${n + 1}` })),
             }];
 
@@ -2295,8 +2407,9 @@ export default function CustomerBookingCreateScreen() {
               )}
               <InspectionFeeConsent state={inspectionFee} required={isVisit ? visitNeedsInspectionFee() : singleNeedsInspectionFee}
                 disabled={isVisit ? visitBusy : isSubmitting} />
-              <BookingGuaranteeChoice state={guarantee} disabled={isVisit ? visitBusy || visitUnclear : isSubmitting} onTopUp={topUpGuarantee} />
+              <BookingGuaranteeChoice state={guarantee} disabled={isVisit ? visitBusy || visitUnclear : isSubmitting || assisted.unclear} onTopUp={topUpGuarantee} />
               {guarantee.contactNotice ? <InvitedContactNote /> : null}
+              {!!assistedId && <AssistedReviewStatus state={assisted} onRetryPrice={() => void assisted.price(assistedEdit())} />}
               {!!errorDisplay && (
                 <View accessibilityRole="alert" style={[styles.reviewInfoNote, { backgroundColor: colors.tone.danger?.bg ?? '#FEECEB' }]}>
                   <Text style={{ color: colors.tone.danger?.text ?? colors.error, fontSize: 13, lineHeight: 19 }}>{errorDisplay}</Text>
@@ -2374,7 +2487,7 @@ export default function CustomerBookingCreateScreen() {
       </ScrollView>
       {((!loading && !loadError) || visibleReviewSnapshot || showReceipt) && (
         <BookingActionBar>
-          {!visibleReviewSnapshot && !visitReview && !visibleCreatedBookingId && !loading && !loadError && (
+          {!assistedId && !visibleReviewSnapshot && !visitReview && !visibleCreatedBookingId && !loading && !loadError && (
             <TouchableOpacity testID="booking-draft-save" accessibilityRole="button" accessibilityLabel="Lưu bản nháp"
               disabled={draftBusy || isSubmitting} accessibilityState={{ disabled: draftBusy || isSubmitting, busy: draftBusy }}
               style={styles.stageEdit} onPress={() => void saveDraft()}>
@@ -2393,7 +2506,7 @@ export default function CustomerBookingCreateScreen() {
           )}
           {!visibleReviewSnapshot && !visitReview && !visibleCreatedBookingId && (
             bookingStage === 0
-              ? <BookingPrimaryAction label="Tiếp tục: Chọn địa chỉ" onPress={continueToAddress} disabled={reviewDisabled || !pricingReady} colors={colors} />
+              ? <BookingPrimaryAction label="Tiếp tục: Chọn địa chỉ" onPress={continueToAddress} disabled={reviewDisabled || !pricingReady || (!!assistedId && !selectedService)} colors={colors} />
               : !addressEditorOpen && (extras.length > 0
                 ? <BookingPrimaryAction label={visitBusy ? 'Đang gửi yêu cầu...' : `Xem lại ${extras.length + 1} thiết bị`}
                   onPress={confirmVisit} disabled={reviewDisabled || visitBusy} colors={colors} />
@@ -2404,14 +2517,18 @@ export default function CustomerBookingCreateScreen() {
           {visibleReviewSnapshot && !visibleCreatedBookingId && (
             <>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel="Chỉnh sửa"
-                disabled={isSubmitting} accessibilityState={{ disabled: isSubmitting }}
+                disabled={isSubmitting || assisted.unclear} accessibilityState={{ disabled: isSubmitting || assisted.unclear }}
                 style={styles.stageEdit} onPress={dismissReview}>
                 <Text style={{ color: colors.primary, fontWeight: '600' }}>Chỉnh sửa</Text>
               </TouchableOpacity>
-              <BookingPrimaryAction label={isSubmitting ? 'Đang gửi yêu cầu...' : 'Xác nhận đặt lịch'} onPress={() => {
+              {assistedId ? <BookingPrimaryAction
+                label={isSubmitting ? 'Đang gửi yêu cầu...' : assisted.changed ? 'Xác nhận với giá mới' : assisted.unclear ? 'Gửi lại' : ASSISTED_DRAFT_CONFIRM}
+                onPress={() => void confirmAssisted(visibleReviewSnapshot)}
+                disabled={isSubmitting || assisted.pricing || !assisted.quote || !!assistedReviewBlock(assisted) || hasUncertainReviewPhoto || guarantee.blocked} colors={colors} />
+              : <BookingPrimaryAction label={isSubmitting ? 'Đang gửi yêu cầu...' : 'Xác nhận đặt lịch'} onPress={() => {
                 if (isSubmitting || keepingDraft || hasUncertainReviewPhoto || guarantee.blocked || inspectionFee.blocked(singleNeedsInspectionFee)) return;
                 void submit(visibleReviewSnapshot);
-              }} disabled={isSubmitting || keepingDraft || hasUncertainReviewPhoto || guarantee.blocked || inspectionFee.blocked(singleNeedsInspectionFee)} colors={colors} accessibilityLabel="Xác nhận đặt lịch" />
+              }} disabled={isSubmitting || keepingDraft || hasUncertainReviewPhoto || guarantee.blocked || inspectionFee.blocked(singleNeedsInspectionFee)} colors={colors} accessibilityLabel="Xác nhận đặt lịch" />}
             </>
           )}
           {showReceipt && (

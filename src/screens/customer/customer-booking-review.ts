@@ -51,6 +51,7 @@ export function buildBookingReviewSnapshot({
   photos = [],
   deviceAttributes,
   selectedVariantCode,
+  quantity = 1,
 }: {
   ownerUserId: string;
   service: ServiceItem;
@@ -66,6 +67,7 @@ export function buildBookingReviewSnapshot({
   photos?: readonly BookingPhotoPreview[];
   deviceAttributes?: BookingDeviceAttributes;
   selectedVariantCode?: string | null;
+  quantity?: number;
 }): BookingReviewSnapshot {
   if (!ownerUserId || address.userId !== ownerUserId) {
     throw new Error('Vui lòng chọn địa chỉ đã lưu của tài khoản này.');
@@ -78,7 +80,7 @@ export function buildBookingReviewSnapshot({
     serviceId: service.id,
     addressId: address.id,
     description,
-    quantity: 1,
+    quantity,
     descriptionOptional: !bookingDescriptionRequired(service, selectedVariantCode),
   });
   if (!addressReadyForBooking(address)) {
