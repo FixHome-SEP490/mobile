@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-27 11:49 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/after-photo-offline
+> Cập nhật lần cuối: 2026-12-27 13:10 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/cash-wallet-copy
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-27 13:10 (UTC+7) | ToanAltF4 | fix/cash-wallet-copy | Đơn hoàn thành của thợ: đơn tiền mặt ghi khách trả tiền mặt trực tiếp, ví chỉ bị trừ phí nền tảng; đơn online giữ câu tiền vào ví; chưa đọc được thì không khẳng định bên nào (một GET cash-settlement khi mở màn, chỉ phía thợ)
 - 2026-12-27 11:49 (UTC+7) | ToanAltF4 | fix/after-photo-offline | Màn bàn giao: mất mạng không còn kẹt ở câu đơn không thuộc về thợ (không có nút), hiện Thử lại, tự tải lại mỗi 8 giây, giữ ghi chú đang nhập
 - 2026-12-27 11:37 (UTC+7) | ToanAltF4 | fix/after-photo-offline | Ảnh sau sửa: mất mạng không còn báo nhầm đơn không thuộc về thợ, giữ ảnh vừa chụp và tự tải lại mỗi 8 giây tới khi có mạng; câu thiếu ảnh nói rõ số ảnh cần
 - 2026-12-27 06:11 (UTC+7) | ToanAltF4 | fix/quote-revise-hold | Sửa báo giá (tiếp): màn công việc giữ màn chờ duyệt khi dấu gửi báo giá đang chờ, trước đây bị đổi sang form báo giá mới nên bản sửa không gửi
@@ -682,4 +683,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-21 19:32 (UTC+7) | hoangtruong01 | hoang_sm_ux | V4b: quyết định phương án chờ đọc lại mới hiện nút; chat dùng chung khóa Gửi/Gửi lại, đánh dấu đọc theo vùng hiển thị, làm mới khi nối lại; "Xem tất cả yêu cầu (n)" + phân trang; chạm thông báo đúng ID; Dừng hợp tác `BLOCKED_TERM_SOURCE`, xem biên nhận theo episode.
 - 2026-12-21 16:21 (UTC+7) | hoangtruong01 | hoang_sm_ux | V4: thẻ hỗ trợ theo lịch (`bookingId`) và đơn cũ của thợ, chat làm mới quyền gửi khi đang mở, biên nhận dừng hợp tác giữ ngay từ POST khi GET lỗi, copy "Nhắn FixHome".
 - 2026-12-21 10:50 (UTC+7) | hoangtruong01 | hoang_sm_ux | V3 C: màn "Hợp tác với FixHome" (dừng hợp tác hai bước có biên nhận, xin quay lại), dòng khoản bảo đảm trong ví, thông báo quyết định quay lại mở màn này.
-- 2026-12-21 10:26 (UTC+7) | hoangtruong01 | hoang_sm_ux | Hỗ trợ V3: khách trả lời phương án đặt lại (commandId + version), chọn lịch mới, xem đơn mới; cập nhật trực tiếp `support-case:updated`; màn SupportCaseStandalone; yêu cầu tiếp nối; câu chat `technician_replaced`.
