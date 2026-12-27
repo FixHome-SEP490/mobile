@@ -638,3 +638,68 @@ describe('ExtraProposalScreen UX', () => {
   });
 
 });
+
+describe('offline order read (night 27/12, bug confirmed on device)', () => {
+  const typeDraft = (tree: any) => {
+    act(() => { tree.root.findByProps({ testID: 'proposal-reason-input' }).props.onChangeText('Thay tụ phát sinh'); });
+    const labor = tree.root.findByType(LaborCard);
+    act(() => { labor.props.onChange({ ...labor.props.row, description: 'Công thay tụ', quantity: '1', unitPrice: '120000' }); });
+  };
+  const offline = (s: OrderSessionSnapshot): OrderSessionSnapshot => ({ ...s, order: { status: 'error', requestSeq: 2, error: 'unavailable' }, resources: { ...s.resources, extras: { status: 'error', requestSeq: 2, error: 'unavailable' } } });
+
+  beforeEach(() => { mockState = { phase: 'idle', operation: null, targetId: null, revisingId: null, error: null, actionSuccess: null, resolvedEntityId: null }; mockJournalList = []; mockRefresh.mockClear(); mockCreateProposal.mockClear(); });
+
+  it('a failed read keeps the form and what was typed, names the network and offers Thử lại', async () => {
+    ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
+    const good = mockSnapshot;
+    let tree: any;
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
+    typeDraft(tree);
+    mockSnapshot = { ...good, order: { status: 'loading', requestSeq: 2 }, resources: { ...good.resources, extras: { status: 'loading', requestSeq: 2 } } };
+    await act(async () => { tree.update(<ExtraProposalScreen />); });
+    mockSnapshot = offline(good);
+    await act(async () => { tree.update(<ExtraProposalScreen />); });
+    const all = JSON.stringify(tree.toJSON());
+    expect(all).not.toContain('Không mở được bước này');
+    expect(all).not.toContain('Chỉ kỹ thuật viên phụ trách');
+    expect(all).toContain('Mạng chập chờn nên chưa tải được đơn');
+    expect(tree.root.findByProps({ testID: 'proposal-reason-input' }).props.value).toBe('Thay tụ phát sinh');
+    expect(all).toContain('Công thay tụ');
+    expect(all.replace(/\u00a0|\s/g, '')).toMatch(/120\.000/);
+    expect(tree.root.findByProps({ testID: 'proposal-submit' }).props.disabled).toBe(true);
+    await act(async () => { tree.root.findByProps({ testID: 'proposal-offline-retry' }).props.onPress(); });
+    expect(mockRefresh).toHaveBeenCalledWith('manual');
+  });
+
+  it('reads again by itself every 8 seconds while offline, and the draft is sendable once the order reads', async () => {
+    jest.useFakeTimers();
+    try {
+      ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
+      const good = mockSnapshot;
+      let tree: any;
+      await act(async () => { tree = create(<ExtraProposalScreen />); });
+      typeDraft(tree);
+      mockSnapshot = offline(good);
+      await act(async () => { tree.update(<ExtraProposalScreen />); });
+      await act(async () => { jest.advanceTimersByTime(8100); });
+      expect(mockRefresh).toHaveBeenCalledWith('focus');
+      mockSnapshot = { ...good, order: readyResource((good.order as any).data, 3, 3), resources: { ...good.resources, extras: readyResource([], 3, 3) } };
+      await act(async () => { tree.update(<ExtraProposalScreen />); });
+      expect(tree.root.findByProps({ testID: 'proposal-reason-input' }).props.value).toBe('Thay tụ phát sinh');
+      expect(tree.root.findAllByProps({ testID: 'proposal-offline' })).toHaveLength(0);
+      act(() => { tree.root.findByProps({ testID: 'proposal-submit' }).props.onPress(); });
+      act(() => { tree.root.findByProps({ testID: 'proposal-confirm-submit' }).props.onPress(); });
+      expect(mockCreateProposal).toHaveBeenCalledTimes(1);
+      expect(mockCreateProposal.mock.calls[0][1].reason).toBe('Thay tụ phát sinh');
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('a successful read that shows another technician is still a revocation', async () => {
+    ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot());
+    let tree: any;
+    await act(async () => { tree = create(<ExtraProposalScreen />); });
+    ({ snapshot: mockSnapshot } = createBaseSnapshot([], { technician: { id: 'tech-2', fullName: 'Thợ khác' } }));
+    await act(async () => { tree.update(<ExtraProposalScreen />); });
+    expect(tree.root.findAllByProps({ testID: 'proposal-reason-input' })).toHaveLength(0);
+  });
+});

@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-27 15:51 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/night2-customer
+> Cập nhật lần cuối: 2026-12-27 15:57 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/night2-cost
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-27 15:57 (UTC+7) | ToanAltF4 | fix/night2-cost | Sửa kẹt luồng chi phí phát sinh (khách duyệt 4xx/hết hạn nhả khoá, thợ bấm đúp, màn đề xuất mất mạng giữ form, báo mạng thay vì sai quyền), VNPay không có link nhả khoá ngay, câu từ chối tiếng Anh bị lọc, tiền mặt đọc lỗi có Thử lại, hồ sơ linh kiện khoá bấm đúp + đọc lại + Thử lại lưu, khoá bấm đúp báo cáo không tiếp tục và thanh toán lượt
 - 2026-12-27 15:51 (UTC+7) | ToanAltF4 | fix/night2-customer | Đêm 27/12 (2) hậu mãi khách: đánh giá/bảo hành/hỗ trợ không kẹt sau lỗi hay bị từ chối (Kiểm tra lại, đọc lại sau 45 giây), khoá bấm 2 lần ở hỗ trợ chung/chat hỗ trợ/bảo hành, lý do máy chủ khi chat bị từ chối, ví ưu đãi giữ được khi ưu đãi chung lỗi, hoá đơn và ảnh bảo hành bỏ chữ nội bộ
 - 2026-12-27 13:10 (UTC+7) | ToanAltF4 | fix/cash-wallet-copy | Đơn hoàn thành của thợ: đơn tiền mặt ghi khách trả tiền mặt trực tiếp, ví chỉ bị trừ phí nền tảng; đơn online giữ câu tiền vào ví; chưa đọc được thì không khẳng định bên nào (một GET cash-settlement khi mở màn, chỉ phía thợ)
 - 2026-12-27 11:49 (UTC+7) | ToanAltF4 | fix/after-photo-offline | Màn bàn giao: mất mạng không còn kẹt ở câu đơn không thuộc về thợ (không có nút), hiện Thử lại, tự tải lại mỗi 8 giây, giữ ghi chú đang nhập

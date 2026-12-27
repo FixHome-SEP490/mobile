@@ -127,7 +127,8 @@ describe('createTechnicianExtraCostController', () => {
 
       expect(transport.createProposal).not.toHaveBeenCalled();
       expect(controller.getState().phase).toBe('denied');
-      expect(controller.getState().error).toMatch(/UNDER_REPAIR/);
+      // Copy for people: no internal status names.
+      expect(controller.getState().error).toBe('Đề xuất chi phí chỉ gửi được khi đơn đang sửa chữa và chưa gửi bàn giao.');
     });
 
     it('denies proposal creation when completionRequestedAt is already present', async () => {
@@ -138,7 +139,7 @@ describe('createTechnicianExtraCostController', () => {
 
       expect(transport.createProposal).not.toHaveBeenCalled();
       expect(controller.getState().phase).toBe('denied');
-      expect(controller.getState().error).toMatch(/hoàn tất/);
+      expect(controller.getState().error).toMatch(/bàn giao/);
     });
 
     it('denies proposal creation when order belongs to another technician', async () => {
@@ -193,7 +194,7 @@ describe('createTechnicianExtraCostController', () => {
 
       expect(transport.createProposal).not.toHaveBeenCalled();
       expect(controller.getState().phase).toBe('denied');
-      expect(controller.getState().error).toMatch(/UNDER_REPAIR/);
+      expect(controller.getState().error).toMatch(/đang sửa chữa/);
     });
 
     it('transitions to unknown when 201 response does not return an ID (lost ID protection)', async () => {
@@ -351,6 +352,50 @@ describe('createTechnicianExtraCostController', () => {
       const controller = createTechnicianExtraCostController(deps);
       await controller.createProposal(key, validPayload);
       expect(controller.getState().phase).toBe('unknown');
+    });
+
+    it('a 429 or 408 is not a refusal: the send stays unknown instead of being released', async () => {
+      for (const status of [408, 429]) {
+        journal = createOrderCommandJournal(createMemoryStorage()); await journal.restore();
+        (transport.createProposal as jest.Mock).mockRejectedValueOnce({ response: { status } });
+        const controller = createTechnicianExtraCostController({ ...deps, journal });
+        await controller.createProposal(key, validPayload);
+        expect(controller.getState().phase).toBe('unknown');
+      }
+    });
+
+    it('two taps during the preflight read send one proposal', async () => {
+      const controller = createTechnicianExtraCostController(deps);
+      await Promise.all([controller.createProposal(key, validPayload), controller.createProposal(key, validPayload)]);
+      expect(transport.createProposal).toHaveBeenCalledTimes(1);
+      expect(controller.getState().phase).toBe('resolved');
+    });
+
+    it('another unconfirmed command of the order blocks the send with a reason, not a stuck unknown', async () => {
+      await journal.begin(key, { intentId: 'other-op', operation: 'parts-usage', entityId: 'part-1' });
+      const controller = createTechnicianExtraCostController(deps);
+      await controller.createProposal(key, validPayload);
+      expect(transport.createProposal).not.toHaveBeenCalled();
+      expect(controller.getState().phase).toBe('denied');
+      expect(controller.getState().error).toMatch(/chưa rõ kết quả/);
+    });
+
+    it('an order read that failed (offline) says the network, never that the technician is not the assignee', async () => {
+      snapshot.order = { status: 'error', requestSeq: 2, error: 'unavailable' } as any;
+      const controller = createTechnicianExtraCostController(deps);
+      await controller.createProposal(key, validPayload);
+      expect(transport.createProposal).not.toHaveBeenCalled();
+      expect(controller.getState().phase).toBe('denied');
+      expect(controller.getState().error).toMatch(/Mạng chập chờn/);
+      expect(controller.getState().error).not.toMatch(/phụ trách/);
+      expect(journal.list(key.userId)).toHaveLength(0);
+    });
+
+    it('a successful read of another technician still refuses with the ownership reason', async () => {
+      ((snapshot.order as any).data).technician = { id: 'tech-2' };
+      const controller = createTechnicianExtraCostController(deps);
+      await controller.createProposal(key, validPayload);
+      expect(controller.getState().error).toMatch(/phụ trách/);
     });
 
     it('verify resolves a proposal the customer already decided', async () => {

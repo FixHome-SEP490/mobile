@@ -10,6 +10,7 @@ import type { OrderCommandJournal, OrderCommandOperation } from '../runtime/orde
 import type { OrderReadCoordinator } from '../runtime/order-read-coordinator';
 import { isCostDecisionBlocked } from '../../../screens/customer/customer-additional-cost-decision';
 import { createdProposalIdOf } from '../../../screens/technician/technician-additional-cost-create';
+import { isClearRejection } from './command-errors';
 
 export interface TechnicianExtraCostTransport {
   createProposal: (orderId: string, payload: CreateAdditionalCostPayload) => Promise<unknown>;
@@ -54,11 +55,18 @@ function currentExtras(coordinator: OrderReadCoordinator, key: OrderSessionKey):
   return extras.status === 'ready' && Array.isArray(extras.data) ? (extras.data as unknown as CostRequest[]) : null;
 }
 
-/** A 4xx answer is the server refusing the request: nothing was written. */
-function isClientRefusal(error: unknown): boolean {
-  const status = (error as { response?: { status?: number } } | null)?.response?.status;
-  return typeof status === 'number' && status >= 400 && status < 500;
+/** A clear 4xx answer is the server refusing the request: nothing was written. 401, 408 and 429 are not answers about the proposal. */
+const isClientRefusal = isClearRejection;
+/** begin() refused: another command of this order is still unconfirmed, so this one was never sent. */
+/** The order or the extras could not be read (offline, timeout): nothing was sent and nothing is said about ownership. */
+export const EXTRA_NETWORK_UNREAD = 'Mạng chập chờn nên chưa kiểm tra được đơn. Nội dung bạn nhập vẫn được giữ; hãy gửi lại khi có mạng.';
+/** A read that did not answer, as opposed to an answer that says the order moved on. */
+function unreadable(coordinator: OrderReadCoordinator, key: OrderSessionKey): boolean {
+  const s = coordinator.getSnapshot();
+  if (!s || !sameOrderSession(s.key, key) || s.access !== 'current') return false;
+  return s.order.status !== 'ready' || s.resources.extras.status === 'error' || s.resources.extras.status === 'loading';
 }
+export const EXTRA_BLOCKED_BY_PENDING = 'Đơn còn một thao tác trước chưa rõ kết quả. Hãy làm mới rồi thử lại.';
 
 export function createTechnicianExtraCostController(deps: TechnicianExtraCostControllerDeps) {
   const transport = deps.transport ?? defaultTransport;
@@ -108,9 +116,21 @@ export function createTechnicianExtraCostController(deps: TechnicianExtraCostCon
     });
   }
 
+  // Set synchronously: a second tap while the first send is still in its preflight read never starts a second proposal.
+  let inFlight = false;
+  async function locked(run: () => Promise<void>): Promise<void> {
+    if (inFlight) return;
+    inFlight = true;
+    try { await run(); } finally { inFlight = false; }
+  }
+
   async function createProposal(key: OrderSessionKey, payload: CreateAdditionalCostPayload): Promise<void> {
     if (!deps.isCurrent(key) || key.role !== 'technician') return;
-    if (state.phase === 'submitting' || state.phase === 'verifying') return;
+    if (inFlight || state.phase === 'submitting' || state.phase === 'verifying') return;
+    await locked(() => runCreate(key, payload));
+  }
+
+  async function runCreate(key: OrderSessionKey, payload: CreateAdditionalCostPayload): Promise<void> {
 
     // Preflight refresh extras resource with error catch (phase: 'denied')
     try {
@@ -127,6 +147,10 @@ export function createTechnicianExtraCostController(deps: TechnicianExtraCostCon
     }
 
     if (!deps.isCurrent(key)) return;
+    if (unreadable(deps.readCoordinator, key)) {
+      publish({ phase: 'denied', operation: 'extra-create', targetId: key.serviceOrderId, error: EXTRA_NETWORK_UNREAD, actionSuccess: null });
+      return;
+    }
 
     // Gate verification
     const order = currentOrder(deps.readCoordinator, key);
@@ -135,7 +159,7 @@ export function createTechnicianExtraCostController(deps: TechnicianExtraCostCon
       return;
     }
     if (String(order.status).toUpperCase() !== 'UNDER_REPAIR' || !!order.completionRequestedAt) {
-      publish({ phase: 'denied', operation: 'extra-create', error: 'Đề xuất chi phí chỉ hợp lệ khi đơn đang sửa chữa (UNDER_REPAIR) và chưa yêu cầu hoàn tất.', actionSuccess: null });
+      publish({ phase: 'denied', operation: 'extra-create', error: 'Đề xuất chi phí chỉ gửi được khi đơn đang sửa chữa và chưa gửi bàn giao.', actionSuccess: null });
       return;
     }
 
@@ -229,6 +253,8 @@ export function createTechnicianExtraCostController(deps: TechnicianExtraCostCon
         error: extractApiErrorMessage(postError, 'Máy chủ không nhận đề xuất này. Kiểm tra lại nội dung rồi gửi lại.'),
         actionSuccess: null,
       });
+    } else if (!finalMarker) {
+      publish({ phase: 'denied', operation: 'extra-create', error: EXTRA_BLOCKED_BY_PENDING, actionSuccess: null });
     } else {
       publish({
         phase: 'unknown',
@@ -245,8 +271,11 @@ export function createTechnicianExtraCostController(deps: TechnicianExtraCostCon
     payload: CreateAdditionalCostPayload,
   ): Promise<void> {
     if (!deps.isCurrent(key) || key.role !== 'technician') return;
-    if (state.phase === 'submitting' || state.phase === 'verifying') return;
+    if (inFlight || state.phase === 'submitting' || state.phase === 'verifying') return;
+    await locked(() => runRevise(key, costId, payload));
+  }
 
+  async function runRevise(key: OrderSessionKey, costId: string, payload: CreateAdditionalCostPayload): Promise<void> {
     if (!transport.reviseProposal) {
       publish({ phase: 'denied', operation: 'extra-revise', targetId: costId, error: 'Sửa đề xuất chưa được hỗ trợ trên môi trường hiện tại.', actionSuccess: null });
       return;
@@ -266,6 +295,10 @@ export function createTechnicianExtraCostController(deps: TechnicianExtraCostCon
     }
 
     if (!deps.isCurrent(key)) return;
+    if (unreadable(deps.readCoordinator, key)) {
+      publish({ phase: 'denied', operation: 'extra-revise', targetId: costId, error: EXTRA_NETWORK_UNREAD, actionSuccess: null });
+      return;
+    }
 
     // Gate verification
     const order = currentOrder(deps.readCoordinator, key);
@@ -369,6 +402,8 @@ export function createTechnicianExtraCostController(deps: TechnicianExtraCostCon
       deps.notify?.('Sửa đề xuất chi phí', 'Đã cập nhật bản sửa đề xuất thành công.');
     } else if (finalMarker?.status === 'failed-known') {
       publish({ phase: 'denied', operation: 'extra-revise', error: extractApiErrorMessage(postError, 'Máy chủ không nhận bản sửa này. Kiểm tra lại rồi gửi lại.'), actionSuccess: null });
+    } else if (!finalMarker) {
+      publish({ phase: 'denied', operation: 'extra-revise', error: EXTRA_BLOCKED_BY_PENDING, actionSuccess: null });
     } else {
       publish({
         phase: 'unknown',

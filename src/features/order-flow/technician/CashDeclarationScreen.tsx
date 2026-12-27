@@ -18,6 +18,8 @@ import { rememberedVisitGroup } from '../navigation/visit-device-tabs';
 import { backFromFlow } from '../navigation/resume-order';
 import { useCashIntent } from '../customer/useCashIntent';
 
+export const CASH_STATE_UNREAD = 'Chưa kiểm tra được trạng thái tiền mặt. Kiểm tra kết nối rồi bấm Thử lại.';
+
 function parseAmount(text: string): number | null {
   return parseWholeVndInput(text, { min: 0, max: 999999999999 });
 }
@@ -140,7 +142,9 @@ export default function CashDeclarationScreen() {
       }}
       primary={
         checkingCash
-          ? { label: 'Đang kiểm tra…', testID: 'cash-intent-checking', disabled: true, onPress: () => {} }
+          ? cashIntent.readFailed
+            ? { label: 'Thử lại', testID: 'cash-intent-retry', onPress: () => { void cashIntent.refresh(); } }
+            : { label: 'Đang kiểm tra…', testID: 'cash-intent-checking', disabled: true, onPress: () => {} }
           : cashIntent.cashFirst
             ? pendingIntent
               ? confirmingReceipt
@@ -166,7 +170,7 @@ export default function CashDeclarationScreen() {
           <DetailRow label="Khai báo hiện có" value={cash ? `${quoteMoneyText(cash.declaredAmount)} · ${cash.status === 'disputed' ? 'Đang chênh lệch' : cash.status === 'confirmed' ? 'Đã xác nhận' : 'Chờ khách xác nhận'}` : undefined} />
         ) : null}
       </View>
-      {checkingCash ? <ReadOnlyNotice>Đang kiểm tra trạng thái tiền mặt. Chưa khai báo khi chưa xác nhận được yêu cầu của khách.</ReadOnlyNotice> : null}
+      {checkingCash ? <ReadOnlyNotice>{cashIntent.readFailed ? CASH_STATE_UNREAD : 'Đang kiểm tra trạng thái tiền mặt. Chưa khai báo khi chưa xác nhận được yêu cầu của khách.'}</ReadOnlyNotice> : null}
       {cashIntent.cashFirst ? (
         <View style={{ backgroundColor: colors.surface, borderRadius: 14, paddingHorizontal: spacing.md }} testID="cash-intent-card">
           <DetailRow label="Yêu cầu tiền mặt" value={intent?.status === 'pending' ? 'Khách đã yêu cầu, chờ bạn xác nhận' : intent?.status === 'received' ? 'Đã báo nhận tiền mặt' : intent?.status === 'cancelled' ? 'Khách đã hủy yêu cầu' : 'Chờ khách tạo yêu cầu'} />

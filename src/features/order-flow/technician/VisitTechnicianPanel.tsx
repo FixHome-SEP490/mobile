@@ -209,6 +209,7 @@ function VisitPanelBody({ section }: { section: 'devices' | 'cash' }) {
       : state === 'zero_due' ? { Icon: CheckCircle2, label: 'Không phát sinh khoản cần thanh toán', sub: undefined }
       : state === 'waiting' ? { Icon: Clock, label: 'Chờ các máy khác trong lượt', sub: 'Khách trả tiền một lần khi mọi thiết bị đã có kết quả.' }
       : feeInvoiceOnly && state === 'ready' ? { Icon: Clock, label: INSPECTION_FEE_INVOICE_ONLY, sub: 'Không nhận tiền mặt cho phí kiểm tra của lượt này.' }
+      : cashIntent.readFailed && state === 'ready' ? { Icon: Clock, label: 'Chưa kiểm tra được trạng thái tiền mặt', sub: 'Kiểm tra kết nối rồi bấm Kiểm tra lại.' }
       : cashIntent.capability === null && state === 'ready' ? { Icon: Clock, label: 'Đang kiểm tra trạng thái tiền mặt…', sub: 'Chưa khai báo khi chưa xác nhận được yêu cầu của khách.' }
       : cashIntent.cashFirst && state === 'ready' && cashIntent.intent?.status === 'pending' ? { Icon: HandCoins, label: `Khách cần trả ${formatVnd(cashIntent.intent.customerDueVnd)} tiền mặt`, sub: 'Chỉ xác nhận sau khi đã nhận đủ tiền.' }
       : cashIntent.cashFirst && state === 'ready' && cashIntent.intent?.status === 'received' ? { Icon: Clock, label: 'Đã báo nhận tiền mặt', sub: `Hệ thống ghi nhận ${formatVnd(cashIntent.intent.customerDueVnd)}. Đang chờ trạng thái thanh toán cập nhật.` }
@@ -249,7 +250,8 @@ function VisitPanelBody({ section }: { section: 'devices' | 'cash' }) {
               <PanelRow testID="visit-receive-cash" Icon={HandCoins} label="Xác nhận đã nhận tiền mặt" disabled={busy || cashIntent.busy} chevron onPress={receiveCash} />
             </View>
           )}
-          {checkout && cashIntent.cashFirst && cashIntent.intent?.status !== 'received' && (
+          {/* A failed read (the visit or the cash request) gets the same retry; the 30-second poll alone left no button. */}
+          {((checkout && cashIntent.cashFirst && cashIntent.intent?.status !== 'received') || (cashIntent.readFailed && state === 'ready') || (!checkout && !!error)) && (
             <View style={styles.divider}>
               <PanelRow testID="visit-cash-recheck" Icon={Clock} label="Kiểm tra lại" disabled={busy || cashIntent.busy} chevron onPress={() => { void cashIntent.refresh(); void load(); }} />
             </View>

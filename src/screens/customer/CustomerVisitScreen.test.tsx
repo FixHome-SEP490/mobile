@@ -524,3 +524,30 @@ describe('bug 450: the reason for cancelling the whole visit, and who had accept
     expect(texts(tree)).not.toContain('Chưa có kỹ thuật viên');
   });
 });
+
+it('two quick taps on a fully funded visit settle it once (night 27/12)', async () => {
+  mockHeld = { ...mockHeld, discountVnd: 300000, customerDueVnd: 0 };
+  mockVisit.get.mockResolvedValue(baseVisit('MATCHED'));
+  mockVisit.getCheckout.mockResolvedValue(readyCheckout());
+  let release!: () => void;
+  mockFunded.zero.mockImplementation(() => new Promise<void>((resolve) => { release = resolve; }));
+  const tree = await mount();
+  await act(async () => { press(tree, 'mock-voucher-apply').props.onPress(); });
+  const submit = press(tree, 'visit-pay-submit').props.onPress;
+  await act(async () => { submit(); submit(); });
+  expect(mockFunded.zero).toHaveBeenCalledTimes(1);
+  await act(async () => { release(); });
+});
+
+it('a refused zero settlement shows the reason and can be tried again (night 27/12)', async () => {
+  mockHeld = { ...mockHeld, discountVnd: 300000, customerDueVnd: 0 };
+  mockVisit.get.mockResolvedValue(baseVisit('MATCHED'));
+  mockVisit.getCheckout.mockResolvedValue(readyCheckout());
+  mockFunded.zero.mockRejectedValueOnce({ response: { status: 409, data: { success: false, error: { code: 'CONFLICT', message: 'Voucher đã hết hạn giữ.' } } } }).mockResolvedValueOnce(undefined);
+  const tree = await mount();
+  await act(async () => { press(tree, 'mock-voucher-apply').props.onPress(); });
+  await act(async () => { press(tree, 'visit-pay-submit').props.onPress(); });
+  expect(texts(tree)).toContain('Voucher đã hết hạn giữ.');
+  await act(async () => { press(tree, 'visit-pay-submit').props.onPress(); });
+  expect(mockFunded.zero).toHaveBeenCalledTimes(2);
+});

@@ -16,10 +16,15 @@ export function useCashIntent(scopeKind: CashIntentScopeKind, scopeId: string | 
   const [read, setRead] = useState<{ key: string; capability: CashIntentCapability } | null>(null);
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  // The first read of this scope failed: the screen offers a retry instead of "checking…" forever.
+  const [readFailedKey, setReadFailedKey] = useState<string | null>(null);
+  // Held synchronously: a second tap before the next render never sends a second command.
+  const sending = useRef(false);
   const createCommandId = useRef<string | null>(null);
   const cancelCommandId = useRef<string | null>(null);
   const receiveCommandId = useRef<string | null>(null);
   const capability = read?.key === scopeKey ? read.capability : null;
+  const readFailed = capability === null && readFailedKey === scopeKey;
   const error = failure?.key === scopeKey ? failure.message : null;
 
   const refresh = useCallback(async () => {
@@ -27,8 +32,10 @@ export function useCashIntent(scopeKind: CashIntentScopeKind, scopeId: string | 
     try {
       const next = await cashIntentsApi.get(scopeKind, scopeId);
       setRead({ key: `${scopeKind}:${scopeId}`, capability: next });
+      setReadFailedKey(null);
     } catch {
-      // Keep the last server-attested state if the read is unavailable.
+      // Keep the last server-attested state if the read is unavailable; with none yet, say so.
+      setReadFailedKey(`${scopeKind}:${scopeId}`);
     }
   }, [scopeKind, scopeId]);
 
@@ -47,7 +54,8 @@ export function useCashIntent(scopeKind: CashIntentScopeKind, scopeId: string | 
   const active = cashFirst && (intent?.status === 'pending' || intent?.status === 'received');
 
   const create = useCallback(async (voucherReservationId?: string) => {
-    if (!scopeId || !cashFirst || busy || active) return;
+    if (!scopeId || !cashFirst || busy || active || sending.current) return;
+    sending.current = true;
     createCommandId.current ??= newUuidV4();
     setBusy(true); setFailure(null);
     try {
@@ -62,12 +70,14 @@ export function useCashIntent(scopeKind: CashIntentScopeKind, scopeId: string | 
       setFailure({ key: scopeKey, message: pendingPaymentCashNotice(cause)
         ?? extractApiErrorMessage(cause, 'Chưa tạo được yêu cầu tiền mặt. Hãy kiểm tra trạng thái trước khi thử lại.') });
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }, [scopeId, scopeKind, scopeKey, cashFirst, busy, active, refresh]);
 
   const cancel = useCallback(async () => {
-    if (!scopeId || !cashFirst || busy || intent?.status !== 'pending') return;
+    if (!scopeId || !cashFirst || busy || intent?.status !== 'pending' || sending.current) return;
+    sending.current = true;
     cancelCommandId.current ??= newUuidV4();
     setBusy(true); setFailure(null);
     try {
@@ -78,13 +88,15 @@ export function useCashIntent(scopeKind: CashIntentScopeKind, scopeId: string | 
       await refresh();
       setFailure({ key: scopeKey, message: extractApiErrorMessage(cause, 'Chưa hủy được yêu cầu tiền mặt. Hãy kiểm tra trạng thái trước khi thử lại.') });
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }, [scopeId, scopeKind, scopeKey, cashFirst, busy, intent, refresh]);
 
   /** Technician: the server's own amount is what was received; true only when the server answers `received`. */
   const receive = useCallback(async (): Promise<boolean> => {
-    if (!scopeId || !cashFirst || busy || intent?.status !== 'pending' || intent.scopeKind !== scopeKind || intent.scopeId !== scopeId) return false;
+    if (!scopeId || !cashFirst || busy || intent?.status !== 'pending' || intent.scopeKind !== scopeKind || intent.scopeId !== scopeId || sending.current) return false;
+    sending.current = true;
     receiveCommandId.current ??= newUuidV4();
     setBusy(true); setFailure(null);
     try {
@@ -104,9 +116,10 @@ export function useCashIntent(scopeKind: CashIntentScopeKind, scopeId: string | 
       setFailure({ key: scopeKey, message: extractApiErrorMessage(cause, 'Chưa xác nhận được tiền mặt. Hãy kiểm tra trạng thái trước khi thử lại.') });
       return false;
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }, [scopeId, scopeKind, scopeKey, cashFirst, busy, intent, refresh]);
 
-  return { capability, cashFirst, intent, active, busy, error, refresh, create, cancel, receive };
+  return { capability, readFailed, cashFirst, intent, active, busy, error, refresh, create, cancel, receive };
 }
