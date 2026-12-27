@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-27 20:46 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm27
+> Cập nhật lần cuối: 2026-12-27 21:06 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm27
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,7 +618,8 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
-- 2026-12-27 20:46 (UTC+7) | hoangtruong01 | hoang_sm27 | UAT SM 27/12 (SM-01 đến SM-07): nháp Tới ngay và form đặt lịch điền sẵn, báo chi phí phát sinh, ảnh trong chat hỗ trợ, kết quả khoản đảm bảo, ví và nghĩa vụ khi dừng hợp tác. Cần backend `hoang_sm27`. Chưa UAT.
+- 2026-12-27 21:06 (UTC+7) | hoangtruong01 | hoang_sm27 | UAT SM 27/12 (SM-01 đến SM-07): nháp Tới ngay và form đặt lịch điền sẵn, báo chi phí phát sinh, ảnh trong chat hỗ trợ, kết quả khoản đảm bảo, ví và nghĩa vụ khi dừng hợp tác. Cần backend `hoang_sm27`. Chưa UAT.
+- 2026-12-27 20:46 (UTC+7) | ToanAltF4 | fix/availability-lost-answer | Công tắc nhận đơn và tự nhận việc: mất phản hồi thì đọc lại trạng thái thật trên máy chủ, mất mạng báo kiểm tra kết nối
 - 2026-12-27 20:35 (UTC+7) | ToanAltF4 | fix/support-case-vn-time | Chi tiết yêu cầu hỗ trợ: thời điểm xử lý và hạn phản hồi theo giờ VN, bỏ dòng Đã gửi yêu cầu khi yêu cầu đã đóng
 - 2026-12-27 20:19 (UTC+7) | ToanAltF4 | fix/warranty-cancel-banner | Bảo hành khách hủy: banner bước tiếp theo và dòng kết quả của thợ không còn ghi không thuộc phạm vi bảo hành
 - 2026-12-27 19:24 (UTC+7) | ToanAltF4 | fix/tech-warranty-customer-cancel | Bảo hành: yêu cầu khách tự huỷ hiện Khách đã hủy (thợ) và Bạn đã hủy yêu cầu (khách) thay vì Không được bảo hành (bug 503)
@@ -657,7 +658,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-24 11:26 (UTC+7) | hoangtruong01 | hoang_inspection_fee_mobile | Phí kiểm tra: ẩn khối khi chưa đọc được chính sách mà máy chủ chưa đòi, dùng `details.policy` khi 422/409, thợ thu tiền lượt cash-first chỉ còn phí kiểm tra báo trả qua hóa đơn FixHome, câu tiếng Việt cho voucher không áp dụng; ghi §3, §8.
 - 2026-12-24 10:03 (UTC+7) | hoangtruong01 | hoang_sm_r4_d2 | D2: thẻ "Đề xuất đặt dịch vụ từ FixHome" trong case Đặt dịch vụ, màn "Xác nhận đặt lịch" (409 đổi giá bắt xác nhận lại), từ chối kèm ghi chú; ghi §3, §8.
 - 2026-12-24 09:43 (UTC+7) | hoangtruong01 | hoang_sm_r4_n01 | L06 hợp tác của thợ: guard episodeId/returnRequestId/expectedVersion khi xin quay lại, câu cho COOPERATION_VERSION_CHANGED, hiện sharedHold ở bản xem trước.
-- 2026-12-24 09:38 (UTC+7) | hoangtruong01 | hoang_sm_r4_n01 | N01 + L03: tab "Hỗ trợ FixHome" trong Tin nhắn, form hỗ trợ chung, khiếu nại sau hủy của thợ, thông báo case chung mở đúng case; ghi mục §3, nợ ảnh/tìm kiếm/badge ở §8.
 ### Lịch sử giữ lại khi tích hợp
 40 mục mới nhất ở trên; các mục cũ dưới đây được giữ nguyên từ hai nhánh để không mất lịch sử.
 > - 2026-10-23 06:05 (UTC+7) | Hgnv11 | dev | Gộp màn Phạm vi và báo giá (ScopeDetail) vào Thông tin đơn cho cả khách và kỹ thuật viên: Thông tin đơn thêm Giá đã chốt và Số lượng cho đơn giá cố định, các lối vào cũ trỏ về Thông tin đơn, bỏ route ScopeDetail và danh sách vật tư riêng (kỹ thuật viên vẫn có Linh kiện); chỉ đổi điều hướng và giao diện; chưa kiểm chứng trên máy thật
