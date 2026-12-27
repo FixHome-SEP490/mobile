@@ -69,6 +69,9 @@ const technicianLabels: Record<string, { label: string; tone: WarrantyTone }> = 
   awaiting_customer: { label: 'Chờ khách phản hồi', tone: 'warning' },
 };
 
+/** The status told by itself, for a claim now in someone else's hands (never "Chờ bạn nhận"). */
+export const claimStatusLabel = (status: string) => (claimStatus[status] ?? { label: 'Trạng thái chưa xác định' }).label;
+
 /** The status told from the technician's side: what the customer sees as "sent" is a claim waiting for the technician. */
 export function technicianClaimLabel(claim: Pick<TechnicianWarrantyClaim, 'status' | 'customerResponse'>): { label: string; tone: WarrantyTone } {
   if (claim.status === 'awaiting_customer' && claim.customerResponse === 'agreed') return { label: 'Đã đồng ý, chờ quản lý dịch vụ đóng', tone: 'info' };

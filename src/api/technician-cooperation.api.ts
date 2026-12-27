@@ -98,6 +98,25 @@ export function returnGuardsOf(mine: Pick<CooperationMine, 'currentReceipt' | 'r
   return { episodeId, returnRequestId: request?.id ?? null, expectedVersion: request ? request.version : null };
 }
 
+/** SM-07: one thing still open after stopping: an order, a warranty or a warranty claim. */
+export const OBLIGATION_KINDS = ['ORDER', 'WARRANTY', 'CLAIM'] as const;
+export type ObligationKind = (typeof OBLIGATION_KINDS)[number];
+export interface ObligationItem {
+  kind: ObligationKind;
+  orderId: string;
+  orderCode: string | null;
+  claimId: string | null;
+  status: string;
+  dueAt: string | null;
+  coverages: { id: string; label: string; status: string; expiresAt: string | null }[];
+  canOpen: boolean;
+  /** Shown only: the claim is with another technician. */
+  readOnly: boolean;
+  blockedReason: string | null;
+}
+/** Rows and counts of one server read. `clearedAt` is the server's own confirmation, never worked out here. */
+export interface ObligationPage { items: ObligationItem[]; total: number; page: number; totalPages: number; counts: Obligations; clearedAt: string | null }
+
 type Rec = Record<string, unknown>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const isRec = (v: unknown): v is Rec => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -128,6 +147,26 @@ function obligations(v: unknown): Obligations | null {
   if (!isRec(v)) return null;
   const o = count(v.activeOrders); const w = count(v.activeWarranties); const c = count(v.openClaims);
   return o === null || w === null || c === null ? null : { activeOrders: o, activeWarranties: w, openClaims: c, observedAt: date(v.observedAt) };
+}
+
+/** Thiếu dòng hay số đếm là đọc lỗi, không phải "không còn gì". */
+export function normalizeObligationPage(body: unknown): ObligationPage {
+  const meta = isRec(body) && isRec(body.meta) ? body.meta : {};
+  const rows = isRec(body) && Array.isArray(body.data) ? body.data : null;
+  const counts = obligations(meta.obligations); const total = count(meta.total); const page = count(meta.page); const totalPages = count(meta.totalPages);
+  if (!rows || !counts || total === null || page === null || totalPages === null) throw new Error('Backend trả về danh sách nghĩa vụ không hợp lệ.');
+  const items = rows.map((raw): ObligationItem => {
+    const r = isRec(raw) ? raw : {};
+    const kind = oneOf(r.kind, OBLIGATION_KINDS); const orderId = str(r.orderId);
+    if (!kind || !orderId) throw new Error('Backend trả về nghĩa vụ không hợp lệ.');
+    return { kind, orderId, orderCode: str(r.orderCode), claimId: str(r.claimId), status: str(r.status) ?? '', dueAt: date(r.dueAt),
+      coverages: (Array.isArray(r.coverages) ? r.coverages : []).filter(isRec).map((c, i) => ({
+        id: str(c.id) ?? String(i), label: str(c.label) ?? 'Bảo hành dịch vụ', status: str(c.status) ?? '', expiresAt: date(c.expiresAt) })),
+      canOpen: r.canOpen === true,
+      // Only an explicit false gives back the right to act.
+      readOnly: r.readOnly !== false, blockedReason: str(r.blockedReason) };
+  });
+  return { items, total, page, totalPages, counts, clearedAt: date(meta.obligationsClearedAt) };
 }
 
 /** Điều khoản đủ phần mới dùng: thiếu phiên bản, mục hay câu xác nhận thì coi như chưa có (không cho xác nhận). */
@@ -225,6 +264,10 @@ export const technicianCooperationApi = {
   async getMine(): Promise<CooperationMine> {
     const config: FreshReadConfig = { skipCache: true };
     return normalizeMine((await apiClient.get('/technicians/me/cooperation', config)).data);
+  },
+  async obligations(query: { kind: ObligationKind | null; page: number; limit: number }): Promise<ObligationPage> {
+    const config: FreshReadConfig = { skipCache: true, params: { page: query.page, limit: query.limit, ...(query.kind ? { kind: query.kind } : {}) } };
+    return normalizeObligationPage((await apiClient.get('/technicians/me/cooperation/obligations', config)).data);
   },
   async preview(reasonCode: ExitReasonCode, reasonText?: string): Promise<ExitPreview> {
     const text = reasonText?.trim();

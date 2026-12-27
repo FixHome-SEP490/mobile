@@ -23,7 +23,6 @@ export function obligationLines(o: Obligations | null): string[] {
   ];
 }
 
-export const obligationsDone = (o: Obligations | null) => !!o && !o.activeOrders && !o.activeWarranties && !o.openClaims;
 
 /** PO 26/12/2026: khoản bảo đảm đã bỏ; chỉ số dư tối thiểu ở lại trong ví tới khi việc cũ kết thúc. */
 export const MINIMUM_KEPT_LINE = 'Số dư tối thiểu để nhận việc ở lại trong ví tới khi các việc trên kết thúc, phần trên mức vẫn rút được';
