@@ -4,6 +4,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { SUPPORT_ACCESS_DENIED_MESSAGE, type SupportDraft } from './support-controller';
 import { useOrderSupport } from './useOrderSupport';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/TaskScreenShell';
+import { vnDateTimeString } from '../../../utils/vn-time';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { caseKindLabel, caseStatusLabel, caseTypeLabel, supportCaseWaitingText } from './support-case-copy';
 import SupportChatButton from './SupportChatButton';
@@ -103,7 +104,7 @@ export function SupportCaseDetailScreen() {
     {stale && state.detail.status === 'loading' ? <ReadOnlyNotice>Đang kiểm tra trạng thái mới… Thao tác mới tạm khóa.</ReadOnlyNotice> : null}
     {stale && state.detail.status === 'error' ? <ReadOnlyNotice>Chưa cập nhật được. Đang hiển thị nội dung lần đọc trước; hãy làm mới để thử lại.</ReadOnlyNotice> : null}
     {item ? <Section title="Yêu cầu hỗ trợ">
-      <DetailRow label="Tình trạng" value={caseStatusLabel[item.status] || 'Chưa xác định'} /><DetailRow label="Đang chờ" value={supportCaseWaitingText(item)} /><DetailRow label="Loại hỗ trợ" value={caseKindLabel(item)} /><DetailRow label="Lý do" value={item.reason} /><DetailRow label="Mô tả" value={item.description} /><DetailRow label="Hạn phản hồi" value={item.respondBy} /><DetailRow label="Lý do xử lý" value={item.resolutionReason} /><DetailRow label="Thời điểm xử lý" value={item.resolvedAt} />
+      <DetailRow label="Tình trạng" value={caseStatusLabel[item.status] || 'Chưa xác định'} /><DetailRow label="Đang chờ" value={supportCaseWaitingText(item)} /><DetailRow label="Loại hỗ trợ" value={caseKindLabel(item)} /><DetailRow label="Lý do" value={item.reason} /><DetailRow label="Mô tả" value={item.description} /><DetailRow label="Hạn phản hồi" value={vnDateTimeString(item.respondBy)} /><DetailRow label="Lý do xử lý" value={item.resolutionReason} /><DetailRow label="Thời điểm xử lý" value={vnDateTimeString(item.resolvedAt)} />
       <SupportChatButton caseId={item.id} />
     </Section> : null}
     {item && reader === 'customer' ? <AssistedDraftCard caseId={item.id} refreshKey={draftTick} /> : null}
