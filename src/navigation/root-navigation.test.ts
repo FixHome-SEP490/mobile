@@ -1,4 +1,4 @@
-import { flushAuthHandoff, handoffAuthenticatedRoute } from './root-navigation';
+import { flushAuthHandoff, goToOrderList, handoffAuthenticatedRoute } from './root-navigation';
 import { requestSupportAfterSignIn, takeSupportReturn } from './support-return';
 const mockReset = jest.fn();
 let mockRouteNames = ['Auth'];
@@ -36,4 +36,14 @@ test('forgets the support request when a technician signs in or the session ends
   mockRouteNames = ['Auth']; mockSession.user = { id: 'fixture-customer', role: 'customer' };
   requestSupportAfterSignIn(); handoffAuthenticatedRoute('CustomerMain'); mockSession.sessionGeneration++; flushAuthHandoff();
   expect(takeSupportReturn()).toBe(false);
+});
+test('night 27/12: "Về đơn của tôi" lands on the order list tab of each role, not the home tab', () => {
+  goToOrderList();
+  expect(mockReset).toHaveBeenLastCalledWith({ index: 0, routes: [{ name: 'CustomerMain', params: { screen: 'Bookings' } }] });
+  mockSession = { ...mockSession, user: { id: 'fixture-tech', role: 'technician' }, technicianWorkspaceApproved: true } as typeof mockSession;
+  goToOrderList();
+  expect(mockReset).toHaveBeenLastCalledWith({ index: 0, routes: [{ name: 'TechnicianMain', params: { screen: 'Jobs' } }] });
+  mockSession = { ...mockSession, technicianWorkspaceApproved: false } as typeof mockSession;
+  goToOrderList();
+  expect(mockReset).toHaveBeenLastCalledWith({ index: 0, routes: [{ name: 'TechnicianOnboarding' }] });
 });

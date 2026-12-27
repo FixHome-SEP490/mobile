@@ -38,6 +38,7 @@ export default function BackButton({ onPress, label }: { onPress?: () => void; l
 
 // Lazy: root-navigation builds a container ref at import, which screen tests that mock @react-navigation/native lack.
 export const goHome = () => { void import('../navigation/root-navigation').then((m) => m.goHome()); };
+export const goToOrderList = () => { void import('../navigation/root-navigation').then((m) => m.goToOrderList()); };
 
 /** Header shortcut that skips every screen in between. */
 export function HomeButton({ onPress = goHome }: { onPress?: () => void } = {}) {

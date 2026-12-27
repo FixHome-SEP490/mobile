@@ -497,6 +497,23 @@ describe('CustomerBookingsScreen real Activity filters (C-NATIVE-05)', () => {
     }
   });
 
+  it('night 27/12: an empty "Đang xử lý" bucket says so, instead of reading like the customer has no repair at all', () => {
+    const emptyRepairs = { cards: [{ kind: 'booking', booking, order: null }], filtered: [{ kind: 'booking', booking, order: null }], showList: true, emptyNote: null, showLoadMore: false, showLoadMoreOrders: false, ordersCoverageText: null, ordersCoverageComplete: true };
+    const original = mockResolveBookingsView.getMockImplementation()!;
+    mockResolveBookingsView.mockImplementation(() => emptyRepairs as never);
+    const tree = mountScreen();
+    try {
+      const emptyText = () => tree.root.findByProps({ testID: 'activity-kind-empty' }).findAllByType(Text).map((node) => node.props.children).join('');
+      expect(emptyText()).toContain('Không có đơn sửa chữa đang xử lý');
+      act(() => tree.root.findByProps({ testID: 'activity-filter-all' }).props.onPress());
+      expect(emptyText()).toContain('Chưa có đơn sửa chữa nào');
+      expect(emptyText()).not.toContain('đang xử lý');
+    } finally {
+      act(() => tree.unmount());
+      mockResolveBookingsView.mockImplementation(original);
+    }
+  });
+
   it('applies a search query to the existing paginated Booking and ServiceOrder view', () => {
     const tree = mountScreen();
     try {
