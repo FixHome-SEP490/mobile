@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Linking, Modal, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CheckCircle2, Clock, MapPin, MessageCircle, Phone, User } from 'lucide-react-native';
@@ -83,6 +83,10 @@ export default function CustomerVisitScreen() {
   const [loadError, setLoadError] = useState('');
   const [checkoutError, setCheckoutError] = useState('');
   const [message, setMessage] = useState<Message | null>(null);
+  // Night 27/12: the result banner sits at the top of the list; a cancel or payment that failed while the list was
+  // scrolled down showed it out of view, so the tap looked like it did nothing. Every new message scrolls back to it.
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  useEffect(() => { if (message) scrollRef.current?.scrollTo({ y: 0, animated: true }); }, [message]);
   const [busy, setBusy] = useState(false);
   // Bug 450 (BR-032): the customer says why the whole visit is cancelled; that reason is what is sent.
   const [cancelReasonOpen, setCancelReasonOpen] = useState(false);
@@ -392,7 +396,7 @@ export default function CustomerVisitScreen() {
         </View>
       ) : (
         <>
-        <ScrollView style={styles.flex} contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load()} />}>
+        <ScrollView ref={scrollRef} style={styles.flex} contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load()} />}>
           {!!loadError && <Text style={styles.errorText} accessibilityRole="alert">{loadError}</Text>}
           {message && (
             <View style={[styles.banner, { backgroundColor: tone(message.type === 'success' ? 'success' : 'danger').bg }]} accessibilityRole="alert" testID="visit-message">
