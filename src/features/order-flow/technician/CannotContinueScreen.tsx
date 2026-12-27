@@ -35,7 +35,16 @@ const POLL_MS = 15000;
 export default function CannotContinueScreen() {
   const navigation = useNavigation<any>();
   const { key, snapshot, refresh } = useOrderSession();
-  const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
+  // A re-read (after an unanswered stop, a poll, a socket event) briefly drops the order to loading, and to error
+  // while offline. Keep the last order read for this job meanwhile, so the form and its pending answer stay instead of
+  // turning into the "chỉ báo cáo được sau khi check-in" notice, which is not true.
+  const readyValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
+  const [lastReady, setLastReady] = useState<{ id: string; data: NonNullable<typeof readyValue> } | null>(null);
+  if (readyValue && key && readyValue.id === key.serviceOrderId && lastReady?.data !== readyValue) setLastReady({ id: readyValue.id, data: readyValue });
+  const stale = !readyValue && lastReady && lastReady.id === key?.serviceOrderId ? lastReady.data : null;
+  const orderValue = readyValue ?? stale;
+  const orderLoadFailed = snapshot?.order.status === 'error';
+  const orderLoading = !orderValue && (!snapshot || snapshot.order.status === 'loading');
   const order = orderValue && !isHistoricalOrder(orderValue) ? orderValue : null;
   const allowed = !!order && !!key && snapshot?.access === 'current' && order.id === key.serviceOrderId
     && order.technician?.id === key.userId && canReportTechnicianIssue(order);
@@ -219,7 +228,15 @@ export default function CannotContinueScreen() {
   return (
     <TaskScreenShell title="Báo cáo vấn đề sửa chữa" onBack={() => backFromFlow(navigation)} primary={primary}
       summary={feedback ? <Text testID="cc-problem" accessibilityRole="alert" style={styles.error}>{feedback}</Text> : undefined}>
-      {!allowed && !done && <ReadOnlyNotice tone="warning">Chỉ báo cáo được sau khi đã check-in, khi đơn đang trên đường hoặc đang sửa và chưa yêu cầu bàn giao.</ReadOnlyNotice>}
+      {!allowed && !done && orderLoading && <ActivityIndicator testID="cc-loading" color={colors.primary} />}
+      {!allowed && !done && !orderLoading && !orderValue && orderLoadFailed && (
+        <ReadOnlyNotice tone="warning">
+          <Text testID="cc-load-failed">Chưa tải được thông tin đơn. Kiểm tra kết nối mạng rồi </Text>
+          <Text testID="cc-load-retry" accessibilityRole="button" onPress={() => { void refresh(); }} style={styles.retryLink}>thử lại</Text>
+          <Text>.</Text>
+        </ReadOnlyNotice>
+      )}
+      {!allowed && !done && !orderLoading && !(orderLoadFailed && !orderValue) && <ReadOnlyNotice tone="warning">Chỉ báo cáo được sau khi đã check-in, khi đơn đang trên đường hoặc đang sửa và chưa yêu cầu bàn giao.</ReadOnlyNotice>}
 
       {!!done && <DoneCard title={mode === 'support' ? 'Đã gửi báo cáo hỗ trợ' : 'Đã dừng công việc'} text={done} next={doneNext} />}
 
@@ -277,6 +294,7 @@ const styles = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   meta: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
   error: { color: colors.tone.danger.text, fontSize: 13, lineHeight: 19, fontWeight: '500' },
+  retryLink: { fontWeight: '700', textDecorationLine: 'underline' },
   groupTitle: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, fontWeight: '600' },
   devices: { gap: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 12 },
   deviceRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 32 },

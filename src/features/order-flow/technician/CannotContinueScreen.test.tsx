@@ -13,6 +13,7 @@ const mockBack = jest.fn();
 const mockRefresh = jest.fn();
 const mockConfirm = jest.fn();
 let mockOrder: Record<string, unknown>;
+let mockOrderState: { status: string; data?: unknown; error?: string } | null = null;
 
 jest.mock('../../../api/cannot-continue.api', () => {
   const actual = jest.requireActual<typeof import('../../../api/cannot-continue.api')>('../../../api/cannot-continue.api');
@@ -40,7 +41,7 @@ jest.mock('../../../utils/confirm-action', () => ({ confirmAction: (o: { onConfi
 jest.mock('../runtime/OrderSessionProvider', () => ({
   useOrderSession: () => ({
     key: { serviceOrderId: 'ord-1', userId: 'tech-1', role: 'technician' }, refresh: (...a: unknown[]) => mockRefresh(...a),
-    snapshot: { access: 'current', order: { status: 'ready', data: mockOrder }, resources: {} },
+    snapshot: { access: 'current', order: mockOrderState ?? { status: 'ready', data: mockOrder }, resources: {} },
   }),
 }));
 jest.mock('../shared/TaskScreenShell', () => {
@@ -71,6 +72,7 @@ const text = (r: ReturnType<typeof create>) => JSON.stringify(r.toJSON());
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockOrderState = null;
   mockOrder = { id: 'ord-1', code: 'DH-1001', status: 'UNDER_REPAIR', arrivalVerified: true, completionRequestedAt: null, technician: { id: 'tech-1' }, visitGroupId: null, customerPhone: '0900000000' };
   mockStop.mockResolvedValue({ stoppedCount: 1, preservedCount: 0 });
   mockReadiness.mockResolvedValue(ready);
@@ -281,5 +283,34 @@ describe('CannotContinueScreen', () => {
     await press(r, 'cc-submit');
     expect(mockStop).toHaveBeenCalledTimes(2);
     expect(text(r)).toContain('Đã dừng công việc và nhả phân công');
+  });
+
+  it('keeps the form while a re-read of the order fails offline, instead of saying it is closed (28/12)', async () => {
+    const r = await render();
+    await press(r, 'cc-reason-severe_damage');
+    mockOrderState = { status: 'error', error: 'unavailable' };
+    await act(async () => { r.update(<CannotContinueScreen />); });
+    expect(text(r)).not.toContain('sau khi đã check-in');
+    expect(byId(r, 'cc-submit')).toBeTruthy();
+    mockOrderState = { status: 'loading' };
+    await act(async () => { r.update(<CannotContinueScreen />); });
+    expect(text(r)).not.toContain('sau khi đã check-in');
+    expect(byId(r, 'cc-submit')).toBeTruthy();
+  });
+
+  it('says the order could not be loaded, with a retry, when the first read fails', async () => {
+    mockOrderState = { status: 'error', error: 'unavailable' };
+    const r = await render();
+    expect(text(r)).toContain('Chưa tải được thông tin đơn');
+    expect(text(r)).not.toContain('sau khi đã check-in');
+    await press(r, 'cc-load-retry');
+    expect(mockRefresh).toHaveBeenCalled();
+  });
+
+  it('shows a spinner, not the closed notice, while the first read is on its way', async () => {
+    mockOrderState = { status: 'loading' };
+    const r = await render();
+    expect(find(r, (n) => n.props.testID === 'cc-loading').length).toBeGreaterThan(0);
+    expect(text(r)).not.toContain('sau khi đã check-in');
   });
 });
