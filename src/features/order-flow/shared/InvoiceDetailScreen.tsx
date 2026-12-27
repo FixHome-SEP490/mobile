@@ -100,7 +100,8 @@ export default function InvoiceDetailScreen() {
   const current = snapshot?.access === 'current' && snapshot.order.status === 'ready' && !!key;
   useLoadUnloadedResources(snapshot, ['invoice', 'quotations', 'extras'], loadResource);
   const history = snapshot?.access === 'historical' && key?.role === 'technician';
-  const state = current && snapshot ? invoiceDisplayState(snapshot.resources.invoice) : null;
+  // Not asked for yet is loading, not a failed read: the warning used to flash before the first request went out.
+  const state = current && snapshot ? (snapshot.resources.invoice.status === 'unloaded' ? { kind: 'loading' as const } : invoiceDisplayState(snapshot.resources.invoice)) : null;
   const quotations = snapshot?.resources.quotations.status === 'ready' ? snapshot.resources.quotations.data : null;
   const vs = state?.kind === 'invoice' ? invoiceVsQuotation(state.invoice, quotations) : null;
   // Quantity the customer approved on each additional-cost line, to set against what was really used.
@@ -128,12 +129,16 @@ export default function InvoiceDetailScreen() {
       }}
     >
       {history && <ReadOnlyNotice>Hóa đơn không được tải cho đơn lịch sử.</ReadOnlyNotice>}
-      {!current && !history && <ReadOnlyNotice>Hóa đơn chỉ tải sau khi quyền xem đơn hiện tại được xác minh.</ReadOnlyNotice>}
+      {!current && !history && (snapshot?.access === 'revoked'
+        ? <ReadOnlyNotice tone="warning">Bạn không còn quyền xem hóa đơn của đơn này.</ReadOnlyNotice>
+        : snapshot?.order.status === 'error'
+          ? <ReadOnlyNotice tone="error">Chưa tải được thông tin đơn. Bấm “Làm mới dữ liệu” để thử lại.</ReadOnlyNotice>
+          : <ReadOnlyNotice>Đang tải thông tin đơn…</ReadOnlyNotice>)}
       {state?.kind === 'loading' && <ReadOnlyNotice>Đang tải hóa đơn…</ReadOnlyNotice>}
       {state?.kind === 'unavailable' && (
-        <ReadOnlyNotice tone="warning">Chưa xác minh được hóa đơn. Không thể suy ra rằng hóa đơn không tồn tại.</ReadOnlyNotice>
+        <ReadOnlyNotice tone="warning">Chưa tải được hóa đơn. Bấm “Làm mới dữ liệu” để thử lại.</ReadOnlyNotice>
       )}
-      {state?.kind === 'absent' && <ReadOnlyNotice>Máy chủ xác nhận đơn hiện chưa có hóa đơn.</ReadOnlyNotice>}
+      {state?.kind === 'absent' && <ReadOnlyNotice>Đơn này chưa có hóa đơn.</ReadOnlyNotice>}
       {state?.kind === 'invoice' && (() => {
         const { invoice } = state;
         const invoiceCode = `#${invoice.id.slice(0, 8).toUpperCase()}`;
