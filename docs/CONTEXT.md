@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-27 19:24 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/tech-warranty-customer-cancel
+> Cập nhật lần cuối: 2026-12-27 20:19 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/warranty-cancel-banner
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-27 20:19 (UTC+7) | ToanAltF4 | fix/warranty-cancel-banner | Bảo hành khách hủy: banner bước tiếp theo và dòng kết quả của thợ không còn ghi không thuộc phạm vi bảo hành
 - 2026-12-27 19:24 (UTC+7) | ToanAltF4 | fix/tech-warranty-customer-cancel | Bảo hành: yêu cầu khách tự huỷ hiện Khách đã hủy (thợ) và Bạn đã hủy yêu cầu (khách) thay vì Không được bảo hành (bug 503)
 - 2026-12-27 18:40 (UTC+7) | ToanAltF4 | fix/review-stale-check-error | Hậu mãi: tải lại đánh giá/bảo hành thành công thì xoá dòng Chưa tải được dữ liệu để kiểm tra (bug 502)
 - 2026-12-27 18:25 (UTC+7) | ToanAltF4 | fix/visit-cancel-offline | Lượt sửa nhiều thiết bị: thông báo kết quả (huỷ/thanh toán lỗi) cuộn về đầu để khách thấy (bug 501)
@@ -682,4 +683,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 > - 2026-10-07 22:05 (UTC+7) | ToanAltF4 | fix/technician-quote-status-label | Trạng thái báo giá hiện bằng chữ ở màn của kỹ thuật viên, dùng chung utils/quote-status.ts.
 > - 2026-10-07 19:31 (UTC+7) | ToanAltF4 | fix/no-fake-data-and-po-decisions | Ghi việc gỡ dữ liệu giả, ảnh đại diện kỹ thuật viên, BRX-064 và thông báo mới; bỏ rủi ro ảnh file:// đã sửa
 > - 2026-10-07 14:43 (UTC+7) | ToanAltF4 | docs/repo-context | Tạo file context theo bộ quy tắc chung của bốn repo, ghi hiện trạng sau đợt sửa lỗi ngày 07/10/2026
-- 2026-12-23 09:58 (UTC+7) | hoangtruong01 | hoang_sm_r3 | FINAL F11: màn hợp tác tách Ngưỡng nhận việc với Khoản bảo đảm (dùng chung, sổ thử nghiệm, lý do chưa trả, lần kiểm tra gần nhất).

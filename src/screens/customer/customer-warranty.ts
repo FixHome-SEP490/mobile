@@ -274,6 +274,7 @@ export function customerNextStep(claim: {
   unavailableReview?: boolean;
   unfixableReview?: boolean;
   customerResponseDeadline?: string | null;
+  resolutionNotes?: string | null;
 }): WarrantyNextStep {
   const step = (title: string, text: string, tone: WarrantyClaimTone, urgent = false): WarrantyNextStep => ({ title, text, tone, urgent });
   // A manager accepted the technician's reason: the customer chooses a session again, outside the reschedule limit.
@@ -312,6 +313,7 @@ export function customerNextStep(claim: {
         ? { ...step('Chưa khắc phục được', claim.refundAmount ? `Đã hoàn ${formatVnd(claim.refundAmount)} vào ví FixHome của bạn.` : 'Quản lý dịch vụ đã hoàn tiền cho bạn.', 'warning'), done: true }
         : { ...step('Đã khắc phục xong', 'Yêu cầu bảo hành đã hoàn tất.', 'success'), done: true };
     case 'rejected':
+      if (isCustomerCancelledClaim(claim)) return { ...step('Bạn đã hủy yêu cầu', 'Yêu cầu đã đóng theo ý bạn. Bạn vẫn có thể gửi yêu cầu mới khi hạng mục còn hạn.', 'neutral'), done: true };
       return { ...step('Không thuộc phạm vi bảo hành', 'Yêu cầu đã được đóng, xem lý do ở phần kết luận bên dưới.', 'neutral'), done: true };
     default:
       return step('Trạng thái chưa xác định', '', 'neutral');
