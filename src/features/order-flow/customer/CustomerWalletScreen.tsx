@@ -193,7 +193,7 @@ export default function CustomerWalletScreen({ route }: { route?: { params?: Roo
           </Text>
           {summary?.heldVnd ? <Text testID="wallet-held" style={styles.heroNote}>{`Đang giữ đảm bảo: ${formatVnd(summary.heldVnd)}`}</Text> : null}
           {summaryError ? (
-            <Text style={styles.heroNote}>Số dư lỗi không được xem như số dư 0; hãy làm mới.</Text>
+            <Text style={styles.heroNote}>Kiểm tra kết nối mạng rồi bấm làm mới.</Text>
           ) : null}
         </View>
         <View testID="wallet-primary-actions" style={styles.heroActions}>

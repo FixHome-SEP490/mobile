@@ -149,7 +149,7 @@ export default function WalletPaymentScreen() {
       {!unpaid ? (
         <ReadOnlyNotice>Hóa đơn hiện không ở trạng thái chờ thanh toán.</ReadOnlyNotice>
       ) : walletError ? (
-        <ReadOnlyNotice>Chưa tải được số dư ví. Số dư lỗi không được xem như số dư 0; hãy làm mới dữ liệu.</ReadOnlyNotice>
+        <ReadOnlyNotice>Chưa tải được số dư ví. Kiểm tra kết nối mạng rồi làm mới để xem số dư trước khi thanh toán.</ReadOnlyNotice>
       ) : balance !== null && invoice && !sufficient ? (
         <ReadOnlyNotice>Số dư ví chưa đủ để trả hóa đơn này. Hãy nạp thêm ví ở mục Ví của bạn rồi quay lại; ứng dụng không tự trừ tiền sau khi nạp.</ReadOnlyNotice>
       ) : null}
