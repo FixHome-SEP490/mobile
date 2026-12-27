@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-28 01:56 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/night3-a
+> Cập nhật lần cuối: 2026-12-28 02:00 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/mobile-night3-2812
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-28 02:00 (UTC+7) | ToanAltF4 | fix/mobile-night3-2812 | Đêm 28/12: tài khoản (khoá bấm 2 lần, báo đúng khi mất mạng, badge/vị trí nền xoá khi đăng xuất), thợ (Không thể tiếp tục không khoá đơn khi bị từ chối, báo trễ đọc lỗi/tự cập nhật, ngày nghỉ không trùng), khách (đặt lại thợ không tạo trùng, đặt nhiều máy/đổi lịch đọc lại, chat tải tin cũ thử lại, thông báo ví/KYC/rút tiền mở đúng màn, bảo hành khách huỷ không hiện buổi hẹn)
 - 2026-12-28 01:56 (UTC+7) | ToanAltF4 | fix/night3-a | Tài khoản (đêm 28/12): khoá chống bấm 2 lần ở Đăng ký, Quên/Đặt lại mật khẩu, đổi mật khẩu trong Bảo mật; mất mạng báo không có kết nối, không phản hồi khi đặt lại mật khẩu/nhập mã báo chưa xác nhận kết quả (kèm lối Đăng nhập); gửi lại mã khi tài khoản đã kích hoạt có nút Về trang đăng nhập; lỗi máy chủ khi gửi SMS gợi ý chọn Email; thợ đã duyệt đăng nhập vào thẳng Main; đăng xuất xoá số badge và dừng chia sẻ vị trí nền
 - 2026-12-27 23:02 (UTC+7) | ToanAltF4 | fix/wallet-ledger-error-state | Ví khách: lịch sử giao dịch báo chưa tải được khi lỗi, không còn đứng Đang tải sổ giao dịch
 - 2026-12-27 22:03 (UTC+7) | ToanAltF4 | fix/request-hard-deadline | API client: hạn chót cứng bằng timeout cộng 5 giây, mất mạng không còn kẹt Đang tải vì Android chờ tra tên miền
@@ -657,7 +658,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-25 22:16 (UTC+7) | Hgnv11 | chore/apk-size-reduction | Giảm APK: bỏ ABI x86, nén .so; ghi §6.
 - 2026-12-24 23:30 (UTC+7) | hoangtruong01 | hoang_booking_guarantee_mobile | Sửa sau rà soát khoản đảm bảo: giữ nháp khi nạp tiền, khóa lựa chọn khi 5xx, số tiền khi có voucher, báo giá phải gửi lại, bảng xem trước khi nhận; ghi §3.
 - 2026-12-24 23:02 (UTC+7) | hoangtruong01 | hoang_booking_guarantee_mobile | Khoản đảm bảo tùy chọn khi đặt lịch, báo giá không hợp lý, bảng xem trước khi thợ nhận đơn có gọi/nhắn khách; ghi §3.
-- 2026-12-24 20:47 (UTC+7) | hoangtruong01 | hoang_cancel_preview_mobile | Thợ kết luận bảo hành: khóa "Được bảo hành" khi đơn gốc không còn dòng công trong hạn, hiện lý do; ghi §3.
 ### Lịch sử giữ lại khi tích hợp
 40 mục mới nhất ở trên; các mục cũ dưới đây được giữ nguyên từ hai nhánh để không mất lịch sử.
 > - 2026-10-23 06:05 (UTC+7) | Hgnv11 | dev | Gộp màn Phạm vi và báo giá (ScopeDetail) vào Thông tin đơn cho cả khách và kỹ thuật viên: Thông tin đơn thêm Giá đã chốt và Số lượng cho đơn giá cố định, các lối vào cũ trỏ về Thông tin đơn, bỏ route ScopeDetail và danh sách vật tư riêng (kỹ thuật viên vẫn có Linh kiện); chỉ đổi điều hướng và giao diện; chưa kiểm chứng trên máy thật
