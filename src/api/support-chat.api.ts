@@ -1,5 +1,7 @@
 import { normalizeAssistedDraft, type AssistedDraft } from './assisted-booking-drafts.api';
 import apiClient, { type FreshReadConfig } from './client';
+import type { UploadProgressOptions } from './media.api';
+import { privatePhotoSource } from './messaging.api';
 
 /**
  * Chat with FixHome on one of the reader's own support cases (backend B7, SM 18/12/2026). The customer and the
@@ -42,6 +44,8 @@ export interface SupportChatMessage {
   createdAt: string;
   /** The booking draft this message carries, as it is now; null for an ordinary message or from an older server. */
   assistedDraft: AssistedDraft | null;
+  /** A private photo, read through `imageSource`; `content` is then only a stand-in for older apps. Null for text. */
+  attachment: { kind: 'image'; mimeType: string } | null;
 }
 
 export interface SupportChatPage {
@@ -102,6 +106,8 @@ export function normalizeSupportChatMessage(value: unknown): SupportChatMessage 
     clientMessageId: optStr(raw.clientMessageId),
     createdAt: str(raw.createdAt, 'createdAt'),
     assistedDraft: raw.channel === 'customer' ? draftOfCase(raw.assistedDraft, str(raw.caseId, 'caseId')) : null,
+    attachment: isRecord(raw.attachment) && raw.attachment.kind === 'image'
+      ? { kind: 'image', mimeType: typeof raw.attachment.mimeType === 'string' ? raw.attachment.mimeType : '' } : null,
   };
 }
 
@@ -194,6 +200,31 @@ export const supportChatApi = {
     const body = response.data;
     const meta = isRecord(body) && isRecord(body.meta) ? body.meta : {};
     return { message: normalizeSupportChatMessage(body), duplicate: meta.duplicate === true };
+  },
+
+  /** One photo. The same clientMessageId sent again returns the stored message, so a retry never posts it twice. */
+  async sendImage(caseId: string, file: { uri: string; name: string; type: string }, clientMessageId: string,
+    opts: UploadProgressOptions = {}): Promise<{ message: SupportChatMessage; duplicate: boolean }> {
+    const form = new FormData();
+    form.append('clientMessageId', clientMessageId);
+    form.append('file', { uri: file.uri, name: file.name, type: file.type } as unknown as Blob);
+    const response = await apiClient.post(`${base(caseId)}/attachments`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      // No fixed timeout with progress: the caller watches for a stall instead (weak connections).
+      timeout: opts.onProgress ? 0 : 180_000,
+      ...(opts.signal ? { signal: opts.signal } : {}),
+      ...(opts.onProgress
+        ? { onUploadProgress: (event: { loaded: number; total?: number }) => { if (event.total) opts.onProgress?.(event.loaded / event.total); } }
+        : {}),
+    });
+    const body = response.data;
+    const meta = isRecord(body) && isRecord(body.meta) ? body.meta : {};
+    return { message: normalizeSupportChatMessage(body), duplicate: meta.duplicate === true };
+  },
+
+  /** Source for an `<Image>`: only the reader's own thread on this case answers, with the bearer token. */
+  imageSource(caseId: string, messageId: string, attempt = 0): Promise<{ uri: string; headers: Record<string, string> }> {
+    return privatePhotoSource(`${base(caseId)}/messages/${encodeURIComponent(messageId)}/attachment`, attempt);
   },
 
   /** V5: the read mark moves up to `throughMessageId` (the newest message seen), not to the server's "now". */

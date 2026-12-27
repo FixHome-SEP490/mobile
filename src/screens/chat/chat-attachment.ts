@@ -67,6 +67,21 @@ const defaultDeps: SendDeps = {
   retry: uploadWithRetry,
 };
 
+/**
+ * A photo ready to upload: re-encoded as a light JPEG, its size checked after (bug 402: only the original is ever too big).
+ * One that cannot be compressed goes as it is when its type and size fit.
+ */
+export async function prepareChatPhoto(
+  picked: PickedAttachment,
+  jpegOf: typeof jpegForUpload = jpegForUpload,
+): Promise<{ uri: string; name: string; type: string }> {
+  const jpeg = await jpegOf(picked.uri, { maxWidth: CHAT_PHOTO_MAX_WIDTH, width: picked.width ?? null });
+  if (jpeg) return { uri: jpeg, name: `${picked.name.replace(/\.[^.]+$/, '') || 'photo'}.jpg`, type: 'image/jpeg' };
+  if (!/^image\/(jpeg|png|webp)$/i.test(picked.type)) throw new AttachmentProblem('Ảnh này không đọc được, vui lòng chọn ảnh khác.');
+  if (picked.sizeBytes !== null && picked.sizeBytes > CHAT_IMAGE_MAX_BYTES) throw new AttachmentProblem(IMAGE_TOO_LARGE);
+  return { uri: picked.uri, name: picked.name, type: picked.type };
+}
+
 /** Prepares (JPEG / light video copy) and uploads one attachment. Throws an Error with a text for the person, or the upload error. */
 export async function sendChatAttachment(
   conversationId: string,
@@ -89,11 +104,7 @@ export async function sendChatAttachment(
   let file = { uri: picked.uri, name: picked.name, type: picked.type };
   let size = picked.sizeBytes;
   if (picked.kind === 'image') {
-    const jpeg = await deps.jpeg(picked.uri, { maxWidth: CHAT_PHOTO_MAX_WIDTH, width: picked.width ?? null });
-    if (jpeg) file = { uri: jpeg, name: `${picked.name.replace(/\.[^.]+$/, '') || 'photo'}.jpg`, type: 'image/jpeg' };
-    else if (!/^image\/(jpeg|png|webp)$/i.test(picked.type)) throw new AttachmentProblem('Ảnh này không đọc được, vui lòng chọn ảnh khác.');
-    // Could not be compressed: the original goes as it is, so its own size must fit.
-    else if (size !== null && size > CHAT_IMAGE_MAX_BYTES) throw new AttachmentProblem(IMAGE_TOO_LARGE);
+    file = await prepareChatPhoto(picked, deps.jpeg);
   } else {
     const shrunk = await deps.shrink(
       { uri: picked.uri, name: picked.name, sizeBytes: picked.sizeBytes, durationMs: picked.durationMs },
@@ -132,22 +143,24 @@ export type PickSource = 'library' | 'camera-photo' | 'camera-video';
 /**
  * One photo or video; `problem` explains a refused permission, null `picked` with no problem means cancelled.
  * `needsSettings`: refused for good, only the phone settings can turn it back on.
+ * `photosOnly`: the support chat takes no video.
  */
-export async function pickChatAttachment(source: PickSource): Promise<{ picked: PickedAttachment | null; problem?: string; needsSettings?: boolean }> {
+export async function pickChatAttachment(source: PickSource, opts: { photosOnly?: boolean } = {}): Promise<{ picked: PickedAttachment | null; problem?: string; needsSettings?: boolean }> {
   const camera = source !== 'library';
   const permission = camera
     ? await ImagePicker.requestCameraPermissionsAsync()
     : await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!permission.granted) {
+    const what = opts.photosOnly ? 'ảnh' : 'ảnh hoặc video';
     return {
       picked: null,
-      problem: camera ? 'Hãy cho phép FixHome dùng camera để gửi ảnh hoặc video.' : 'Hãy cho phép FixHome truy cập thư viện để gửi ảnh hoặc video.',
+      problem: camera ? `Hãy cho phép FixHome dùng camera để gửi ${what}.` : `Hãy cho phép FixHome truy cập thư viện để gửi ${what}.`,
       needsSettings: isPermanentlyDenied(permission),
     };
   }
   const result = camera
     ? await ImagePicker.launchCameraAsync({ mediaTypes: source === 'camera-video' ? ['videos'] : ['images'], videoMaxDuration: 60, quality: 1 })
-    : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], allowsMultipleSelection: false, quality: 1 });
+    : await ImagePicker.launchImageLibraryAsync({ mediaTypes: opts.photosOnly ? ['images'] : ['images', 'videos'], allowsMultipleSelection: false, quality: 1 });
   if (result.canceled || !result.assets[0]) return { picked: null };
   return { picked: toPicked(result.assets[0]) };
 }

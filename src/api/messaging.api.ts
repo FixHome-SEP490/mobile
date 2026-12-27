@@ -120,6 +120,22 @@ export interface MessagePage {
   nextBefore: string | null;
 }
 
+/**
+ * Source for an `<Image>` of a private photo: the bytes sit behind the bearer token (no public link exists).
+ * <Image> cannot ride the axios refresh path, so an expired access token is renewed here first; `attempt`
+ * makes a retry a new source so the image really loads again (27/12: an expired token failed it for good).
+ */
+export async function privatePhotoSource(path: string, attempt = 0): Promise<{ uri: string; headers: Record<string, string> }> {
+  let token = await storageService.getToken();
+  if (token && tokenExpiresSoon(token)) {
+    try { token = await refreshSession(); } catch { /* offline: try with what we have, the tile offers a retry */ }
+  }
+  return {
+    uri: apiUrl(attempt > 0 ? `${path}?attempt=${attempt}` : path),
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  };
+}
+
 export const messagingApi = {
   async listConversations(): Promise<ConversationItem[]> {
     const res = await apiClient.get('/conversations');
@@ -189,21 +205,9 @@ export const messagingApi = {
     return toVideoLink(unwrap<VideoLink>(res.data), '/messages/attachment/stream/');
   },
 
-  /**
-   * Source for an `<Image>` of a chat photo: the bytes sit behind the bearer token (no public link exists).
-   * <Image> cannot ride the axios refresh path, so an expired access token is renewed here first; `attempt`
-   * makes a retry a new source so the image really loads again (27/12: an expired token failed it for good).
-   */
-  async getAttachmentPhotoSource(messageId: string, attempt = 0): Promise<{ uri: string; headers: Record<string, string> }> {
-    let token = await storageService.getToken();
-    if (token && tokenExpiresSoon(token)) {
-      try { token = await refreshSession(); } catch { /* offline: try with what we have, the tile offers a retry */ }
-    }
-    const path = `/messages/${encodeURIComponent(messageId)}/attachment`;
-    return {
-      uri: apiUrl(attempt > 0 ? `${path}?attempt=${attempt}` : path),
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    };
+  /** Source for an `<Image>` of a chat photo. */
+  getAttachmentPhotoSource(messageId: string, attempt = 0): Promise<{ uri: string; headers: Record<string, string> }> {
+    return privatePhotoSource(`/messages/${encodeURIComponent(messageId)}/attachment`, attempt);
   },
 
   async editMessage(messageId: string, content: string): Promise<ChatMessage> {
