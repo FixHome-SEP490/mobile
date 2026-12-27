@@ -83,7 +83,10 @@ function normalizeVerification(payload: unknown): MyVerification {
 const UPLOAD_ATTEMPTS = 3;
 const UPLOAD_TIMEOUT_MS = 60_000;
 
-type PutResult = { ok: true } | { ok: false; retry: boolean; message: string; body: string };
+/** Night 27/12: the person never sees the storage HTTP code; it stays on the error as `status` for the code that needs it. */
+const UPLOAD_REFUSED_MESSAGE = 'Tải ảnh lên không thành công. Vui lòng thử lại.';
+
+type PutResult = { ok: true } | { ok: false; retry: boolean; message: string; body: string; status?: number };
 
 function putOnce(uploadUrl: string, mimeType: KycMimeType, uri: string): Promise<PutResult> {
   return new Promise((resolve) => {
@@ -93,7 +96,7 @@ function putOnce(uploadUrl: string, mimeType: KycMimeType, uri: string): Promise
     xhr.setRequestHeader('Content-Type', mimeType);
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) return resolve({ ok: true });
-      resolve({ ok: false, retry: xhr.status >= 500, message: `Tải ảnh lên thất bại (mã lỗi ${xhr.status}).`, body: String(xhr.responseText ?? '') });
+      resolve({ ok: false, retry: xhr.status >= 500, message: UPLOAD_REFUSED_MESSAGE, body: String(xhr.responseText ?? ''), status: xhr.status });
     };
     xhr.onerror = () => resolve({ ok: false, retry: true, message: 'Tải ảnh lên thất bại (lỗi mạng).', body: '' });
     xhr.ontimeout = () => resolve({ ok: false, retry: true, message: 'Tải ảnh lên quá lâu, mạng đang yếu. Vui lòng thử lại.', body: '' });
@@ -138,7 +141,7 @@ export const technicianVerificationApi = {
       if (result.ok) return;
       // The first try may have stored the file even though the answer was lost: "already exists" on a retry is success.
       if (attempt > 1 && /already exists|duplicate/i.test(result.body)) return;
-      if (!result.retry || attempt >= UPLOAD_ATTEMPTS) throw new Error(result.message);
+      if (!result.retry || attempt >= UPLOAD_ATTEMPTS) throw Object.assign(new Error(result.message), result.status ? { status: result.status } : {});
       await new Promise((resolve) => setTimeout(resolve, 1000 * attempt));
     }
   },

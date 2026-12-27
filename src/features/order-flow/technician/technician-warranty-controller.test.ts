@@ -184,3 +184,50 @@ it('a command the server refuses with 409 shows the reason and does not lock the
   expect(f.c.getState().phase).toBe('failed-known'); expect(f.c.getState().message).toContain('đã được xử lý');
   await f.c.prepare('accept', { scheduledAt: '2099-01-01T02:00:00.000Z' }); expect(f.c.getState().phase).toBe('confirming');
 });
+
+it('night 27/12: a lost accept the server never applied is released after the wait, so "Nhận" works again', async () => {
+  const f = setup(); f.transport.command.mockRejectedValueOnce(Error('timeout'));
+  await f.c.prepare('accept', { scheduledAt: '2099-01-01T02:00:00.000Z' }); await f.c.submitConfirmation();
+  expect(f.c.getState().phase).toBe('unknown');
+  // Right away the request may still land: stay locked.
+  await f.c.verify(); expect(f.c.getState().phase).toBe('unknown');
+  const now = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 3 * 60_000);
+  await f.c.verify(); now.mockRestore();
+  expect(f.c.getState().phase).toBe('resolved'); expect(f.c.availableCommands()).toContain('accept');
+  await f.c.prepare('accept', { scheduledAt: '2099-01-01T02:00:00.000Z' }); await f.c.submitConfirmation();
+  expect(f.row()!.status).toBe('accepted');
+});
+
+it('night 27/12: a lost accept that did land is confirmed, not released', async () => {
+  const f = setup();
+  f.transport.command.mockImplementationOnce(async () => { f.row()!.status = 'accepted'; f.row()!.visit = visitRow(); throw Error('timeout'); });
+  await f.c.prepare('accept', { scheduledAt: '2099-01-01T02:00:00.000Z' }); await f.c.submitConfirmation();
+  // The re-read finds the new visit: confirmed at once, the accept is not offered again.
+  expect(f.c.getState().phase).toBe('resolved'); expect(f.c.availableCommands()).not.toContain('accept');
+  expect(f.transport.command).toHaveBeenCalledTimes(1);
+});
+
+describe('night 27/12: a refused depart says why in Vietnamese', () => {
+  async function ready() {
+    const f = setup(); f.row()!.status = 'accepted';
+    f.row()!.visit = { ...visitRow(), proof: { proofRequired: true, enRouteAt: null, departAvailableAt: null, arrivalVerifiedAt: null, arrivalResult: null, distanceMeters: null, faceStatus: null, faceClearedAt: null, beforeCount: 0, afterCount: 0, completeDistanceMeters: null } };
+    await f.c.restoredMarkers(); await f.c.refreshClaim();
+    return f;
+  }
+  it('shows the server reason it sends in error.message', async () => {
+    const f = await ready();
+    f.transport.command.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'CONFLICT', message: 'Chưa tới giờ xuất phát cho lịch bảo hành này.' } } } });
+    await f.c.depart();
+    expect(f.c.getState().message).toBe('Chưa tới giờ xuất phát cho lịch bảo hành này.');
+    expect(f.c.availableCommands()).toEqual(['en-route']);
+  });
+  it('never shows an English server sentence or a lost answer as text', async () => {
+    const f = await ready();
+    f.transport.command.mockRejectedValueOnce({ response: { status: 403, data: { error: { code: 'FORBIDDEN', message: 'Forbidden resource' } } } });
+    await f.c.depart();
+    expect(f.c.getState().message).toBe('Chưa thể bắt đầu di chuyển lúc này. Vui lòng thử lại.');
+    f.transport.command.mockRejectedValueOnce(new Error('Network Error'));
+    await f.c.depart();
+    expect(f.c.getState().message).toBe('Chưa thể bắt đầu di chuyển lúc này. Vui lòng thử lại.');
+  });
+});

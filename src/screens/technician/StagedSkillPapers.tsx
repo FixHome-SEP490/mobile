@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Check, UploadCloud } from 'lucide-react-native';
 import { technicianProfileApi, type SentSkillEvidence } from '../../api/technician-profile.api';
@@ -14,6 +14,7 @@ import {
   type StagedSkillPaper,
 } from './skill-evidence';
 import SkillEvidenceFormFields from './SkillEvidenceFormFields';
+import { isPermanentlyDenied, showPermissionProblem } from '../../utils/permission-settings';
 
 const titleOf = (paper: SentSkillEvidence) => (paper.evidenceType ? SKILL_EVIDENCE_TYPE_LABEL[paper.evidenceType] : paper.fileName);
 const normalized = (value: string | null | undefined) => (value ?? '').trim().toLowerCase();
@@ -41,9 +42,10 @@ export default function StagedSkillPapers({ serviceId, serviceName, items, onCha
   const stagedIds = items.flatMap((i) => (i.kind === 'reuse' ? [i.paper.documentId] : []));
 
   const pick = async () => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert('Cần quyền truy cập', 'Vui lòng cấp quyền thư viện ảnh trong Cài đặt để chọn ảnh chứng chỉ.');
+    // Night 27/12: refused for good means the system prompt never comes back: offer "Mở Cài đặt" instead of a dead end.
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync().catch(() => null);
+    if (!permission?.granted) {
+      showPermissionProblem('Cần quyền truy cập', 'Cần quyền thư viện ảnh để chọn ảnh chứng chỉ.', isPermanentlyDenied(permission));
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: 'images', quality: 0.85 });

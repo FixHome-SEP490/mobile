@@ -95,7 +95,9 @@ export function createTechnicianWarrantyController(deps: TechnicianWarrantyDepen
   function notApplied(o: AftercareOwner, id: string, m: Marker) {
     const c = currentClaim(o, id); if (!c || !allowed(c, m.operation)) return false;
     // A request sent moments ago may still land, so only a marker that has waited a while is released.
-    return m.operation !== 'accept' && c.visit?.id === m.expectedVisitId && Date.now() - m.createdAt > 120_000;
+    // Night 27/12: accept too. A claim still waiting to be accepted with the same (or no) visit means the accept never landed;
+    // excluding it kept "Nhận" locked for the whole 15-minute marker life after a lost answer.
+    return (c.visit?.id ?? null) === (m.expectedVisitId ?? null) && Date.now() - m.createdAt > 120_000;
   }
   async function reconcile(o: AftercareOwner, id: string, m: Marker) {
     await readClaim(o, id); if (!same(o, id)) return;
@@ -216,8 +218,8 @@ export function createTechnicianWarrantyController(deps: TechnicianWarrantyDepen
         else await deps.transport.command(id, 'en-route', {}, refs(c), { proofRequired: !!c.visit?.proof?.proofRequired });
         if (same(o, id)) { await readClaim(o, id, true); if (same(o, id)) publish({ phase: 'idle', message: null }); }
       } catch (e) {
-        const msg = (e as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message;
-        if (same(o, id)) publish({ phase: 'idle', message: typeof msg === 'string' && msg.trim() ? msg : 'Chưa thể bắt đầu di chuyển lúc này. Vui lòng thử lại.' });
+        // Night 27/12: the server's reason sits in error.message and may be English; read it like every other command does.
+        if (same(o, id)) publish({ phase: 'idle', message: extractApiErrorMessage(e, 'Chưa thể bắt đầu di chuyển lúc này. Vui lòng thử lại.') });
       } finally { busy = false; publish({}); }
     },
     authorizedEvidenceRefs: () => { const o = deps.getOwner(), id = state.selectedClaimId, c = o && id ? currentClaim(o, id) : null; return c ? refs(c) : []; },

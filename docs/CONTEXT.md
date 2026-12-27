@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-27 15:57 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/night2-cost
+> Cập nhật lần cuối: 2026-12-27 16:02 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/night2-tech
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-27 16:02 (UTC+7) | ToanAltF4 | fix/night2-tech | Rà luồng tài chính và hồ sơ thợ đêm 27/12: rút tiền 5xx/408/429 coi là chưa rõ và đọc lại ví, khoá nút không kẹt khi rời màn, lỗi tải giao dịch/rút/ngân hàng có Thử lại, chống xác nhận rút 2 lần; nhãn Phí linh kiện theo tỉ lệ máy chủ (bỏ mặc định 1,5%); kỳ thu nhập lỗi không hiện số kỳ cũ; Home ghi Doanh thu tuần này; nhận bảo hành mất phản hồi được nhả sau 2 phút; cache bảo hành xoá khi đăng xuất; Thử lại cho đăng ký thợ, khu vực, lịch lên trụ sở, giấy tờ đã nộp; chặn bấm 2 lần khi lưu kỹ năng, nộp KYC, gửi giấy tờ, đặt lịch; quyền ảnh có nút Mở Cài đặt
 - 2026-12-27 15:57 (UTC+7) | ToanAltF4 | fix/night2-cost | Sửa kẹt luồng chi phí phát sinh (khách duyệt 4xx/hết hạn nhả khoá, thợ bấm đúp, màn đề xuất mất mạng giữ form, báo mạng thay vì sai quyền), VNPay không có link nhả khoá ngay, câu từ chối tiếng Anh bị lọc, tiền mặt đọc lỗi có Thử lại, hồ sơ linh kiện khoá bấm đúp + đọc lại + Thử lại lưu, khoá bấm đúp báo cáo không tiếp tục và thanh toán lượt
 - 2026-12-27 15:51 (UTC+7) | ToanAltF4 | fix/night2-customer | Đêm 27/12 (2) hậu mãi khách: đánh giá/bảo hành/hỗ trợ không kẹt sau lỗi hay bị từ chối (Kiểm tra lại, đọc lại sau 45 giây), khoá bấm 2 lần ở hỗ trợ chung/chat hỗ trợ/bảo hành, lý do máy chủ khi chat bị từ chối, ví ưu đãi giữ được khi ưu đãi chung lỗi, hoá đơn và ảnh bảo hành bỏ chữ nội bộ
 - 2026-12-27 13:10 (UTC+7) | ToanAltF4 | fix/cash-wallet-copy | Đơn hoàn thành của thợ: đơn tiền mặt ghi khách trả tiền mặt trực tiếp, ví chỉ bị trừ phí nền tảng; đơn online giữ câu tiền vào ví; chưa đọc được thì không khẳng định bên nào (một GET cash-settlement khi mở màn, chỉ phía thợ)
@@ -682,5 +683,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-22 16:40 (UTC+7) | Hgnv11 | dev | Bàn giao mở lại (khách báo thiếu linh kiện): thợ có trang riêng "Thêm linh kiện còn thiếu" (HandoverPartsUpdate) tách khỏi phát sinh chung; mọi lỗi 4xx khi gửi/sửa đề xuất hoặc bàn giao có mã lỗi máy chủ là bị từ chối rõ (hiện lý do, mở khoá thao tác), đề xuất đã được khách quyết định thì Kiểm tra lại coi là xong; đề xuất quá hạn không còn chặn bàn giao; Bảng việc có nút Kiểm tra lại khi lần gửi trước chưa rõ; khách không bị đưa ra khỏi đơn sau khi báo, chỉ báo 1 lần (`handoverUpdateExhausted`), màn duyệt linh kiện đổi chữ theo ngữ cảnh; chờ backend A1–A3 deploy; chưa kiểm chứng trên máy thật
 - 2026-12-22 12:06 (UTC+7) | hoangtruong01 | hoang_sm_ux | V5: panel phương án không gỡ khi tải lại/lỗi (giữ phase, commandId, chặn thao tác mới); chat đánh dấu đọc tới tin mới nhất đang hiện (`throughMessageId`); Dừng hợp tác hiện điều khoản có phiên bản từ Backend; vùng chạm 44pt.
 - 2026-12-22 10:30 (UTC+7) | Hgnv11 | dev | Gộp origin/dev: màn bàn giao của thợ hiện bảng chi phí và số bạn nhận ước tính, bỏ dòng bảo hành cố định ở đơn báo giá (CHƯA kiểm chứng trên thiết bị).
-- 2026-12-21 19:32 (UTC+7) | hoangtruong01 | hoang_sm_ux | V4b: quyết định phương án chờ đọc lại mới hiện nút; chat dùng chung khóa Gửi/Gửi lại, đánh dấu đọc theo vùng hiển thị, làm mới khi nối lại; "Xem tất cả yêu cầu (n)" + phân trang; chạm thông báo đúng ID; Dừng hợp tác `BLOCKED_TERM_SOURCE`, xem biên nhận theo episode.
-- 2026-12-21 16:21 (UTC+7) | hoangtruong01 | hoang_sm_ux | V4: thẻ hỗ trợ theo lịch (`bookingId`) và đơn cũ của thợ, chat làm mới quyền gửi khi đang mở, biên nhận dừng hợp tác giữ ngay từ POST khi GET lỗi, copy "Nhắn FixHome".
