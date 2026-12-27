@@ -46,6 +46,7 @@ import WarrantyNextStepBanner from '../../components/customer/WarrantyNextStepBa
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
 import { useLiveRefresh, type LiveBatch } from '../../hooks/useLiveRefresh';
 import { extractApiErrorMessage } from '../../utils/input-validation';
+import { isServerRefusal } from './customer-request-outcome';
 import { confirmAction } from '../../utils/confirm-action';
 import { vnDateTimeString } from '../../utils/vn-time';
 import PublicOrderTrackingMap from '../guest/PublicOrderTrackingMap';
@@ -66,6 +67,8 @@ import {
 } from './customer-warranty';
 
 const MIN_NOTE = 10;
+/** A send with no answer whose claim could not be read back either. */
+const UNCLEAR_SEND = 'Chưa xác định được kết quả. Kiểm tra kết nối rồi thử lại.';
 
 /**
  * One warranty claim on its own screen (matches Web CustomerWarrantyDetailPage + WarrantyClaimCard):
@@ -95,6 +98,8 @@ function CustomerWarrantyClaimView({ mode }: { mode: ClaimScreenMode }) {
   const [descExpanded, setDescExpanded] = useState(false);
   const [zoomPhoto, setZoomPhoto] = useState<{ url: string; label: string } | null>(null);
   const alive = useRef(true);
+  // Locks a send synchronously: two fast taps on "Gửi"/"Hủy yêu cầu" must not post twice.
+  const sendingRef = useRef(false);
   useEffect(() => () => { alive.current = false; }, []);
 
   const load = useCallback(async () => {
@@ -172,6 +177,17 @@ function CustomerWarrantyClaimView({ mode }: { mode: ClaimScreenMode }) {
     }
   };
 
+  /** The claim as the server has it now, shown on screen; null when it cannot be read either. */
+  const readBack = async (): Promise<WarrantyClaimView | null> => {
+    try {
+      const fresh = await ordersApi.getWarrantyClaim(claimId);
+      if (alive.current) { setClaim((prev) => (prev ? { ...prev, ...fresh } : fresh)); setLoadError(''); }
+      return fresh;
+    } catch {
+      return null;
+    }
+  };
+
   const copy = useMemo(() => warrantyCustomerPromptCopy(claim ?? ({} as never)), [claim]);
   const waiting = claim ? claimNeedsCustomerResponse(claim) : false;
 
@@ -184,11 +200,21 @@ function CustomerWarrantyClaimView({ mode }: { mode: ClaimScreenMode }) {
       message: 'Bạn muốn hủy yêu cầu này? Kỹ thuật viên sẽ được báo và buổi hẹn được nhả.',
       confirmLabel: 'Hủy yêu cầu',
       onConfirm: () => {
+        if (sendingRef.current) return;
+        sendingRef.current = true;
         setSending(true); setRespondError('');
         ordersApi.cancelWarrantyClaim(claim.serviceOrderId, claim.id)
           .then((next) => { if (alive.current) setClaim((prev) => (prev ? { ...prev, ...next, order: prev.order } : next)); })
-          .catch((error) => { if (alive.current) setRespondError(extractApiErrorMessage(error, 'Chưa hủy được yêu cầu. Vui lòng tải lại.')); })
-          .finally(() => { if (alive.current) setSending(false); });
+          .catch(async (error) => {
+            // Refused or not, the claim is read back: a lost answer may hide a cancel that did land.
+            const fresh = await readBack();
+            if (!alive.current) return;
+            if (!isServerRefusal(error) && fresh && fresh.status !== claim.status) return;
+            setRespondError(isServerRefusal(error)
+              ? extractApiErrorMessage(error, 'Chưa hủy được yêu cầu. Vui lòng tải lại.')
+              : fresh ? 'Yêu cầu chưa được hủy. Bạn có thể thử lại.' : UNCLEAR_SEND);
+          })
+          .finally(() => { sendingRef.current = false; if (alive.current) setSending(false); });
       },
     });
   };
@@ -204,6 +230,8 @@ function CustomerWarrantyClaimView({ mode }: { mode: ClaimScreenMode }) {
       message: decision === 'agree' ? copy.agree : copy.dispute,
       confirmLabel: 'Gửi',
       onConfirm: () => {
+        if (sendingRef.current) return;
+        sendingRef.current = true;
         setSending(true);
         setRespondError('');
         ordersApi.respondWarrantyClaim(claim.serviceOrderId, claim.id, {
@@ -217,10 +245,17 @@ function CustomerWarrantyClaimView({ mode }: { mode: ClaimScreenMode }) {
               setNote('');
             }
           })
-          .catch((error) => {
-            if (alive.current) setRespondError(extractApiErrorMessage(error, 'Chưa gửi được phản hồi. Vui lòng thử lại.'));
+          .catch(async (error) => {
+            // A lost answer may hide a response that did land: read the claim back before asking for a resend.
+            const fresh = await readBack();
+            if (!alive.current) return;
+            if (fresh && fresh.customerResponse) { setDisputing(false); setNote(''); return; }
+            setRespondError(isServerRefusal(error)
+              ? extractApiErrorMessage(error, 'Chưa gửi được phản hồi. Vui lòng thử lại.')
+              : fresh ? 'Phản hồi chưa được gửi. Bạn có thể gửi lại.' : UNCLEAR_SEND);
           })
           .finally(() => {
+            sendingRef.current = false;
             if (alive.current) setSending(false);
           });
       },

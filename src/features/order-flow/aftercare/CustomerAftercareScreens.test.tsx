@@ -210,3 +210,46 @@ it('K9: a failed review load offers "Thử lại" that reads the review again', 
   expect(mockController.loadReview).toHaveBeenCalledTimes(1);
   act(() => renderer.unmount());
 });
+
+const shell = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, right: 0, bottom: 0, left: 0 } };
+const footerButton = (renderer: ReturnType<typeof create>, label: string) => renderer.root.findAllByType(TouchableOpacity).find(n => n.props.accessibilityLabel === label);
+
+it('night 2: after a refused or not-sent review the prepare button works again (was stuck until leaving the screen)', async () => {
+  mockState = { ...mockState, phase: 'failed-known', message: 'Đơn này đã được đánh giá.' };
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={shell}><CustomerReviewScreen /></SafeAreaProvider>); });
+  expect(footerButton(renderer, 'Chuẩn bị gửi đánh giá')?.props.disabled).toBe(false);
+  pressByText(renderer, 'Chuẩn bị gửi đánh giá');
+  expect(mockController.prepareReview).toHaveBeenCalledTimes(1);
+  await act(async () => renderer.unmount());
+});
+
+it('night 2: a review still denied by the server stays blocked (unhappy)', async () => {
+  mockState = { ...mockState, phase: 'denied', message: 'Điều kiện hiện tại chưa cho phép gửi nội dung này.' };
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={shell}><CustomerReviewScreen /></SafeAreaProvider>); });
+  expect(footerButton(renderer, 'Chuẩn bị gửi đánh giá')?.props.disabled).toBe(true);
+  await act(async () => renderer.unmount());
+});
+
+it('night 2: an unclear review send offers "Kiểm tra lại" that reads the result back', async () => {
+  mockState = { ...mockState, phase: 'unknown', message: 'Chưa xác nhận được kết quả.' };
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={shell}><CustomerReviewScreen /></SafeAreaProvider>); });
+  expect(footerButton(renderer, 'Kiểm tra lại')?.props.disabled).toBe(false);
+  pressByText(renderer, 'Kiểm tra lại');
+  expect(mockController.verify).toHaveBeenCalledTimes(1);
+  expect(mockController.prepareReview).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});
+
+it('night 2: an unclear warranty claim send offers "Kiểm tra lại" instead of a dead "Tiếp tục"', async () => {
+  mockState.coverages = { status: 'ready', data: [{ id: 'c0', status: 'active', itemDescription: 'Công sửa' }] };
+  mockState.claims = { status: 'ready', data: [] };
+  mockState.phase = 'unknown';
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<SafeAreaProvider initialMetrics={shell}><WarrantyClaimCreateScreen /></SafeAreaProvider>); });
+  pressByText(renderer, 'Kiểm tra lại');
+  expect(mockController.verify).toHaveBeenCalledTimes(1);
+  await act(async () => renderer.unmount());
+});

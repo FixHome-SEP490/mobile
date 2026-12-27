@@ -13,8 +13,11 @@ export interface CustomerAftercareTransport {
 }
 export interface CustomerAftercareDependencies {
   coordinator: OrderReadCoordinator; journal: OrderCommandJournal; transport: CustomerAftercareTransport;
-  getKey: () => OrderSessionKey | null; isActive: () => boolean; newIntentId: () => string;
+  getKey: () => OrderSessionKey | null; isActive: () => boolean; newIntentId: () => string; now?: () => number;
 }
+/** Just after a lost answer the server may still be writing; an unchanged read-back proves nothing before this. */
+export const AFTERCARE_SETTLE_MS = 45 * 1000;
+export const AFTERCARE_NOT_SENT = 'Nội dung chưa được gửi. Bạn có thể gửi lại.';
 type Confirmation = { key: OrderSessionKey; signature: string } & ({ operation: 'review-create'; entityId: string; dto: ReviewDto }
   | { operation: 'warranty-create'; entityId: string; dto: ClaimDto } | { operation: 'warranty-respond-agree' | 'warranty-respond-dispute'; entityId: string; dto: ResponseDto });
 export interface CustomerAftercareState { phase: M6Phase; confirmation: Confirmation | null; message: string | null;
@@ -100,19 +103,33 @@ export function createCustomerAftercareController(deps: CustomerAftercareDepende
     return claim?.status === 'awaiting_customer' && claim.customerResponse === null ? JSON.stringify(claim) : null;
   }
   function matches(t: Confirmation) { return signature(t.key, t.operation, t.entityId) === t.signature && (!('evidenceRefs' in t.dto) || !t.dto.evidenceRefs?.some(r => !refs().includes(r))); }
+  /**
+   * Read-back of a sent command. Seen on the server: resolved. Still absent once the settle delay has passed (and nothing
+   * else could explain it): it never landed, so the lock is released for a fresh try (PO 27/12: no lock waits for its TTL).
+   */
   function verdict(key: OrderSessionKey, m: OrderCommandMarker): CommandReadbackVerdict {
     if (!owned(key)) return 'unresolved';
-    if (m.operation === 'review-create') return state.review.status === 'ready' && state.review.data
-      && (!m.resultEntityId || state.review.data.id === m.resultEntityId) ? 'resolved' : 'unresolved';
+    const settled = (deps.now ?? Date.now)() - m.dispatchedAt >= AFTERCARE_SETTLE_MS;
+    if (m.operation === 'review-create') {
+      if (state.review.status !== 'ready') return 'unresolved';
+      if (state.review.data) return !m.resultEntityId || state.review.data.id === m.resultEntityId ? 'resolved' : 'unresolved';
+      return settled && !m.resultEntityId ? 'failed-known' : 'unresolved';
+    }
     if (state.claims.status !== 'ready') return 'unresolved';
-    if (m.operation === 'warranty-create') return m.resultEntityId && state.claims.data.some(c => c.id === m.resultEntityId && c.serviceOrderId === m.entityId) ? 'resolved' : 'unresolved';
+    if (m.operation === 'warranty-create') {
+      if (m.resultEntityId) return state.claims.data.some(c => c.id === m.resultEntityId && c.serviceOrderId === m.entityId) ? 'resolved' : 'unresolved';
+      // An open claim may be this one with its id lost: never guessed, it stays unclear. No open claim at all: it never landed.
+      const open = state.claims.data.some(c => !['resolved', 'rejected', 'closed'].includes(String(c.status).toLowerCase()));
+      return settled && !open ? 'failed-known' : 'unresolved';
+    }
     const claim = state.claims.data.find(c => c.id === m.entityId);
-    return claim?.customerResponse === (m.operation === 'warranty-respond-agree' ? 'agreed' : 'disputed') ? 'resolved' : 'unresolved';
+    if (claim?.customerResponse === (m.operation === 'warranty-respond-agree' ? 'agreed' : 'disputed')) return 'resolved';
+    return settled && claim && claim.customerResponse === null ? 'failed-known' : 'unresolved';
   }
-  function finish(key: OrderSessionKey, marker?: OrderCommandMarker) {
+  function finish(key: OrderSessionKey, marker?: OrderCommandMarker, sent = true) {
     if (!same(key)) return;
     const phase = marker?.status === 'resolved' ? 'resolved' : marker?.status === 'failed-known' ? 'failed-known' : 'unknown';
-    publish({ phase, confirmation: null, message: phase === 'unknown' ? FINANCIAL_UNKNOWN : null });
+    publish({ phase, confirmation: null, message: phase === 'unknown' ? FINANCIAL_UNKNOWN : phase === 'failed-known' && sent ? AFTERCARE_NOT_SENT : null });
   }
   async function prepare(operation: Confirmation['operation'], id: string, input: unknown) {
     const key = deps.getKey(); if (!key || !same(key) || busy) return;
@@ -168,7 +185,7 @@ export function createCustomerAftercareController(deps: CustomerAftercareDepende
         }, () => sent ? verdict(key, deps.journal.list(key.userId).find(m => m.intentId === allocatedId)!) : 'failed-known', { knownRejection: true });
         if (refused) { if (same(key)) publish({ phase: 'failed-known', confirmation: null, message: refused }); return; }
         if (!sent) { const m = deps.journal.list(key.userId).find(m => m.intentId === intentId); if (m) await deps.journal.mark(key.userId, intentId, 'failed-known'); }
-        finish(key, deps.journal.list(key.userId).find(m => m.intentId === intentId));
+        finish(key, deps.journal.list(key.userId).find(m => m.intentId === intentId), sent);
       } catch { if (same(key)) publish({ phase: intentId ? 'unknown' : 'failed-known', confirmation: null, message: intentId ? FINANCIAL_UNKNOWN : 'Chưa gửi được nội dung. Hãy xác nhận lại để tiếp tục.' }); }
       finally { settle(); }
     },
