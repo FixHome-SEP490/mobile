@@ -3,6 +3,8 @@
 // the command is kept in memory per order: the same content replays the same id, anything else is refused until the
 // first answer is known. Nothing here touches money or parts; the manager settles those.
 import apiClient from './client';
+import { useAuthStore } from '../store/auth.store';
+import { extractApiErrorMessage } from '../utils/input-validation';
 import { newUuidV4 } from '../features/order-flow/customer/voucher-checkout';
 
 export type StopReasonClass = 'technician_skill_gap' | 'non_technician_exception';
@@ -51,6 +53,8 @@ const isDate = (v: unknown): v is string => typeof v === 'string' && Number.isFi
 const invalid = () => new Error('Chưa xác minh được dữ liệu lượt sửa. Vui lòng tải lại để đối chiếu.');
 const unwrap = (body: unknown): unknown => (record(body) && 'data' in body ? body.data : body);
 const statusOf = (error: unknown): number | undefined => (error as { response?: { status?: number } } | null)?.response?.status;
+/** A clear answer of the server that nothing was done (4xx but not a timeout or a rate limit). */
+const refused = (status: number | undefined): boolean => status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429;
 
 const orderPath = (id: string) => `/service-orders/${encodeURIComponent(id)}`;
 const groupPath = (id: string) => `/visit-groups/${encodeURIComponent(id)}`;
@@ -99,20 +103,37 @@ function readGroupStop(value: unknown, groupId: string, commandId: string, order
 
 const scopeKey = (scope: StopScope) => (scope.kind === 'group' ? `g:${scope.groupId}` : `o:${scope.orderId}`);
 
-interface Entry { command: StopInput & { commandId: string }; locked: boolean; retry: boolean; result?: StopOutcome }
+interface Entry { command: StopInput & { commandId: string }; locked: boolean; retry: boolean; at: number; result?: StopOutcome }
+
+/**
+ * PO 27/12: no lock lives forever. A command whose answer never came stops holding the form after this long; sending
+ * other content then gets a new command id, and Backend still refuses a second interruption if the first one was recorded.
+ */
+export const STOP_COMMAND_TTL_MS = 30 * 60 * 1000;
 
 /** Page-owned command memory (never localStorage): an exact replay reads the stored receipt even after the assignment is released. */
-export function createCannotContinuePort() {
+export function createCannotContinuePort(now: () => number = Date.now) {
   const entries = new Map<string, Entry>();
-  const contacts = new Map<string, { commandId: string; kind: ContactKind }>();
+  const contacts = new Map<string, { commandId: string; kind: ContactKind; at: number }>();
   const running = new Set<string>();
   let epoch = 0;
+  /** The entry of a scope, dropped once it is older than the TTL and not being sent right now. */
+  const entryOf = (key: string): Entry | undefined => {
+    const entry = entries.get(key);
+    if (entry && !running.has(key) && now() - entry.at > STOP_COMMAND_TTL_MS) { entries.delete(key); return undefined; }
+    return entry;
+  };
+  const contactOf = (key: string) => {
+    const contact = contacts.get(key);
+    if (contact && now() - contact.at > STOP_COMMAND_TTL_MS) { contacts.delete(key); return undefined; }
+    return contact;
+  };
   return {
     reset() { ++epoch; entries.clear(); contacts.clear(); running.clear(); },
     /** True while a command is waiting for a known answer: only the same content may be sent again. */
-    isLocked(scope: StopScope): boolean { return entries.get(scopeKey(scope))?.locked ?? false; },
-    retryAllowed(scope: StopScope): boolean { return entries.get(scopeKey(scope))?.retry ?? true; },
-    pendingContact(scope: StopScope): ContactKind | null { return contacts.get(scopeKey(scope))?.kind ?? null; },
+    isLocked(scope: StopScope): boolean { return entryOf(scopeKey(scope))?.locked ?? false; },
+    retryAllowed(scope: StopScope): boolean { return entryOf(scopeKey(scope))?.retry ?? true; },
+    pendingContact(scope: StopScope): ContactKind | null { return contactOf(scopeKey(scope))?.kind ?? null; },
 
     async readiness(scope: StopScope): Promise<ContactReadiness> {
       const res = scope.kind === 'group'
@@ -124,14 +145,21 @@ export function createCannotContinuePort() {
     /** A contact attempt keeps its command id until the server answers, so a lost reply is replayed, not doubled. */
     async contact(scope: StopScope, kind: ContactKind): Promise<ContactReadiness> {
       const key = scopeKey(scope);
-      const prior = contacts.get(key);
+      const prior = contactOf(key);
       if (prior && prior.kind !== kind) throw new Error('Cần đối chiếu lần liên hệ trước bằng cùng thao tác.');
-      const command = prior ?? { commandId: newUuidV4(), kind };
+      const command = prior ?? { commandId: newUuidV4(), kind, at: now() };
       contacts.set(key, command);
       const requestEpoch = epoch;
-      const res = scope.kind === 'group'
-        ? await apiClient.post(`${groupPath(scope.groupId)}/contact-attempt`, { selectedOrderId: scope.orderId, commandId: command.commandId, kind })
-        : await apiClient.post(`${orderPath(scope.orderId)}/contact-attempt`, { commandId: command.commandId, kind });
+      let res;
+      try {
+        res = scope.kind === 'group'
+          ? await apiClient.post(`${groupPath(scope.groupId)}/contact-attempt`, { selectedOrderId: scope.orderId, commandId: command.commandId, kind })
+          : await apiClient.post(`${orderPath(scope.orderId)}/contact-attempt`, { commandId: command.commandId, kind });
+      } catch (error) {
+        // The server said no: nothing was recorded, so the command id is not kept and any contact may be tried again.
+        if (refused(statusOf(error)) && requestEpoch === epoch && contacts.get(key) === command) contacts.delete(key);
+        throw error;
+      }
       if (requestEpoch !== epoch) throw invalid();
       const readiness = readReadiness(res.data);
       contacts.delete(key);
@@ -141,12 +169,12 @@ export function createCannotContinuePort() {
     async stop(scope: StopScope, input: StopInput): Promise<StopOutcome> {
       const key = scopeKey(scope);
       const normalized = normalizeStop(scope, input);
-      const prior = entries.get(key);
+      const prior = entryOf(key);
       const same = !!prior && JSON.stringify(normalizeStop(scope, prior.command)) === JSON.stringify(normalized);
       if (running.has(key) || (prior && !same && prior.locked)) throw new CannotContinueError(true, true);
       if (same && prior?.result) return prior.result;
       if (prior && !prior.retry) throw new CannotContinueError(true, false);
-      const entry: Entry = same && prior ? prior : { command: { ...normalized, commandId: newUuidV4() }, locked: true, retry: true };
+      const entry: Entry = same && prior ? prior : { command: { ...normalized, commandId: newUuidV4() }, locked: true, retry: true, at: now() };
       entries.set(key, entry);
       running.add(key);
       const requestEpoch = epoch;
@@ -162,12 +190,20 @@ export function createCannotContinuePort() {
         return result;
       } catch (error) {
         const status = statusOf(error);
-        const editable = status === 400 || status === 422;
-        const uncertain = status === undefined || status === 408 || status >= 500;
-        if (requestEpoch === epoch) { entry.locked = !editable; entry.retry = editable || uncertain; }
-        const message = uncertain ? undefined : stopErrorMessage(scope, status);
-        throw new CannotContinueError(!editable, uncertain, uncertain && scope.kind === 'group'
-          ? 'Chưa xác nhận được kết quả cả lượt. Kiểm tra lại bằng cùng lệnh và nội dung; không tạo báo cáo khác.' : message);
+        // PO 27/12 network rule: a clear 4xx (not 408/429) is the server's "no", nothing was recorded. The command is
+        // forgotten so the technician can fix the reason or wait for the condition and send again; the server's own
+        // Vietnamese reason is shown. No answer, a timeout, 429 or 5xx is unknown: only the same command may be replayed.
+        const rejected = refused(status);
+        if (requestEpoch === epoch) {
+          if (rejected) { if (entries.get(key) === entry) entries.delete(key); }
+          else { entry.locked = true; entry.retry = true; }
+        }
+        if (rejected) {
+          const fallback = stopErrorMessage(scope, status) ?? 'Chưa gửi được yêu cầu. Kiểm tra lý do và ảnh chứng cứ rồi thử lại.';
+          throw new CannotContinueError(false, false, extractApiErrorMessage(error, fallback));
+        }
+        throw new CannotContinueError(true, true, status === 429 ? stopErrorMessage(scope, status) : scope.kind === 'group'
+          ? 'Chưa xác nhận được kết quả cả lượt. Kiểm tra lại bằng cùng lệnh và nội dung; không tạo báo cáo khác.' : undefined);
       } finally { if (requestEpoch === epoch) running.delete(key); }
     },
   };
@@ -181,9 +217,16 @@ function stopErrorMessage(scope: StopScope, status: number | undefined): string 
       : 'Trạng thái máy hoặc phân công đã thay đổi. Đóng màn này và tải lại công việc để kiểm tra gián đoạn, check-in và người đang được giao.';
   }
   if (status === 404) return 'Không còn tìm thấy công việc này. Đóng màn này và tải lại danh sách công việc.';
-  if (status === 429) return 'Bạn gửi yêu cầu quá nhanh. Đóng màn này và kiểm tra trạng thái công việc trước khi thử lại.';
+  if (status === 429) return 'Bạn gửi yêu cầu quá nhanh. Chờ một chút rồi gửi lại cùng nội dung.';
   return undefined;
 }
 
 /** One port for the app session; `reset()` on sign-out. */
 export const cannotContinuePort = createCannotContinuePort();
+
+// Another account signing in on this phone never inherits the previous one's pending stop or contact commands.
+if (typeof useAuthStore?.subscribe === 'function') {
+  useAuthStore.subscribe((state, previous) => {
+    if (state.isAuthenticated !== previous.isAuthenticated || state.user?.id !== previous.user?.id) cannotContinuePort.reset();
+  });
+}

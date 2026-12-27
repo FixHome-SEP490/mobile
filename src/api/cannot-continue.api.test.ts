@@ -1,5 +1,5 @@
 import apiClient from './client';
-import { CannotContinueError, createCannotContinuePort, isCustomerNoShow, normalizeStop, readReadiness, type StopInput, type StopScope } from './cannot-continue.api';
+import { CannotContinueError, STOP_COMMAND_TTL_MS, cannotContinuePort, createCannotContinuePort, isCustomerNoShow, normalizeStop, readReadiness, type StopInput, type StopScope } from './cannot-continue.api';
 
 jest.mock('./client', () => ({
   __esModule: true,
@@ -66,16 +66,72 @@ describe('createCannotContinuePort.stop', () => {
     expect(api.post).toHaveBeenCalledTimes(2);
   });
 
-  it('opens the form again on 400/422 and locks on other refusals', async () => {
+  // PO 27/12 network rule (replaces "locks on other refusals"): a clear 4xx means nothing was recorded, so the
+  // command is forgotten and the technician may send again; before, a 409 locked the order until sign-out.
+  it('opens the form again on any clear refusal and lets the technician send again', async () => {
     const port = createCannotContinuePort();
     api.post.mockRejectedValueOnce(httpError(422));
     await expect(port.stop(order, input)).rejects.toMatchObject({ locked: false, uncertain: false });
     api.post.mockRejectedValueOnce(httpError(409));
     const err = await port.stop(order, { ...input, reason: 'Đã sửa lại mô tả cho đủ dài' }).catch((e) => e);
+    expect(err).toMatchObject({ locked: false, uncertain: false });
     expect(err.message).toContain('Trạng thái máy hoặc phân công đã thay đổi');
-    expect(port.retryAllowed(order)).toBe(false);
-    await expect(port.stop(order, { ...input, reason: 'Đã sửa lại mô tả cho đủ dài' })).rejects.toMatchObject({ locked: true });
-    expect(api.post).toHaveBeenCalledTimes(2);
+    expect(port.isLocked(order)).toBe(false);
+    api.post.mockResolvedValue({ data: { data: stopped } });
+    await expect(port.stop(order, { ...input, reason: 'Đã sửa lại mô tả cho đủ dài' })).resolves.toEqual({ stoppedCount: 1, preservedCount: 0 });
+    expect(api.post).toHaveBeenCalledTimes(3);
+    // Each refused command was forgotten: the accepted send carries a new command id.
+    expect(api.post.mock.calls[2][1].commandId).not.toBe(api.post.mock.calls[1][1].commandId);
+  });
+
+  it('shows the server reason of a refusal, e.g. the contact rule not met yet, and allows a later send', async () => {
+    const port = createCannotContinuePort();
+    api.post.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'SOLO_CONTACT_NOT_READY', message: 'Cần hai lần gọi cách nhau ít nhất 5 phút, gửi thông báo và chờ đủ 10 phút từ lần gọi đầu.' } } } });
+    const noShowOrder = { ...noShow };
+    await expect(port.stop(order, noShowOrder)).rejects.toMatchObject({ message: expect.stringContaining('Cần hai lần gọi') });
+    expect(port.retryAllowed(order)).toBe(true);
+    api.post.mockResolvedValue({ data: { data: stopped } });
+    await expect(port.stop(order, noShowOrder)).resolves.toEqual({ stoppedCount: 1, preservedCount: 0 });
+  });
+
+  it('treats 429 and 408 as unknown: only the same command is replayed, never other content', async () => {
+    for (const status of [429, 408]) {
+      const port = createCannotContinuePort();
+      api.post.mockReset();
+      api.post.mockRejectedValueOnce(httpError(status));
+      await expect(port.stop(order, input)).rejects.toMatchObject({ uncertain: true });
+      expect(port.isLocked(order)).toBe(true);
+      expect(port.retryAllowed(order)).toBe(true);
+      await expect(port.stop(order, { ...input, reason: 'Nội dung khác hẳn lần trước' })).rejects.toMatchObject({ locked: true });
+      api.post.mockResolvedValue({ data: { data: stopped } });
+      await port.stop(order, input);
+      expect(api.post.mock.calls[1][1].commandId).toBe(api.post.mock.calls[0][1].commandId);
+    }
+  });
+
+  it('a 5xx with no known answer stops holding the form after 30 minutes', async () => {
+    let clock = 1_000_000;
+    const port = createCannotContinuePort(() => clock);
+    api.post.mockRejectedValueOnce(httpError(503));
+    await expect(port.stop(order, input)).rejects.toMatchObject({ uncertain: true });
+    clock += STOP_COMMAND_TTL_MS - 1000;
+    expect(port.isLocked(order)).toBe(true);
+    clock += 2000;
+    expect(port.isLocked(order)).toBe(false);
+    api.post.mockResolvedValue({ data: { data: stopped } });
+    await expect(port.stop(order, { ...input, reason: 'Nội dung khác hẳn lần trước' })).resolves.toEqual({ stoppedCount: 1, preservedCount: 0 });
+    expect(api.post.mock.calls[1][1].commandId).not.toBe(api.post.mock.calls[0][1].commandId);
+  });
+
+  it('a double tap sends one request', async () => {
+    const port = createCannotContinuePort();
+    let answer!: (v: unknown) => void;
+    api.post.mockReturnValueOnce(new Promise((r) => { answer = r; }));
+    const first = port.stop(order, input);
+    await expect(port.stop(order, input)).rejects.toMatchObject({ locked: true, uncertain: true });
+    answer({ data: { data: stopped } });
+    await expect(first).resolves.toEqual({ stoppedCount: 1, preservedCount: 0 });
+    expect(api.post).toHaveBeenCalledTimes(1);
   });
 
   it('stops the whole visit and needs the chosen device among the stopped ones', async () => {
@@ -129,5 +185,35 @@ describe('contact readiness', () => {
     expect(api.post.mock.calls[1][1].commandId).toBe(api.post.mock.calls[0][1].commandId);
     expect(api.post.mock.calls[0][0]).toBe(`/service-orders/${ORDER}/contact-attempt`);
     expect(port.pendingContact(order)).toBeNull();
+  });
+
+  it('forgets a contact the server refused, so another contact kind can be tried', async () => {
+    const port = createCannotContinuePort();
+    api.post.mockRejectedValueOnce(httpError(409));
+    await expect(port.contact(order, 'CALL_ATTEMPT')).rejects.toMatchObject({ response: { status: 409 } });
+    expect(port.pendingContact(order)).toBeNull();
+    api.post.mockResolvedValue({ data: { data: ready } });
+    await expect(port.contact(order, 'IN_APP_NOTIFICATION')).resolves.toMatchObject({ ready: true });
+  });
+
+  it('a contact with no answer stops holding after 30 minutes', async () => {
+    let clock = 0;
+    const port = createCannotContinuePort(() => clock);
+    api.post.mockRejectedValueOnce(new Error('offline'));
+    await expect(port.contact(order, 'CALL_ATTEMPT')).rejects.toThrow('offline');
+    clock = STOP_COMMAND_TTL_MS + 1;
+    expect(port.pendingContact(order)).toBeNull();
+  });
+});
+
+describe('account change', () => {
+  it('drops the pending commands of the previous account on sign-out or another sign-in', async () => {
+    const { useAuthStore } = jest.requireActual<typeof import('../store/auth.store')>('../store/auth.store');
+    useAuthStore.getState().setAuth('t', { id: 'tech-1', role: 'technician' } as never);
+    api.post.mockRejectedValueOnce(new Error('timeout'));
+    await expect(cannotContinuePort.stop(order, input)).rejects.toMatchObject({ uncertain: true });
+    expect(cannotContinuePort.isLocked(order)).toBe(true);
+    useAuthStore.getState().logout();
+    expect(cannotContinuePort.isLocked(order)).toBe(false);
   });
 });

@@ -263,5 +263,23 @@ describe('CannotContinueScreen', () => {
     await press(r, 'cc-submit');
     expect(text(r)).toContain('Trạng thái máy hoặc phân công đã thay đổi.');
     expect(text(r)).not.toContain('cc-done');
+    // A clear refusal reads nothing again: the server already said what is wrong.
+    expect(mockRefresh).not.toHaveBeenCalled();
+  });
+
+  it('a stop with no answer reads the order again so a recorded stop shows, and the form stays to resend', async () => {
+    const { CannotContinueError } = jest.requireActual<typeof import('../../../api/cannot-continue.api')>('../../../api/cannot-continue.api');
+    mockRefresh.mockImplementation(() => undefined);
+    mockStop.mockRejectedValueOnce(new CannotContinueError(true, true));
+    const r = await render();
+    await press(r, 'cc-reason-severe_damage');
+    await typeReason(r, REASON);
+    await press(r, 'cc-confirm');
+    await press(r, 'cc-submit');
+    expect(text(r)).toContain('Chưa xác nhận được kết quả');
+    expect(mockRefresh).toHaveBeenCalledWith('manual');
+    await press(r, 'cc-submit');
+    expect(mockStop).toHaveBeenCalledTimes(2);
+    expect(text(r)).toContain('Đã dừng công việc và nhả phân công');
   });
 });
