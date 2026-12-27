@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-27 20:35 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/support-case-vn-time
+> Cập nhật lần cuối: 2026-12-27 20:46 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/availability-lost-answer
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-27 20:46 (UTC+7) | ToanAltF4 | fix/availability-lost-answer | Công tắc nhận đơn và tự nhận việc: mất phản hồi thì đọc lại trạng thái thật trên máy chủ, mất mạng báo kiểm tra kết nối
 - 2026-12-27 20:35 (UTC+7) | ToanAltF4 | fix/support-case-vn-time | Chi tiết yêu cầu hỗ trợ: thời điểm xử lý và hạn phản hồi theo giờ VN, bỏ dòng Đã gửi yêu cầu khi yêu cầu đã đóng
 - 2026-12-27 20:19 (UTC+7) | ToanAltF4 | fix/warranty-cancel-banner | Bảo hành khách hủy: banner bước tiếp theo và dòng kết quả của thợ không còn ghi không thuộc phạm vi bảo hành
 - 2026-12-27 19:24 (UTC+7) | ToanAltF4 | fix/tech-warranty-customer-cancel | Bảo hành: yêu cầu khách tự huỷ hiện Khách đã hủy (thợ) và Bạn đã hủy yêu cầu (khách) thay vì Không được bảo hành (bug 503)
@@ -657,7 +658,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-24 10:03 (UTC+7) | hoangtruong01 | hoang_sm_r4_d2 | D2: thẻ "Đề xuất đặt dịch vụ từ FixHome" trong case Đặt dịch vụ, màn "Xác nhận đặt lịch" (409 đổi giá bắt xác nhận lại), từ chối kèm ghi chú; ghi §3, §8.
 - 2026-12-24 09:43 (UTC+7) | hoangtruong01 | hoang_sm_r4_n01 | L06 hợp tác của thợ: guard episodeId/returnRequestId/expectedVersion khi xin quay lại, câu cho COOPERATION_VERSION_CHANGED, hiện sharedHold ở bản xem trước.
 - 2026-12-24 09:38 (UTC+7) | hoangtruong01 | hoang_sm_r4_n01 | N01 + L03: tab "Hỗ trợ FixHome" trong Tin nhắn, form hỗ trợ chung, khiếu nại sau hủy của thợ, thông báo case chung mở đúng case; ghi mục §3, nợ ảnh/tìm kiếm/badge ở §8.
-- 2026-12-24 00:18 (UTC+7) | hoangtruong01 | hoang_sm_r4_warranty | Thợ kết luận bảo hành: dòng công chỉ bắt buộc lý do (ảnh 0–3 tùy chọn), linh kiện giữ lý do và 1–3 ảnh; payload phải có đúng tập `lineFindings` khớp `coveredCoverageIds` và `faultyPartIds`, mọi ảnh phải là ảnh đã tải lên, thiếu `lineFindings` thì báo cập nhật ứng dụng. Cần backend mới (nhận `evidenceRefs: []` cho dòng công) nên merge sau backend.
 ### Lịch sử giữ lại khi tích hợp
 40 mục mới nhất ở trên; các mục cũ dưới đây được giữ nguyên từ hai nhánh để không mất lịch sử.
 > - 2026-10-23 06:05 (UTC+7) | Hgnv11 | dev | Gộp màn Phạm vi và báo giá (ScopeDetail) vào Thông tin đơn cho cả khách và kỹ thuật viên: Thông tin đơn thêm Giá đã chốt và Số lượng cho đơn giá cố định, các lối vào cũ trỏ về Thông tin đơn, bỏ route ScopeDetail và danh sách vật tư riêng (kỹ thuật viên vẫn có Linh kiện); chỉ đổi điều hướng và giao diện; chưa kiểm chứng trên máy thật
