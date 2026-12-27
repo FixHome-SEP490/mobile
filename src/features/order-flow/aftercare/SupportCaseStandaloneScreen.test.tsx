@@ -8,8 +8,11 @@ const mockPanel = jest.fn((_: Record<string, unknown>) => null);
 jest.mock('./SupportCaseProgressPanel', () => ({ __esModule: true, default: (p: Record<string, unknown>) => mockPanel(p) }));
 const mockChat = jest.fn((_: Record<string, unknown>) => null);
 jest.mock('./SupportChatButton', () => ({ __esModule: true, default: (p: Record<string, unknown>) => mockChat(p) }));
+const mockDraftCard = jest.fn((_: Record<string, unknown>) => null);
+jest.mock('../../support/AssistedDraftCard', () => ({ __esModule: true, default: (p: Record<string, unknown>) => mockDraftCard(p) }));
 jest.mock('./useSupportCaseLive', () => ({ useSupportCaseLive: jest.fn() }));
-jest.mock('../../../store/auth.store', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { role: 'customer' } }) }));
+jest.mock('../../../store/auth.store', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { role: mockRole } }) }));
+let mockRole = 'customer';
 let mockFocused = true;
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ goBack: jest.fn(), navigate: jest.fn() }),
@@ -115,4 +118,24 @@ it('a general case shows the typed message as "Nội dung" and hides the empty d
   expect(mockRows).toContainEqual(expect.objectContaining({ label: 'Lý do', value: 'Máy vẫn kêu' }));
   expect(mockRows.some(row => row.label === 'Mô tả')).toBe(true);
   act(() => r.unmount());
+});
+
+it('the draft card is offered on every customer case, whatever its category; not on an appeal and not to a technician', async () => {
+  const shown = async (over: Record<string, unknown>) => {
+    mockDraftCard.mockClear();
+    api.getMine.mockResolvedValueOnce(item(over));
+    let r!: ReactTestRenderer;
+    await act(async () => { r = create(<SupportCaseStandaloneScreen />); });
+    const calls = mockDraftCard.mock.calls.map(([props]) => props.caseId);
+    act(() => r.unmount());
+    return calls.includes('case-1');
+  };
+  expect(await shown({ scope: 'GENERAL', category: 'booking_help' })).toBe(true);
+  expect(await shown({ scope: 'GENERAL', category: 'wallet_payment' })).toBe(true);
+  expect(await shown({ scope: 'ORDER', caseType: 'other', serviceOrderId: 'o-1' })).toBe(true);
+  expect(await shown({})).toBe(true);
+  expect(await shown({ scope: 'HISTORICAL_APPEAL' })).toBe(false);
+  mockRole = 'technician';
+  expect(await shown({ scope: 'GENERAL', category: 'booking_help' })).toBe(false);
+  mockRole = 'customer';
 });

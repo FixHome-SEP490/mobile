@@ -112,8 +112,8 @@ export default function SupportCaseStandaloneScreen() {
         <Text style={{ color: colors.primaryStrong, fontSize: 15, fontWeight: '600' }}>Mở đơn sửa chữa ›</Text>
       </Pressable> : null}
     </Section> : null}
-    {/* D2: a draft prepared by FixHome for a "Hỗ trợ đặt dịch vụ" request (customer only). */}
-    {item && reader === 'customer' && item.scope === 'GENERAL' && item.category === 'booking_help'
+    {/* D2: a booking draft FixHome prepared; possible on every case with a customer chat (27/12/2026), so not for an appeal. */}
+    {item && reader === 'customer' && item.scope !== 'HISTORICAL_APPEAL'
       ? <AssistedDraftCard caseId={item.id} refreshKey={draftTick} /> : null}
     {/* N01/L03: a closed general case or appeal has no follow-up (E2); to ask again, send a new general request. */}
     {item && item.scope && item.scope !== 'ORDER' && isClosedStatus(item.status) ? <>

@@ -71,3 +71,21 @@ it('copy: schedule, line price, changed lines and the first blocking reason', ()
   expect(assistedBlockText({ availability: { slotValid: true, areaPaused: false, pendingVisitQuotaOk: true, customerSuspended: false }, quoteChanged: false, currentQuote: null }))
     .toBeNull();
 });
+
+it('preview posts the edited request and reads the price; accept carries `request` only when given', async () => {
+  const request = { kind: 'booking' as const, data: { serviceId: 's-1', addressId: 'a-2', mode: 'scheduled', date: '2026-12-30', slot: 'evening' } };
+  api.post.mockResolvedValueOnce({ data: { data: { quote: quote(300000, 'fp-9'), availability: { slotValid: true, areaPaused: true, pendingVisitQuotaOk: true, customerSuspended: false } } } });
+  const preview = await assistedBookingDraftsApi.preview('d-1', request);
+  expect(api.post).toHaveBeenCalledWith('/assisted-booking-drafts/mine/d-1/preview', { request });
+  expect(preview.quote.fingerprint).toBe('fp-9');
+  expect(preview.availability?.areaPaused).toBe(true);
+  api.post.mockResolvedValueOnce({ data: { data: {} } });
+  await expect(assistedBookingDraftsApi.preview('d-1', request)).rejects.toThrow();
+});
+
+it('keeps the stored request for editing, only when it matches the kind of the draft', () => {
+  const data = { serviceId: 's-1', quantity: 2 };
+  expect(normalizeAssistedDraft(row({ request: { kind: 'booking', data } }))?.request).toEqual({ kind: 'booking', data });
+  expect(normalizeAssistedDraft(row({ request: { kind: 'visit_group', data } }))?.request).toBeNull();
+  expect(normalizeAssistedDraft(row())?.request).toBeNull();
+});

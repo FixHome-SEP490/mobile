@@ -11,6 +11,7 @@ import {
   isSupportChatRateLimited,
   isSupportChatReadOnlyError,
   newSupportChatClientId,
+  normalizeSupportChatDraftEvent,
   normalizeSupportChatMessage,
   normalizeSupportChatReadEvent,
   supportChatApi,
@@ -19,6 +20,8 @@ import {
   type SupportChatChannelView,
   type SupportChatMessage,
 } from '../../../api/support-chat.api';
+import type { AssistedDraft } from '../../../api/assisted-booking-drafts.api';
+import { AssistedDraftChatCard } from '../../support/AssistedDraftCard';
 import { useSupportCaseLive } from './useSupportCaseLive';
 
 /** A message typed here that the server has not confirmed yet. Retried with the same clientMessageId. */
@@ -48,11 +51,27 @@ export function supportChatSeen(messages: readonly SupportChatMessage[], mine: S
   return Date.parse(mark.at) > Date.parse(mine.createdAt);
 }
 
-/** Adds or replaces by id, newest first. */
+/** Adds or replaces by id, newest first. A read that started before a draft event keeps the newer state of that draft. */
 export function mergeSupportMessages(current: readonly SupportChatMessage[], incoming: readonly SupportChatMessage[]): SupportChatMessage[] {
   const map = new Map(current.map(m => [m.id, m]));
-  incoming.forEach(m => map.set(m.id, m));
+  incoming.forEach(m => {
+    const shown = map.get(m.id)?.assistedDraft;
+    map.set(m.id, shown && m.assistedDraft?.id === shown.id && shown.version > m.assistedDraft.version ? { ...m, assistedDraft: shown } : m);
+  });
   return [...map.values()].sort(byNewest);
+}
+
+/** `support-chat:draft`: every message of that draft carries its new state; an older version never replaces a newer one. */
+export function applyDraftToMessages(current: SupportChatMessage[], draft: AssistedDraft): SupportChatMessage[] {
+  if (!current.some(m => m.assistedDraft?.id === draft.id && m.assistedDraft.version <= draft.version)) return current;
+  return current.map(m => (m.assistedDraft?.id === draft.id && m.assistedDraft.version <= draft.version ? { ...m, assistedDraft: draft } : m));
+}
+
+/** A draft can have several messages (sent, then revised): only the newest one shows the card. Messages are newest first. */
+export function draftCardMessageIds(messages: readonly SupportChatMessage[]): ReadonlySet<string> {
+  const byDraft = new Map<string, string>();
+  messages.forEach(m => { if (m.assistedDraft && !byDraft.has(m.assistedDraft.id)) byDraft.set(m.assistedDraft.id, m.id); });
+  return new Set(byDraft.values());
 }
 
 /**
@@ -175,13 +194,25 @@ export default function SupportChatScreen() {
     }
   }, [caseId]);
 
+  /** Coming back from the draft's confirmation: its card may have changed while the socket was down. Quiet; the channel read above reports errors. */
+  const rereadNewest = useCallback(async () => {
+    const mine = generation.current;
+    try {
+      const page = await supportChatApi.listMessages(caseId, {}, { fresh: true });
+      if (mine !== generation.current) return;
+      const joined = joinNewestPage(messagesRef.current, nextBeforeRef.current, page);
+      setMessages(joined.messages);
+      setNextBefore(joined.nextBefore);
+    } catch { /* keep what is shown */ }
+  }, [caseId]);
+
   // The case's own update event, foreground and reconnect: the right to send may have changed while this screen is open.
   useSupportCaseLive(caseId, () => { void refreshChannel(); }, phase === 'ready');
   const wasFocused = useRef(focused);
   useEffect(() => {
-    if (focused && !wasFocused.current && phase === 'ready') void refreshChannel();
+    if (focused && !wasFocused.current && phase === 'ready') { void refreshChannel(); void rereadNewest(); }
     wasFocused.current = focused;
-  }, [focused, phase, refreshChannel]);
+  }, [focused, phase, refreshChannel, rereadNewest]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', state => setAppActive(state === 'active'));
@@ -226,6 +257,10 @@ export default function SupportChatScreen() {
         const event = normalizeSupportChatReadEvent(payload);
         if (!event || event.caseId !== caseId || event.side !== 'manager') return;
         setChannel(current => (current ? { ...current, counterpartLastReadAt: event.lastReadAt, counterpartLastReadMessageId: event.lastReadMessageId } : current));
+      },
+      onSupportChatDraft: payload => {
+        const event = normalizeSupportChatDraftEvent(payload);
+        if (event && event.caseId === caseId) setMessages(current => applyDraftToMessages(current, event.draft));
       },
       // Nothing was pushed while the socket was down.
       onReconnected: () => { void load(); },
@@ -289,6 +324,7 @@ export default function SupportChatScreen() {
     ...messages.map(m => ({ kind: 'message' as const, message: m })),
   ], [pending, messages]);
 
+  const cardIds = useMemo(() => draftCardMessageIds(messages), [messages]);
   const lastMine = messages.find(m => m.mine);
   const seen = supportChatSeen(messages, lastMine, { at: channel?.counterpartLastReadAt ?? null, messageId: channel?.counterpartLastReadMessageId ?? null });
 
@@ -306,11 +342,12 @@ export default function SupportChatScreen() {
       </View>;
     }
     const m = item.message;
-    return <View style={[styles.bubble, m.mine ? styles.mine : styles.theirs]}>
+    const bubble = <View style={[styles.bubble, m.mine ? styles.mine : styles.theirs]}>
       {!m.mine ? <Text style={styles.sender}>{m.senderName ?? 'FixHome'}</Text> : null}
       <Text selectable style={m.mine ? styles.mineText : styles.theirText}>{m.content}</Text>
       <Text style={m.mine ? styles.mineMeta : styles.meta}>{vnTimeString(m.createdAt, { hour: '2-digit', minute: '2-digit' })}</Text>
     </View>;
+    return m.assistedDraft && cardIds.has(m.id) ? <View style={styles.withCard}>{bubble}<AssistedDraftChatCard draft={m.assistedDraft} /></View> : bubble;
   };
 
   return <SafeAreaView style={styles.screen} edges={['top', 'left', 'right', 'bottom']}>
@@ -334,7 +371,7 @@ export default function SupportChatScreen() {
         testID="support-chat-list"
         inverted
         data={rows}
-        extraData={canWrite}
+        extraData={`${canWrite}|${[...cardIds].join()}`}
         keyExtractor={row => (row.kind === 'pending' ? `p-${row.pending.clientMessageId}` : row.message.id)}
         renderItem={renderRow}
         onEndReached={() => void loadOlder()}
@@ -389,6 +426,7 @@ const styles = StyleSheet.create({
   list: { padding: spacing.md, gap: spacing.sm },
   empty: { textAlign: 'center', transform: [{ scaleY: -1 }] },
   bubble: { maxWidth: '82%', borderRadius: 14, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, gap: 2 },
+  withCard: { gap: spacing.sm },
   mine: { alignSelf: 'flex-end', backgroundColor: colors.primaryStrong },
   theirs: { alignSelf: 'flex-start', backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   sender: { color: colors.primaryStrong, fontSize: 12, fontWeight: '700' },

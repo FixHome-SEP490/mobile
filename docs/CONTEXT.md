@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-27 13:10 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/cash-wallet-copy
+> Cập nhật lần cuối: 2026-12-27 15:36 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm_draft_chat
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -98,12 +98,12 @@ Luật nghiệp vụ gốc nằm ở tài liệu dự án (bản chính thức c
 - `components/technician/CustomerRiskBadge.tsx`: một thẻ nền cam nhạt "⚠ Khách có rủi ro cao", dòng phụ "Bạn cân nhắc trước khi nhận việc." (lời mời) hoặc "Lưu ý khi làm việc với khách này." (đơn đã nhận). Không số lần, không lý do, không chặn nút nhận.
 - Chỉ hiện khi backend gửi `customerHighRisk === true`: lời mời (`GET /invitations/my`, trường ở lời mời hoặc ở `booking`) hiện ở thẻ thu gọn và phần xem chi tiết; đơn của thợ hiện ở đầu các màn đơn (`TaskScreenShell`, qua `TechnicianCustomerRiskNotice`, chỉ role thợ, đơn đang giữ). Thiếu trường hoặc khác `true` thì không hiện. Endpoint chính xác của backend chưa chốt: đối chiếu lại khi backend báo. Thiết bị thật NOT VERIFIED.
 
-### Đề xuất đặt dịch vụ từ FixHome D2 (24/12/2026, nhánh `hoang_sm_r4_d2`, BE `hoang_sm_r4` cf443ad + 7e3d06a)
+### Đơn nháp từ FixHome D2 (24/12/2026; PO 27/12/2026: thẻ trong chat và khách tự chỉnh sửa, nhánh `hoang_sm_draft_chat`)
 
-- Case hỗ trợ chung nhóm "Đặt dịch vụ" (`booking_help`) của khách có thẻ "Đề xuất đặt dịch vụ từ FixHome" trong `SupportCaseStandalone` (`features/support/AssistedDraftCard.tsx`). Thẻ đọc bản nháp mới nhất của case qua `GET /assisted-booking-drafts/mine?caseId=` (server cũ trả 400 thì đọc 50 bản mới nhất và lọc theo `caseId` ở máy); bản đang chờ thì đọc thêm `GET /mine/:id` (giá tính lại, địa chỉ, `availability`). Đọc lại khi case được đọc lại (focus, làm mới, `support-case:updated` sẵn có) và khi nhận `notification:new` loại `ASSISTED_BOOKING_DRAFT_PROPOSED/REVISED/WITHDRAWN` có `referenceId` là case này (backend không phát `support-case:updated` cho D2).
-- Bản đang chờ có "Xem và xác nhận" (mở `AssistedBookingConfirm { draftId }`) và "Từ chối" (ghi chú không bắt buộc, tối đa 500 ký tự, `POST /mine/:id/decline` với `operationKey` và `expectedVersion`). Thay đổi nội dung chỉ đi qua "Từ chối" kèm ghi chú. Bản đã nhận có "Xem yêu cầu đặt lịch ›" mở `CustomerBookingDetail` hoặc `CustomerVisit` (nhiều thiết bị); trạng thái khác chỉ đọc.
-- Màn `AssistedBookingConfirm`: đọc mới khi mở, ghi rõ chưa tạo đơn, chưa thu tiền, chưa giao thợ; nút "Xác nhận đặt lịch" gọi `POST /mine/:id/accept` với `operationKey`, `expectedVersion`, `quoteFingerprint` của giá đang hiện. 409 `ASSISTED_DRAFT_QUOTE_CHANGED`: không đặt gì, đọc lại, hiện "Giá đã thay đổi" (giá cũ → mới), nút thành "Xác nhận với giá mới" và dùng khóa mới. 409 `SUPPORT_ACTION_UNAVAILABLE`: báo hết hạn/không còn hiệu lực. Lỗi mạng/5xx/429 giữ khóa để gửi lại không tạo trùng. Thành công (kể cả gửi lại) thay màn bằng chi tiết yêu cầu đặt lịch vừa tạo.
-- Thiết bị thật và chạy với backend thật NOT VERIFIED. Cần backend D2 lên dev trước khi merge mobile.
+- Thẻ "Đơn nháp từ FixHome" (`features/support/AssistedDraftCard.tsx`) hiện cho khách ở mọi yêu cầu hỗ trợ (`SupportCaseStandalone`, `SupportCaseDetail`), trừ khiếu nại sau hủy (`HISTORICAL_APPEAL`). Thẻ đọc bản nháp mới nhất của case qua `GET /assisted-booking-drafts/mine?caseId=` (server cũ trả 400 thì đọc 50 bản mới nhất và lọc theo `caseId` ở máy); bản đang chờ thì đọc thêm `GET /mine/:id`. Đọc lại khi case được đọc lại, khi nhận `support-chat:draft` của case và `notification:new` loại `ASSISTED_BOOKING_DRAFT_PROPOSED/REVISED/WITHDRAWN`. Nút "Đặt dịch vụ" mở `AssistedBookingConfirm { draftId }`; "Từ chối" kèm ghi chú không bắt buộc như cũ.
+- Trong chat hỗ trợ (`SupportChatScreen`): tin kênh khách có `assistedDraft` (cùng `caseId`; thiếu hoặc không đọc được thì là tin chữ thường) hiện thẻ dưới tin mới nhất của mỗi bản nháp, tin cũ hơn chỉ còn chữ. Đang chờ và còn hạn có "Đặt dịch vụ"; đã đặt có "Xem yêu cầu đặt lịch ›" (`CustomerBookingDetail` hoặc `CustomerVisit`). Socket `support-chat:draft { caseId, channel, draft }` thay trạng thái tại chỗ theo `version` (bản cũ hơn bị bỏ); focus lại hoặc nối lại socket thì đọc lại tin mới nhất.
+- Màn `AssistedBookingConfirm` ghi rõ "Chưa tạo đơn cho đến khi bạn xác nhận". "Chỉnh sửa" (`AssistedDraftEditor.tsx`) đổi địa chỉ đã lưu, ngày và buổi, số lượng (đơn một dịch vụ), loại và thông tin thiết bị, mô tả, ghi chú; "Xem lại giá" gọi `POST /mine/:id/preview { request }`, chưa đặt gì. "Xác nhận đặt dịch vụ" gọi `POST /mine/:id/accept` với `operationKey`, `expectedVersion`, `quoteFingerprint` của giá đang hiện, và `request` chỉ khi khách đã đổi nội dung. Gửi lại cùng nội dung giữ khóa; đổi nội dung, giá hoặc bản nháp thì khóa mới. Lần gửi chưa rõ kết quả thì khóa "Chỉnh sửa". 409 `ASSISTED_DRAFT_QUOTE_CHANGED`: không đặt gì, hiện giá mới và bắt xác nhận lại. FixHome cập nhật bản nháp giữa chừng thì bỏ phần khách sửa và báo rõ.
+- Thiết bị thật và chạy với backend thật CHƯA KIỂM CHỨNG. Cần backend có `preview`, `assistedDraft` và `support-chat:draft` trước khi merge mobile.
 
 ### Hỗ trợ chung và khiếu nại sau hủy N01 + L03 (24/12/2026, nhánh `hoang_sm_r4_n01`, BE dev 123187d)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-27 15:36 (UTC+7) | hoangtruong01 | hoang_sm_draft_chat | Đơn nháp từ FixHome: thẻ trong chat hỗ trợ, khách chỉnh sửa và xem lại giá trước khi xác nhận, thẻ hiện ở mọi yêu cầu hỗ trợ trừ khiếu nại; ghi §3
 - 2026-12-27 13:10 (UTC+7) | ToanAltF4 | fix/cash-wallet-copy | Đơn hoàn thành của thợ: đơn tiền mặt ghi khách trả tiền mặt trực tiếp, ví chỉ bị trừ phí nền tảng; đơn online giữ câu tiền vào ví; chưa đọc được thì không khẳng định bên nào (một GET cash-settlement khi mở màn, chỉ phía thợ)
 - 2026-12-27 11:49 (UTC+7) | ToanAltF4 | fix/after-photo-offline | Màn bàn giao: mất mạng không còn kẹt ở câu đơn không thuộc về thợ (không có nút), hiện Thử lại, tự tải lại mỗi 8 giây, giữ ghi chú đang nhập
 - 2026-12-27 11:37 (UTC+7) | ToanAltF4 | fix/after-photo-offline | Ảnh sau sửa: mất mạng không còn báo nhầm đơn không thuộc về thợ, giữ ảnh vừa chụp và tự tải lại mỗi 8 giây tới khi có mạng; câu thiếu ảnh nói rõ số ảnh cần
@@ -682,4 +683,3 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-22 10:30 (UTC+7) | Hgnv11 | dev | Gộp origin/dev: màn bàn giao của thợ hiện bảng chi phí và số bạn nhận ước tính, bỏ dòng bảo hành cố định ở đơn báo giá (CHƯA kiểm chứng trên thiết bị).
 - 2026-12-21 19:32 (UTC+7) | hoangtruong01 | hoang_sm_ux | V4b: quyết định phương án chờ đọc lại mới hiện nút; chat dùng chung khóa Gửi/Gửi lại, đánh dấu đọc theo vùng hiển thị, làm mới khi nối lại; "Xem tất cả yêu cầu (n)" + phân trang; chạm thông báo đúng ID; Dừng hợp tác `BLOCKED_TERM_SOURCE`, xem biên nhận theo episode.
 - 2026-12-21 16:21 (UTC+7) | hoangtruong01 | hoang_sm_ux | V4: thẻ hỗ trợ theo lịch (`bookingId`) và đơn cũ của thợ, chat làm mới quyền gửi khi đang mở, biên nhận dừng hợp tác giữ ngay từ POST khi GET lỗi, copy "Nhắn FixHome".
-- 2026-12-21 10:50 (UTC+7) | hoangtruong01 | hoang_sm_ux | V3 C: màn "Hợp tác với FixHome" (dừng hợp tác hai bước có biên nhận, xin quay lại), dòng khoản bảo đảm trong ví, thông báo quyết định quay lại mở màn này.

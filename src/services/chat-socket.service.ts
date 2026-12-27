@@ -60,6 +60,8 @@ export interface ChatSocketHandlers {
   /** Support case chat (backend B7): arrives on the personal room, no join needed. Raw payload; screens normalize. */
   onSupportChatMessage?: (payload: { caseId?: unknown; channel?: unknown; message?: unknown }) => void;
   onSupportChatRead?: (payload: unknown) => void;
+  /** A booking draft shown in a support thread changed (revised, withdrawn, accepted, declined). Raw payload; screens normalize. */
+  onSupportChatDraft?: (payload: unknown) => void;
   /**
    * A support case changed after commit (backend F07: `{caseId, version, at}` only, on the personal room). A signal to read
    * that case again with a fresh GET; the payload is never merged into what the screen shows.
@@ -248,6 +250,10 @@ class ChatSocketService {
           this.emitToHandlers('onSupportChatMessage', p && typeof p === 'object' ? p : {});
         });
         socket.on('support-chat:read', (p: unknown) => this.emitToHandlers('onSupportChatRead', p));
+        socket.on('support-chat:draft', (p: unknown) => {
+          clearApiCache(); // the thread and the draft come from cached GETs
+          this.emitToHandlers('onSupportChatDraft', p);
+        });
         // Not a reason to clear the whole GET cache: the screen showing this case asks for it fresh.
         socket.on('support-case:updated', (p: unknown) => {
           const raw = p && typeof p === 'object' ? (p as Record<string, unknown>) : {};

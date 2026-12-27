@@ -3,8 +3,11 @@ import { SLOT_LABELS, type BookingSlot } from '../../utils/booking-session';
 import { formatVnd } from '../../utils/format';
 import { vnDateTimeString } from '../../utils/vn-time';
 
-/** D2 wording, shared by the card in the support case and the confirmation screen (same title as the web). */
-export const ASSISTED_DRAFT_TITLE = 'Đề xuất đặt dịch vụ từ FixHome';
+/** D2 wording, shared by the cards in the support case and chat and the confirmation screen (same words as the web, 27/12/2026). */
+export const ASSISTED_DRAFT_TITLE = 'Đơn nháp từ FixHome';
+export const ASSISTED_DRAFT_BOOK = 'Đặt dịch vụ';
+export const ASSISTED_DRAFT_CONFIRM = 'Xác nhận đặt dịch vụ';
+export const ASSISTED_DRAFT_NOT_BOOKED = 'Chưa tạo đơn cho đến khi bạn xác nhận.';
 
 const WEEKDAYS = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
 const SESSION: Record<BookingSlot, string> = { morning: 'Buổi sáng', afternoon: 'Buổi chiều', evening: 'Buổi tối' };
@@ -27,11 +30,17 @@ export function assistedLineText(line: AssistedQuoteLine): string {
 export const assistedStatusText: Record<AssistedDraft['status'], string> = {
   PENDING: 'Đang chờ bạn xác nhận',
   ACCEPTED: 'Bạn đã xác nhận, yêu cầu đặt lịch đã được tạo.',
-  DECLINED: 'Bạn đã từ chối đề xuất này.',
-  WITHDRAWN: 'FixHome đã rút lại đề xuất này.',
-  EXPIRED: 'Đề xuất đã hết hạn. Nhắn FixHome nếu bạn vẫn muốn đặt lịch.',
-  INVALIDATED: 'Đề xuất không còn hiệu lực. Nhắn FixHome nếu bạn vẫn muốn đặt lịch.',
+  DECLINED: 'Bạn đã từ chối đơn nháp này.',
+  WITHDRAWN: 'FixHome đã rút lại đơn nháp này.',
+  EXPIRED: 'Đơn nháp đã hết hạn. Nhắn FixHome nếu bạn vẫn muốn đặt lịch.',
+  INVALIDATED: 'Đơn nháp không còn hiệu lực. Nhắn FixHome nếu bạn vẫn muốn đặt lịch.',
 };
+
+/** Still waiting for the customer now: a copy kept on screen past its expiry no longer offers to book. */
+export function assistedDraftOpen(draft: Pick<AssistedDraft, 'status' | 'expiresAt'>, now: number = Date.now()): boolean {
+  const end = draft.expiresAt ? Date.parse(draft.expiresAt) : NaN;
+  return draft.status === 'PENDING' && !(Number.isFinite(end) && end <= now);
+}
 
 export function assistedExpiryText(draft: Pick<AssistedDraft, 'expiresAt'>): string | null {
   return draft.expiresAt ? `Hết hạn lúc ${vnDateTimeString(draft.expiresAt)}` : null;
@@ -42,7 +51,7 @@ export function assistedBlockText(draft: Pick<AssistedDraft, 'availability' | 'q
   const a = draft.availability;
   if (a?.customerSuspended) return 'Tài khoản của bạn đang tạm khóa đặt lịch nên chưa xác nhận được.';
   if (a?.areaPaused) return 'Khu vực của địa chỉ này đang tạm dừng nhận lịch.';
-  if (a && !a.slotValid) return 'Buổi hẹn này không còn đặt được. Nhắn FixHome để chọn buổi khác.';
+  if (a && !a.slotValid) return 'Buổi hẹn này không còn đặt được. Bấm “Chỉnh sửa” ở màn đặt dịch vụ để chọn buổi khác.';
   if (a && !a.pendingVisitQuotaOk) return 'Bạn đang có đủ số lịch chờ cho phép. Hãy hoàn tất hoặc hủy bớt rồi xác nhận.';
   if (draft.quoteChanged && draft.currentQuote) return 'Giá đã thay đổi so với lúc FixHome gửi. Xem giá mới trước khi xác nhận.';
   return null;

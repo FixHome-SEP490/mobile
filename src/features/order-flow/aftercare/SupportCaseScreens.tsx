@@ -11,6 +11,7 @@ import SupportCaseProgressPanel from './SupportCaseProgressPanel';
 import { useSupportCaseLive } from './useSupportCaseLive';
 import { useAuthStore } from '../../../store/auth.store';
 import type { MySupportCase } from '../../../api/support-cases.api';
+import AssistedDraftCard from '../../support/AssistedDraftCard';
 
 const input = { minHeight: 52, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: spacing.md, color: colors.text, backgroundColor: colors.surface, textAlignVertical: 'top' as const };
 const row = { minHeight: 48, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: spacing.md, justifyContent: 'center' as const, backgroundColor: colors.surface };
@@ -72,7 +73,9 @@ export function SupportCaseDetailScreen() {
   // While a reload runs or after it fails, keep the last verified copy of this same case on screen, marked as not current.
   const [kept, setKept] = useState<MySupportCase | null>(null);
   const ready = state.detail.status === 'ready' && state.detail.data.id === id ? state.detail.data : null;
-  if (ready && ready !== kept) setKept(ready);
+  /** Each fresh read of the case also reads its booking draft again. */
+  const [draftTick, setDraftTick] = useState(0);
+  if (ready && ready !== kept) { setKept(ready); setDraftTick((tick) => tick + 1); }
   // No longer allowed: the kept copy and its chat entry go; only a network error keeps a read-only copy.
   if (denied && kept) setKept(null);
   const item = denied ? null : ready ?? (kept && kept.id === id ? kept : null);
@@ -98,6 +101,7 @@ export function SupportCaseDetailScreen() {
       <DetailRow label="Tình trạng" value={caseStatusLabel[item.status] || 'Chưa xác định'} /><DetailRow label="Đang chờ" value={supportCaseWaitingText(item)} /><DetailRow label="Loại hỗ trợ" value={caseTypeLabel[item.caseType] || 'Yêu cầu hỗ trợ'} /><DetailRow label="Lý do" value={item.reason} /><DetailRow label="Mô tả" value={item.description} /><DetailRow label="Hạn phản hồi" value={item.respondBy} /><DetailRow label="Lý do xử lý" value={item.resolutionReason} /><DetailRow label="Thời điểm xử lý" value={item.resolvedAt} />
       <SupportChatButton caseId={item.id} />
     </Section> : null}
+    {item && reader === 'customer' ? <AssistedDraftCard caseId={item.id} refreshKey={draftTick} /> : null}
     {/* V5 P0: mounted for every copy of this case (fresh or kept), so an action in flight keeps its phase and command. */}
     {item ? <SupportCaseProgressPanel item={item} reader={reader} reload={panelReload} followUpTypes={followUpTypes} current={!stale} /> : null}
   </TaskScreenShell>;
