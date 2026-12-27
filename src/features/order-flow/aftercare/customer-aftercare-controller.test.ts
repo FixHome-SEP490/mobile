@@ -192,3 +192,17 @@ it('night 2: a failed read while checking a review or claim is a connection noti
   expect(g.c.getState()).toMatchObject({ phase: 'failed-known', message: AFTERCARE_READ_FAILED });
   expect(g.transport.createClaim).not.toHaveBeenCalled();
 });
+
+it('night 27/12: a reload that works clears the read-failure notice, and a reload that fails again keeps it', async () => {
+  const f = setup(); f.transport.getReview.mockRejectedValueOnce(Error('offline')).mockRejectedValueOnce(Error('offline'));
+  await f.c.prepareReview({ rating: 4 });
+  expect(f.c.getState().message).toBe(AFTERCARE_READ_FAILED);
+  await f.c.loadReview();
+  expect(f.c.getState().message).toBe(AFTERCARE_READ_FAILED);
+  await f.c.loadReview();
+  expect(f.c.getState()).toMatchObject({ phase: 'idle', message: null });
+  const g = setup(); g.transport.getClaims.mockRejectedValueOnce({ response: { status: 503 } });
+  await g.c.prepareClaim({ description: 'Lỗi vẫn còn xuất hiện' });
+  await g.c.loadWarranty();
+  expect(g.c.getState()).toMatchObject({ phase: 'idle', message: null });
+});
