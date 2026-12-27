@@ -94,6 +94,8 @@ it('failed summary GET is never zero; invalid top-up amounts never request', asy
   const text = dump(renderer);
   expect(text).toContain('Chưa tải được số dư');
   expect(text).not.toContain('"0 ₫"');
+  expect(text).toContain('Chưa tải được lịch sử giao dịch.');
+  expect(text).not.toContain('Đang tải sổ giao dịch');
   await expandTopUp(renderer);
   await act(async () => { renderer.root.findByProps({ testID: 'wallet-topup-amount' }).props.onChangeText('5000'); });
   await act(async () => { renderer.root.findByProps({ testID: 'wallet-topup-request' }).props.onPress(); });
