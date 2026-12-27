@@ -1,5 +1,6 @@
 import type { TechnicianWarrantyClaim } from '../../../api/technician-warranty.api';
 import { canDepartNow } from '../../../utils/booking-session';
+import { isCustomerCancelledClaim } from '../../../screens/technician/warranty/technician-warranty-groups';
 
 export interface WarrantyStepperStep { n: number; label: string; state: 'done' | 'current' | 'todo' }
 
@@ -18,6 +19,8 @@ export function warrantyStepperSteps(claim: TechnicianWarrantyClaim, now: number
     if (claim.visit?.proposedResult) {
       occurred.push({ n: occurred.length + 1, label: needsProof ? 'Ảnh trước và đề xuất kết luận' : 'Kiểm tra và đề xuất kết luận', state: 'done' });
     }
+    // A customer's own cancel ends the claim here: no manager conclusion was made.
+    if (isCustomerCancelledClaim(claim)) { occurred.push({ n: occurred.length + 1, label: 'Khách đã hủy', state: 'done' }); return occurred; }
     occurred.push({ n: occurred.length + 1, label: 'Quản lý dịch vụ kết luận', state: 'done' });
     if (claim.customerResponse) {
       occurred.push({ n: occurred.length + 1, label: 'Khách xác nhận', state: 'done' });

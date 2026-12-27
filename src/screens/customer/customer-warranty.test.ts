@@ -172,3 +172,9 @@ describe('partWarrantyStanding', () => {
     expect(partWarrantyStanding(part(30, null), now).label).toBe('Thợ bảo hành 30 ngày');
   });
 });
+
+it('night 27/12: a claim the customer cancelled reads "Bạn đã hủy yêu cầu", not "Không được bảo hành"', () => {
+  const view = (resolutionNotes: string | null) => ({ status: 'rejected', resolutionNotes, customerResponse: null } as unknown as Parameters<typeof warrantyClaimDisplayMeta>[0]);
+  expect(warrantyClaimDisplayMeta(view('Khách hàng đã hủy yêu cầu.')).label).toBe('Bạn đã hủy yêu cầu');
+  expect(warrantyClaimDisplayMeta(view('Lỗi do người dùng.')).label).toBe('Không được bảo hành');
+});

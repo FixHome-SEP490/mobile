@@ -1,4 +1,7 @@
 import type { TechnicianWarrantyClaim } from '../../../api/technician-warranty.api';
+import { isCustomerCancelledClaim } from '../../../features/order-flow/shared/warranty-customer-cancel';
+
+export { isCustomerCancelledClaim };
 
 /** Clear stage-based filters mirroring the job list tabs so no action vs waiting status sounds ambiguous. */
 export type WarrantyGroupKey = 'submitted' | 'accepted' | 'in_progress' | 'waiting' | 'closed';
@@ -70,7 +73,8 @@ const technicianLabels: Record<string, { label: string; tone: WarrantyTone }> = 
 };
 
 /** The status told from the technician's side: what the customer sees as "sent" is a claim waiting for the technician. */
-export function technicianClaimLabel(claim: Pick<TechnicianWarrantyClaim, 'status' | 'customerResponse'>): { label: string; tone: WarrantyTone } {
+export function technicianClaimLabel(claim: Pick<TechnicianWarrantyClaim, 'status' | 'customerResponse'> & { resolutionNotes?: string | null }): { label: string; tone: WarrantyTone } {
+  if (isCustomerCancelledClaim(claim)) return { label: 'Khách đã hủy', tone: 'neutral' };
   if (claim.status === 'awaiting_customer' && claim.customerResponse === 'agreed') return { label: 'Đã đồng ý, chờ quản lý dịch vụ đóng', tone: 'info' };
   return technicianLabels[claim.status] ?? claimStatus[claim.status] ?? { label: 'Trạng thái chưa xác định', tone: 'neutral' };
 }
