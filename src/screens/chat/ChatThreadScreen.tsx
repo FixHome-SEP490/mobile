@@ -39,6 +39,8 @@ import { useAppTheme } from '../../constants/theme';
 import { vnTimeString } from '../../utils/vn-time';
 import BackButton from '../../components/BackButton';
 import { showPermissionProblem } from '../../utils/permission-settings';
+import { extractApiErrorMessage } from '../../utils/input-validation';
+import { isServerRefusal } from '../customer/customer-request-outcome';
 
 type ThreadRoute = RouteProp<RootStackParamList, 'ChatThread'>;
 
@@ -334,10 +336,14 @@ export default function ChatThreadScreen() {
         // A chat opened from an invitation that has lapsed: only the history is left.
         Alert.alert('Không nhắn thêm được', 'Cuộc trò chuyện này chỉ còn xem lại được.');
         void messagingApi.getConversation(conversationId).then(setConversation).catch(() => undefined);
+      } else if (isServerRefusal(error)) {
+        // The server refused this text (too long, not allowed...): its reason, not a connection hint.
+        Alert.alert('Không gửi được tin nhắn', extractApiErrorMessage(error, 'Vui lòng kiểm tra nội dung rồi thử lại.'));
       } else {
         Alert.alert('Không gửi được tin nhắn', 'Vui lòng kiểm tra kết nối và thử lại.');
       }
-      setDraft(content);
+      // Give the unsent text back without wiping what was typed meanwhile.
+      setDraft((typed) => (typed.trim() && typed !== content ? `${content}\n${typed}` : content));
     } finally {
       sendingRef.current = false;
       setSending(false);

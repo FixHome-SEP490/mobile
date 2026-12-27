@@ -101,3 +101,34 @@ it('the same screen moved to another conversation drops the previous thread', as
   // A's draft does not travel to B.
   expect(r.root.findByType(TextInput).props.value).toBe('');
 });
+
+describe('night 2: send failures', () => {
+  const sendBtn = (r: ReturnType<typeof create>) => r.root.findAllByType(TouchableOpacity).find((t) => t.props.accessibilityLabel === 'Gửi tin nhắn')!;
+  it('a refused text shows the server reason, not a connection hint', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    let r!: ReturnType<typeof create>;
+    await act(async () => { r = create(<ChatThreadScreen />); });
+    await flush();
+    api.sendMessage.mockRejectedValueOnce({ response: { status: 400, data: { message: 'Tin nhắn tối đa 2000 ký tự.' } } });
+    await act(async () => { r.root.findByType(TextInput).props.onChangeText('Alo'); });
+    await act(async () => { sendBtn(r).props.onPress(); });
+    await flush();
+    expect(alert).toHaveBeenCalledWith('Không gửi được tin nhắn', 'Tin nhắn tối đa 2000 ký tự.');
+    expect(r.root.findByType(TextInput).props.value).toBe('Alo');
+  });
+
+  it('text typed while the failed send was in flight is kept next to the unsent text', async () => {
+    jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    let r!: ReturnType<typeof create>;
+    await act(async () => { r = create(<ChatThreadScreen />); });
+    await flush();
+    let fail!: () => void;
+    api.sendMessage.mockImplementationOnce(() => new Promise((_res, rej) => { fail = () => rej(Object.assign(new Error('timeout'), { isAxiosError: true, request: {} })); }));
+    await act(async () => { r.root.findByType(TextInput).props.onChangeText('Tin một'); });
+    await act(async () => { sendBtn(r).props.onPress(); });
+    await act(async () => { r.root.findByType(TextInput).props.onChangeText('Tin hai'); });
+    await act(async () => { fail(); });
+    await flush();
+    expect(r.root.findByType(TextInput).props.value).toBe('Tin một\nTin hai');
+  });
+});
