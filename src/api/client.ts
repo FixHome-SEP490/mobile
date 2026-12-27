@@ -1,6 +1,8 @@
 // src/api/client.ts
 import { DeviceEventEmitter } from 'react-native';
 import axios, {
+  AxiosError as AxiosErrorClass,
+  type AxiosAdapter,
   type AxiosInstance,
   type AxiosRequestConfig,
   type InternalAxiosRequestConfig,
@@ -217,6 +219,37 @@ function cacheKey(config: InternalAxiosRequestConfig): string | null {
   return `${userId}|${config.baseURL ?? ''}${config.url}?${JSON.stringify(config.params ?? {})}`;
 }
 
+/**
+ * A hard deadline over the request timeout. On Android the native timeout covers connecting and reading, not the
+ * host lookup: offline, a request that needs a new connection waits for the network to come back, so a screen sat on
+ * "Đang tải…" for minutes. Past the timeout plus a margin the request is aborted and fails as a timeout, which every
+ * screen already treats as "outcome unknown, try again".
+ */
+const HARD_DEADLINE_MARGIN_MS = 5000;
+type DeadlineAdapter = AxiosAdapter & { _hardDeadline?: true };
+export function withHardDeadline(inner: AxiosAdapter): AxiosAdapter {
+  if ((inner as DeadlineAdapter)._hardDeadline) return inner;
+  const wrapped: DeadlineAdapter = (config) => {
+    const timeout = typeof config.timeout === 'number' ? config.timeout : 0;
+    if (timeout <= 0 || typeof AbortController === 'undefined') return inner(config);
+    const limit = timeout + HARD_DEADLINE_MARGIN_MS;
+    const controller = new AbortController();
+    const outer = config.signal as AbortSignal | undefined;
+    if (outer?.aborted) controller.abort();
+    else outer?.addEventListener?.('abort', () => controller.abort());
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new AxiosErrorClass(`timeout of ${limit}ms exceeded`, AxiosErrorClass.ECONNABORTED, config));
+      }, limit);
+    });
+    return Promise.race([inner({ ...config, signal: controller.signal }), deadline]).finally(() => clearTimeout(timer));
+  };
+  wrapped._hardDeadline = true;
+  return wrapped;
+}
+
 const apiClient: AxiosInstance = axios.create({
   baseURL: APP_CONFIG.API_BASE_URL,
   timeout: APP_CONFIG.REQUEST_TIMEOUT,
@@ -251,6 +284,8 @@ apiClient.interceptors.request.use(
         request: { fromCache: true },
       });
     }
+
+    request.adapter = withHardDeadline(axios.getAdapter(request.adapter ?? axios.defaults.adapter));
 
     const token = await storageService.getToken();
     assertCurrentAuthSession(request._authSession);

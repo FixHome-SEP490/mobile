@@ -126,3 +126,33 @@ describe('GET cache across accounts', () => {
     expect((await apiClient.get('/me')).data).toEqual({ n: 2 });
   });
 });
+
+describe('hard deadline', () => {
+  it('a request whose connection waits for the network fails as a timeout, once, and the native call is aborted', async () => {
+    jest.useFakeTimers();
+    try {
+      let calls = 0;
+      let innerSignal: AbortSignal | undefined;
+      apiClient.defaults.adapter = ((config: InternalAxiosRequestConfig) => {
+        calls += 1;
+        innerSignal = config.signal as AbortSignal;
+        return new Promise(() => undefined);
+      }) as AxiosAdapter;
+      const pending = apiClient.get('/jobs/mine');
+      const settled = pending.then(() => 'resolved', (error: AxiosError) => error.code);
+      await jest.advanceTimersByTimeAsync(5999);
+      expect(innerSignal?.aborted).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      await expect(settled).resolves.toBe('ECONNABORTED');
+      expect(innerSignal?.aborted).toBe(true);
+      expect(calls).toBe(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('a normal answer is not touched by the deadline', async () => {
+    apiClient.defaults.adapter = (async (config: InternalAxiosRequestConfig) => ok(config, { fine: true })) as AxiosAdapter;
+    await expect(apiClient.post('/notifications/read-all')).resolves.toMatchObject({ data: { fine: true } });
+  });
+});

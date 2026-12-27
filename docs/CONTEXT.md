@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-27 21:47 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/availability-read-back-limit
+> Cập nhật lần cuối: 2026-12-27 22:03 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/request-hard-deadline
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-27 22:03 (UTC+7) | ToanAltF4 | fix/request-hard-deadline | API client: hạn chót cứng bằng timeout cộng 5 giây, mất mạng không còn kẹt Đang tải vì Android chờ tra tên miền
 - 2026-12-27 21:47 (UTC+7) | ToanAltF4 | fix/availability-read-back-limit | Công tắc nhận đơn: lượt đọc lại sau khi mất phản hồi chờ tối đa 5 giây, không còn kẹt Đang cập nhật khi mất mạng
 - 2026-12-27 21:33 (UTC+7) | ToanAltF4 | fix/warranty-cancel-title | Bảo hành khách hủy: tiêu đề màn chi tiết của khách ghi Bạn đã hủy yêu cầu thay vì Không thuộc bảo hành
 - 2026-12-27 21:17 (UTC+7) | ToanAltF4 | fix/wallet-unknown-balance-copy | Ví khách: câu báo chưa tải được số dư đổi sang hướng dẫn kiểm tra mạng rồi làm mới
@@ -657,7 +658,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-24 20:47 (UTC+7) | hoangtruong01 | hoang_cancel_preview_mobile | Thợ kết luận bảo hành: khóa "Được bảo hành" khi đơn gốc không còn dòng công trong hạn, hiện lý do; ghi §3.
 - 2026-12-24 20:45 (UTC+7) | hoangtruong01 | hoang_cancel_preview_mobile | Hủy đơn/lượt hiện hệ quả từ cancel-preview và gửi `previewToken`, xử lý 409 `CANCEL_PREVIEW_STALE`; thông báo cuộc gọi nhỡ mở đoạn chat, đánh giá mới mở màn Đánh giá (INT-02); khiếu nại sau hủy có ảnh không bắt buộc.
 - 2026-12-24 13:15 (UTC+7) | hoangtruong01 | hoang_customer_risk_badge | Nhãn "Khách có rủi ro cao" cho thợ ở lời mời và đầu màn đơn, đọc `customerHighRisk` (tùy chọn, chỉ `true`); chờ backend chốt endpoint; ghi §3.
-- 2026-12-24 11:29 (UTC+7) | hoangtruong01 | hoang_inspection_fee_mobile | Phí kiểm tra 2e: khách hủy đơn/lượt đọc cancel-preview (tối đa 3 giây, không gửi previewToken, thợ không gọi) và thêm dòng "Hủy lịch không mất phí kiểm tra…" khi có `inspectionFee`; ghi §3, §8.
 ### Lịch sử giữ lại khi tích hợp
 40 mục mới nhất ở trên; các mục cũ dưới đây được giữ nguyên từ hai nhánh để không mất lịch sử.
 > - 2026-10-23 06:05 (UTC+7) | Hgnv11 | dev | Gộp màn Phạm vi và báo giá (ScopeDetail) vào Thông tin đơn cho cả khách và kỹ thuật viên: Thông tin đơn thêm Giá đã chốt và Số lượng cho đơn giá cố định, các lối vào cũ trỏ về Thông tin đơn, bỏ route ScopeDetail và danh sách vật tư riêng (kỹ thuật viên vẫn có Linh kiện); chỉ đổi điều hướng và giao diện; chưa kiểm chứng trên máy thật
