@@ -553,20 +553,24 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
                   state.transactions.map((tx: WalletTransaction) => {
                     const isCredit = tx.balanceAfter >= tx.balanceBefore;
                     const hasDetail = tx.type === 'ONLINE_EARNING' && tx.referenceType === 'SERVICE_ORDER' && !!tx.referenceId;
+                    // The technician's part of a customer's guarantee opens the order it was decided on.
+                    const guaranteeOrder = tx.referenceType === 'BOOKING_GUARANTEE' && tx.link?.serviceOrderId ? tx.link : null;
                     return (
                       <TouchableOpacity
                         key={tx.id}
                         style={styles.txRow}
-                        disabled={!hasDetail}
-                        onPress={() => void openEarning(tx)}
-                        accessibilityRole={hasDetail ? 'button' : undefined}
-                        accessibilityHint={hasDetail ? 'Xem chi tiết khoản thu nhập' : undefined}
+                        disabled={!hasDetail && !guaranteeOrder}
+                        onPress={() => guaranteeOrder ? navigation.navigate('TechnicianOrderDetail', { serviceOrderId: guaranteeOrder.serviceOrderId! }) : void openEarning(tx)}
+                        accessibilityRole={hasDetail || guaranteeOrder ? 'button' : undefined}
+                        accessibilityHint={hasDetail ? 'Xem chi tiết khoản thu nhập' : guaranteeOrder ? 'Mở đơn liên quan' : undefined}
                         accessible
                         accessibilityLabel={`${TX_TYPE_LABELS[String(tx.type).toUpperCase() as WalletTxType] ?? 'Giao dịch khác'}, ${isCredit ? 'cộng' : 'trừ'} ${formatVnd(tx.amount)}, ${vnDateTimeString(tx.createdAt, VN_DATETIME)}`}
                       >
                         <View style={styles.flex1}>
                           <Text style={styles.rowTitle}>{TX_TYPE_LABELS[String(tx.type).toUpperCase() as WalletTxType] ?? 'Giao dịch khác'}</Text>
                           {!!tx.description && <Text style={styles.bodySmall}>{tx.description}</Text>}
+                          {guaranteeOrder?.serviceOrderCode ? <Text style={styles.bodySmall}>Đơn #{guaranteeOrder.serviceOrderCode} ›</Text> : null}
+                          {guaranteeOrder?.guaranteeReason ? <Text style={styles.bodySmall}>Lý do: {guaranteeOrder.guaranteeReason}</Text> : null}
                           <Text style={styles.caption}>{vnDateTimeString(tx.createdAt, VN_DATETIME)}</Text>
                         </View>
                         <Text

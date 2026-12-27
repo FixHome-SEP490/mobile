@@ -10,6 +10,8 @@ import { useCustomerWallet } from './useCustomerWallet';
 import { takePendingWalletReturn } from '../../../navigation/customer-wallet-return';
 import { parseWholeVndInput } from '../shared/m6-amount-input';
 import BackButton from '../../../components/BackButton';
+import { useLiveRefresh } from '../../../hooks/useLiveRefresh';
+import WalletGuaranteeOutcome from './WalletGuaranteeOutcome';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
@@ -88,6 +90,11 @@ export default function CustomerWalletScreen({ route }: { route?: { params?: Roo
     if (!focused) return;
     if (takePendingWalletReturn()) void controller.verify();
   }, [controller, focused]);
+
+  // Keeping a guarantee moves no money, so only its notice tells an open wallet. A top-up under way is left alone.
+  useLiveRefresh(['notification:new'], () => {
+    if (state.phase !== 'submitting' && state.phase !== 'verifying' && state.phase !== 'unknown' && !state.confirmation && !state.urlReady) void controller.verify(page);
+  }, event => String(event.payload.type ?? '').startsWith('GUARANTEE_'));
 
   if (!authenticated || role !== 'customer') {
     return (
@@ -298,6 +305,7 @@ export default function CustomerWalletScreen({ route }: { route?: { params?: Roo
                       {transactionAmountText(tx)}
                     </Text>
                   </View>
+                  {tx.guarantee ? <WalletGuaranteeOutcome guarantee={tx.guarantee} /> : null}
                 </View>
               );
             })

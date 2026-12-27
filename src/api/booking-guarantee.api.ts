@@ -1,6 +1,7 @@
 // The optional booking guarantee: the customer's own money held in the wallet for one booking or visit.
 // Every field is optional on the wire: an older server sends nothing and the screens stay as they were.
 import apiClient, { type FreshReadConfig } from './client';
+import { formatVnd } from '../utils/format';
 
 export interface BookingGuaranteePolicy {
   offered: boolean;
@@ -27,6 +28,22 @@ export interface GuaranteeView {
   settledAt: string | null;
   reasonText: string | null;
   supportCaseId: string | null;
+}
+
+/** The guarantee behind a wallet entry, as it stands now. */
+export interface WalletGuarantee extends GuaranteeView {
+  orderId: string | null;
+  orderCode: string | null;
+  bookingId: string | null;
+  visitGroupId: string | null;
+}
+/** What a technician reads about it on an order that ended: only what reached their wallet. */
+export interface TechnicianGuaranteeOutcome {
+  status: 'REVIEW_PENDING' | 'RETAINED' | 'RELEASED';
+  creditedVnd: number;
+  reasonText: string | null;
+  supportCaseId: string | null;
+  settledAt: string | null;
 }
 
 /** What the technician sees next to the risk label. Undefined = the server does not send it (older version). */
@@ -64,6 +81,28 @@ export function readGuarantee(value: unknown): GuaranteeView | null {
     appliedVnd: vndOf(g.appliedVnd) ?? 0, releasedVnd: vndOf(g.releasedVnd) ?? 0, retainedVnd: vndOf(g.retainedVnd) ?? 0,
     heldAt: text(g.heldAt), settledAt: text(g.settledAt), reasonText: text(g.reasonText), supportCaseId: text(g.supportCaseId),
   };
+}
+
+/** Null for an entry that is not about a guarantee, or from an older server. */
+export function readWalletGuarantee(value: unknown): WalletGuarantee | null {
+  const g = rec(value);
+  const view = g ? readGuarantee({ ...g, id: g.guaranteeId }) : null;
+  return g && view ? { ...view, orderId: text(g.orderId), orderCode: text(g.orderCode), bookingId: text(g.bookingId), visitGroupId: text(g.visitGroupId) } : null;
+}
+
+export function readTechnicianOutcome(value: unknown): TechnicianGuaranteeOutcome | null {
+  const o = rec(value);
+  const status = (['REVIEW_PENDING', 'RETAINED', 'RELEASED'] as const).find(known => known === o?.status);
+  const creditedVnd = vndOf(o?.creditedVnd);
+  // A kept guarantee without its amount says nothing rather than "0đ".
+  if (!o || !status || creditedVnd === null) return null;
+  return { status, creditedVnd, reasonText: text(o.reasonText), supportCaseId: text(o.supportCaseId), settledAt: text(o.settledAt) };
+}
+
+export function technicianOutcomeText(outcome: TechnicianGuaranteeOutcome): string {
+  if (outcome.status === 'REVIEW_PENDING') return 'Khoản đảm bảo của khách đang chờ quản lý kết luận.';
+  if (outcome.status === 'RELEASED') return 'Khoản đảm bảo đã trả lại khách, ví của bạn không đổi.';
+  return outcome.creditedVnd > 0 ? `Ví của bạn được cộng ${formatVnd(outcome.creditedVnd)} từ khoản đảm bảo.` : 'Khoản đảm bảo đã được kết luận, ví của bạn không đổi.';
 }
 
 /** The first object that carries `guaranteeStatus` decides; HELD without a valid amount, or any new value, is UNKNOWN. */

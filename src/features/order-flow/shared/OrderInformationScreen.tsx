@@ -32,6 +32,7 @@ import TravelRouteSection from './TravelRouteSection';
 import OrderSupportCard from '../aftercare/OrderSupportCard';
 import GuaranteeCard from './GuaranteeCard';
 import OrderCancellationCard from './OrderCancellationCard';
+import TechnicianGuaranteeCard from '../technician/TechnicianGuaranteeCard';
 import QuoteDeclinedCard from '../technician/QuoteDeclinedCard';
 import ScopedSupportCasesCard from '../aftercare/ScopedSupportCasesCard';
 
@@ -151,6 +152,7 @@ export default function OrderInformationScreen() {
       <InfoRow label="Loại bản ghi" value="Đơn lịch sử rút gọn" last />
     </Section>}
     {String((order ?? historicalOrder)?.status).toUpperCase() === 'CANCELLED' ? <OrderCancellationCard value={(order ?? historicalOrder)!.cancellation} reader={isTech ? 'technician' : 'customer'} /> : null}
+    {isTech && historicalOrder ? <TechnicianGuaranteeCard outcome={historicalOrder.guaranteeOutcome} /> : null}
     {historicalOrder ? <ScopedSupportCasesCard scope={{ serviceOrderId: historicalOrder.id }} eyebrow="HỖ TRỢ ĐƠN CŨ"
       emptyText="Bạn không có yêu cầu hỗ trợ nào trên đơn này." readOnlyNote="Chỉ xem. Bạn không còn phụ trách đơn này."
       testID="historical-support-card" /> : null}
