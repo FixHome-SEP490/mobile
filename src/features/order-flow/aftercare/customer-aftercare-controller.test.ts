@@ -1,4 +1,4 @@
-import { AFTERCARE_NOT_SENT, AFTERCARE_SETTLE_MS, createCustomerAftercareController } from './customer-aftercare-controller';
+import { AFTERCARE_NOT_SENT, AFTERCARE_READ_FAILED, AFTERCARE_SETTLE_MS, createCustomerAftercareController } from './customer-aftercare-controller';
 import { createOrderCommandJournal } from '../runtime/order-command-journal';
 import { ids, m7Fixture, claimRow, deferred } from './m7-fixtures.test-utils';
 jest.mock('../../../api/client', () => ({ __esModule: true, default: {} }));
@@ -180,4 +180,15 @@ describe('27/12 night 2: a lost send that never landed is released after the set
     await f.c.prepareReview({ rating: 4 }); await f.c.submitConfirmation();
     expect(f.c.getState().phase).toBe('failed-known'); expect(f.c.getState().message).toBe('Đơn này đã được đánh giá.');
   });
+});
+
+it('night 2: a failed read while checking a review or claim is a connection notice, not "not allowed", and can be retried', async () => {
+  const f = setup(); f.transport.getReview.mockRejectedValueOnce(Error('offline'));
+  await f.c.prepareReview({ rating: 5 });
+  expect(f.c.getState()).toMatchObject({ phase: 'failed-known', message: AFTERCARE_READ_FAILED });
+  await f.c.prepareReview({ rating: 5 }); expect(f.c.getState().phase).toBe('confirming');
+  const g = setup(); g.transport.getClaims.mockRejectedValueOnce({ response: { status: 503 } });
+  await g.c.prepareClaim({ description: 'Lỗi vẫn còn xuất hiện' });
+  expect(g.c.getState()).toMatchObject({ phase: 'failed-known', message: AFTERCARE_READ_FAILED });
+  expect(g.transport.createClaim).not.toHaveBeenCalled();
 });

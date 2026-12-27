@@ -1,4 +1,4 @@
-import { createSupportController, SUPPORT_CREATE_SETTLE_MS, SUPPORT_NOT_SENT_MESSAGE } from './support-controller';
+import { createSupportController, SUPPORT_CREATE_SETTLE_MS, SUPPORT_NOT_SENT_MESSAGE, SUPPORT_READ_FAILED } from './support-controller';
 import { createEntryAttemptJournal } from '../runtime/entry-attempt-journal';
 import { ids, m7Fixture, caseRow, deferred } from './m7-fixtures.test-utils';
 jest.mock('../../../api/client', () => ({ __esModule: true, default: {} }));
@@ -127,4 +127,13 @@ describe('V4b M3: the order list pages by the server total and merges by id', ()
     expect(state.listMore).toBe('error');
     expect(state.listPage).toBe(1);
   });
+});
+
+it('night 2: a failed case list read while checking says so and leaves the form retryable, it is not a refusal', async () => {
+  const f = setup(); f.transport.listMine.mockRejectedValueOnce({ isAxiosError: true, request: {}, code: 'ERR_NETWORK' });
+  await f.c.prepare({ caseType: 'other', reason: 'Lỗi thực tế' });
+  expect(f.c.getState()).toMatchObject({ phase: 'failed-known', message: SUPPORT_READ_FAILED, confirmation: null });
+  await f.c.prepare({ caseType: 'other', reason: 'Lỗi thực tế' });
+  expect(f.c.getState().phase).toBe('confirming');
+  await f.c.submitConfirmation(); expect(f.transport.create).toHaveBeenCalledTimes(1); expect(f.c.getState().phase).toBe('resolved');
 });

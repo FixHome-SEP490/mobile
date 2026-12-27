@@ -18,6 +18,8 @@ export interface CustomerAftercareDependencies {
 /** Just after a lost answer the server may still be writing; an unchanged read-back proves nothing before this. */
 export const AFTERCARE_SETTLE_MS = 45 * 1000;
 export const AFTERCARE_NOT_SENT = 'Nội dung chưa được gửi. Bạn có thể gửi lại.';
+/** A read needed to check the conditions failed (network): nothing was refused, the person may simply try again. */
+export const AFTERCARE_READ_FAILED = 'Chưa tải được dữ liệu để kiểm tra. Kiểm tra kết nối rồi thử lại.';
 type Confirmation = { key: OrderSessionKey; signature: string } & ({ operation: 'review-create'; entityId: string; dto: ReviewDto }
   | { operation: 'warranty-create'; entityId: string; dto: ClaimDto } | { operation: 'warranty-respond-agree' | 'warranty-respond-dispute'; entityId: string; dto: ResponseDto });
 export interface CustomerAftercareState { phase: M6Phase; confirmation: Confirmation | null; message: string | null;
@@ -140,6 +142,8 @@ export function createCustomerAftercareController(deps: CustomerAftercareDepende
       await refresh(key, operation === 'review-create' ? 'review' : operation === 'warranty-create' ? 'warranty' : 'claims');
       if (!owned(key)) { if (same(key) && generation === epoch && state.phase === 'verifying') publish({ phase: 'idle', message: 'Chưa tải xong thông tin đơn. Vui lòng thử lại.' }); return; }
       if (generation !== epoch) return;
+      const needed = operation === 'review-create' ? [state.review] : operation === 'warranty-create' ? [state.coverages, state.claims] : [state.claims];
+      if (needed.some(r => r.status === 'error')) { publish({ phase: 'failed-known', message: AFTERCARE_READ_FAILED }); return; }
       const sig = signature(key, operation, id); if (!sig) { publish({ phase: 'denied', message: 'Điều kiện hiện tại chưa cho phép gửi nội dung này.' }); return; }
       const dto = operation === 'review-create' ? reviewPayload(input) : operation === 'warranty-create' ? claimPayload(input, refs()) : responsePayload(input);
       if ('evidenceRefs' in dto && dto.evidenceRefs) Object.freeze(dto.evidenceRefs);

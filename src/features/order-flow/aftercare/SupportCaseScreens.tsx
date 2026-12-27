@@ -17,6 +17,8 @@ const row = { minHeight: 48, borderWidth: 1, borderColor: colors.border, borderR
 const rowText = { color: colors.primaryStrong, fontSize: 15, fontWeight: '600' as const };
 const phaseBusy = (phase: string) => ['verifying', 'submitting'].includes(phase);
 const phaseLocked = (phase: string) => ['verifying', 'confirming', 'submitting', 'unknown'].includes(phase);
+/** A new check may start from here: nothing pending, a known not-sent or refused attempt, or a denial the next check reads again. */
+const phaseRetryable = (phase: string) => ['idle', 'failed-known', 'denied'].includes(phase);
 
 export function SupportCaseListScreen() {
   const navigation = useNavigation<any>(); const { controller, state, allowedTypes } = useOrderSupport();
@@ -48,7 +50,10 @@ export function SupportCaseCreateScreen() {
     if (state.phase === 'resolved' && state.detail.status === 'ready') navigation.replace('SupportCaseDetail', { caseId: state.detail.data.id });
   }, [navigation, state.phase, state.detail]);
   const submit = () => { if (!caseType) return; void controller.prepare({ caseType, reason: reason.trim(), ...(description.trim() ? { description: description.trim() } : {}), isUrgent: urgent }); };
-  return <TaskScreenShell title="Tạo yêu cầu hỗ trợ" onBack={() => { controller.cancelConfirmation(); navigation.goBack(); }} primary={{ label: confirmed ? busy ? 'Đang gửi…' : 'Xác nhận gửi' : busy ? 'Đang kiểm tra…' : 'Kiểm tra yêu cầu', disabled: confirmed ? busy : locked || state.phase !== 'idle' || !can || reason.trim().length < 1, accessibilityHint: !can ? 'Chọn một loại hỗ trợ được phép cho trạng thái hiện tại' : 'Kiểm tra điều kiện và xác nhận trước khi gửi', onPress: confirmed ? () => void controller.submitConfirmation() : submit }} secondary={{ label: confirmed ? 'Sửa nội dung' : 'Quay lại', disabled: busy, onPress: () => { if (confirmed) controller.cancelConfirmation(); else { controller.cancelConfirmation(); navigation.goBack(); } } }}>
+  return <TaskScreenShell title="Tạo yêu cầu hỗ trợ" onBack={() => { controller.cancelConfirmation(); navigation.goBack(); }} primary={!confirmed && state.phase === 'unknown'
+    // An unclear send is read back on demand, not only when the order screen regains focus.
+    ? { label: 'Kiểm tra lại', accessibilityHint: 'Đọc lại kết quả gửi yêu cầu hỗ trợ từ máy chủ', onPress: () => void controller.verify() }
+    : { label: confirmed ? busy ? 'Đang gửi…' : 'Xác nhận gửi' : busy ? 'Đang kiểm tra…' : 'Kiểm tra yêu cầu', disabled: confirmed ? busy : locked || !phaseRetryable(state.phase) || !can || reason.trim().length < 1, accessibilityHint: !can ? 'Chọn một loại hỗ trợ được phép cho trạng thái hiện tại' : 'Kiểm tra điều kiện và xác nhận trước khi gửi', onPress: confirmed ? () => void controller.submitConfirmation() : submit }} secondary={{ label: confirmed ? 'Sửa nội dung' : 'Quay lại', disabled: busy, onPress: () => { if (confirmed) controller.cancelConfirmation(); else { controller.cancelConfirmation(); navigation.goBack(); } } }}>
     <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>Chọn nội dung cần hỗ trợ</Text>
     {allowedTypes.length === 0 ? <ReadOnlyNotice>Hiện chưa có loại hỗ trợ phù hợp với trạng thái đơn.</ReadOnlyNotice> : allowedTypes.map(value => <Pressable key={value} disabled={locked} accessibilityRole="radio" accessibilityState={{ checked: caseType === value, disabled: locked }} onPress={() => setCaseType(value)} style={[row, caseType === value && { borderColor: colors.primaryStrong, backgroundColor: '#EAF1FE' }, locked && { opacity: 0.6 }]}><Text style={rowText}>{caseTypeLabel[value] || 'Yêu cầu hỗ trợ'}</Text></Pressable>)}
     <Text style={label}>Lý do</Text><TextInput accessibilityLabel="Lý do hỗ trợ" value={reason} editable={!locked} onChangeText={setReason} maxLength={2000} multiline style={[input, { minHeight: 90 }]} />
