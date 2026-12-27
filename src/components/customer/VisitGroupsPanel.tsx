@@ -128,7 +128,10 @@ export default function VisitGroupsPanel({ search, onOpen, onScroll, bottomInset
   };
 
   const hidePending = !assigned && !terminalOnly && !pendingOnly;
-  const shown = rows.filter((row) => matchesFilter(row.status, filter) && !(hidePending && PENDING_STATUSES.includes(row.status)));
+  // The pill counts and the list use the same rule: a visit still waiting for a technician belongs to the requests tab, so
+  // counting it here read "Đang xử lý (1)" over an empty list (emulator 28/12).
+  const listed = (row: VisitGroupPageItem, key: VisitFilter) => matchesFilter(row.status, key) && !(hidePending && PENDING_STATUSES.includes(row.status));
+  const shown = rows.filter((row) => listed(row, filter));
   // A pill that leaves few rows keeps reading the next pages (the list may be too short to scroll to the end).
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the read of the next page is the effect
@@ -140,7 +143,7 @@ export default function VisitGroupsPanel({ search, onOpen, onScroll, bottomInset
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pillScroll} contentContainerStyle={styles.pillRow} accessibilityRole="tablist" testID="visit-filters">
       {(assigned ? FILTERS_TECHNICIAN : FILTERS_CUSTOMER).map((pill) => {
         const active = filter === pill.key;
-        const count = hasMore ? '' : ` (${rows.filter((row) => matchesFilter(row.status, pill.key)).length})`;
+        const count = hasMore ? '' : ` (${rows.filter((row) => listed(row, pill.key)).length})`;
         return (
           <TouchableOpacity
             key={pill.key}
