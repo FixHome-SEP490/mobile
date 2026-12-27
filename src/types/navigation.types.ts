@@ -52,6 +52,8 @@ export type RootStackParamList = {
     | {
         /** Open with the saved draft filled in (the draft banner's "Tiếp tục đặt"). */
         resumeDraft?: boolean;
+        /** Id of a draft FixHome prepared: the form is filled from the server and confirming only accepts that draft. */
+        assistedDraft?: string;
         prefill?: {
           serviceId?: string | null;
           serviceCode?: string;

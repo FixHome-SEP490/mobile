@@ -39,6 +39,12 @@ it('offers actions only on a waiting draft the server allows, whatever the flags
   expect(normalizeAssistedDraft({ ...row(), version: 0 })).toBeNull();
 });
 
+it('SM-01: "Tới ngay" has no date or session; a server that sends no mode means a schedule', () => {
+  expect(normalizeAssistedDraft(row({ schedule: { mode: 'urgent', date: null, slot: null } }))?.schedule).toEqual({ mode: 'urgent', date: null, slot: null });
+  expect(normalizeAssistedDraft(row({ schedule: { date: '2026-12-26', slot: 'morning' } }))?.schedule).toEqual({ mode: 'scheduled', date: '2026-12-26', slot: 'morning' });
+  expect(assistedScheduleText({ mode: 'urgent', date: null, slot: null })).toBe('Tới ngay');
+});
+
 it('accept sends key, version and fingerprint and returns the created booking; decline trims and omits an empty note', async () => {
   api.post.mockResolvedValueOnce({ data: { data: { receipt: { bookingId: 'b-1', visitGroupId: null }, draft: row({ status: 'ACCEPTED' }) }, meta: { replayed: true } } });
   const decision = await assistedBookingDraftsApi.accept('d-1', { operationKey: 'k', expectedVersion: 2, quoteFingerprint: 'fp-1' });

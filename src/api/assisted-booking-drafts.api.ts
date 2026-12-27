@@ -33,7 +33,8 @@ export interface AssistedDraft {
   status: AssistedDraftStatus;
   version: number;
   kind: 'booking' | 'visit_group';
-  schedule: { date: string | null; slot: string | null };
+  /** `urgent` ("Tới ngay") has no date and no session. An older server sends no mode: that is `scheduled`. */
+  schedule: { mode: 'scheduled' | 'urgent'; date: string | null; slot: string | null };
   /** The quote the service manager saw when sending. */
   quote: AssistedQuote | null;
   contextNote: string | null;
@@ -106,7 +107,7 @@ export function normalizeAssistedDraft(value: unknown): AssistedDraft | null {
   return {
     id, caseId, status, version,
     kind,
-    schedule: { date: text(schedule.date), slot: text(schedule.slot) },
+    schedule: schedule.mode === 'urgent' ? { mode: 'urgent', date: null, slot: null } : { mode: 'scheduled', date: text(schedule.date), slot: text(schedule.slot) },
     quote: quoteOf(raw.quote),
     contextNote: text(raw.contextNote),
     expiresAt: text(raw.expiresAt),

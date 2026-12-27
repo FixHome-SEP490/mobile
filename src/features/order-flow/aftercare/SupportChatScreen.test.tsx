@@ -401,7 +401,7 @@ describe('27/12/2026: booking draft card in the thread', () => {
   const pressable = (r: ReactTestRenderer, id: string) => r.root.findAll(n => n.props.testID === id && typeof n.props.onPress === 'function')[0];
   const sent = (over: Partial<SupportChatMessage> = {}) => msg({ id: 'm1', content: 'FixHome gửi đơn nháp', assistedDraft: draft(), ...over });
 
-  it('shows the card on the newest message of a draft only, and "Đặt dịch vụ" opens the confirmation', async () => {
+  it('shows the card on the newest message of a draft only, and "Đặt dịch vụ" opens the booking form', async () => {
     const revised = draft({ version: 2 });
     chat.listMessages.mockResolvedValue({ data: [
       sent({ id: 'm2', content: 'FixHome đã cập nhật đơn nháp', createdAt: '2026-12-18T03:00:00.000Z', assistedDraft: revised }), sent({ assistedDraft: revised }),
@@ -412,7 +412,7 @@ describe('27/12/2026: booking draft card in the thread', () => {
     expect(shown).toContain('FixHome gửi đơn nháp');
     ['Đơn nháp từ FixHome', 'Vệ sinh điều hòa', '30/12/2026', 'Đặt giúp bạn buổi sáng', 'Chưa tạo đơn cho đến khi bạn xác nhận'].forEach(t => expect(shown).toContain(t));
     await act(async () => { pressable(r, 'support-chat-draft-book').props.onPress(); });
-    expect(mockNavigate).toHaveBeenCalledWith('AssistedBookingConfirm', { draftId: 'd-1' });
+    expect(mockNavigate).toHaveBeenCalledWith('CustomerBookingCreate', { assistedDraft: 'd-1' });
   });
 
   it('a waiting draft past its expiry offers nothing', async () => {

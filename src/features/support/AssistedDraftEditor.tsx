@@ -88,7 +88,7 @@ export default function AssistedDraftEditor({ draft, request, initial, onCancel,
   const problem = (): string | null => {
     if (refs.status !== 'ready') return 'Đang tải địa chỉ và dịch vụ của bạn.';
     if (!addressReadyForBooking(selected)) return 'Chọn địa chỉ có vị trí hợp lệ.';
-    if (!edit.schedule) return 'Chọn ngày và buổi hẹn.';
+    if (!edit.schedule) return 'Chọn Tới ngay, hoặc chọn ngày và buổi hẹn.';
     for (const [index, item] of edit.items.entries()) {
       const at = several ? `Máy ${index + 1}: ` : '';
       const service = refs.services.get(item.serviceId) ?? null;
@@ -163,7 +163,7 @@ export default function AssistedDraftEditor({ draft, request, initial, onCancel,
 
       <View style={styles.block}>
         <Text accessibilityRole="header" style={styles.heading}>Thời gian hẹn</Text>
-        <BookingSessionPicker value={edit.schedule} onChange={setSchedule} allowUrgent={false} />
+        <BookingSessionPicker value={edit.schedule} onChange={setSchedule} />
       </View>
 
       {edit.items.map((item, index) => {

@@ -30,7 +30,7 @@ jest.mock('../order-flow/shared/TaskScreenShell', () => {
     ReadOnlyNotice: ({ children }: { children?: React.ReactNode }) => R.createElement(Text, { testID: 'notice' }, children),
   };
 });
-let mockSession: { onChange: (next: unknown) => void; allowUrgent?: boolean } | null = null;
+let mockSession: { onChange: (next: unknown) => void } | null = null;
 jest.mock('../../components/BookingSessionPicker', () => ({ __esModule: true, default: (p: typeof mockSession) => { mockSession = p; return null; } }));
 let mockDevice: { onChangeAttributes: (a: unknown) => void; onChangeVariantCode: (c: string | null) => void; onPreview: (p: unknown) => void } | null = null;
 jest.mock('../../components/customer/ServiceDeviceDetails', () => ({ __esModule: true, default: (p: typeof mockDevice) => { mockDevice = p; return null; } }));
@@ -89,7 +89,6 @@ afterEach(() => { act(() => { mounted.splice(0).forEach((r) => r.unmount()); });
 
 it('edit → preview → accept: sends the edited request with the new fingerprint, and a lost reply is retried with the same key and content', async () => {
   const r = await openEditor();
-  expect(mockSession?.allowUrgent).toBe(false);
   await editAll(r);
   api.preview.mockResolvedValueOnce({ quote: quote(150000, 'fp-2', 2), availability: open });
   await primary();
@@ -220,6 +219,25 @@ it('a visit keeps its other fields and patches each device; a tier worked out by
   expect(sameEdit(form, next)).toBe(false);
   expect(applyEdit(visit, next)).toEqual({ kind: 'visit_group', data: { ...visit.data,
     items: [{ serviceId: 's-1', deviceLabel: 'Máy phòng ngủ', deviceAttributes: { acMounting: 'wall' }, selectedVariantCode: 'AC-01-01' }, { serviceId: 's-2', description: 'Không vắt' }] } });
+});
+
+it('SM-01: "Tới ngay" and a schedule replace each other whole: no date is left behind, and a change is priced again', async () => {
+  const scheduled: AssistedRequest = { kind: 'booking', data: { ...request.data } };
+  const now = applyEdit(scheduled, { ...draftToEdit(scheduled, null), schedule: { mode: 'urgent' } });
+  expect(now.data).toMatchObject({ mode: 'urgent' });
+  expect(now.data).not.toHaveProperty('date');
+  expect(now.data).not.toHaveProperty('slot');
+  const form = draftToEdit(now, null);
+  expect(form.schedule).toEqual({ mode: 'urgent' });
+  expect(sameEdit(form, draftToEdit(scheduled, null))).toBe(false);
+  expect(applyEdit(now, { ...form, schedule: { mode: 'scheduled', date: '2030-01-06', slot: 'evening' } }).data).toMatchObject({ mode: 'scheduled', date: '2030-01-06', slot: 'evening' });
+
+  const r = await openEditor();
+  await act(async () => { mockSession!.onChange({ mode: 'urgent' }); });
+  api.preview.mockResolvedValueOnce({ quote: quote(150000, 'fp-1'), availability: open });
+  await primary();
+  expect(api.preview.mock.calls[0][1].data).toEqual(now.data);
+  expect(text(r)).toContain('Tới ngay');
 });
 
 it('a send with no reply that did arrive: the draft event replaces the doubt with the way to the booking', async () => {
