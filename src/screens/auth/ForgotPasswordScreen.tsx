@@ -1,6 +1,6 @@
 import { useAppTheme } from '../../constants/theme';
 // src/screens/auth/ForgotPasswordScreen.tsx
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -19,9 +19,10 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { AuthStackParamList } from '../../types';
 import { authApi } from '../../api/auth.api';
-import { extractApiErrorMessage, otpCooldownSeconds, validateEmail } from '../../utils/input-validation';
+import { otpCooldownSeconds, validateEmail } from '../../utils/input-validation';
 import BackButton from '../../components/BackButton';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
+import { retryableAuthErrorMessage } from './auth-request-error';
 
 export default function ForgotPasswordScreen() {
   const { colors, spacing, fontSize } = useAppTheme();
@@ -31,9 +32,11 @@ export default function ForgotPasswordScreen() {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Synchronous lock: two quick taps used to send two codes and open the code screen twice.
+  const busyRef = useRef(false);
 
   const handleSubmit = async () => {
-    if (loading) return;
+    if (busyRef.current || loading) return;
     setError(null);
     const trimmedEmail = email.trim();
     // Cùng luật email với máy chủ, để a@b.c hay abc@gmail..com bị chặn ngay tại đây.
@@ -43,6 +46,7 @@ export default function ForgotPasswordScreen() {
       return;
     }
 
+    busyRef.current = true;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setLoading(true);
     try {
@@ -57,8 +61,9 @@ export default function ForgotPasswordScreen() {
         navigation.navigate('ResetPassword', { email: trimmedEmail, resendCooldown: waitSeconds });
         return;
       }
-      setError(extractApiErrorMessage(err, 'Không thể gửi mã OTP. Vui lòng thử lại.'));
+      setError(retryableAuthErrorMessage(err, 'Không thể gửi mã OTP. Vui lòng thử lại.'));
     } finally {
+      busyRef.current = false;
       setLoading(false);
     }
   };

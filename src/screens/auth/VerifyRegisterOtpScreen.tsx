@@ -13,9 +13,13 @@ import { authApi } from '../../api/auth.api';
 import { useAuthStore } from '../../store';
 import { UserRole } from '../../types';
 import { handoffAuthenticatedRoute } from '../../navigation/root-navigation';
-import { extractApiErrorMessage, otpCooldownSeconds } from '../../utils/input-validation';
+import { otpCooldownSeconds } from '../../utils/input-validation';
 import BackButton from '../../components/BackButton';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
+import { retryableAuthErrorMessage, uncertainAuthErrorMessage, VERIFY_OUTCOME_UNKNOWN } from './auth-request-error';
+
+/** The server says the account is already active (an earlier confirm got through): only signing in is left. */
+const ALREADY_ACTIVE = /đã được kích hoạt/i;
 
 export default function VerifyRegisterOtpScreen() {
   const { colors, spacing, fontSize } = useAppTheme();
@@ -72,8 +76,9 @@ export default function VerifyRegisterOtpScreen() {
       // Mã sai thì chỉ báo lỗi, không tự đăng nhập lại bằng mật khẩu. Nếu lần
       // trước mạng rớt sau khi máy chủ đã kích hoạt tài khoản, máy chủ trả câu
       // "đã được kích hoạt" và màn hình đưa người dùng về trang đăng nhập.
-      const message = extractApiErrorMessage(err, 'Xác thực OTP thất bại. Vui lòng thử lại.');
-      setAlreadyActive(/đã được kích hoạt/i.test(message));
+      // No answer: the account may already be active, so do not call the code wrong; confirming again tells.
+      const message = uncertainAuthErrorMessage(err, 'Xác thực OTP thất bại. Vui lòng thử lại.', VERIFY_OUTCOME_UNKNOWN);
+      setAlreadyActive(ALREADY_ACTIVE.test(message));
       setError(message);
     } finally {
       busyRef.current = false;
@@ -96,7 +101,10 @@ export default function VerifyRegisterOtpScreen() {
       // The server still refuses a new code: count down what it said instead of leaving the button live.
       const waitSeconds = otpCooldownSeconds(err);
       if (waitSeconds !== null) setCooldown(waitSeconds);
-      setError(extractApiErrorMessage(err, 'Không thể gửi lại mã OTP. Vui lòng thử lại sau.'));
+      const message = retryableAuthErrorMessage(err, 'Không thể gửi lại mã OTP. Vui lòng thử lại sau.');
+      // Activated already (the confirm got through before the connection dropped): offer the sign-in screen here too.
+      setAlreadyActive(ALREADY_ACTIVE.test(message));
+      setError(message);
     } finally {
       busyRef.current = false;
       setResending(false);

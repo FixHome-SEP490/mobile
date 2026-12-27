@@ -20,6 +20,7 @@ import { useAppTheme } from '../../constants/theme';
 import { useAuthStore } from '../../store/auth.store';
 import type { RootStackParamList } from '../../types';
 import { extractApiErrorMessage, otpCooldownSeconds } from '../../utils/input-validation';
+import { retryableAuthErrorMessage, uncertainAuthErrorMessage } from '../auth/auth-request-error';
 import {
   customerSecuritySession,
   isSameCustomerSecuritySession,
@@ -28,6 +29,9 @@ import {
 import BackButton from '../../components/BackButton';
 import ContactVerificationCard from '../../components/account/ContactVerificationCard';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
+
+/** The reset got no answer: if it went through, every session (this one too) has already ended on the server. */
+const SECURITY_RESET_OUTCOME_UNKNOWN = 'Chưa xác nhận được kết quả đổi mật khẩu. Nếu mật khẩu đã đổi, phiên này sẽ kết thúc và bạn đăng nhập lại bằng mật khẩu mới; nếu chưa, hãy thử lại.';
 
 const RESEND_COOLDOWN_SECONDS = 60;
 
@@ -48,6 +52,8 @@ export default function CustomerSecurityScreen() {
   // Synchronous lock: a second tap before React re-renders must not send two codes.
   const requestingOtpRef = useRef(false);
   const [resettingPassword, setResettingPassword] = useState(false);
+  // Same lock for the reset: two quick taps must not send the code twice.
+  const resettingRef = useRef(false);
   const [loggingOutAll, setLoggingOutAll] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -103,7 +109,7 @@ export default function CustomerSecurityScreen() {
         setCooldown(waitSeconds);
         setNotice('Mã vừa gửi vẫn dùng được. Nhập mã đó hoặc chờ để gửi mã mới.');
       } else {
-        setError(extractApiErrorMessage(
+        setError(retryableAuthErrorMessage(
           caught,
           'Không thể gửi mã OTP. Vui lòng thử lại sau.',
         ));
@@ -115,6 +121,7 @@ export default function CustomerSecurityScreen() {
   };
 
   const resetPassword = async () => {
+    if (resettingRef.current) return;
     const validation = validateCustomerPasswordReset(
       otp,
       newPassword,
@@ -129,13 +136,14 @@ export default function CustomerSecurityScreen() {
     const email = user?.email?.trim();
     if (!snapshot || !email) return;
 
+    resettingRef.current = true;
     setError(null);
     setNotice(null);
     setResettingPassword(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     try {
       await authApi.resetPassword(email, otp.trim(), newPassword);
-      if (!snapshotStillCurrent(snapshot)) return;
+      if (!snapshotStillCurrent(snapshot)) { resettingRef.current = false; return; }
 
       // Backend reset-password already revokes every refresh-token session.
       // Clear this device immediately so a revoked session is never presented
@@ -148,10 +156,12 @@ export default function CustomerSecurityScreen() {
         'Tất cả phiên đăng nhập cũ đã hết hiệu lực. Vui lòng đăng nhập lại.',
       );
     } catch (caught: unknown) {
+      resettingRef.current = false;
       if (!snapshotStillCurrent(snapshot)) return;
-      setError(extractApiErrorMessage(
+      setError(uncertainAuthErrorMessage(
         caught,
         'Không thể cập nhật mật khẩu. Vui lòng kiểm tra mã OTP và thử lại.',
+        SECURITY_RESET_OUTCOME_UNKNOWN,
       ));
       setResettingPassword(false);
     }
