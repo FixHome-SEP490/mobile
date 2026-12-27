@@ -13,7 +13,8 @@ import { QUOTE_MAX_ITEMS, QUOTE_NOTE_MAX, validateQuotationPayload } from './tec
 import { useTechnicianExtraCost } from './useTechnicianExtraCost';
 import { EXTRA_NETWORK_UNREAD } from './technician-extra-cost-controller';
 import { getRestoredExtraRecovery } from '../domain/extra-and-parts-recovery';
-import { isCostDecisionBlocked } from '../../../screens/customer/customer-additional-cost-decision';
+import { canReviseCost, isCostUnderReview } from '../domain/extra-cost-dispute';
+import ExtraCostCase from '../shared/ExtraCostCase';
 import {
   costItemRowFromOption,
   costItemRowToPayloadItem,
@@ -90,7 +91,7 @@ export default function ExtraProposalScreen({ partsUpdate = false }: { partsUpda
   // While the order or the extras cannot be read, nothing is sent; the screen says why and reads again by itself.
   const offline = orderUnreadable || extrasUnreadable;
   const revisingTarget = rawExtras.find(c => c.id === revisingCostId && c.serviceOrderId === key?.serviceOrderId && c.technicianId === key?.userId) ?? null;
-  const canRevise = !revisingCostId || (!!revisingTarget && String(revisingTarget.status).toUpperCase() === 'PENDING_APPROVAL' && !isCostDecisionBlocked(revisingTarget.expiresAt) && !rawExtras.some(c => c.serviceOrderId === key?.serviceOrderId && c.supersedesId === revisingCostId));
+  const canRevise = !revisingCostId || (!!revisingTarget && canReviseCost(revisingTarget, rawExtras));
   const replacedIds = new Set(rawExtras.map(c => c.supersedesId).filter(Boolean));
   const history = rawExtras
     .filter(c => c.serviceOrderId === key?.serviceOrderId && c.technicianId === key?.userId)
@@ -390,7 +391,8 @@ export default function ExtraProposalScreen({ partsUpdate = false }: { partsUpda
               {Number(t.totalPartsDelta) > 0 ? <DetailRow label="Linh kiện" value={formatVnd(Number(t.totalPartsDelta))} /> : null}
               <DetailRow label="Tổng" value={formatVnd(extraGrandTotal(t) ?? 0)} />
             </View>
-            {st === 'PENDING_APPROVAL' ? <ReadOnlyNotice>Đề xuất đã hết hạn duyệt, không sửa được. Hãy tạo đề xuất mới nếu cần.</ReadOnlyNotice> : null}
+            <ExtraCostCase cost={t} role="technician" onReported={() => void refresh('manual')} />
+            {st === 'PENDING_APPROVAL' && !isCostUnderReview(t) ? <ReadOnlyNotice>Đề xuất đã hết hạn duyệt, không sửa được. Hãy tạo đề xuất mới nếu cần.</ReadOnlyNotice> : null}
           </View>
         ) : <ReadOnlyNotice>{NOT_OPENABLE}</ReadOnlyNotice>}
       </TaskScreenShell>
@@ -474,6 +476,7 @@ export default function ExtraProposalScreen({ partsUpdate = false }: { partsUpda
       {formError && !(offline && formError === EXTRA_NETWORK_UNREAD) && <ReadOnlyNotice tone="error">{formError}</ReadOnlyNotice>}
       {state.actionSuccess && <ReadOnlyNotice tone="success">{state.actionSuccess}</ReadOnlyNotice>}
 
+      {revisingTarget?.dispute && !shown ? <ExtraCostCase cost={revisingTarget} role="technician" /> : null}
       {revisingCostId ? (
         <View style={styles.card}>
           <Text style={styles.inputLabel}>Đang sửa đề xuất #{revisingCostId.slice(-6).toUpperCase()}</Text>
@@ -493,7 +496,7 @@ export default function ExtraProposalScreen({ partsUpdate = false }: { partsUpda
                 onPress={() => navigation.push(partsUpdate ? 'HandoverPartsUpdate' : 'ExtraProposal', { proposalId: cost.id })} style={({ pressed }) => [styles.historyCard, pressed && { backgroundColor: colors.divider }]}>
                 <View style={styles.historyHead}>
                   <Text style={styles.historyTime}>{cost.createdAt ? vnDateTimeString(cost.createdAt) : 'Đề xuất phát sinh'}</Text>
-                  <View style={[styles.historyChip, { backgroundColor: tone.bg }]}><PillText style={{ color: tone.text, fontSize: 12, lineHeight: 16, fontWeight: '600' }}>{additionalCostStatusLabel(status as AdditionalCostStatus)}</PillText></View>
+                  <View style={[styles.historyChip, { backgroundColor: tone.bg }]}><PillText style={{ color: tone.text, fontSize: 12, lineHeight: 16, fontWeight: '600' }}>{isCostUnderReview(cost) ? 'Đang xem xét' : additionalCostStatusLabel(status as AdditionalCostStatus)}</PillText></View>
                 </View>
                 {cost.reason ? <Text numberOfLines={2} style={styles.historyReason}>{cost.reason}</Text> : null}
                 <Text style={styles.historyTotal}>{formatVnd(total)}</Text>

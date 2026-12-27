@@ -170,6 +170,16 @@ describe('N01 + L03 scoped support cases', () => {
     await expect(supportCasesApi.getMine(CASE_ID)).resolves.toMatchObject({ scope: null, category: null });
   });
 
+  it('SM-03: reads what a quote dispute is about on the case and on the thread; anything else is null', async () => {
+    const target = { type: 'ADDITIONAL_COST', id: 'c1' };
+    api.get.mockResolvedValue({ data: { data: { ...row, caseType: 'quote_dispute', target } } });
+    await expect(supportCasesApi.getMine(CASE_ID)).resolves.toMatchObject({ target });
+    api.get.mockResolvedValue({ data: { data: { ...row, target: { type: 'OTHER', id: 'c1' } } } });
+    await expect(supportCasesApi.getMine(CASE_ID)).resolves.toMatchObject({ target: null });
+    api.get.mockResolvedValue({ data: { data: [{ caseId: CASE_ID, scope: 'ORDER', caseType: 'quote_dispute', target }, { caseId: ORDER_ID, scope: 'ORDER' }], meta: {} } });
+    expect((await supportCasesApi.listMyThreads()).data.map(t => t.target)).toEqual([target, null]);
+  });
+
   it('lists the own threads uncached with the server unread count, dropping rows it cannot place', async () => {
     api.get.mockResolvedValue({ data: {
       data: [

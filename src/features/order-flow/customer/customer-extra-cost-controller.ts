@@ -7,9 +7,7 @@ import {
 import { createOrderCommandAdapter, type CommandReadbackVerdict } from '../runtime/order-controller-adapters';
 import type { OrderCommandJournal, OrderCommandOperation } from '../runtime/order-command-journal';
 import type { OrderReadCoordinator } from '../runtime/order-read-coordinator';
-import {
-  isCostDecisionBlocked,
-} from '../../../screens/customer/customer-additional-cost-decision';
+import { isCostExpired, isCostUnderReview } from '../domain/extra-cost-dispute';
 import { extractApiErrorMessage } from '../../../utils/input-validation';
 import { isClearRejection } from '../technician/command-errors';
 
@@ -53,6 +51,7 @@ const DECIDED_STATUSES = ['APPROVED', 'REJECTED', 'EXPIRED', 'CANCELLED', 'SUPER
 export const DECISION_NOT_RECORDED = 'Quyết định chưa được ghi nhận. Bạn có thể thử lại.';
 export const DECISION_ALREADY_CLOSED = 'Đề xuất này không còn chờ duyệt. Hãy xem lại trạng thái mới nhất.';
 export const DECISION_NETWORK_UNREAD = 'Mạng chập chờn nên chưa kiểm tra được đơn. Hãy thử lại khi có mạng.';
+export const COST_UNDER_REVIEW = 'FixHome đang xem xét khoản phát sinh này nên chưa thể duyệt hoặc từ chối.';
 export const DECISION_EXPIRED = 'Đề xuất chi phí phát sinh đã hết hạn duyệt.';
 
 /**
@@ -224,7 +223,11 @@ export function createCustomerExtraCostDecisionController(deps: CustomerExtraCos
       publish({ phase: 'denied', operation: 'extra-decision', targetCostId: costId, action, error: 'Đề xuất chi phí này không còn ở trạng thái chờ duyệt.', actionSuccess: null });
       return;
     }
-    if (isCostDecisionBlocked(targetCost.expiresAt)) {
+    if (isCostUnderReview(targetCost)) {
+      publish({ phase: 'denied', operation: 'extra-decision', targetCostId: costId, action, error: COST_UNDER_REVIEW, actionSuccess: null });
+      return;
+    }
+    if (isCostExpired(targetCost)) {
       publish({ phase: 'denied', operation: 'extra-decision', targetCostId: costId, action, error: 'Đề xuất chi phí phát sinh đã hết hạn duyệt.', actionSuccess: null });
       return;
     }
@@ -267,7 +270,8 @@ export function createCustomerExtraCostDecisionController(deps: CustomerExtraCos
         if (
           !liveCost ||
           String(liveCost.status).toUpperCase() !== 'PENDING_APPROVAL' ||
-          isCostDecisionBlocked(liveCost.expiresAt)
+          isCostUnderReview(liveCost) ||
+          isCostExpired(liveCost)
         ) {
           throw new Error('Target proposal invalid, expired, or not pending approval before extra-decision dispatch.');
         }

@@ -524,4 +524,48 @@ describe('offline order read (night 27/12)', () => {
     expect(tree.root.findAllByProps({ testID: 'extra-offline' })).toHaveLength(0);
     expect(tree.root.findByProps({ testID: 'extra-approve' }).props.disabled).toBe(false);
   });
+
+  describe('SM-03: a cost reported to the manager', () => {
+    const cost = (over: object = {}) => ({ id: COST_ID_1, serviceOrderId: 'order-1', status: 'PENDING_APPROVAL', reason: 'Thay van', expiresAt: '2099-01-01', totalLaborDelta: 100000, items: [], dispute: null, ...over });
+    const review = (status: string) => ({ supportCaseId: 'case-1', caseCode: 'HS-1', status, conclusionText: null, decidedAt: null });
+    const show = (rows: any[]) => {
+      mockActualController = null;
+      mockState = { phase: 'idle', operation: null, targetCostId: null, action: null, error: null, actionSuccess: null, resolvedEntityId: null };
+      ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot(rows));
+      let tree: any;
+      act(() => { tree = create(<ExtraDecisionScreen />); });
+      return tree;
+    };
+    const has = (tree: any, testID: string) => tree.root.findAllByProps({ testID }).length > 0;
+
+    it('offers the report next to the decision, and not on an older server', () => {
+      const tree = show([cost()]);
+      expect(has(tree, 'extra-report')).toBe(true);
+      expect(tree.root.findByProps({ testID: 'extra-approve' }).props.disabled).toBe(false);
+      expect(has(show([cost({ dispute: undefined })]), 'extra-report')).toBe(false);
+    });
+
+    it('locks approve and refuse while the case is open, even past the deadline, without saying it ran out', () => {
+      const tree = show([cost({ dispute: review('OPEN'), expiresAt: '2020-01-01' })]);
+      expect(tree.root.findByProps({ testID: 'extra-approve' }).props.disabled).toBe(true);
+      expect(has(tree, 'extra-reject')).toBe(false);
+      expect(has(tree, 'extra-report')).toBe(false);
+      expect(has(tree, 'quote-case-card')).toBe(true);
+      expect(JSON.stringify(tree.toJSON())).not.toContain('hết hạn');
+    });
+
+    it('locks only that cost: another one waiting is shown first and can be decided', () => {
+      const tree = show([cost({ dispute: review('OPEN') }), cost({ id: COST_ID_2 })]);
+      expect(tree.root.findByProps({ testID: 'extra-approve' }).props.disabled).toBe(false);
+      act(() => { tree.root.findByProps({ testID: `extra-select-proposal-${COST_ID_1}` }).props.onPress(); });
+      expect(tree.root.findByProps({ testID: 'extra-approve' }).props.disabled).toBe(true);
+    });
+
+    it('can be decided again after a reasonable conclusion, and says why nothing waits after the other ones', () => {
+      const tree = show([cost({ dispute: review('REASONABLE') })]);
+      expect(tree.root.findByProps({ testID: 'extra-approve' }).props.disabled).toBe(false);
+      expect(has(tree, 'extra-report')).toBe(false);
+      expect(JSON.stringify(show([cost({ status: 'CANCELLED', dispute: review('UNREASONABLE') })]).toJSON())).toContain('Bạn không phải trả khoản này');
+    });
+  });
 });

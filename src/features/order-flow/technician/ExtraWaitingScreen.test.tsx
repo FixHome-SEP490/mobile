@@ -218,4 +218,33 @@ describe('ExtraWaitingScreen (T11)', () => {
     const root = tree.root;
     expect(root.findAllByProps({ testID: 'waiting-continue-base' }).length).toBe(0);
   });
+
+  describe('SM-03: a cost reported to the manager', () => {
+    const cost = (over: object = {}) => ({ id: 'c1', serviceOrderId: 'order-1', technicianId: 'tech-1', status: 'PENDING_APPROVAL', reason: 'Thay van', expiresAt: '2099-01-01', totalLaborDelta: 100000, items: [], dispute: null, ...over });
+    const review = (status: string) => ({ supportCaseId: 'case-1', caseCode: 'HS-1', status, conclusionText: null, decidedAt: null });
+    const show = (rows: any[]) => {
+      mockNavigate.mockClear();
+      mockJournalList = [];
+      mockState = { phase: 'idle', operation: null, targetId: null, revisingId: null, error: null, actionSuccess: null, resolvedEntityId: null };
+      ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot(rows));
+      let tree: any;
+      act(() => { tree = create(<ExtraWaitingScreen />); });
+      return tree;
+    };
+
+    it('says it is under review, not expired, and cannot be edited', () => {
+      const tree = show([cost({ dispute: review('OPEN'), expiresAt: '2020-01-01' })]);
+      const out = JSON.stringify(tree.toJSON());
+      expect(out).toContain('Đang xem xét');
+      expect(out).not.toContain('hết hạn');
+      expect(tree.root.findAllByProps({ testID: 'waiting-revise-btn' })).toHaveLength(0);
+    });
+
+    it('opens the closed cost to correct and send again', () => {
+      const tree = show([cost({ status: 'CANCELLED', dispute: review('REVISION_REQUESTED') })]);
+      expect(JSON.stringify(tree.toJSON())).toContain('FixHome yêu cầu gửi lại chi phí phát sinh');
+      act(() => { tree.root.findByProps({ testID: 'waiting-revise-btn' }).props.onPress(); });
+      expect(mockNavigate).toHaveBeenCalledWith('ExtraProposal', { proposalId: 'c1' });
+    });
+  });
 });

@@ -138,7 +138,7 @@ export function normalizeOrderResource<K extends OrderResourceKind>(kind: K, pay
       // Money columns are bigint, so the wire carries them as digit strings; screens read numbers.
       const money = (value: unknown) => (typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value);
       return {
-        ...row, status,
+        ...row, status, ...readQuotationDispute(row.dispute),
         totalLaborDelta: money(row.totalLaborDelta),
         totalPartsDelta: money(row.totalPartsDelta),
         ...(Array.isArray(row.items) ? { items: row.items.map(item => {

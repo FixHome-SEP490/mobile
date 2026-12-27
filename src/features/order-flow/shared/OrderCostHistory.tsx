@@ -11,6 +11,8 @@ import { iconStroke, lightTheme as colors, spacing, type ToneName } from '../../
 import PillText from '../../../components/PillText';
 import { DecisionSummary, PartsSection } from './DecisionSummary';
 import { extraGrandTotal } from './cost-totals';
+import ExtraCostCase from './ExtraCostCase';
+import { isCostUnderReview } from '../domain/extra-cost-dispute';
 
 const EXTRA_STATUS: Record<string, { label: string; tone: ToneName }> = {
   PENDING_APPROVAL: { label: 'Chờ duyệt chi phí phát sinh', tone: 'warning' },
@@ -18,6 +20,7 @@ const EXTRA_STATUS: Record<string, { label: string; tone: ToneName }> = {
   REJECTED: { label: 'Đã từ chối chi phí phát sinh', tone: 'danger' },
   EXPIRED: { label: 'Đã hết hạn', tone: 'neutral' },
   CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
+  UNDER_REVIEW: { label: 'FixHome đang xem xét', tone: 'warning' },
 };
 
 /** Money may arrive as a digit string (bigint columns); anything else is unknown, never 0. */
@@ -53,7 +56,7 @@ function LineRow({ line, first }: { line: Line; first: boolean }) {
   );
 }
 
-function ExtraCard({ cost, index }: { cost: CostRequest; index: number }) {
+function ExtraCard({ cost, index, role, onReported }: { cost: CostRequest; index: number; role: 'customer' | 'technician'; onReported: () => void }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const toggle = (id: string) => setOpenId(cur => (cur === id ? null : id));
   const laborRows = (cost.items ?? []).filter(line => String(line.type ?? '').toLowerCase() === 'labor');
@@ -66,7 +69,7 @@ function ExtraCard({ cost, index }: { cost: CostRequest; index: number }) {
           <Text accessibilityRole="header" style={styles.cardTitle}>Phát sinh lần {index + 1}</Text>
           {cost.createdAt ? <Text style={styles.meta}>Đề xuất lúc {vnDateTimeString(cost.createdAt)}</Text> : null}
         </View>
-        <Chip status={cost.status} map={EXTRA_STATUS} />
+        <Chip status={isCostUnderReview(cost) ? 'UNDER_REVIEW' : cost.status} map={EXTRA_STATUS} />
       </View>
       {cost.reason ? <Text style={styles.reason}>{cost.reason}</Text> : null}
       {laborRows.length ? (
@@ -102,6 +105,7 @@ function ExtraCard({ cost, index }: { cost: CostRequest; index: number }) {
           </View>
         </View>
       ) : null}
+      <ExtraCostCase cost={cost} role={role} onReported={onReported} />
     </View>
   );
 }
@@ -109,10 +113,11 @@ function ExtraCard({ cost, index }: { cost: CostRequest; index: number }) {
 /**
  * With `onlyId`, just that one quotation or extra-cost proposal (same card, original round number).
  * Every quotation round and every extra-cost proposal of the order, oldest first, each with its status,
- * lines and totals, so the customer or technician can see how the price got to where it is. Read only.
+ * lines and totals, so the customer or technician can see how the price got to where it is. Read only, except that the technician may ask
+ * for a review of a refused additional cost.
  */
 export default function OrderCostHistory({ onlyId }: { onlyId?: string } = {}) {
-  const { key, snapshot, loadResource } = useOrderSession();
+  const { key, snapshot, loadResource, refresh } = useOrderSession();
   useLoadUnloadedResources(snapshot, ['quotations', 'extras'], loadResource);
   if (!key || !snapshot || snapshot.access !== 'current') return null;
 
@@ -150,7 +155,7 @@ export default function OrderCostHistory({ onlyId }: { onlyId?: string } = {}) {
       {shownExtras.length ? (
         <View style={styles.section}>
           {onlyId ? null : <Text accessibilityRole="header" style={styles.title}>Chi phí phát sinh</Text>}
-          {shownExtras.map(({ cost, index }) => <ExtraCard key={cost.id} cost={cost} index={index} />)}
+          {shownExtras.map(({ cost, index }) => <ExtraCard key={cost.id} cost={cost} index={index} role={key.role} onReported={() => void refresh('manual')} />)}
         </View>
       ) : null}
     </View>

@@ -44,3 +44,11 @@ describe('createAdditionalCostProposal labor-only proposal contract', () => {
     expect(post.mock.calls[0][0]).not.toMatch(/decision/);
   });
 });
+
+it('SM-03: reports one additional cost and needs the case id in the answer', async () => {
+  const body = { requestId: ORDER_ID, reason: 'Giá cao hơn bảng giá' };
+  post.mockResolvedValueOnce({ data: { data: { supportCaseId: 'case-1', caseCode: 'HS-1', additionalCost: {} } } });
+  await expect(ordersApi.reportAdditionalCost('ac-1', body)).resolves.toEqual({ supportCaseId: 'case-1', caseCode: 'HS-1' });
+  expect(post).toHaveBeenCalledWith('/additional-costs/ac-1/report', body);
+  await expect(ordersApi.reportAdditionalCost('ac-1', body)).rejects.toThrow('Chưa xác nhận được mã yêu cầu.');
+});
