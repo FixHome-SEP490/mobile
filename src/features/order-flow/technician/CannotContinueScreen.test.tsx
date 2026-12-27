@@ -179,6 +179,33 @@ describe('CannotContinueScreen', () => {
     expect(text(r)).toContain('Công việc vẫn tiếp tục');
   });
 
+  it('a double tap on the support report sends one report (night 27/12)', async () => {
+    let release!: () => void;
+    mockSupport.mockImplementation(() => new Promise<void>((resolve) => { release = resolve; }));
+    const r = await render();
+    await press(r, 'cc-mode-support');
+    await press(r, 'cc-reason-customer_cancelled');
+    await typeReason(r, REASON);
+    const submit = byId(r, 'cc-submit').props.onPress;
+    await act(async () => { submit(); submit(); });
+    expect(mockSupport).toHaveBeenCalledTimes(1);
+    await act(async () => { release(); });
+    expect(text(r)).toContain('Công việc vẫn tiếp tục');
+  });
+
+  it('a refused support report shows the reason and can be sent again', async () => {
+    mockSupport.mockRejectedValueOnce({ response: { status: 400, data: { success: false, error: { code: 'VALIDATION_FAILED', message: 'Mô tả cần có chữ hoặc số.' } } } });
+    const r = await render();
+    await press(r, 'cc-mode-support');
+    await press(r, 'cc-reason-customer_cancelled');
+    await typeReason(r, REASON);
+    await press(r, 'cc-submit');
+    expect(text(r)).toContain('Mô tả cần có chữ hoặc số.');
+    await press(r, 'cc-submit');
+    expect(mockSupport).toHaveBeenCalledTimes(2);
+    expect(text(r)).toContain('Công việc vẫn tiếp tục');
+  });
+
   it('ticks off the contact rule as it is met', async () => {
     mockReadiness.mockResolvedValue({ ...ready, ready: false, contactCount: 1, notificationSent: false, callsSpaced: false, nextEligibleAt: '2026-11-23T11:00:00Z' });
     const r = await render();

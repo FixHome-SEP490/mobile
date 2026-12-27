@@ -7,6 +7,8 @@ import type { fundedCheckoutApi } from '../../../api/funded-checkout.api';
 import { cashFact, financialResult, hasCompletionRequest, inspectionFeeOrder, invoiceFact, isInspectionInvoice, isUnresolvedMarker, m6Order, validateCashConfirmation,
   FINANCIAL_UNKNOWN, type CashConfirmationDto, type FinancialResult, type M6Phase, type PaymentMethod } from './payment-facts';
 import { toApplied, VOUCHER_HOLD_EXPIRED, voucherUsable, type AppliedVoucher } from './voucher-checkout';
+import { extractApiErrorMessage } from '../../../utils/input-validation';
+import { isClearRejection } from '../technician/command-errors';
 
 export interface OrderPaymentTransport {
   payWallet: (invoiceId: string) => Promise<unknown>;
@@ -49,11 +51,12 @@ const NO_CHARGE_REJECTED = ['OWNERSHIP_DENIED', 'NOT_FOUND', 'ORDER_INVALID_TRAN
 // Bug 442: wallet payment (plain or with a voucher) is one database transaction, so a business refusal
 // with one of these codes proves nothing was written. Treat it like no_charge: say why and let the person choose again.
 const WALLET_REJECTED = ['OWNERSHIP_DENIED', 'NOT_FOUND', 'VALIDATION_FAILED', 'CONFLICT'];
+/** The server's reason, only when it reads as Vietnamese for people (English developer text such as "Invoice not found" is dropped). */
 function serverRefusal(error: unknown): string | null {
-  const response = financialRecord(financialRecord(error)?.response), body = financialRecord(response?.data);
-  const message = financialRecord(body?.error)?.message;
-  return typeof message === 'string' && message.trim() ? message.trim() : null;
+  const message = extractApiErrorMessage(error, '').trim();
+  return message ? (/[.!?]$/.test(message) ? message : `${message}.`) : null;
 }
+export const VNPAY_LINK_FAILED = 'Chưa tạo được liên kết VNPay. Bạn có thể thử lại hoặc chọn cách thanh toán khác.';
 const VNPAY_LINK_TTL_MS = 15 * 60 * 1000;
 /**
  * Signed VNPay links of this app run, by user/order/intent. Memory only (never written to disk), so a
@@ -181,7 +184,7 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
   }
   async function submitConfirmation() {
     const target = state.confirmation; if (!target || busy || state.phase !== 'confirming' || !matches(target)) return;
-    const key = target.key; busy = true; let sent = false, precommit = false, holdBlocked = false, refusal: string | null = null;
+    const key = target.key; busy = true; let sent = false, precommit = false, holdBlocked = false, vnpayFailed = false, refusal: string | null = null;
     publish({ phase: 'submitting', target, message: null });
     // A fully funded voucher closes with the same "invoice is paid" readback as a free invoice, so it shares that operation.
     const operation = target.method === 'wallet' ? 'wallet-pay' : target.method === 'vnpay' ? 'vnpay-url' : target.method === 'no_charge' || target.method === 'voucher_zero' ? 'no-charge' : 'cash-confirm';
@@ -210,8 +213,16 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
             throw error;
           }
         } else if (target.method === 'vnpay') {
-          const url = paymentHttpsUrl(held ? await funded!.vnpay(scope, held.reservationId) : await deps.transport.createVnpayUrl(target.invoiceId));
-          if (url && same(key)) {
+          // A link this app never received cannot be paid: whatever the answer (4xx, 5xx, timeout, a bad link), nothing is in
+          // flight, so the lock goes now instead of after the 15 minutes of a link (night 27/12). A clear refusal says why.
+          let url: string | null;
+          try { url = paymentHttpsUrl(held ? await funded!.vnpay(scope, held.reservationId) : await deps.transport.createVnpayUrl(target.invoiceId)); }
+          catch (error) {
+            if (!isHoldActive(error)) { precommit = true; vnpayFailed = true; if (isClearRejection(error)) refusal = serverRefusal(error); }
+            throw error;
+          }
+          if (!url) { precommit = true; vnpayFailed = true; throw new Error('VNPay link missing'); }
+          if (same(key)) {
             redirect = { key: { ...key }, intentId, invoiceId: target.invoiceId, url, opened: false, failed: false };
             openVnpayLinks.set(linkKey(key, intentId), { invoiceId: target.invoiceId, url });
           }
@@ -241,6 +252,7 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
       // Nothing was written: read the hold back from the server and say why, instead of "result unknown".
       if (holdBlocked) { await loadHold(); if (same(key)) publish({ phase: 'denied', message: HOLD_ACTIVE_MESSAGE }); }
       else if (refusal && same(key)) publish({ phase: 'failed-known', message: `Thanh toán chưa được thực hiện: ${refusal} Bạn có thể chọn cách thanh toán khác.` });
+      else if (vnpayFailed && same(key) && deps.journal.list(key.userId).find(m => m.intentId === intentId)?.status === 'failed-known') publish({ phase: 'failed-known', message: VNPAY_LINK_FAILED });
     } catch { if (same(key)) publish({ phase: 'unknown', confirmation: null, message: FINANCIAL_UNKNOWN }); }
     finally { busy = false; }
   }

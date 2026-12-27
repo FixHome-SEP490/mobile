@@ -3,7 +3,7 @@ import { NOT_OPENABLE } from '../shared/notice-copy';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { additionalCostStatusLabel, type AdditionalCostStatus } from '../../../screens/customer/order-additional-costs';
 import { useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
-import { isHistoricalOrder, ordersApi, type CreateAdditionalCostPayload, type CreateAdditionalCostItem, type CostRequest, type ExtraLaborOption } from '../../../api/orders.api';
+import { isHistoricalOrder, ordersApi, type CreateAdditionalCostPayload, type CreateAdditionalCostItem, type CostRequest, type ExtraLaborOption, type TechnicianOrderItem } from '../../../api/orders.api';
 import { servicesApi, type CategoryItem } from '../../../api/services.api';
 import { fetchAllCatalogServices } from '../../../screens/customer/service-catalog';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
@@ -11,6 +11,7 @@ import { sameOrderSession } from '../domain/order-session.types';
 import { QUOTE_MAX_ITEMS, QUOTE_NOTE_MAX, validateQuotationPayload } from './technician-quotation-controller';
 
 import { useTechnicianExtraCost } from './useTechnicianExtraCost';
+import { EXTRA_NETWORK_UNREAD } from './technician-extra-cost-controller';
 import { getRestoredExtraRecovery } from '../domain/extra-and-parts-recovery';
 import { isCostDecisionBlocked } from '../../../screens/customer/customer-additional-cost-decision';
 import {
@@ -49,6 +50,8 @@ import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { backFromFlow } from '../navigation/resume-order';
 
 export const EXTRA_REASON_MAX = 2000;
+const UNREADABLE_RETRY_MS = 8000;
+export const OFFLINE_NOTICE = 'Mạng chập chờn nên chưa tải được đơn. Nội dung bạn nhập vẫn được giữ, ứng dụng sẽ tự tải lại khi có mạng.';
 // Compare the same private server asset across renewed short-lived signatures.
 const evidenceAsset = (url: string) => url.replace(/\/s--[^/]+\//, '/').split('?')[0];
 
@@ -64,12 +67,28 @@ export default function ExtraProposalScreen({ partsUpdate = false }: { partsUpda
   const focused = useIsFocused();
   const revisingCostId: string | undefined = route.params?.proposalId ?? route.params?.costId;
   useLoadUnloadedResources(snapshot, ['extras', 'evidence'], loadResource);
-  const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
+  // A refresh drops the order and the extras to "loading", and a failed read (offline, timeout) to "error": neither is a
+  // revocation. The last good read of this same session is kept so the form and what was typed stay (bug confirmed 27/12:
+  // airplane mode wiped the draft and said the technician was not the assignee). Only a successful read decides ownership.
+  const [held, setHeld] = useState<{ key: typeof key; order: TechnicianOrderItem | null; extras: CostRequest[] | null }>({ key, order: null, extras: null });
+  const heldValid = held.key === key || (!!held.key && !!key && sameOrderSession(held.key, key));
+  const readyOrder = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
+  const readyExtras = snapshot?.resources.extras.status === 'ready' ? snapshot.resources.extras.data : null;
+  if (!heldValid || (readyOrder && readyOrder !== held.order) || (readyExtras && readyExtras !== held.extras)) {
+    setHeld({ key, order: readyOrder ?? (heldValid ? held.order : null), extras: readyExtras ?? (heldValid ? held.extras : null) });
+  }
+  const orderUnreadable = snapshot?.order.status === 'error';
+  const orderReading = snapshot?.order.status === 'loading';
+  const orderValue = readyOrder ?? ((orderUnreadable || orderReading) && heldValid ? held.order : null);
   const order = orderValue && !isHistoricalOrder(orderValue) ? orderValue : null;
-  const current = focused && !!key && !!order && snapshot?.access === 'current' && sameOrderSession(snapshot.key, key) && key.role === 'technician' && order.id === key.serviceOrderId && order.technician?.id === key.userId;
+  const owns = !!key && !!order && snapshot?.access === 'current' && sameOrderSession(snapshot.key, key) && key.role === 'technician' && order.id === key.serviceOrderId && order.technician?.id === key.userId;
+  const current = focused && owns;
   const isUnderRepair = order?.status === 'UNDER_REPAIR' && !order.completionRequestedAt;
   const extrasResource = snapshot?.resources.extras;
-  const rawExtras = extrasResource?.status === 'ready' ? extrasResource.data : [];
+  const extrasUnreadable = extrasResource?.status === 'error';
+  const rawExtras = readyExtras ?? (heldValid && held.extras ? held.extras : []);
+  // While the order or the extras cannot be read, nothing is sent; the screen says why and reads again by itself.
+  const offline = orderUnreadable || extrasUnreadable;
   const revisingTarget = rawExtras.find(c => c.id === revisingCostId && c.serviceOrderId === key?.serviceOrderId && c.technicianId === key?.userId) ?? null;
   const canRevise = !revisingCostId || (!!revisingTarget && String(revisingTarget.status).toUpperCase() === 'PENDING_APPROVAL' && !isCostDecisionBlocked(revisingTarget.expiresAt) && !rawExtras.some(c => c.serviceOrderId === key?.serviceOrderId && c.supersedesId === revisingCostId));
   const replacedIds = new Set(rawExtras.map(c => c.supersedesId).filter(Boolean));
@@ -94,11 +113,12 @@ export default function ExtraProposalScreen({ partsUpdate = false }: { partsUpda
   const [capturing, setCapturing] = useState(false);
   const [pendingPhotoId, setPendingPhotoId] = useState<string | null>(null);
   const [picker, setPicker] = useState<{ open: boolean; options: ExtraLaborOption[]; categories: CategoryItem[]; loading: boolean; error: string | null; loaded: boolean }>({ open: false, options: [], categories: [], loading: false, error: null, loaded: false });
-  const [draftScope, setDraftScope] = useState({ key, revision: revisingCostId, current, hydrated: false });
+  const [draftScope, setDraftScope] = useState({ key, revision: revisingCostId, current: owns, hydrated: false });
   const evidence = current && snapshot?.resources.evidence.status === 'ready' ? snapshot.resources.evidence.data.filter(e => e.serviceOrderId === key?.serviceOrderId && e.uploaderId === key?.userId && (e.type === 'BEFORE' || e.type === 'AFTER' || e.type === 'ADDITIONAL') && /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/authenticated\/s--[^/]+\//.test(e.mediaUrl)) : [];
   // Prefill exactly once per owned revision. Never infer the latest root.
-  if (!(draftScope.key === key || !!key && sameOrderSession(draftScope.key, key)) || draftScope.current !== current || draftScope.revision !== revisingCostId || (!draftScope.hydrated && current && canRevise && !!revisingTarget)) {
-    const target = current && canRevise ? revisingTarget : null;
+  // The draft belongs to the order session, not to the focus: going to the camera and back keeps it.
+  if (!(draftScope.key === key || !!key && sameOrderSession(draftScope.key, key)) || draftScope.current !== owns || draftScope.revision !== revisingCostId || (!draftScope.hydrated && owns && canRevise && !!revisingTarget)) {
+    const target = owns && canRevise ? revisingTarget : null;
     // Only labor goes back into the form; non-labor rows of an older proposal are dropped.
     const kept = target?.items.filter(i => String(i.type).toLowerCase() === 'labor') ?? [];
     const next = kept.length ? kept.map(rawItem => { const item = rawItem as unknown as CreateAdditionalCostItem; return ({
@@ -107,7 +127,7 @@ export default function ExtraProposalScreen({ partsUpdate = false }: { partsUpda
       laborWarrantyDays: item.warrantyDays == null ? '' : String(item.warrantyDays),
       ...(rawItem.priceSource === 'catalog' && rawItem.serviceId ? { serviceId: rawItem.serviceId, variantCode: rawItem.variantCode ?? null, scopeVi: rawItem.scopeSnapshot ?? null } : {}),
     } as CostItemRow); }) : [newLabor()];
-    setDraftScope({ key, revision: revisingCostId, current, hydrated: !!target });
+    setDraftScope({ key, revision: revisingCostId, current: owns, hydrated: !!target });
     setRows(next);
     setPartRows((target?.partDeclarations ?? []).map(partViewToRow));
     setExpandedKey(next[0].key); setReason(target?.reason ?? '');
@@ -123,7 +143,15 @@ export default function ExtraProposalScreen({ partsUpdate = false }: { partsUpda
   const confirming = !!confirmation && current && !!key && sameOrderSession(confirmation.key, key) && confirmation.revision === revisingCostId && confirmation.signature === signature;
   const frozen = busy || isUnknown || showRecovery;
   const shown = confirming ? confirmation : submitted && !(state.phase === 'denied' && state !== submitted.from) ? submitted : null;
-  const canEdit = current && isUnderRepair && canRevise && extrasResource?.status === 'ready' && !frozen && state.phase !== 'resolved' && !confirming;
+  const canEdit = current && isUnderRepair && canRevise && extrasResource?.status === 'ready' && !orderUnreadable && !orderReading && !frozen && state.phase !== 'resolved' && !confirming;
+  useEffect(() => {
+    if (!focused || !key || snapshot?.access !== 'current' || !offline) return;
+    const timer = setInterval(() => { void refresh('focus'); }, UNREADABLE_RETRY_MS);
+    return () => clearInterval(timer);
+  }, [focused, key, snapshot?.access, offline, refresh]);
+  // The network sentence of a refused send goes once the order reads again; the draft is still there to send.
+  const networkDenied = state.phase === 'denied' && state.error === EXTRA_NETWORK_UNREAD;
+  useEffect(() => { if (networkDenied && !offline && !orderReading) controller.reset(); }, [networkDenied, offline, orderReading, controller]);
   const refreshing = snapshot?.order.status === 'loading' || extrasResource?.status === 'loading';
   // With parts declared, blank labour rows are dropped so an extra may be parts only.
   const usedRows = partsUpdate ? [] : partRows.length > 0 ? rows.filter(r => !isBlankCostItemRow(r)) : rows;
@@ -273,6 +301,7 @@ export default function ExtraProposalScreen({ partsUpdate = false }: { partsUpda
   };
   const onConfirmSubmit = () => {
     const live = latest.current;
+    if (offline) { setFormError(EXTRA_NETWORK_UNREAD); return; }
     if (!confirmation || live.confirmation !== confirmation || !live.confirming || !live.current || live.frozen || !sameOrderSession(live.key, confirmation.key)) return;
     latest.current = { ...live, confirmation: null, canEdit: false };
     setSubmitted({ ...confirmation, from: state });
@@ -287,6 +316,10 @@ export default function ExtraProposalScreen({ partsUpdate = false }: { partsUpda
     if (isUnknown || showRecovery) {
       if (recovery.hasRecovery && recovery.isUnresolved && recovery.intentId && key) {
         void controller.verify(key, recovery.intentId);
+      } else {
+        // The marker behind "unknown" is gone (expired or settled elsewhere): nothing is left to check, so unlock and read again.
+        controller.reset();
+        void refresh('manual');
       }
       return;
     }
@@ -428,8 +461,17 @@ export default function ExtraProposalScreen({ partsUpdate = false }: { partsUpda
         </ReadOnlyNotice>
       )}
 
-      {state.error && <ReadOnlyNotice tone="error">{state.error}</ReadOnlyNotice>}
-      {formError && <ReadOnlyNotice tone="error">{formError}</ReadOnlyNotice>}
+      {offline ? (
+        <View testID="proposal-offline" style={{ gap: spacing.sm }}>
+          <ReadOnlyNotice tone="error">{OFFLINE_NOTICE}</ReadOnlyNotice>
+          <Pressable testID="proposal-offline-retry" accessibilityRole="button" disabled={refreshing} onPress={() => { if (!refreshing) void refresh('manual'); }}
+            style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}>
+            <Text style={{ color: colors.primaryStrong, fontSize: 15, fontWeight: '600' }}>Thử lại</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {state.error && !(offline && networkDenied) && <ReadOnlyNotice tone="error">{state.error}</ReadOnlyNotice>}
+      {formError && !(offline && formError === EXTRA_NETWORK_UNREAD) && <ReadOnlyNotice tone="error">{formError}</ReadOnlyNotice>}
       {state.actionSuccess && <ReadOnlyNotice tone="success">{state.actionSuccess}</ReadOnlyNotice>}
 
       {revisingCostId ? (

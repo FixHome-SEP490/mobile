@@ -1,9 +1,9 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { NOT_OPENABLE } from '../shared/notice-copy';
 import { Image, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { sameOrderSession, type OrderSessionKey } from '../domain/order-session.types';
-import { isHistoricalOrder, type CostRequest } from '../../../api/orders.api';
+import { isHistoricalOrder, type CostRequest, type TechnicianOrderItem } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useCustomerExtraCostDecision } from './useCustomerExtraCostDecision';
 import { isCostDecisionBlocked } from '../../../screens/customer/customer-additional-cost-decision';
@@ -27,6 +27,8 @@ interface FrozenConfirmSheet {
   signature: string;
 }
 
+const UNREADABLE_RETRY_MS = 8000;
+export const EXTRA_DECISION_OFFLINE = 'Mạng chập chờn nên chưa tải được đơn. Ứng dụng sẽ tự tải lại khi có mạng.';
 const costTotal = (c: CostRequest | null | undefined): number | null => extraGrandTotal(c);
 
 export default function ExtraDecisionScreen() {
@@ -45,18 +47,36 @@ export default function ExtraDecisionScreen() {
     setPhotoFailedFor(ids => (ids.includes(costId) ? ids : [...ids, costId]));
   };
 
-  const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
+  // A refresh ("loading") or a failed read (offline) is not "cannot open": the last good read of this session stays on
+  // screen, decisions wait, and the order is read again by itself (same rule as the technician's proposal screen).
+  const [held, setHeld] = useState<{ key: typeof key; order: TechnicianOrderItem | null; extras: CostRequest[] | null }>({ key, order: null, extras: null });
+  const heldValid = held.key === key || (!!held.key && !!key && sameOrderSession(held.key, key));
+  const readyOrder = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
+  const readyExtras = snapshot?.resources.extras.status === 'ready' && Array.isArray(snapshot.resources.extras.data) ? snapshot.resources.extras.data as unknown as CostRequest[] : null;
+  if (!heldValid || (readyOrder && readyOrder !== held.order) || (readyExtras && readyExtras !== held.extras)) {
+    setHeld({ key, order: readyOrder ?? (heldValid ? held.order : null), extras: readyExtras ?? (heldValid ? held.extras : null) });
+  }
+  const orderUnreadable = snapshot?.order.status === 'error';
+  const orderReading = snapshot?.order.status === 'loading';
+  const offline = orderUnreadable || snapshot?.resources.extras.status === 'error';
+  useEffect(() => {
+    if (!focused || !key || snapshot?.access !== 'current' || !offline) return;
+    const timer = setInterval(() => { void refresh('focus'); }, UNREADABLE_RETRY_MS);
+    return () => clearInterval(timer);
+  }, [focused, key, snapshot?.access, offline, refresh]);
+  const orderValue = readyOrder ?? ((orderUnreadable || orderReading) && heldValid ? held.order : null);
   const order = orderValue && !isHistoricalOrder(orderValue) ? orderValue : null;
   const current = focused && !!key && !!order && snapshot?.access === 'current' && sameOrderSession(snapshot.key, key) && key.role === 'customer' && order.id === key.serviceOrderId;
   const ownerKey = key ? `${key.userId}/${key.sessionGeneration}/${key.serviceOrderId}` : null;
 
   // Lấy danh sách các đề xuất phát sinh đang chờ duyệt
   const extrasResource = snapshot?.resources.extras;
+  const heldExtras = heldValid ? held.extras : null;
   const rawExtras = useMemo(() => {
     return extrasResource && extrasResource.status === 'ready' && Array.isArray(extrasResource.data)
       ? (extrasResource.data as unknown as CostRequest[])
-      : [];
-  }, [extrasResource]);
+      : heldExtras ?? [];
+  }, [extrasResource, heldExtras]);
 
   const supersededIds = useMemo(() => new Set(rawExtras.map((e) => e.supersedesId).filter(Boolean)), [rawExtras]);
 
@@ -109,7 +129,7 @@ export default function ExtraDecisionScreen() {
   const verifyAvailable = state.phase === 'unknown' || showRecovery;
   const frozen = busy || state.phase === 'unknown' || showRecovery;
   const resolved = state.phase === 'resolved' && (!selectedCost || state.targetCostId === targetKey);
-  const canDecide = current && order?.status === 'UNDER_REPAIR' && !order.completionRequestedAt && !!selectedCost && !isExpired && !frozen && !resolved;
+  const canDecide = current && !offline && !orderReading && order?.status === 'UNDER_REPAIR' && !order.completionRequestedAt && !!selectedCost && !isExpired && !frozen && !resolved;
   const latest = useRef({ key, current, sheet, sheetValid, canDecide, busy, targetKey, signature });
   useLayoutEffect(() => { latest.current = { key, current, sheet, sheetValid, canDecide, busy, targetKey, signature }; });
   const appliedTarget = useRef(targetKey);
@@ -151,6 +171,10 @@ export default function ExtraDecisionScreen() {
     if (verifyAvailable) {
       if (recoveryIntentId && key) {
         void controller.verify(key, recoveryIntentId);
+      } else {
+        // The marker behind "unknown" is gone (expired or settled elsewhere): nothing is left to check, so unlock and read again.
+        controller.reset();
+        void refresh('manual');
       }
       return;
     }
@@ -257,6 +281,15 @@ export default function ExtraDecisionScreen() {
         </ReadOnlyNotice>
       )}
 
+      {offline ? (
+        <View testID="extra-offline" style={{ gap: spacing.sm }}>
+          <ReadOnlyNotice tone="error">{EXTRA_DECISION_OFFLINE}</ReadOnlyNotice>
+          <TouchableOpacity testID="extra-offline-retry" accessibilityRole="button" disabled={refreshing} onPress={() => { if (!refreshing) void refresh('manual'); }}
+            style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}>
+            <Text style={{ color: colors.primaryStrong, fontSize: 15, fontWeight: '600' }}>Thử lại</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
       {(!state.targetCostId || state.targetCostId === targetKey || frozen) && state.error && <ReadOnlyNotice>{state.error}</ReadOnlyNotice>}
       {resolved && state.actionSuccess && <ReadOnlyNotice>{state.actionSuccess}</ReadOnlyNotice>}
 

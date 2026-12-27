@@ -8,7 +8,8 @@ import VisitDevicesSummary from '../shared/VisitDevicesSummary';
 import VisitTechnicianPanel from './VisitTechnicianPanel';
 
 let mockIntent: unknown = { cashFirstEnabled: false, intent: null };
-jest.mock('../../../api/cash-intents.api', () => ({ cashIntentsApi: { get: async () => mockIntent } }));
+let mockIntentFails = 0;
+jest.mock('../../../api/cash-intents.api', () => ({ cashIntentsApi: { get: async () => { if (mockIntentFails > 0) { mockIntentFails -= 1; throw new Error('Network Error'); } return mockIntent; } } }));
 jest.mock('../../../hooks/useLiveRefresh', () => ({ useLiveRefresh: jest.fn() }));
 jest.mock('../runtime/OrderSessionProvider', () => {
   const session = {
@@ -63,4 +64,28 @@ it('a cash request with a voucher: the amount to collect is the one in the reque
   const { r, texts } = await show(views[0][1], checkout());
   expect(texts('visit-cash-guarantee')).toMatch(/Còn phải thu: 220\.000/);
   await act(async () => r.unmount());
+});
+
+describe('cash panel reads that fail (night 27/12)', () => {
+  const label = (r: ReturnType<typeof create>, id: string) => r.root.findAllByProps({ testID: id }).slice(0, 1).flatMap((n) => n.findAllByType(Text)).map((n) => String(n.props.children)).join(' ');
+  it('a failed cash request read says so and offers Kiểm tra lại, which recovers', async () => {
+    mockIntentFails = 1;
+    const { r } = await show(views[0][1], checkout());
+    expect(label(r, 'visit-cash-status')).toContain('Chưa kiểm tra được trạng thái tiền mặt');
+    expect(r.root.findAllByProps({ testID: 'visit-declare-cash' })).toHaveLength(0);
+    await act(async () => { r.root.findAllByProps({ testID: 'visit-cash-recheck' })[0].props.onPress(); });
+    expect(r.root.findAllByProps({ testID: 'visit-cash-recheck' })).toHaveLength(0);
+    expect(r.root.findAllByProps({ testID: 'visit-declare-cash' }).length).toBeGreaterThan(0);
+    await act(async () => r.unmount());
+  });
+  it('a failed visit read shows the reason with a retry row', async () => {
+    const spy = jest.spyOn(visitGroupsApi, 'getCheckout').mockRejectedValueOnce(new Error('Network Error')).mockResolvedValue(checkout());
+    let r!: ReturnType<typeof create>;
+    await act(async () => { r = create(<VisitTechnicianPanel section="cash" />); });
+    expect(label(r, 'visit-cash-status')).toContain('Chưa tải được các máy trong lượt');
+    await act(async () => { r.root.findAllByProps({ testID: 'visit-cash-recheck' })[0].props.onPress(); });
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(r.root.findAllByProps({ testID: 'visit-cash-total' }).length).toBeGreaterThan(0);
+    await act(async () => r.unmount());
+  });
 });

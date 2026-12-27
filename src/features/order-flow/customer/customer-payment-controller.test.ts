@@ -80,6 +80,34 @@ it('bug 442: a structured 409 refusal of the wallet payment says why and lets th
   await f.controller.requestPayment('wallet'); await f.controller.submitConfirmation();
   expect(f.transport.payWallet).toHaveBeenCalledTimes(2); expect(f.controller.getState().phase).toBe('resolved');
 });
+it('a wallet refusal in English never reaches the customer: only the generic sentence is shown', async () => {
+  const f = setup(); f.transport.payWallet.mockRejectedValue({ response: { status: 404, data: { success: false, error: { code: 'NOT_FOUND', message: 'Invoice not found' } } } });
+  await pay(f);
+  expect(f.controller.getState().phase).toBe('failed-known');
+  expect(f.controller.getState().message).not.toMatch(/Invoice|not found/);
+});
+it('a VNPay link refused with a reason (cash already chosen) is released at once with that reason, and another method can be used', async () => {
+  const f = setup();
+  f.transport.createVnpayUrl.mockRejectedValueOnce({ response: { status: 409, data: { success: false, error: { code: 'CONFLICT', message: 'Khách đã chọn tiền mặt. Vui lòng hủy lựa chọn đó trước khi đổi phương thức.' } } } });
+  await pay(f, 'vnpay');
+  expect(f.journal.list('customer')[0].status).toBe('failed-known');
+  expect(f.controller.getState().phase).toBe('failed-known');
+  expect(f.controller.getState().message).toContain('Khách đã chọn tiền mặt.');
+  await pay(f); expect(f.transport.payWallet).toHaveBeenCalledTimes(1); expect(f.controller.getState().phase).toBe('resolved');
+});
+it.each([new Error('Network Error'), { response: { status: 503 } }, { code: 'ECONNABORTED' }])('a VNPay link that never arrived (%p) cannot be paid: no 15-minute lock, the customer may try again', async error => {
+  const f = setup(); f.transport.createVnpayUrl.mockRejectedValueOnce(error);
+  await pay(f, 'vnpay');
+  expect(f.journal.hasUnresolved(f.key)).toBe(false);
+  expect(f.controller.getState()).toMatchObject({ phase: 'failed-known', message: 'Chưa tạo được liên kết VNPay. Bạn có thể thử lại hoặc chọn cách thanh toán khác.' });
+  await pay(f, 'vnpay'); expect(f.transport.createVnpayUrl).toHaveBeenCalledTimes(2); expect(f.controller.getState().phase).toBe('pending');
+});
+it('a malformed (non-https) VNPay link is not a payment in flight either', async () => {
+  const f = setup(); f.transport.createVnpayUrl.mockResolvedValueOnce('http://insecure.example.test/pay');
+  await pay(f, 'vnpay');
+  expect(f.journal.hasUnresolved(f.key)).toBe(false);
+  expect(f.controller.getState().phase).toBe('failed-known');
+});
 it('2xx without PAID GET and success response followed by failed GET remain unknown', async () => {
   const f = setup(); f.transport.payWallet.mockImplementation(async () => ({ paid: true })); await pay(f);
   expect(f.controller.getState().phase).toBe('unknown');
