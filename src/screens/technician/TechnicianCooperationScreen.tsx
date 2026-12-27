@@ -18,9 +18,10 @@ import { formatVnd } from '../../utils/format';
 import { newCommandId } from '../../utils/command-id';
 import { validateDescriptionText } from '../../utils/input-validation';
 import {
-  EXIT_REASON_LABEL, MINIMUM_KEPT_LINE, MINIMUM_NOTE, formatCooperationTime, hasPreviewReserve, hasReserveRecord, jobThresholdText, obligationLines, obligationsDone, previewReserveText, receiptReserveText,
+  EXIT_REASON_LABEL, MINIMUM_KEPT_LINE, MINIMUM_NOTE, formatCooperationTime, hasPreviewReserve, hasReserveRecord, jobThresholdText, obligationLines, previewReserveText, receiptReserveText,
   returnStatusText, securityHoldLines, termsFor,
 } from './cooperation-view';
+import TechnicianObligations from './TechnicianObligations';
 
 type Step = 'overview' | 'reason' | 'confirm';
 const UNKNOWN_TEXT = 'Chưa xác nhận được kết quả. Vui lòng kiểm tra trạng thái trước khi thực hiện lại.';
@@ -36,6 +37,8 @@ export default function TechnicianCooperationScreen() {
   const [mine, setMine] = useState<CooperationMine | null>(null);
   /** What the wallet still lets out while a real hold is on; null = not read, then nothing is said about it. */
   const [withdrawable, setWithdrawable] = useState<number | null>(null);
+  /** Each good read of the state (focus, confirm, retry) also refreshes the list of obligations. */
+  const [reads, setReads] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [step, setStep] = useState<Step>('overview');
   const [reason, setReason] = useState<ExitReasonCode | null>(null);
@@ -75,7 +78,7 @@ export default function TechnicianCooperationScreen() {
     try {
       const next = await technicianCooperationApi.getMine();
       if (run !== generation.current) return null;
-      setMine(next); setLoadError(null); setWithdrawable(null);
+      setMine(next); setReads((n) => n + 1); setLoadError(null); setWithdrawable(null);
       if (next.securityHold?.ledger === 'LIVE' && next.securityHold.state === 'HELD') {
         walletApi.getMyWallet().then((wallet) => {
           const left = Number(wallet?.securityHold?.withdrawableVnd ?? wallet?.withdrawableBalance ?? NaN);
@@ -200,12 +203,6 @@ export default function TechnicianCooperationScreen() {
       </Text>
       {hasReserveRecord(r.reserve) ? <Text style={s.text}>Khoản bảo đảm: {receiptReserveText(r.reserve)}</Text> : null}
       {r.obligationsAtConfirm ? <Text style={s.muted}>Lúc xác nhận: {r.obligationsAtConfirm.activeOrders} đơn đang làm, {r.obligationsAtConfirm.activeWarranties} bảo hành, {r.obligationsAtConfirm.openClaims} yêu cầu bảo hành</Text> : null}
-      {current ? <>
-        <Text style={s.strong}>Việc còn lại hiện tại</Text>
-        {obligationsDone(mine?.currentObligations ?? null)
-          ? <Text style={s.text}>Đã xong các việc cũ.</Text>
-          : obligationLines(mine?.currentObligations ?? null).map((line) => <Text key={line} style={s.text}>• {line}</Text>)}
-      </> : null}
       {r.endedAt ? <Text style={s.muted}>Đã quay lại hợp tác lúc {formatCooperationTime(r.endedAt)}</Text> : null}
       {current ? <>
         <CoopButton s={s} testID="cooperation-receipt-orders" label="Xem đơn đã nhận" onPress={() => navigation.navigate('TechnicianMain', { screen: 'Jobs' })} />
@@ -233,6 +230,8 @@ export default function TechnicianCooperationScreen() {
         </View>
       </View>
       {m.state === 'EXITED' && m.currentReceipt ? receiptCard(m.currentReceipt, !stale) : null}
+      {/* Until a fresh read after confirming lands, the list would describe the state before it. */}
+      {m.state === 'EXITED' && !stale ? <TechnicianObligations refreshKey={reads} /> : null}
       {m.state === 'EXITED' ? (
         <View testID="cooperation-return" style={s.card}>
           <Text style={s.title} accessibilityRole="header">Xin quay lại</Text>

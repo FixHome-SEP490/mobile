@@ -98,3 +98,17 @@ it('L06: reads the shared hold of a preview and drops a malformed one', async ()
   api.post.mockResolvedValueOnce({ data: { data: { ...base, reserve: { status: 'QUOTED', amountVnd: 500000, live: false, sufficient: true, sandbox: false, sharedHold: { id: 'x' } } } } });
   await expect(technicianCooperationApi.preview('TEMPORARY_BREAK')).resolves.toMatchObject({ reserve: { sharedHold: null } });
 });
+
+it('SM-07: reads the obligations fresh; a page without counts or with an unknown row is a failed read', async () => {
+  const body = { success: true, data: [{ kind: 'CLAIM', orderId: 'so-1', orderCode: 'FH-1', claimId: 'cl-1', status: 'accepted', dueAt: null, coverages: [], canOpen: true, blockedReason: null }],
+    meta: { total: 1, page: 1, limit: 10, totalPages: 1, obligations: { activeOrders: 0, activeWarranties: 0, openClaims: 1, observedAt: '2026-12-27T03:00:00.000Z' }, obligationsClearedAt: null } };
+  api.get.mockResolvedValueOnce({ data: body });
+  const page = await technicianCooperationApi.obligations({ kind: 'CLAIM', page: 1, limit: 10 });
+  expect(api.get).toHaveBeenCalledWith('/technicians/me/cooperation/obligations', { skipCache: true, params: { page: 1, limit: 10, kind: 'CLAIM' } });
+  // Without an explicit "you can act", the row is only shown.
+  expect(page).toMatchObject({ total: 1, counts: { openClaims: 1 }, clearedAt: null, items: [{ claimId: 'cl-1', readOnly: true }] });
+  for (const bad of [{ ...body, meta: { ...body.meta, obligations: null } }, { ...body, data: null }, { ...body, data: [{ ...body.data[0], kind: 'X' }] }]) {
+    api.get.mockResolvedValueOnce({ data: bad });
+    await expect(technicianCooperationApi.obligations({ kind: null, page: 1, limit: 10 })).rejects.toThrow();
+  }
+});

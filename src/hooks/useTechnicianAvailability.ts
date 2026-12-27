@@ -5,6 +5,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { technicianProfileApi } from '../api/technician-profile.api';
 import { walletApi } from '../api/wallet.api';
 import { availabilityText } from '../utils/availability';
+import { walletJobState } from '../screens/technician/technician-wallet-presentation';
 import { formatVnd } from '../utils/format';
 import { extractApiErrorMessage } from '../utils/input-validation';
 
@@ -45,7 +46,12 @@ export function useTechnicianAvailability() {
       // Below the wallet minimum the switch cannot go on (as on web). A failed wallet read leaves it to the server.
       if (!isAvailable) {
         const wallet = await walletApi.getMyWallet().catch(() => null);
-        if (wallet && !wallet.eligibleForJobs) {
+        const jobState = wallet ? walletJobState(wallet) : null;
+        if (jobState === 'exited') {
+          Alert.alert('Bạn đã dừng hợp tác', 'Bạn không nhận đơn mới. Muốn nhận lại, hãy gửi yêu cầu quay lại ở mục Hợp tác với FixHome trong Tài khoản.');
+          return;
+        }
+        if (wallet && jobState === 'below') {
           Alert.alert('Ví chưa đủ mức tối thiểu', `Cần tối thiểu ${formatVnd(wallet.minimumBalance)} để nhận việc. Vui lòng nạp tiền vào ví.`);
           return;
         }

@@ -402,6 +402,15 @@ describe('M3 wallet below the minimum', () => {
     expect(mockNavigate).toHaveBeenCalledWith('TechnicianWallet');
     await act(async () => r.unmount());
   });
+  it('SM-07: someone who stopped cooperating is told so, with no top-up prompt', async () => {
+    mockAvailability = { isAvailable: true, toggling: false, toggle: jest.fn(), status: { title: 'Đang nhận việc', detail: 'Theo lịch tới 23:59', receiving: true } } as typeof mockAvailability;
+    mockWallet = { eligibleForJobs: false, minimumBalance: 200000, availableBalance: 0, withdrawableBalance: 0, cooperationState: 'EXITED', minimumReleased: false };
+    const r = await renderScreen();
+    const text = visibleText(r);
+    expect(text).toContain('Đã dừng hợp tác'); expect(text).not.toContain('dưới mức'); expect(text).not.toMatch(/Nạp/); expect(text).not.toContain('Đang nhận việc');
+    expect(r.root.findAllByProps({ testID: 'home-wallet-short-link' })).toHaveLength(0);
+    await act(async () => r.unmount());
+  });
   it('keeps the schedule status when the wallet is fine or cannot be read', async () => {
     mockAvailability = { isAvailable: true, toggling: false, toggle: jest.fn(), status: { title: 'Đang nhận việc', detail: 'Theo lịch tới 23:59', receiving: true } } as typeof mockAvailability;
     mockWallet = new Error('offline');

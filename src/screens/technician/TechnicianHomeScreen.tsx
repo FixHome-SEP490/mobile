@@ -47,6 +47,7 @@ import { useTechnicianAvailability } from '../../hooks/useTechnicianAvailability
 import { useScrollHideTabBar } from '../../hooks/useScrollHideTabBar';
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
 import { formatVnd } from '../../utils/format';
+import { walletJobState } from './technician-wallet-presentation';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import StatusBadge from '../../components/StatusBadge';
 
@@ -138,10 +139,15 @@ export default function TechnicianHomeScreen() {
   // M3: below the wallet minimum no new job can arrive even while the schedule says "receiving". One read per focus
   // (no polling); a failed read keeps what was last known.
   const [walletShort, setWalletShort] = useState<{ minimumBalance: number } | null>(null);
+  // SM-07: someone who stopped cooperating gets no top-up prompt; the balance is not why jobs stopped.
+  const [exited, setExited] = useState(false);
   useFocusEffect(useCallback(() => {
     let alive = true;
     walletApi.getMyWallet()
-      .then((w) => { if (alive) setWalletShort(w.eligibleForJobs === false ? { minimumBalance: w.minimumBalance } : null); })
+      .then((w) => { if (!alive) return;
+        const jobState = walletJobState(w);
+        setExited(jobState === 'exited');
+        setWalletShort(jobState === 'below' ? { minimumBalance: w.minimumBalance } : null); })
       .catch(() => undefined);
     return () => { alive = false; };
   }, []));
@@ -319,14 +325,16 @@ export default function TechnicianHomeScreen() {
                 <View
                   style={[
                     styles.dot,
-                    { backgroundColor: walletShort ? colors.tone.danger.fg : (availability.status?.receiving ?? availability.isAvailable) ? colors.tone.success.fg : colors.muted },
+                    { backgroundColor: walletShort ? colors.tone.danger.fg : exited ? colors.muted : (availability.status?.receiving ?? availability.isAvailable) ? colors.tone.success.fg : colors.muted },
                   ]}
                 />
                 <View style={{ flexShrink: 1 }}>
                   <Text style={styles.rowTitle} testID="home-availability-title">
-                    {walletShort ? 'Tạm dừng nhận việc mới' : availability.status?.title ?? (availability.isAvailable ? 'Sẵn sàng nhận việc' : 'Đang tạm nghỉ')}
+                    {exited ? 'Đã dừng hợp tác' : walletShort ? 'Tạm dừng nhận việc mới' : availability.status?.title ?? (availability.isAvailable ? 'Sẵn sàng nhận việc' : 'Đang tạm nghỉ')}
                   </Text>
-                  {walletShort
+                  {exited
+                    ? <Text style={styles.caption}>Bạn không nhận đơn mới. Việc cũ và bảo hành của đơn cũ vẫn tiếp tục.</Text>
+                    : walletShort
                     ? <Text style={styles.caption}>{`Số dư ví dưới mức tối thiểu ${formatVnd(walletShort.minimumBalance)}. Nạp thêm để nhận việc mới.`}</Text>
                     : !!availability.status?.detail && <Text style={styles.caption}>{availability.status.detail}</Text>}
                 </View>

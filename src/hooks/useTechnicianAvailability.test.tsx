@@ -48,6 +48,14 @@ describe('useTechnicianAvailability', () => {
     expect(Alert.alert).toHaveBeenCalledWith('Ví chưa đủ mức tối thiểu', expect.stringContaining('200.000'));
   });
 
+  it('SM-07: after stopping cooperation says so instead of asking for a top-up', async () => {
+    wallet.getMyWallet.mockResolvedValue({ eligibleForJobs: false, minimumBalance: 200000, availableBalance: 100000, withdrawableBalance: 0, cooperationState: 'EXITED', minimumReleased: false } as never);
+    await mount();
+    await act(async () => { await current().toggle(); });
+    expect(profileApi.updateMyProfile).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith('Bạn đã dừng hợp tác', expect.not.stringContaining('nạp'));
+  });
+
   it('switches on when the wallet is eligible', async () => {
     wallet.getMyWallet.mockResolvedValue({ eligibleForJobs: true, minimumBalance: 200000 } as never);
     profileApi.updateMyProfile.mockResolvedValue({ isAvailable: true } as never);

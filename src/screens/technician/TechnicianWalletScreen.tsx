@@ -51,7 +51,7 @@ import {
   openWithdrawalOf,
   type WalletUiState,
 } from './technician-wallet';
-import { earningBreakdownLines, getWalletSummaryDisplayRows, heldReserveOf, maskAccountNumber, type EarningBreakdownLine } from './technician-wallet-presentation';
+import { earningBreakdownLines, getWalletSummaryDisplayRows, heldReserveOf, maskAccountNumber, minimumReleasedOf, walletJobState, walletRetained, type EarningBreakdownLine } from './technician-wallet-presentation';
 
 import { vnDateTimeString } from '../../utils/vn-time';
 import BackButton from '../../components/BackButton';
@@ -187,6 +187,9 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
   const minimumWithdrawal = minimumWithdrawalOf(summary);
   const canWithdraw =
     !!summary && !openWithdrawal && summary.withdrawableBalance >= minimumWithdrawal;
+  // SM-07: cooperation first, the job minimum second.
+  const jobState = summary ? walletJobState(summary) : null;
+  const retained = summary ? walletRetained(summary) : 0;
   const summaryMetrics = summary ? getWalletSummaryDisplayRows(summary) : [];
 
   const selectedBank = state.banks.find((b) => b.bin === bankBin) ?? null;
@@ -364,15 +367,26 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
               </Text>
               <StatusBadge
                 view={
-                  summary.eligibleForJobs
+                  jobState === 'exited'
+                    ? { label: 'Đã dừng hợp tác', tone: 'neutral', icon: 'Minus' }
+                    : jobState === 'eligible'
                     ? { label: 'Đủ điều kiện nhận việc', tone: 'success', icon: 'CheckCircle2' }
                     : { label: 'Dưới mức tối thiểu', tone: 'danger', icon: 'AlertTriangle' }
                 }
               />
-              <Text style={styles.heroMinBalance}>Mức tối thiểu để nhận việc: {formatVnd(summary.minimumBalance)}</Text>
-              {summary.minimumBalance > 0 && summary.withdrawableBalance >= summary.availableBalance && summary.availableBalance > 0 && !summary.eligibleForJobs ? (
-                <Text testID="wallet-minimum-released" style={styles.heroMinBalance}>Dừng hợp tác đã có hiệu lực, bạn rút được cả số dư</Text>
-              ) : null}
+              {jobState !== 'exited' ? (
+                <Text style={styles.heroMinBalance}>Mức tối thiểu để nhận việc: {formatVnd(summary.minimumBalance)}</Text>
+              ) : minimumReleasedOf(summary) ? (
+                <Text testID="wallet-minimum-released" style={styles.heroMinBalance}>
+                  {summary.obligationsClearedAt ? `Đã thanh lý lúc ${vnDateTimeString(summary.obligationsClearedAt)}. ` : ''}Dừng hợp tác đã có hiệu lực, bạn rút được cả số dư khả dụng.
+                </Text>
+              ) : (
+                <Text testID="wallet-retained-why" style={styles.heroMinBalance}>
+                  {`Có thể rút ${formatVnd(summary.withdrawableBalance)}. `}{retained > 0
+                    ? `Giữ lại ${formatVnd(retained)} tới khi đơn, bảo hành và yêu cầu bảo hành cũ kết thúc. Đây vẫn là tiền của bạn.`
+                    : 'Đơn, bảo hành và yêu cầu bảo hành cũ vẫn tiếp tục tới khi kết thúc.'}
+                </Text>
+              )}
             </View>
             <View style={styles.heroActions}>
                 <TouchableOpacity
@@ -397,12 +411,18 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
                 </TouchableOpacity>
             </View>
             {withdrawBlockedReason ? (
-              <Text testID="wallet-withdraw-blocked" style={styles.heroMinBalance}>
+              <Text testID="wallet-withdraw-blocked" style={styles.bodySmall}>
                 {withdrawBlockedReason}{!state.bankAccount ? ' Hãy khai báo tài khoản nhận tiền trước.' : ''}
               </Text>
             ) : null}
 
-            {!summary.eligibleForJobs && !balanceNegative && (
+            {jobState === 'exited' && !minimumReleasedOf(summary) ? (
+              <TouchableOpacity testID="wallet-obligations-link" style={styles.textBtn} accessibilityRole="button" onPress={() => navigation.navigate('TechnicianCooperation')}>
+                <Text style={styles.textBtnLabel}>Xem nghĩa vụ còn lại</Text>
+              </TouchableOpacity>
+            ) : null}
+
+            {jobState === 'below' && !balanceNegative && (
               <Banner
                 styles={styles}
                 tone={colors.tone.warning}
