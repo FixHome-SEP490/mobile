@@ -5,6 +5,7 @@ import apiClient from './client';
 import { readCancellation, type OrderCancellation } from '../utils/order-cancellation';
 import { readTechnicianOutcome, type TechnicianGuaranteeOutcome } from './booking-guarantee.api';
 import type { SessionOption } from './bookings.api';
+import type { QuotationDispute } from '../features/order-flow/domain/order-session.types';
 import { readFailedWorkFinance, type FailedWorkFinance } from './order-work-stopped';
 import type { CheckInDto, UpdateLocationDto, EvidenceUploadMetadata, CompletionRequestDto, OrderStatusHistoryResponse } from '../types/api.types';
 
@@ -510,6 +511,8 @@ export interface CostRequest {
   evidenceUrls?: string[] | null;
   items: (QuotationLineItem & { id: string; lineTotal: number })[];
   partDeclarations?: PartDeclarationView[];
+  /** SM-03: the report about this cost and what the manager concluded. Null: none yet. Absent: an older server without such reports. */
+  dispute?: QuotationDispute | null;
 }
 
 export interface RepairHistoryItem {
@@ -711,6 +714,13 @@ const del = async (url: string): Promise<void> => {
 
 /** The largest page /service-orders/my returns (Backend caps pageSize at 100). */
 export const UNPAGED_ORDER_LIMIT = 100;
+
+/** The case a report opened (or joined); without its id nothing is known to be sent. */
+function reportReceipt(value: unknown): { supportCaseId: string; caseCode: string | null } {
+  const data = value as { supportCaseId?: unknown; caseCode?: unknown } | null;
+  if (typeof data?.supportCaseId !== 'string' || !data.supportCaseId) throw new Error('Chưa xác nhận được mã yêu cầu.');
+  return { supportCaseId: data.supportCaseId, caseCode: typeof data.caseCode === 'string' && data.caseCode ? data.caseCode : null };
+}
 
 export const ordersApi = {
   /** `statuses` lets Backend filter before it builds each order (lowercase, comma separated on the wire); without it every order the technician ever held is built. */
@@ -1057,9 +1067,12 @@ export const ordersApi = {
 
   /** "Báo giá không hợp lý" (customer) or "Báo SM xem xét" (technician): one case for this quote, joined when it is already open. */
   async reportQuotation(id: string, body: { requestId: string; reason: string; itemIds?: string[]; evidenceRefs?: string[] }): Promise<{ supportCaseId: string; caseCode: string | null }> {
-    const data = await post(`/quotations/${id}/report`, body) as { supportCaseId?: unknown; caseCode?: unknown } | null;
-    if (typeof data?.supportCaseId !== 'string' || !data.supportCaseId) throw new Error('Chưa xác nhận được mã yêu cầu.');
-    return { supportCaseId: data.supportCaseId, caseCode: typeof data.caseCode === 'string' && data.caseCode ? data.caseCode : null };
+    return reportReceipt(await post(`/quotations/${id}/report`, body));
+  },
+
+  /** SM-03: the same report about one additional cost. Only that cost waits; the order and what was approved go on. */
+  async reportAdditionalCost(id: string, body: { requestId: string; reason: string; itemIds?: string[]; evidenceRefs?: string[] }): Promise<{ supportCaseId: string; caseCode: string | null }> {
+    return reportReceipt(await post(`/additional-costs/${id}/report`, body));
   },
 
   /** "Kết thúc đơn": records that the technician saw the refusal. It cancels nothing and moves no money. */

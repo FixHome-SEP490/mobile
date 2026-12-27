@@ -6,6 +6,7 @@ import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useTechnicianCompletion } from './useTechnicianCompletion';
 import { getOrderCapabilities } from '../domain/order-capabilities';
 import { isExpiredCost } from '../domain/order-task-resolver';
+import { isCostUnderReview } from '../domain/extra-cost-dispute';
 import { sameOrderSession } from '../domain/order-session.types';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
@@ -115,7 +116,9 @@ export default function CompletionRequestScreen() {
   const afterTooFew = evidence !== null && typeof afterMinimum === 'number' && Number.isInteger(afterMinimum) && afterMinimum > 0 && evidence.length < afterMinimum;
   const knownBlockers: string[] = [];
   if (sentQuotes && sentQuotes.length) knownBlockers.push(`${sentQuotes.length} báo giá đang chờ khách duyệt.`);
-  if (pendingExtras && pendingExtras.length) knownBlockers.push(`${pendingExtras.length} chi phí phát sinh đang chờ khách duyệt.`);
+  const reviewedExtras = pendingExtras?.filter(isCostUnderReview).length ?? 0;
+  if (pendingExtras && pendingExtras.length > reviewedExtras) knownBlockers.push(`${pendingExtras.length - reviewedExtras} chi phí phát sinh đang chờ khách duyệt.`);
+  if (reviewedExtras) knownBlockers.push(`${reviewedExtras} chi phí phát sinh đang được FixHome xem xét.`);
   for (const part of openParts) {
     knownBlockers.push(`Linh kiện ${part.name} chưa hoàn tất hồ sơ.`);
   }

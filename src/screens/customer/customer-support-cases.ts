@@ -64,6 +64,11 @@ export function complaintTypeLabel(type: SupportCaseType): string {
   return complaintTypeLabels[type] ?? 'Vấn đề khác';
 }
 
+/** The type a case is shown with: a disputed additional cost is not a disputed quotation (SM-03). */
+export function complaintCaseLabel(item: Pick<MySupportCase, 'caseType' | 'target'>): string {
+  return item.target?.type === 'ADDITIONAL_COST' ? 'Chi phí phát sinh' : complaintTypeLabel(item.caseType);
+}
+
 export function isComplaintWindowOpen(
   orderStatus: string,
   completedAt?: string | null,

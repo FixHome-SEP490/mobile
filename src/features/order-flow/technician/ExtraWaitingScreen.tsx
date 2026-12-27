@@ -10,7 +10,7 @@ import { isHistoricalOrder, type CostRequest } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useTechnicianExtraCost } from './useTechnicianExtraCost';
 import { getRestoredExtraRecovery } from '../domain/extra-and-parts-recovery';
-import { isCostDecisionBlocked } from '../../../screens/customer/customer-additional-cost-decision';
+import { canReviseCost, isCostExpired, isCostUnderReview, latestCostClosedByReview } from '../domain/extra-cost-dispute';
 import { ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import PillText from '../../../components/PillText';
 import VisitTechnicianPanel from './VisitTechnicianPanel';
@@ -22,6 +22,7 @@ import { vnDateTimeString } from '../../../utils/vn-time';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { backFromFlow } from '../navigation/resume-order';
 import ExtraCostDecisionBanner from '../shared/ExtraCostDecisionBanner';
+import ExtraCostCase from '../shared/ExtraCostCase';
 
 export default function ExtraWaitingScreen() {
   const { key, snapshot, refresh, loadResource, journal } = useOrderSession();
@@ -65,17 +66,21 @@ export default function ExtraWaitingScreen() {
   const showRecovery = recovery.hasRecovery && recovery.isUnresolved && (recovery.operation === 'extra-create' || recovery.operation === 'extra-revise');
 
   const busy = state.phase === 'submitting' || state.phase === 'verifying';
-  const isExpired = latestCost ? isCostDecisionBlocked(latestCost.expiresAt) : false;
-  const canRevise = current && order?.status === 'UNDER_REPAIR' && !order.completionRequestedAt && !showRecovery && state.phase !== 'unknown' && latestCost && !isExpired && String(latestCost.status).toUpperCase() === 'PENDING_APPROVAL';
+  const underReview = isCostUnderReview(latestCost);
+  const isExpired = latestCost ? isCostExpired(latestCost) : false;
+  // Nothing waits any more because the manager's conclusion closed the last proposal: it can be corrected and sent again.
+  const closedByReview = current && !latestCost ? latestCostClosedByReview(rawExtras.filter(e => e.serviceOrderId === key?.serviceOrderId && e.technicianId === key?.userId)) : null;
+  const target = latestCost ?? closedByReview;
+  const canRevise = current && order?.status === 'UNDER_REPAIR' && !order.completionRequestedAt && !showRecovery && state.phase !== 'unknown' && !!target && canReviseCost(target, rawExtras);
   const refreshing = snapshot?.order.status === 'loading' || snapshot?.resources.extras?.status === 'loading';
 
   // The customer reported missing parts and this is the technician's parts-only answer: the wording is about parts, not extra work.
-  const partsUpdate = !!order?.handoverUpdateRequestedAt && !!latestCost && Number(latestCost.totalLaborDelta ?? 0) === 0 && Number(latestCost.totalPartsDelta) > 0;
+  const partsUpdate = !!order?.handoverUpdateRequestedAt && !!target && Number(target.totalLaborDelta ?? 0) === 0 && Number(target.totalPartsDelta) > 0;
 
   const onRevise = () => {
-    if (!canRevise || !latestCost) return;
-    if (partsUpdate) navigation.navigate('HandoverPartsUpdate', { proposalId: latestCost.id });
-    else navigation.navigate('ExtraProposal', { proposalId: latestCost.id });
+    if (!canRevise || !target) return;
+    if (partsUpdate) navigation.navigate('HandoverPartsUpdate', { proposalId: target.id });
+    else navigation.navigate('ExtraProposal', { proposalId: target.id });
   };
 
   const onPrimary = () => {
@@ -113,7 +118,7 @@ export default function ExtraWaitingScreen() {
       secondary={
         canRevise
           ? {
-              label: 'Sửa đề xuất',
+              label: closedByReview ? 'Sửa và gửi lại' : 'Sửa đề xuất',
               testID: 'waiting-revise-btn',
               disabled: busy,
               onPress: onRevise,
@@ -147,7 +152,7 @@ export default function ExtraWaitingScreen() {
         </ReadOnlyNotice>
       )}
       {ownPending.length > 1 && <View style={styles.card}>
-        <Text style={styles.promptText}>Các đề xuất đang chờ duyệt</Text>
+        <Text style={styles.promptText}>{ownPending.some(isCostUnderReview) ? 'Các đề xuất chưa quyết định' : 'Các đề xuất đang chờ duyệt'}</Text>
         {ownPending.map((cost, index) => <TouchableOpacity key={cost.id} testID={`waiting-select-${cost.id}`} accessibilityRole="radio" accessibilityState={{ selected: latestCost?.id === cost.id, disabled: busy || showRecovery || state.phase === 'unknown' }} disabled={busy || showRecovery || state.phase === 'unknown'} style={{ minHeight: 48, justifyContent: 'center' }} onPress={() => { if (!busy && !showRecovery && state.phase !== 'unknown') setSelection({ key, id: cost.id }); }}><Text>Đề xuất {index + 1} · {cost.reason}</Text></TouchableOpacity>)}
       </View>}
 
@@ -156,12 +161,13 @@ export default function ExtraWaitingScreen() {
           <View style={styles.head}>
             <Text accessibilityRole="header" style={styles.title}>{partsUpdate ? 'Linh kiện bổ sung' : 'Đề xuất phát sinh'}</Text>
             <View style={[styles.chip, { backgroundColor: isExpired ? colors.tone.danger.bg : colors.tone.warning.bg }]}>
-              <PillText style={[styles.chipText, { color: isExpired ? colors.tone.danger.text : colors.tone.warning.text }]}>{isExpired ? 'Đã hết hạn' : 'Chờ duyệt'}</PillText>
+              <PillText style={[styles.chipText, { color: isExpired ? colors.tone.danger.text : colors.tone.warning.text }]}>{isExpired ? 'Đã hết hạn' : underReview ? 'Đang xem xét' : 'Chờ duyệt'}</PillText>
             </View>
           </View>
           {latestCost.createdAt ? <Text style={styles.meta}>Gửi lúc {vnDateTimeString(latestCost.createdAt)}</Text> : null}
           {latestCost.reason ? <Text style={styles.reason}>{latestCost.reason}</Text> : null}
-          <View style={[styles.banner, { backgroundColor: isExpired ? colors.tone.warning.bg : colors.tone.info.bg }]}>
+          {latestCost.dispute ? <ExtraCostCase cost={latestCost} role="technician" /> : null}
+          {underReview ? null : <View style={[styles.banner, { backgroundColor: isExpired ? colors.tone.warning.bg : colors.tone.info.bg }]}>
             <Clock size={20} strokeWidth={1.75} color={isExpired ? colors.tone.warning.fg : colors.tone.info.fg} />
             <View style={styles.bannerText}>
               <Text style={[styles.bannerTitle, { color: isExpired ? colors.tone.warning.text : colors.tone.info.text }]}>
@@ -175,18 +181,18 @@ export default function ExtraWaitingScreen() {
                     : `Sau khi khách duyệt bạn sửa thêm phần phát sinh.${latestCost.expiresAt ? ` Hạn duyệt ${vnDateTimeString(latestCost.expiresAt)}.` : ''}`}
               </Text>
             </View>
-          </View>
+          </View>}
           <View style={styles.totals}>
             {partsUpdate ? null : <View style={styles.row}><Text style={styles.label}>Tiền công</Text><Text style={styles.value}>{quoteMoneyText(latestCost.totalLaborDelta ?? 0)}</Text></View>}
             {Number(latestCost.totalPartsDelta) > 0 ? <View style={styles.row}><Text style={styles.label}>Linh kiện</Text><Text style={styles.value}>{quoteMoneyText(latestCost.totalPartsDelta)}</Text></View> : null}
             <View style={styles.row}><Text style={styles.totalLabel}>{partsUpdate ? 'Tổng linh kiện' : 'Tổng đề xuất'}</Text><Text style={styles.totalValue}>{formatVnd(totalAmount)}</Text></View>
           </View>
         </View>
-      ) : (
+      ) : closedByReview ? <ExtraCostCase cost={closedByReview} role="technician" /> : (
         <ReadOnlyNotice>Chưa có đề xuất phát sinh nào đang chờ duyệt cho đơn này.</ReadOnlyNotice>
       )}
 
-      {canRevise && (
+      {canRevise && latestCost && (
         <View style={styles.actionPrompt}>
           <Text style={styles.promptText}>
             {partsUpdate ? 'Bạn có thể sửa linh kiện hoặc giá trước khi khách duyệt.' : 'Bạn có thể chỉnh sửa lại đề xuất nếu muốn thay đổi chi tiết hoặc số lượng trước khi khách duyệt.'}

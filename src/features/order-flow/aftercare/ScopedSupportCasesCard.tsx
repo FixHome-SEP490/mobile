@@ -4,7 +4,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { supportCasesApi, type MySupportCase } from '../../../api/support-cases.api';
 import { useAppTheme, type ThemeColors } from '../../../constants/theme';
 import { useAuthStore } from '../../../store/auth.store';
-import { caseStatusLabel, caseTypeLabel, pickCardCase, supportCaseWaitingText } from './support-case-copy';
+import { caseKindLabel, caseStatusLabel, pickCardCase, supportCaseWaitingText } from './support-case-copy';
 import { useSupportCasesLive } from './useSupportCaseLive';
 
 export const SCOPED_SUPPORT_PAGE_SIZE = 5;
@@ -103,9 +103,9 @@ export default function ScopedSupportCasesCard({ scope, eyebrow, emptyText, read
     </View> : null}
     {state.status === 'ready' && !item ? <Text testID={`${testID}-empty`} style={styles.muted}>{emptyText}</Text> : null}
     {item ? <Pressable testID={`${testID}-case`} accessibilityRole="button" onPress={() => open(item.id)} style={styles.caseRow}
-      accessibilityLabel={`${caseTypeLabel[item.caseType] || 'Yêu cầu hỗ trợ'}, ${caseStatusLabel[item.status] || 'Chưa xác định'}. Xem yêu cầu`}>
+      accessibilityLabel={`${caseKindLabel(item)}, ${caseStatusLabel[item.status] || 'Chưa xác định'}. Xem yêu cầu`}>
       <Text testID={`${testID}-title`} style={styles.title}>
-        {caseTypeLabel[item.caseType] || 'Yêu cầu hỗ trợ'} · {caseStatusLabel[item.status] || 'Chưa xác định'}
+        {caseKindLabel(item)} · {caseStatusLabel[item.status] || 'Chưa xác định'}
       </Text>
       <Text testID={`${testID}-waiting`} style={styles.muted}>{supportCaseWaitingText(item)}</Text>
       {readOnlyNote ? <Text testID={`${testID}-readonly`} style={styles.note}>{readOnlyNote}</Text> : null}
@@ -117,7 +117,7 @@ export default function ScopedSupportCasesCard({ scope, eyebrow, emptyText, read
     </Pressable> : null}
     {expanded ? others.map(row => <Pressable key={row.id} testID={`${testID}-row-${row.id}`} accessibilityRole="button"
       onPress={() => open(row.id)} style={styles.caseRow}>
-      <Text style={styles.rowTitle}>{caseTypeLabel[row.caseType] || 'Yêu cầu hỗ trợ'} · {caseStatusLabel[row.status] || 'Chưa xác định'}</Text>
+      <Text style={styles.rowTitle}>{caseKindLabel(row)} · {caseStatusLabel[row.status] || 'Chưa xác định'}</Text>
       <Text style={styles.muted}>{supportCaseWaitingText(row)}</Text>
     </Pressable>) : null}
     {expanded && state.status === 'ready' && state.page < state.totalPages ? <Pressable testID={`${testID}-more`} accessibilityRole="button"

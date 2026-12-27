@@ -1,7 +1,8 @@
 import { isHistoricalOrder, type ServiceOrderItem } from '../../../api/orders.api';
 import { isOrderWorkStopped } from '../../../api/order-work-stopped';
 import { additionalCostWireStatuses, type AdditionalCostWireStatus } from '../../../types/api.types';
-import type { OrderSessionSnapshot, OrderTaskResolution, Resource } from './order-session.types';
+import { isCostUnderReview } from './extra-cost-dispute';
+import type { OrderSessionSnapshot, OrderTaskResolution, QuotationDispute, Resource } from './order-session.types';
 
 const upper = (value: string | undefined) => value?.toUpperCase();
 function result(taskId: OrderTaskResolution['taskId'], stage: OrderTaskResolution['stage'], readOnly = true, blockers: OrderTaskResolution['blockers'] = []): OrderTaskResolution {
@@ -24,8 +25,8 @@ function accessOrder(s: OrderSessionSnapshot, role: 'customer' | 'technician'): 
   if (role === 'technician' && s.order.data.technician?.id !== s.key.userId) return null;
   return s.order.data;
 }
-/** The server only flips an unanswered proposal to EXPIRED when someone reads it; past its deadline it no longer blocks anything. */
-export const isExpiredCost = (row: { expiresAt?: unknown }): boolean => typeof row.expiresAt === 'string' && Date.parse(row.expiresAt) < Date.now();
+/** The server only flips an unanswered proposal to EXPIRED when someone reads it; past its deadline it no longer blocks anything. One the manager is looking at does not run out. */
+export const isExpiredCost = (row: { expiresAt?: unknown; dispute?: QuotationDispute | null }): boolean => typeof row.expiresAt === 'string' && Date.parse(row.expiresAt) < Date.now() && !isCostUnderReview(row);
 export function actionableExtras(s: OrderSessionSnapshot) {
   const resource = s.resources.extras;
   if (resource.status !== 'ready') return undefined;

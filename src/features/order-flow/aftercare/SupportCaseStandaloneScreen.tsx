@@ -5,7 +5,7 @@ import { supportCasesApi, type MySupportCase } from '../../../api/support-cases.
 import { useAuthStore } from '../../../store/auth.store';
 import { lightTheme as colors } from '../../../constants/theme';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/TaskScreenShell';
-import { caseStatusLabel, caseTypeLabel, supportCaseWaitingText } from './support-case-copy';
+import { caseKindLabel, caseStatusLabel, supportCaseWaitingText } from './support-case-copy';
 import SupportChatButton from './SupportChatButton';
 import SupportCaseProgressPanel from './SupportCaseProgressPanel';
 import { useSupportCaseLive } from './useSupportCaseLive';
@@ -22,7 +22,7 @@ const SENT_NOTICE = {
 function caseKindText(item: MySupportCase): string {
   if (item.scope === 'GENERAL') return item.category ? `Hỗ trợ chung · ${generalCategoryLabel[item.category]}` : 'Hỗ trợ chung';
   if (item.scope === 'HISTORICAL_APPEAL') return 'Khiếu nại sau hủy';
-  return caseTypeLabel[item.caseType] || 'Yêu cầu hỗ trợ';
+  return caseKindLabel(item);
 }
 
 /** V6 MOB-02: `checking` = a read of the same case is running; the last copy stays on screen but no new action is offered. */

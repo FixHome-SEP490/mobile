@@ -6,11 +6,13 @@ import { sameOrderSession, type OrderSessionKey } from '../domain/order-session.
 import { isHistoricalOrder, type CostRequest, type TechnicianOrderItem } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useCustomerExtraCostDecision } from './useCustomerExtraCostDecision';
-import { isCostDecisionBlocked } from '../../../screens/customer/customer-additional-cost-decision';
+import { canCustomerReportCost, isCostExpired, isCostUnderReview, latestCostClosedByReview } from '../domain/extra-cost-dispute';
 import { getRestoredExtraRecovery } from '../domain/extra-and-parts-recovery';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import { extraGrandTotal } from '../shared/cost-totals';
+import ExtraCostCase, { costReportItems } from '../shared/ExtraCostCase';
+import QuoteReportSheet, { type QuoteReportReceipt } from '../shared/QuoteReportSheet';
 import { quoteMoneyText } from '../shared/DecisionSummary';
 import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
@@ -72,11 +74,17 @@ export default function ExtraDecisionScreen() {
   // Lấy danh sách các đề xuất phát sinh đang chờ duyệt
   const extrasResource = snapshot?.resources.extras;
   const heldExtras = heldValid ? held.extras : null;
-  const rawExtras = useMemo(() => {
+  // The answer to a report that was just sent, until the next read brings the case.
+  const [reported, setReported] = useState<({ costId: string } & QuoteReportReceipt) | null>(null);
+  const [reporting, setReporting] = useState(false);
+  const readExtras = useMemo(() => {
     return extrasResource && extrasResource.status === 'ready' && Array.isArray(extrasResource.data)
       ? (extrasResource.data as unknown as CostRequest[])
       : heldExtras ?? [];
   }, [extrasResource, heldExtras]);
+  const rawExtras = useMemo(() => readExtras.map(cost => (reported?.costId === cost.id && !cost.dispute
+    ? { ...cost, dispute: { supportCaseId: reported.supportCaseId, caseCode: reported.caseCode, status: 'OPEN' as const, conclusionText: null, decidedAt: null } }
+    : cost)), [readExtras, reported]);
 
   const supersededIds = useMemo(() => new Set(rawExtras.map((e) => e.supersedesId).filter(Boolean)), [rawExtras]);
 
@@ -99,6 +107,7 @@ export default function ExtraDecisionScreen() {
     setDraftKey(key);
     setActiveCostId(null);
     setSheet(null);
+    setReporting(false);
   }
 
   // Chọn proposal đầu tiên nếu chưa chọn hoặc id đã chọn không còn trong list
@@ -108,13 +117,14 @@ export default function ExtraDecisionScreen() {
       const found = pendingProposals.find((p) => p.id === activeCostId);
       if (found) return found;
     }
-    return pendingProposals[0];
+    // One that waits for the customer comes before one the manager is looking at.
+    return pendingProposals.find((p) => !isCostUnderReview(p)) ?? pendingProposals[0];
   }, [pendingProposals, activeCostId]);
 
   const targetKey = selectedCost ? selectedCost.id : null;
   const signature = JSON.stringify(selectedCost);
   const [selectionTarget, setSelectionTarget] = useState(targetKey);
-  if (selectionTarget !== targetKey) { setSelectionTarget(targetKey); setSheet(null); }
+  if (selectionTarget !== targetKey) { setSelectionTarget(targetKey); setSheet(null); setReporting(false); }
   const sheetValid = current && sheet !== null && sameOrderSession(sheet.key, key) && sheet.ownerKey === ownerKey && sheet.costId === targetKey && sheet.signature === signature;
 
   const recovery = useMemo(
@@ -124,12 +134,13 @@ export default function ExtraDecisionScreen() {
   const showRecovery = recovery.hasRecovery && recovery.isUnresolved && recovery.operation === 'extra-decision';
   const recoveryIntentId = recovery.hasRecovery && recovery.isUnresolved ? recovery.intentId : null;
 
-  const isExpired = selectedCost ? isCostDecisionBlocked(selectedCost.expiresAt) : false;
+  const underReview = isCostUnderReview(selectedCost);
+  const isExpired = selectedCost ? isCostExpired(selectedCost) : false;
   const busy = state.phase === 'submitting' || state.phase === 'verifying';
   const verifyAvailable = state.phase === 'unknown' || showRecovery;
   const frozen = busy || state.phase === 'unknown' || showRecovery;
   const resolved = state.phase === 'resolved' && (!selectedCost || state.targetCostId === targetKey);
-  const canDecide = current && !offline && !orderReading && order?.status === 'UNDER_REPAIR' && !order.completionRequestedAt && !!selectedCost && !isExpired && !frozen && !resolved;
+  const canDecide = current && !offline && !orderReading && order?.status === 'UNDER_REPAIR' && !order.completionRequestedAt && !!selectedCost && !underReview && !isExpired && !frozen && !resolved;
   const latest = useRef({ key, current, sheet, sheetValid, canDecide, busy, targetKey, signature });
   useLayoutEffect(() => { latest.current = { key, current, sheet, sheetValid, canDecide, busy, targetKey, signature }; });
   const appliedTarget = useRef(targetKey);
@@ -205,6 +216,8 @@ export default function ExtraDecisionScreen() {
     );
   }
 
+  // Nothing waits because the manager's conclusion closed the last proposal: say so instead of "nothing to handle".
+  const closedByReview = selectedCost ? null : latestCostClosedByReview(rawExtras.filter(e => e.serviceOrderId === key?.serviceOrderId));
   // The customer reported missing parts and this is the technician's parts-only answer: wording is about the part, not extra work.
   const partsUpdate = !!order?.handoverUpdateRequestedAt && !!selectedCost && Number(selectedCost.totalLaborDelta) === 0 && Number(selectedCost.totalPartsDelta) > 0;
 
@@ -221,7 +234,7 @@ export default function ExtraDecisionScreen() {
               disabled: busy,
               onPress: cancelConfirm,
             }
-          : resolved || state.phase === 'unknown' || showRecovery
+          : resolved || underReview || state.phase === 'unknown' || showRecovery
             ? {
                 label: 'Làm mới dữ liệu',
                 testID: 'task-refresh',
@@ -254,6 +267,7 @@ export default function ExtraDecisionScreen() {
                   ? 'Kiểm tra lại'
                   : resolved
                     ? 'Tiếp tục'
+                    : underReview ? 'FixHome đang xem xét'
                     : partsUpdate ? 'Duyệt linh kiện' : 'Duyệt chi phí',
               testID: verifyAvailable ? 'extra-verify' : resolved ? 'extra-continue' : 'extra-approve',
               disabled: busy || (!canDecide && !verifyAvailable && !resolved),
@@ -296,7 +310,7 @@ export default function ExtraDecisionScreen() {
       {pendingProposals.length > 1 && (
         <View style={styles.multiProposalCard} testID="extra-proposal-selector">
           <Text style={styles.multiProposalTitle}>
-            Có {pendingProposals.length} đề xuất phát sinh đang chờ duyệt:
+            Có {pendingProposals.length} đề xuất phát sinh {pendingProposals.some(isCostUnderReview) ? 'chưa quyết định' : 'đang chờ duyệt'}:
           </Text>
           <View style={styles.proposalTabs}>
             {pendingProposals.map((prop, idx) => {
@@ -330,9 +344,10 @@ export default function ExtraDecisionScreen() {
 
       {selectedCost ? (
         <>
+          {selectedCost.dispute ? <ExtraCostCase cost={selectedCost} role="customer" /> : null}
           <View style={styles.card}>
             <DetailRow label="Lý do phát sinh" value={selectedCost.reason || 'Kỹ thuật viên không ghi lý do'} />
-            {selectedCost.expiresAt ? (
+            {selectedCost.expiresAt && !underReview ? (
               <DetailRow
                 label="Hạn duyệt"
                 value={`${vnDateTimeString(selectedCost.expiresAt)}${isExpired ? ' (Đã hết hạn)' : ''}`}
@@ -439,8 +454,18 @@ export default function ExtraDecisionScreen() {
               value={quoteMoneyText(costTotal(selectedCost))}
             />
           </View>
+          {canDecide && !sheetValid && canCustomerReportCost(selectedCost) ? (
+            <TouchableOpacity testID="extra-report" accessibilityRole="button" onPress={() => setReporting(true)} style={styles.reportButton}>
+              <Text style={styles.reportText}>Báo chi phí phát sinh không hợp lý</Text>
+            </TouchableOpacity>
+          ) : null}
+          <QuoteReportSheet key={selectedCost.id} target="additional_cost" quotationId={selectedCost.id} title="Báo chi phí phát sinh không hợp lý"
+            visible={reporting && !underReview} onClose={() => setReporting(false)}
+            hint="Quản lý dịch vụ sẽ xem khoản này và phản hồi. Trong lúc chờ, bạn chưa cần đồng ý hay từ chối. Phần việc đã duyệt vẫn tiếp tục."
+            items={costReportItems(selectedCost)}
+            onReported={(receipt) => { setActiveCostId(selectedCost.id); setReported({ costId: selectedCost.id, ...receipt }); setSheet(null); void refresh('manual'); }} />
         </>
-      ) : (
+      ) : closedByReview ? <ExtraCostCase cost={closedByReview} role="customer" /> : (
         <ReadOnlyNotice>Hiện không có đề xuất chi phí phát sinh nào cần xử lý.</ReadOnlyNotice>
       )}
       <Modal visible={!!viewingPhoto} transparent animationType="fade" onRequestClose={() => setViewingPhoto(null)}>
@@ -456,6 +481,8 @@ export default function ExtraDecisionScreen() {
 }
 
 const styles = StyleSheet.create({
+  reportButton: { minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: spacing.md },
+  reportText: { color: colors.text, fontSize: 15, lineHeight: 20, fontWeight: '600', textAlign: 'center' },
   card: {
     backgroundColor: colors.surface,
     borderRadius: 14,

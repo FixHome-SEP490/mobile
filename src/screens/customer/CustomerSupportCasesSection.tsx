@@ -19,6 +19,7 @@ import { extractApiErrorMessage, isDefinitiveRefusal } from '../../utils/input-v
 import {
   allowedCustomerComplaintTypes,
   canMarkComplaintUrgent,
+  complaintCaseLabel,
   complaintTypeLabel,
   formatSupportCaseDateTime,
   isOpenSupportCase,
@@ -268,7 +269,7 @@ export default function CustomerSupportCasesSection({
                 style={styles.caseRow}
                 onPress={() => void openDetail(item)}
                 accessibilityRole="button"
-                accessibilityLabel={`Xem chi tiết khiếu nại ${complaintTypeLabel(item.caseType)}`}
+                accessibilityLabel={`Xem chi tiết khiếu nại ${complaintCaseLabel(item)}`}
                 activeOpacity={0.8}
               >
                 <View style={styles.caseIcon}>
@@ -279,7 +280,7 @@ export default function CustomerSupportCasesSection({
                   />
                 </View>
                 <View style={styles.caseCopy}>
-                  <Text style={styles.caseTitle}>{complaintTypeLabel(item.caseType)}</Text>
+                  <Text style={styles.caseTitle}>{complaintCaseLabel(item)}</Text>
                   <Text style={styles.caseReason} numberOfLines={2}>{item.reason}</Text>
                   <Text style={styles.caseMeta}>
                     {formatSupportCaseDateTime(item.createdAt)}
@@ -434,7 +435,7 @@ export default function CustomerSupportCasesSection({
             <View style={styles.modalHeader}>
               <View style={styles.headerCopy}>
                 <Text style={styles.modalTitle} accessibilityRole="header">Chi tiết khiếu nại</Text>
-                {!!detail && <Text style={styles.helper}>{complaintTypeLabel(detail.caseType)}</Text>}
+                {!!detail && <Text style={styles.helper}>{complaintCaseLabel(detail)}</Text>}
               </View>
               <TouchableOpacity
                 onPress={() => setDetailOpen(false)}

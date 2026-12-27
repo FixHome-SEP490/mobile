@@ -16,12 +16,13 @@ export const REPORT_REASON_MAX = 500;
 export interface QuoteReportReceipt { supportCaseId: string; caseCode: string | null }
 
 /** The case this quote is in: its code, "FixHome đang xem xét" and the way to the conversation. */
-export function QuoteCaseCard({ receipt, text = 'FixHome đang xem xét' }: { receipt: QuoteReportReceipt; text?: string }) {
+export function QuoteCaseCard({ receipt, text = 'FixHome đang xem xét', details = [] }: { receipt: QuoteReportReceipt; text?: string; details?: string[] }) {
   const navigation = useNavigation<any>();
   return (
     <View testID="quote-case-card" accessibilityLiveRegion="polite" style={styles.card}>
       <Text style={styles.strong}>{text}</Text>
       {receipt.caseCode ? <Text selectable style={styles.text}>{`Mã hồ sơ: ${receipt.caseCode}`}</Text> : null}
+      {details.filter(Boolean).map(line => <Text key={line} style={styles.text}>{line}</Text>)}
       <Pressable testID="quote-case-chat" accessibilityRole="button" onPress={() => navigation.navigate('SupportCaseChat', { caseId: receipt.supportCaseId })} style={[styles.button, styles.plain]}>
         <Text style={styles.plainText}>Mở hội thoại</Text>
       </Pressable>
@@ -32,9 +33,10 @@ export function QuoteCaseCard({ receipt, text = 'FixHome đang xem xét' }: { re
 /**
  * Reports a quote to the manager: "Báo giá không hợp lý" (customer) or "Báo SM xem xét" (technician). It decides nothing
  * and moves no money. The same content sent again keeps its request id, so a lost answer never opens two cases.
+ * With `target="additional_cost"`, `quotationId` is the id of that additional cost.
  */
-export default function QuoteReportSheet({ quotationId, title, hint, items = [], visible, onClose, onReported }: {
-  quotationId: string; title: string; hint: string; items?: { id: string; name: string }[];
+export default function QuoteReportSheet({ quotationId, target = 'quotation', title, hint, items = [], visible, onClose, onReported }: {
+  quotationId: string; target?: 'quotation' | 'additional_cost'; title: string; hint: string; items?: { id: string; name: string }[];
   visible: boolean; onClose: () => void; onReported: (receipt: QuoteReportReceipt) => void;
 }) {
   const reduceMotion = useReduceMotion();
@@ -59,11 +61,11 @@ export default function QuoteReportSheet({ quotationId, title, hint, items = [],
     setTouched(true);
     if (lock.current || uploading || problem) return;
     lock.current = true;
-    const print = JSON.stringify([quotationId, text, picked, photos]);
+    const print = JSON.stringify([target, quotationId, text, picked, photos]);
     if (command.current?.print !== print) command.current = { print, id: newCommandId() };
     setBusy(true); setError('');
     try {
-      const receipt = await ordersApi.reportQuotation(quotationId, {
+      const receipt = await (target === 'additional_cost' ? ordersApi.reportAdditionalCost : ordersApi.reportQuotation)(quotationId, {
         requestId: command.current.id, reason: text, ...(picked.length ? { itemIds: picked } : {}), ...(photos.length ? { evidenceRefs: photos } : {}),
       });
       resetForm();

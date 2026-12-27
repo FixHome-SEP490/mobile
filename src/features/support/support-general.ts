@@ -1,5 +1,5 @@
 import type { MySupportCase, MySupportThread, SupportCaseStatus, SupportGeneralCategory } from '../../api/support-cases.api';
-import { caseStatusLabel, caseTypeLabel } from '../order-flow/aftercare/support-case-copy';
+import { caseKindLabel, caseStatusLabel } from '../order-flow/aftercare/support-case-copy';
 import { containsUnsafeText, extractApiErrorMessage, textLength } from '../../utils/input-validation';
 
 const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
@@ -41,11 +41,11 @@ export function supportMessageError(text: string): string | null {
 }
 
 /** The first line of a support row: what the case is about. An appeal never shows the order the manager sees (E7). */
-export function supportThreadTitle(row: Pick<MySupportThread, 'scope' | 'category' | 'caseType' | 'orderCode' | 'serviceOrderId'>): string {
+export function supportThreadTitle(row: Pick<MySupportThread, 'scope' | 'category' | 'caseType' | 'orderCode' | 'serviceOrderId' | 'target'>): string {
   if (row.scope === 'GENERAL') return row.category ? `Hỗ trợ chung · ${generalCategoryLabel[row.category]}` : 'Hỗ trợ chung';
   if (row.scope === 'HISTORICAL_APPEAL') return 'Khiếu nại sau hủy';
   const code = row.orderCode || (row.serviceOrderId ? row.serviceOrderId.slice(0, 8).toUpperCase() : null);
-  const type = row.caseType ? caseTypeLabel[row.caseType] : null;
+  const type = row.caseType ? caseKindLabel({ caseType: row.caseType, target: row.target }) : null;
   return [code ? `Đơn #${code}` : 'Yêu cầu hỗ trợ', type].filter(Boolean).join(' · ');
 }
 

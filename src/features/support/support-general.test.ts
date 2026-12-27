@@ -57,3 +57,10 @@ describe('447(1): the message is checked like the server', () => {
       .toBe('Thông tin chưa hợp lệ. Vui lòng kiểm tra lại nội dung.');
   });
 });
+
+it('SM-03: a disputed additional cost is named as such; a disputed quotation keeps its name', () => {
+  const row = { scope: 'ORDER' as const, category: null, caseType: 'quote_dispute' as const, orderCode: 'FH-1', serviceOrderId: 'abc' };
+  expect(supportThreadTitle({ ...row, target: { type: 'ADDITIONAL_COST', id: 'c1' } })).toBe('Đơn #FH-1 · Chi phí phát sinh');
+  expect(supportThreadTitle({ ...row, target: { type: 'INITIAL_QUOTATION', id: 'q1' } })).toBe('Đơn #FH-1 · Tranh chấp báo giá');
+  expect(supportThreadTitle(row)).toBe('Đơn #FH-1 · Tranh chấp báo giá');
+});

@@ -300,3 +300,13 @@ it('offline: an order that cannot be read is not "no longer yours"; it offers re
     jest.useRealTimers();
   }
 });
+
+it('SM-03: an additional cost under review blocks the handover and is not said to wait for the customer', async () => {
+  mockSnapshot = snapshotWith([{ id: 'c1', serviceOrderId: 'order-1', status: 'pending_approval', expiresAt: '2020-01-01T00:00:00Z', items: [],
+    dispute: { supportCaseId: 'case-1', caseCode: null, status: 'OPEN', conclusionText: null, decidedAt: null } }], []);
+  let r!: ReturnType<typeof create>;
+  await act(async () => { r = create(<CompletionRequestScreen />); });
+  const out = JSON.stringify(r.toJSON());
+  expect(out).toContain('1 chi phí phát sinh đang được FixHome xem xét.');
+  expect(out).not.toContain('chi phí phát sinh đang chờ khách duyệt');
+});

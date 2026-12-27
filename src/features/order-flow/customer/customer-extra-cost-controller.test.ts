@@ -1,4 +1,5 @@
 import {
+  COST_UNDER_REVIEW,
   createCustomerExtraCostDecisionController,
   type CustomerExtraCostDecisionControllerDeps,
   type CustomerExtraCostDecisionTransport,
@@ -414,5 +415,15 @@ describe('createCustomerExtraCostController', () => {
       await controller.verify(key, 'intent-tech-decision');
       expect(controller.getState().phase).toBe('idle');
     });
+  });
+
+  it.each(['approve', 'reject'] as const)('SM-03: never sends %s for a cost the manager is looking at', async (action) => {
+    snapshot.resources.extras = readyResource([{ id: 'cost-1', serviceOrderId: 'order-1', status: 'PENDING_APPROVAL', expiresAt: '2020-01-01', items: [],
+      dispute: { supportCaseId: 'case-1', caseCode: null, status: 'OPEN', conclusionText: null, decidedAt: null } } as any], 1, 1);
+    const controller = createCustomerExtraCostDecisionController(deps);
+    await controller.submitDecision(key, 'cost-1', action);
+    expect(transport.approveCost).not.toHaveBeenCalled();
+    expect(transport.rejectCost).not.toHaveBeenCalled();
+    expect(controller.getState()).toMatchObject({ phase: 'denied', error: COST_UNDER_REVIEW });
   });
 });

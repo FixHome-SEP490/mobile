@@ -8,7 +8,7 @@ import {
 import { createOrderCommandAdapter, type CommandReadbackVerdict } from '../runtime/order-controller-adapters';
 import type { OrderCommandJournal, OrderCommandOperation } from '../runtime/order-command-journal';
 import type { OrderReadCoordinator } from '../runtime/order-read-coordinator';
-import { isCostDecisionBlocked } from '../../../screens/customer/customer-additional-cost-decision';
+import { canReviseCost, isCostClosedByReview, isCostUnderReview } from '../domain/extra-cost-dispute';
 import { createdProposalIdOf } from '../../../screens/technician/technician-additional-cost-create';
 import { isClearRejection } from './command-errors';
 
@@ -321,11 +321,19 @@ export function createTechnicianExtraCostController(deps: TechnicianExtraCostCon
       publish({ phase: 'denied', operation: 'extra-revise', targetId: costId, error: 'Không tìm thấy đề xuất cần sửa.', actionSuccess: null });
       return;
     }
-    if (String(targetCost.status).toUpperCase() !== 'PENDING_APPROVAL') {
+    if (isCostUnderReview(targetCost)) {
+      publish({ phase: 'denied', operation: 'extra-revise', targetId: costId, error: 'FixHome đang xem xét khoản này nên chưa thể sửa.', actionSuccess: null });
+      return;
+    }
+    if (String(targetCost.status).toUpperCase() !== 'PENDING_APPROVAL' && !isCostClosedByReview(targetCost)) {
       publish({ phase: 'denied', operation: 'extra-revise', targetId: costId, error: 'Chỉ đề xuất đang chờ duyệt mới có thể sửa.', actionSuccess: null });
       return;
     }
-    if (isCostDecisionBlocked(targetCost.expiresAt)) {
+    if (extras.some((c) => c.supersedesId === costId)) {
+      publish({ phase: 'denied', operation: 'extra-revise', targetId: costId, error: 'Đề xuất này đã có bản mới thay thế.', actionSuccess: null });
+      return;
+    }
+    if (!canReviseCost(targetCost, extras)) {
       publish({ phase: 'denied', operation: 'extra-revise', targetId: costId, error: 'Đề xuất đã hết hạn, không thể sửa.', actionSuccess: null });
       return;
     }
@@ -360,8 +368,7 @@ export function createTechnicianExtraCostController(deps: TechnicianExtraCostCon
         const liveCost = liveExtras?.find((c) => c.id === costId && c.serviceOrderId === key.serviceOrderId);
         if (
           !liveCost ||
-          String(liveCost.status).toUpperCase() !== 'PENDING_APPROVAL' ||
-          isCostDecisionBlocked(liveCost.expiresAt)
+          !canReviseCost(liveCost, liveExtras ?? [])
         ) {
           throw new Error('Target proposal invalid, expired, or not pending approval before extra-revise dispatch.');
         }

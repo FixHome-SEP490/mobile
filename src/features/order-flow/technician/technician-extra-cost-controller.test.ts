@@ -408,4 +408,26 @@ describe('createTechnicianExtraCostController', () => {
       expect(journal.list(key.userId).find((m) => m.intentId === 'intent-decided')?.status).toBe('resolved');
     });
   });
+
+  describe('SM-03: a cost reported to the manager', () => {
+    const row = (over: object) => ({ id: 'cost-0', serviceOrderId: 'order-1', technicianId: 'tech-1', status: 'cancelled', expiresAt: '2020-01-01', items: [],
+      dispute: { supportCaseId: 'case-1', caseCode: null, status: 'REVISION_REQUESTED', conclusionText: null, decidedAt: null }, ...over });
+    it('sends a cost closed by the conclusion again as a new version', async () => {
+      snapshot.resources.extras = readyResource([row({})] as any, 1, 1);
+      transport.getAdditionalCosts = jest.fn(async () => [{ id: 'cost-1', serviceOrderId: 'order-1', supersedesId: 'cost-0', status: 'PENDING_APPROVAL' } as any]);
+      const controller = createTechnicianExtraCostController(deps);
+      await controller.reviseProposal(key, 'cost-0', validPayload);
+      expect(transport.reviseProposal).toHaveBeenCalledWith('cost-0', validPayload);
+      expect(controller.getState().phase).toBe('resolved');
+    });
+    it('sends nothing while it is under review or when it was already replaced', async () => {
+      const controller = createTechnicianExtraCostController(deps);
+      snapshot.resources.extras = readyResource([row({ status: 'pending_approval', expiresAt: '2099-01-01', dispute: { supportCaseId: 'case-1', caseCode: null, status: 'OPEN', conclusionText: null, decidedAt: null } })] as any, 1, 1);
+      await controller.reviseProposal(key, 'cost-0', validPayload);
+      snapshot.resources.extras = readyResource([row({}), row({ id: 'cost-1', supersedesId: 'cost-0', status: 'pending_approval', dispute: null })] as any, 1, 1);
+      await controller.reviseProposal(key, 'cost-0', validPayload);
+      expect(transport.reviseProposal).not.toHaveBeenCalled();
+      expect(controller.getState().error).toContain('đã có bản mới');
+    });
+  });
 });

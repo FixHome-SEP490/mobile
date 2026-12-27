@@ -5,7 +5,7 @@ import { SUPPORT_ACCESS_DENIED_MESSAGE, type SupportDraft } from './support-cont
 import { useOrderSupport } from './useOrderSupport';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/TaskScreenShell';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
-import { caseStatusLabel, caseTypeLabel, supportCaseWaitingText } from './support-case-copy';
+import { caseKindLabel, caseStatusLabel, caseTypeLabel, supportCaseWaitingText } from './support-case-copy';
 import SupportChatButton from './SupportChatButton';
 import SupportCaseProgressPanel from './SupportCaseProgressPanel';
 import { useSupportCaseLive } from './useSupportCaseLive';
@@ -31,7 +31,7 @@ export function SupportCaseListScreen() {
     {state.list.status === 'error' ? <ReadOnlyNotice>Chưa tải được danh sách. Hãy làm mới để thử lại.</ReadOnlyNotice> : null}
     {state.list.status === 'ready' && rows.length === 0 ? <ReadOnlyNotice>Chưa có yêu cầu hỗ trợ cho đơn này.</ReadOnlyNotice> : null}
     {rows.map(item => <Pressable key={item.id} testID={`support-case-${item.id}`} accessibilityRole="button" accessibilityLabel={`Mở yêu cầu hỗ trợ, trạng thái ${caseStatusLabel[item.status] || 'chưa xác định'}`} onPress={() => navigation.navigate('SupportCaseDetail', { caseId: item.id })} style={row}>
-      <Text style={rowText}>{caseTypeLabel[item.caseType] || 'Yêu cầu hỗ trợ'} · {caseStatusLabel[item.status] || 'Chưa xác định'} ›</Text>
+      <Text style={rowText}>{caseKindLabel(item)} · {caseStatusLabel[item.status] || 'Chưa xác định'} ›</Text>
     </Pressable>)}
     {/* V4b M3: further pages are merged by id; a failed page keeps what is shown. */}
     {state.list.status === 'ready' && state.listTotal !== null && state.listPage * 100 < state.listTotal ? <Pressable testID="support-cases-more"
@@ -103,7 +103,7 @@ export function SupportCaseDetailScreen() {
     {stale && state.detail.status === 'loading' ? <ReadOnlyNotice>Đang kiểm tra trạng thái mới… Thao tác mới tạm khóa.</ReadOnlyNotice> : null}
     {stale && state.detail.status === 'error' ? <ReadOnlyNotice>Chưa cập nhật được. Đang hiển thị nội dung lần đọc trước; hãy làm mới để thử lại.</ReadOnlyNotice> : null}
     {item ? <Section title="Yêu cầu hỗ trợ">
-      <DetailRow label="Tình trạng" value={caseStatusLabel[item.status] || 'Chưa xác định'} /><DetailRow label="Đang chờ" value={supportCaseWaitingText(item)} /><DetailRow label="Loại hỗ trợ" value={caseTypeLabel[item.caseType] || 'Yêu cầu hỗ trợ'} /><DetailRow label="Lý do" value={item.reason} /><DetailRow label="Mô tả" value={item.description} /><DetailRow label="Hạn phản hồi" value={item.respondBy} /><DetailRow label="Lý do xử lý" value={item.resolutionReason} /><DetailRow label="Thời điểm xử lý" value={item.resolvedAt} />
+      <DetailRow label="Tình trạng" value={caseStatusLabel[item.status] || 'Chưa xác định'} /><DetailRow label="Đang chờ" value={supportCaseWaitingText(item)} /><DetailRow label="Loại hỗ trợ" value={caseKindLabel(item)} /><DetailRow label="Lý do" value={item.reason} /><DetailRow label="Mô tả" value={item.description} /><DetailRow label="Hạn phản hồi" value={item.respondBy} /><DetailRow label="Lý do xử lý" value={item.resolutionReason} /><DetailRow label="Thời điểm xử lý" value={item.resolvedAt} />
       <SupportChatButton caseId={item.id} />
     </Section> : null}
     {item && reader === 'customer' ? <AssistedDraftCard caseId={item.id} refreshKey={draftTick} /> : null}
