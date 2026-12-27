@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import apiClient from './client';
 import { readCancellation, type OrderCancellation } from '../utils/order-cancellation';
+import { readTechnicianOutcome, type TechnicianGuaranteeOutcome } from './booking-guarantee.api';
 import type { SessionOption } from './bookings.api';
 import { readFailedWorkFinance, type FailedWorkFinance } from './order-work-stopped';
 import type { CheckInDto, UpdateLocationDto, EvidenceUploadMetadata, CompletionRequestDto, OrderStatusHistoryResponse } from '../types/api.types';
@@ -118,6 +119,8 @@ export interface HistoricalOrderItem {
   inspectionVisitGroupId?: string;
   quoteDeclined?: QuoteDeclined | null;
   cancellation?: OrderCancellation | null;
+  /** What the customer's guarantee brought this technician, once concluded. */
+  guaranteeOutcome?: TechnicianGuaranteeOutcome | null;
 }
 
 /** Technician only: the customer refused this technician's quote, so the order ended. */
@@ -673,6 +676,7 @@ const normalizeOrder = (order: ServiceOrderItem): ServiceOrderItem => ({
 
 function normalizeTechnicianOrder(order: TechnicianOrderItem): TechnicianOrderItem {
   if (isHistoricalOrder(order)) {
+    const guaranteeOutcome = readTechnicianOutcome(order.guaranteeOutcome);
     return {
       id: order.id, code: order.code,
       status: String(order.status).toUpperCase() as CanonicalOrderStatus,
@@ -686,6 +690,7 @@ function normalizeTechnicianOrder(order: TechnicianOrderItem): TechnicianOrderIt
       ...(typeof order.inspectionVisitGroupId === 'string' && order.inspectionVisitGroupId ? { inspectionVisitGroupId: order.inspectionVisitGroupId } : {}),
       ...(readQuoteDeclined(order.quoteDeclined) ? { quoteDeclined: readQuoteDeclined(order.quoteDeclined) } : {}),
       ...(readCancellation(order.cancellation) ? { cancellation: readCancellation(order.cancellation) } : {}),
+      ...(guaranteeOutcome ? { guaranteeOutcome } : {}),
     };
   }
   return normalizeOrder(order);

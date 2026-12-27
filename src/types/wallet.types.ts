@@ -38,6 +38,8 @@ export interface WalletTransaction {
   referenceId?: string | null;
   description?: string | null;
   createdAt: string;
+  /** What the line belongs to, resolved by the server; absent on older servers. */
+  link?: { serviceOrderId?: string | null; serviceOrderCode?: string | null; guaranteeReason?: string | null } | null;
 }
 
 export type WithdrawalReqStatus =

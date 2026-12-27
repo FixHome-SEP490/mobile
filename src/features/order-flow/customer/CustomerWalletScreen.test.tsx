@@ -43,6 +43,8 @@ jest.mock('react-native-safe-area-context', () => {
   return { SafeAreaView: Native.View, useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) };
 });
 jest.mock('../../../hooks/useKeyboardInset', () => ({ useKeyboardInset: () => 0 }));
+let mockLive: { refresh: () => void; matches: (event: { name: string; payload: Record<string, unknown> }) => boolean };
+jest.mock('../../../hooks/useLiveRefresh', () => ({ useLiveRefresh: (_names: unknown, refresh: never, matches: never) => { mockLive = { refresh, matches }; } }));
 
 const baseState = {
   phase: 'idle', confirmation: null, summary: { status: 'unloaded', requestSeq: 0 }, urlReady: false, message: null,
@@ -273,5 +275,21 @@ it('opened from a booking: fills the amount in and keeps saying how to go back a
   await act(async () => { renderer.update(<CustomerWalletScreen route={{ params: undefined }} />); });
   expect(dump(renderer)).toContain('Nạp xong, bấm quay lại để tiếp tục đặt lịch.');
   expect(mockRequestTopUp).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});
+
+it('SM-05: a guarantee notice reads the open wallet again, never in the middle of a top-up', async () => {
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<CustomerWalletScreen />); });
+  expect(['GUARANTEE_RETAINED', 'ORDER_CANCELLED'].map(type => mockLive.matches({ name: 'notification:new', payload: { type } }))).toEqual([true, false]);
+  mockVerify.mockClear();
+  await act(async () => { mockLive.refresh(); });
+  expect(mockVerify).toHaveBeenCalledWith(1);
+  await act(async () => renderer.unmount());
+  mockVerify.mockClear();
+  mockWalletState = { ...baseState, phase: 'unknown' };
+  await act(async () => { renderer = create(<CustomerWalletScreen />); });
+  await act(async () => { mockLive.refresh(); });
+  expect(mockVerify).not.toHaveBeenCalled();
   await act(async () => renderer.unmount());
 });

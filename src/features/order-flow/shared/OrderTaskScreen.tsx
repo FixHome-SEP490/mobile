@@ -47,6 +47,7 @@ import { getRestoredExtraRecovery } from '../domain/extra-and-parts-recovery';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from './TaskScreenShell';
 import GuaranteeCard from './GuaranteeCard';
 import OrderCancellationCard from './OrderCancellationCard';
+import TechnicianGuaranteeCard from '../technician/TechnicianGuaranteeCard';
 import QuoteDeclinedCard from '../technician/QuoteDeclinedCard';
 import { serviceOrderDisplayView } from '../../../screens/technician/technician-status';
 import { isOrderWorkStopped, STOPPED_WORK_TITLE } from '../../../api/order-work-stopped';
@@ -173,6 +174,7 @@ export default function OrderTaskScreen({ role }: { role: 'customer' | 'technici
               : `Đơn #${gone.code} không còn do bạn phụ trách.`}
         </ReadOnlyNotice>
         {cancelled ? <OrderCancellationCard value={gone.cancellation} reader="technician" /> : null}
+        {cancelled ? <TechnicianGuaranteeCard outcome={gone.guaranteeOutcome} /> : null}
         {gone.quoteDeclined ? <QuoteDeclinedCard orderCode={gone.code} declined={gone.quoteDeclined} onChanged={() => void refresh('manual')} /> : null}
         <VisitTechnicianPanel section="devices" />
         {/* A refused quote may still owe its inspection fee: one collection block only. The visit's cash panel when the server

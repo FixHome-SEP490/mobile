@@ -1,4 +1,5 @@
 import apiClient from './client';
+import { readWalletGuarantee, type WalletGuarantee } from './booking-guarantee.api';
 
 export type WalletMoney = number | string;
 export interface CustomerWalletTransaction {
@@ -10,6 +11,8 @@ export interface CustomerWalletTransaction {
   referenceType: string | null;
   referenceId: string | null;
   createdAt: string;
+  /** Only on an entry of a booking guarantee: how it stands now. */
+  guarantee?: WalletGuarantee;
 }
 export interface CustomerWalletSummary {
   /** What can be spent; money held as a booking guarantee is not in it. */
@@ -60,8 +63,10 @@ export function normalizeCustomerWalletSummary(value: unknown): CustomerWalletSu
       || wholeVnd(tx.amount) === null || wholeVnd(tx.amount) === 0 || balanceAfter === null || balanceAfter < 0
       || !['description', 'referenceType', 'referenceId'].every(k => tx[k] === null || typeof tx[k] === 'string')
       || typeof tx.createdAt !== 'string' || !Number.isFinite(Date.parse(tx.createdAt))) throw Error('Dữ liệu giao dịch chưa xác định.');
+    const guarantee = readWalletGuarantee(tx.guarantee);
     return { id: tx.id, type: tx.type, amount: tx.amount, balanceAfter: tx.balanceAfter,
-      description: tx.description, referenceType: tx.referenceType, referenceId: tx.referenceId, createdAt: tx.createdAt } as CustomerWalletTransaction;
+      description: tx.description, referenceType: tx.referenceType, referenceId: tx.referenceId, createdAt: tx.createdAt,
+      ...(guarantee ? { guarantee } : {}) } as CustomerWalletTransaction;
   });
   const expected = Math.min(Number(meta.limit), Math.max(0, Number(meta.total) - (Number(meta.page) - 1) * Number(meta.limit)));
   if (transactions.length !== expected || new Set(transactions.map(tx => tx.id)).size !== transactions.length) throw Error('Danh sách giao dịch chưa xác định.');
