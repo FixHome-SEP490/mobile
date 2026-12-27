@@ -4,7 +4,9 @@ import { act, create } from 'react-test-renderer';
 import ChatListScreen, { chatReadOnlyTag, initialsOf } from './ChatListScreen';
 import ChatThreadScreen from './ChatThreadScreen';
 import { messagingApi } from '../../api/messaging.api';
+import { useAuthStore } from '../../store/auth.store';
 
+const mockNavigate = jest.fn();
 jest.mock('../../components/customer/CustomerSkeleton', () => ({ __esModule: true, default: () => null }));
 jest.mock('expo-haptics', () => ({
   selectionAsync: jest.fn(),
@@ -20,7 +22,7 @@ jest.mock('@expo/vector-icons', () => {
 });
 
 jest.mock('@react-navigation/native', () => ({
-  useNavigation: () => ({ navigate: jest.fn(), goBack: jest.fn() }),
+  useNavigation: () => ({ navigate: mockNavigate, goBack: jest.fn() }),
   useFocusEffect: (callback: () => void) => callback(),
   useRoute: () => ({
     params: { conversationId: 'conv-1', counterpartName: 'Đối phương' },
@@ -113,6 +115,23 @@ describe('ChatListScreen real-UI presentation', () => {
     // No fabricated delivery, read-receipt, success or address claims.
     expect(text).not.toMatch(/đã gửi thành công|gửi thành công|đã đọc|đã nhận|chưa đọc/i);
     expect(text).not.toMatch(/\b(?:số nhà|đường|phường|quận)\b/i);
+  });
+
+  it.each([['customer', 1], ['technician', 0]] as const)('offers "Liên hệ hỗ trợ" above the conversations to a %s: %i', async (role, count) => {
+    mockedApi.listConversations.mockResolvedValue([]);
+    useAuthStore.setState({ user: { id: 'u1', role } as never, isAuthenticated: true });
+    let renderer!: ReturnType<typeof create>;
+    try {
+      await act(async () => { renderer = create(<ChatListScreen />); });
+      await flushMicrotasks();
+      const buttons = renderer.root.findAllByType(TouchableOpacity).filter((node) => node.props.testID === 'chat-contact-support');
+      expect(buttons).toHaveLength(count);
+      buttons.forEach((button) => act(() => button.props.onPress()));
+      if (count) expect(mockNavigate).toHaveBeenLastCalledWith('SupportGeneralCreate');
+    } finally {
+      act(() => renderer.unmount());
+      useAuthStore.setState({ user: null, isAuthenticated: false });
+    }
   });
 
   it('renders backend-provided rows and retries after a load failure', async () => {

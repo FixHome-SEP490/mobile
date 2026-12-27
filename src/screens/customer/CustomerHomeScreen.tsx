@@ -9,6 +9,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { homeStatusBar } from './home-status-bar';
 import { greetingName } from './customer-profile-update';
+import { requestSupportAfterSignIn } from '../../navigation/support-return';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { listsNeedRead } from '../../services/live-kinds';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -47,6 +48,8 @@ export default function CustomerHomeScreen() {
     ? Math.min(60, Math.max(50, Math.round(windowWidth / 6.4)))
     : 68;
   const stackHero = fontScale >= 1.2;
+  // Narrow phones and large text: the support button keeps its words and drops its icon.
+  const compactTopBar = windowWidth < 360 || fontScale >= 1.2;
   const styles = getStyles(colors, spacing, fontSize, fontScale, windowWidth, popularColumns, heroArtWidth);
   // Big categories from the catalog (Catalog V2, 19/10/2026); tapping one opens its services.
   const [categories, setCategories] = useState<HomeCategory[]>([]);
@@ -68,6 +71,12 @@ export default function CustomerHomeScreen() {
   const chatUnread = useChatUnreadCount();
 
   const handleSearch = () => navigation.navigate('CustomerServices');
+  // A guest signs in first and comes back to the same form once.
+  const openSupport = () => {
+    if (!isGuest) { navigation.navigate('SupportGeneralCreate'); return; }
+    requestSupportAfterSignIn();
+    navigation.navigate('Auth');
+  };
 
   const { user, isAuthenticated } = useAuthStore();
   const isGuest = !isAuthenticated;
@@ -199,9 +208,22 @@ export default function CustomerHomeScreen() {
               <View style={styles.brandIcon}>
                 <Image source={require('../../../assets/icon.png')} style={styles.brandIconImg} />
               </View>
-              <Text style={styles.brandName}>FixHome</Text>
+              <Text style={styles.brandName} numberOfLines={1}>FixHome</Text>
             </View>
             <View style={styles.topBarActions}>
+              <TouchableOpacity
+                testID="home-contact-support"
+                style={styles.supportBtn}
+                onPress={openSupport}
+                activeOpacity={0.8}
+                hitSlop={{ top: 8, bottom: 8, left: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel="Liên hệ hỗ trợ FixHome"
+                accessibilityHint={isGuest ? 'Đăng nhập rồi mở biểu mẫu gửi yêu cầu hỗ trợ' : 'Mở biểu mẫu gửi yêu cầu hỗ trợ'}
+              >
+                {!compactTopBar && <Ionicons name="help-buoy-outline" size={17} color={colors.primaryStrong} />}
+                <Text style={styles.supportBtnText} numberOfLines={1} maxFontSizeMultiplier={1.2}>Liên hệ hỗ trợ</Text>
+              </TouchableOpacity>
               <TouchableOpacity
                 style={styles.topBarIconBtn}
                 onPress={() => navigation.navigate(isGuest ? 'Auth' : 'ChatList')}
@@ -578,6 +600,21 @@ const getStyles = (
     fontWeight: '700',
     color: '#FFFFFF',
     letterSpacing: -0.5,
+    flexShrink: 1,
+  },
+  supportBtn: {
+    height: 40,
+    borderRadius: 20,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.surface,
+  },
+  supportBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.primaryStrong,
   },
   topBarActions: {
     flexDirection: 'row',
