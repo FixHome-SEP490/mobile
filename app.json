@@ -79,7 +79,8 @@
         }
       ],
       "./plugins/with-notification-channels.js",
-      "./plugins/with-call-notifications.js"
+      "./plugins/with-call-notifications.js",
+      "./plugins/with-network-recovery.js"
     ]
   }
 }

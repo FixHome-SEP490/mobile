@@ -67,6 +67,33 @@ try {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
   process.stdout.write('Phone push (OneSignal) build-time config contract PASS\n');
+  // Network change (emulator 28/12/2026): after airplane mode every request failed for minutes down a dead
+  // HTTP/2 connection. plugins/with-network-recovery.js gives OkHttp a pool emptied on network change and a ping.
+  assert.ok(plugins.includes('./plugins/with-network-recovery.js'), 'network recovery plugin is registered');
+  const netPlugin = require('./plugins/with-network-recovery.js');
+  const netTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fh-net-'));
+  try {
+    netPlugin.copySources(process.cwd(), netTmp);
+    const netDir = path.join(netTmp, 'app', 'src', 'main', 'java', 'com', 'fixhome', 'net');
+    assert.deepEqual(fs.readdirSync(netDir), ['NetworkRecovery.java'], 'the Java source lands in com/fixhome/net');
+    const net = fs.readFileSync(path.join(netDir, 'NetworkRecovery.java'), 'utf8');
+    for (const piece of ['package com.fixhome.net;', 'public static synchronized void install(Context context)', 'OkHttpClientProvider.setOkHttpClientFactory(', '.connectionPool(POOL)', '.pingInterval(PING_SECONDS, TimeUnit.SECONDS)', 'registerDefaultNetworkCallback(', 'POOL.evictAll()']) {
+      assert.ok(net.includes(piece), `NetworkRecovery.java keeps ${piece}`);
+    }
+  } finally {
+    fs.rmSync(netTmp, { recursive: true, force: true });
+  }
+  const app = 'class MainApplication : Application() {\n  override fun onCreate() {\n    super.onCreate()\n    other()\n  }\n}\n';
+  const once = netPlugin.addInstallCall(app);
+  assert.ok(once.includes('super.onCreate()\n    // FixHome network recovery'), 'install goes right after super.onCreate()');
+  assert.ok(once.includes(netPlugin.INSTALL), 'MainApplication installs NetworkRecovery');
+  assert.equal(netPlugin.addInstallCall(once), once, 'the install call is added once');
+  assert.throws(() => netPlugin.addInstallCall('class X {}'), /super\.onCreate/, 'a MainApplication without onCreate fails the build');
+  const both = callPlugin.addInstallCall(once);
+  assert.ok(both.includes(netPlugin.INSTALL) && both.includes('CallNotifications.install(this)'), 'both plugins install side by side');
+  const manifest = netPlugin.addManifestEntries(netPlugin.addManifestEntries({ manifest: { 'uses-permission': [] } }));
+  assert.equal(manifest.manifest['uses-permission'].filter((p) => p.$['android:name'] === 'android.permission.ACCESS_NETWORK_STATE').length, 1, 'ACCESS_NETWORK_STATE declared once');
+  process.stdout.write('Network change recovery build-time config contract PASS\n');
   // Live tracking (PO 14/12/2026): the technician keeps sending positions while in a navigation app, only between
   // "bắt đầu di chuyển" and the check-in. That needs the OS background-location permission and a visible Android
   // foreground-service notification, declared by the expo-location plugin, and the task library.
