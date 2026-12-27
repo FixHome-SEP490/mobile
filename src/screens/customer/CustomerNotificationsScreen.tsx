@@ -241,6 +241,8 @@ export default function CustomerNotificationsScreen() {
         navigation.navigate('ChatThread', target.params);
       } else if (target.name === 'SupportCaseStandalone') {
         navigation.navigate('SupportCaseStandalone', target.params);
+      } else if (target.name === 'CustomerKyc' || target.name === 'CustomerWallet' || target.name === 'CustomerWithdraw') {
+        navigation.navigate(target.name);
       } else {
         navigation.navigate('CustomerOrderDetail', target.params);
       }

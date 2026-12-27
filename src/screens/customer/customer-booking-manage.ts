@@ -122,7 +122,7 @@ export async function cancelBookingConservative(
 }
 
 /** The server picks the exact window, so read-back compares the chosen day and session instead. */
-function appliedSchedule(fresh: BookingItem, schedule: Extract<BookingSchedule, { mode: 'scheduled' }>): boolean {
+export function appliedSchedule(fresh: BookingItem, schedule: Extract<BookingSchedule, { mode: 'scheduled' }>): boolean {
   const p = vnParts(fresh.preferredStartAt ?? fresh.preferredAt);
   const day = `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
   return fresh.bookingMode === 'scheduled' && fresh.slot === schedule.slot && day === schedule.date;

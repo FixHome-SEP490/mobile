@@ -100,6 +100,9 @@ export default function ChatThreadScreen() {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  // Night 27/12: older history that failed to load said nothing; it now offers a retry under the oldest message.
+  const [olderFailed, setOlderFailed] = useState(false);
+  const loadingOlderRef = useRef(false);
   const [sending, setSending] = useState(false);
   const [nextBefore, setNextBefore] = useState<string | null>(null);
   const [peerTyping, setPeerTyping] = useState(false);
@@ -160,6 +163,7 @@ export default function ChatThreadScreen() {
     setDraft('');
     setPeerTyping(false);
     setLoadFailed(false);
+    setOlderFailed(false);
     setLoading(true);
     lastFailedSend.current = null;
   }, [conversationId]);
@@ -241,20 +245,29 @@ export default function ChatThreadScreen() {
   // ----------------------------------------------------------- older history
 
   const loadOlder = useCallback(async () => {
-    if (!nextBefore || loadingOlder) return;
+    if (!nextBefore || loadingOlderRef.current) return;
+    loadingOlderRef.current = true;
     setLoadingOlder(true);
+    setOlderFailed(false);
     try {
       const page = await messagingApi.listMessages(conversationId, {
         limit: PAGE_SIZE,
         before: nextBefore,
       });
-      setMessages((prev) => [...prev, ...[...page.data].reverse()]);
+      // The screen moved to another conversation meanwhile: this page belongs to the previous one.
+      if (shownConversation.current !== conversationId) return;
+      setMessages((prev) => {
+        const seen = new Set(prev.map((m) => m.id));
+        return [...prev, ...[...page.data].reverse().filter((m) => !seen.has(m.id))];
+      });
       setNextBefore(page.nextBefore);
     } catch {
+      if (shownConversation.current === conversationId) setOlderFailed(true);
     } finally {
+      loadingOlderRef.current = false;
       setLoadingOlder(false);
     }
-  }, [conversationId, nextBefore, loadingOlder]);
+  }, [conversationId, nextBefore]);
 
   // ------------------------------------------------------------------ typing
 
@@ -661,6 +674,16 @@ export default function ChatThreadScreen() {
             ListFooterComponent={
               loadingOlder ? (
                 <ActivityIndicator style={styles.olderSpinner} color={colors.muted} />
+              ) : olderFailed ? (
+                <TouchableOpacity
+                  testID="chat-older-retry"
+                  style={styles.olderSpinner}
+                  onPress={() => void loadOlder()}
+                  accessibilityRole="button"
+                  accessibilityLabel="Tải lại tin nhắn cũ hơn"
+                >
+                  <Text style={styles.loadErrorText}>Chưa tải được tin nhắn cũ hơn. Chạm để thử lại.</Text>
+                </TouchableOpacity>
               ) : undefined
             }
             ListEmptyComponent={

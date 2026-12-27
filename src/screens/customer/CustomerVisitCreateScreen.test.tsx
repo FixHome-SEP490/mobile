@@ -114,9 +114,11 @@ it('needs two devices before it can continue, then sends one request with the id
   expect(mockReplace).toHaveBeenCalledWith('CustomerVisit', { visitGroupId: 'v9' });
 });
 
-it('locks the add button at the limit and keeps the send locked when the outcome is unknown', async () => {
+// PO 27/12 network rule: an unanswered send never locks for good. The server replays the idempotency key,
+// so "Kiểm tra lại" sends the same request again; edits wait until the outcome is settled.
+it('locks the add button at the limit; an unanswered send offers "Kiểm tra lại" with the same key', async () => {
   mockVisit.contact.mockResolvedValue({ enabled: true, deviceLimit: 2, hotline: '1900' });
-  mockVisit.create.mockRejectedValue(new Error('network'));
+  mockVisit.create.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ id: 'v5' });
   const tree = await mount();
   await addDevice(tree, 's1', 'a');
   await addDevice(tree, 's2', 'b');
@@ -126,7 +128,53 @@ it('locks the add button at the limit and keeps the send locked when the outcome
   await act(async () => { byId(tree, 'visit-submit').props.onPress(); });
   await act(async () => { byId(tree, 'visit-review-send').props.onPress(); });
   expect(texts(tree).some((t) => t.startsWith('Chưa xác nhận được kết quả'))).toBe(true);
-  expect(byId(tree, 'visit-review-send').props.disabled).toBe(true);
+  expect(byId(tree, 'visit-review-send').props.disabled).toBe(false);
+  expect(texts(tree)).toContain('Kiểm tra lại');
+  expect(byId(tree, 'visit-review-edit').props.disabled).toBe(true);
+  await act(async () => { byId(tree, 'visit-review-send').props.onPress(); });
+  const [first, second] = mockVisit.create.mock.calls.map((c) => c[0]);
+  expect(second.idempotencyKey).toBe(first.idempotencyKey);
+  expect(mockReplace).toHaveBeenCalledWith('CustomerVisit', { visitGroupId: 'v5' });
+});
+
+it('a server answer after an unanswered send settles it: the reason shows and editing opens again', async () => {
+  mockVisit.create.mockRejectedValueOnce(new Error('network'))
+    .mockRejectedValueOnce({ response: { status: 400, data: { error: { code: 'VALIDATION_ERROR', message: 'Buổi hẹn đã qua, vui lòng chọn buổi khác.' } } } });
+  const tree = await mount();
+  await addDevice(tree, 's1', 'a');
+  await addDevice(tree, 's2', 'b');
+  await act(async () => { byId(tree, 'pick-session').props.onPress(); });
+  await act(async () => { byId(tree, 'visit-submit').props.onPress(); });
+  await act(async () => { byId(tree, 'visit-review-send').props.onPress(); });
+  await act(async () => { byId(tree, 'visit-review-send').props.onPress(); });
+  expect(texts(tree)).toContain('Buổi hẹn đã qua, vui lòng chọn buổi khác.');
+  expect(texts(tree)).toContain('Gửi yêu cầu');
+  expect(byId(tree, 'visit-review-edit').props.disabled).toBe(false);
+});
+
+it('two quick taps on send while offline still send one request', async () => {
+  let fail!: (e: unknown) => void;
+  mockVisit.create.mockImplementationOnce(() => new Promise((_r, reject) => { fail = reject; }));
+  const tree = await mount();
+  await addDevice(tree, 's1', 'a');
+  await addDevice(tree, 's2', 'b');
+  await act(async () => { byId(tree, 'pick-session').props.onPress(); });
+  await act(async () => { byId(tree, 'visit-submit').props.onPress(); });
+  await act(async () => { const { onPress } = byId(tree, 'visit-review-send').props; onPress(); onPress(); });
+  expect(mockVisit.create).toHaveBeenCalledTimes(1);
+  await act(async () => { fail(new Error('network')); });
+  expect(byId(tree, 'visit-review-send').props.disabled).toBe(false);
+});
+
+it('offline on open: says it could not load (not that the feature is off) and loads again on retry', async () => {
+  mockVisit.contact.mockRejectedValueOnce(new Error('network'));
+  const tree = await mount();
+  expect(texts(tree).some((t) => t.startsWith('Chưa tải được thông tin đặt nhiều thiết bị'))).toBe(true);
+  expect(texts(tree).some((t) => t.startsWith('Hiện chưa đặt được nhiều thiết bị'))).toBe(false);
+  await act(async () => { byId(tree, 'visit-load-retry').props.onPress(); });
+  await act(async () => { await Promise.resolve(); });
+  expect(mockVisit.contact).toHaveBeenCalledTimes(2);
+  expect(byId(tree, 'visit-add-device')).toBeDefined();
 });
 
 it('loads every device the assistant suggested as a chip that must be confirmed before sending', async () => {

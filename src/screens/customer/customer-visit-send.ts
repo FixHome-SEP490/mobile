@@ -10,6 +10,8 @@ import { isPendingVisitLimitError, isServiceAreaPausedError } from './customer-b
 
 /** Said after a send the server may have saved; the retry carries the same key and the same choice. */
 export const VISIT_SEND_UNCLEAR = 'Chưa chắc đã gửi được. Bấm gửi lại, hệ thống sẽ không tạo trùng yêu cầu.';
+/** Said after a send that got no answer at all; the retry carries the same key, so nothing is booked twice. */
+export const VISIT_SEND_NO_ANSWER = 'Chưa xác nhận được kết quả gửi yêu cầu. Khi có mạng, bấm “Kiểm tra lại”: yêu cầu không bị gửi trùng.';
 
 /**
  * After the create call itself failed: true when the visit may have been saved (5xx), false when the answer proves it was

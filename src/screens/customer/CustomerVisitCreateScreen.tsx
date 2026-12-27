@@ -22,7 +22,7 @@ import PendingVisitLimitBanner from '../../components/PendingVisitLimitBanner';
 import { summarizeVisitDevicePrices, visitPriceText } from '../../utils/visit-device-pricing';
 import { addressReadyForBooking, isPendingVisitLimitError, isServiceAreaPausedError, pendingVisitLimitMessage, serviceAreaPausedMessage } from './customer-booking-create';
 import ServiceAreaPausedBanner from '../../components/ServiceAreaPausedBanner';
-import { VISIT_SEND_UNCLEAR, visitMayExist } from './customer-visit-send';
+import { VISIT_SEND_NO_ANSWER, VISIT_SEND_UNCLEAR, visitMayExist } from './customer-visit-send';
 import {
   VISIT_DESCRIPTION_MAX,
   VISIT_PHOTOS_PER_DEVICE,
@@ -67,6 +67,9 @@ export default function CustomerVisitCreateScreen() {
   const [limit, setLimit] = useState(VISIT_DEVICE_LIMIT);
   const [hotline, setHotline] = useState<string | null>(null);
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  // Night 27/12: no answer from the server is not "multi-device booking is off"; it gets its own message and a retry.
+  const [contactFailed, setContactFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const [loadError, setLoadError] = useState('');
   const [devices, setDevices] = useState<VisitDeviceDraft[]>([]);
   // Every device is a chip in the strip; the form below edits the active one. `picking` is the service chooser (add a device, or change the active one's service).
@@ -86,7 +89,8 @@ export default function CustomerVisitCreateScreen() {
   const [reviewing, setReviewing] = useState(false);
   const [error, setError] = useState('');
   const [pendingLimit, setPendingLimit] = useState('');
-  // A send with no answer may have been saved; the same key makes a retry safe, but the customer is told to check first.
+  // A send with no answer may have been saved. The server replays the same idempotency key, so "Kiểm tra lại" sends
+  // again safely (night 27/12: it used to lock the button until the screen was left). Edits wait until it is settled.
   const [unknownOutcome, setUnknownOutcome] = useState(false);
   // The server failed while saving: sending again is safe with the same key, so the guarantee choice must stay the one already sent.
   const [unclear, setUnclear] = useState(false);
@@ -103,8 +107,8 @@ export default function CustomerVisitCreateScreen() {
         visitGroupsApi.contact(), servicesApi.getServices({ pageSize: 100 }), usersApi.getAddresses(),
       ]);
       if (!live) return;
-      if (contact.status === 'fulfilled') { setEnabled(contact.value.enabled); setLimit(contact.value.deviceLimit); setHotline(contact.value.hotline); }
-      else setEnabled(false);
+      if (contact.status === 'fulfilled') { setContactFailed(false); setEnabled(contact.value.enabled); setLimit(contact.value.deviceLimit); setHotline(contact.value.hotline); }
+      else setContactFailed(true);
       const list = catalog.status === 'fulfilled' ? catalog.value.data.filter((s) => s.isActive) : [];
       const addrs = saved.status === 'fulfilled' ? saved.value : [];
       setServices(list); setAddresses(addrs);
@@ -123,7 +127,7 @@ export default function CustomerVisitCreateScreen() {
       }
     })();
     return () => { live = false; };
-  }, [prefill]);
+  }, [prefill, reloadKey]);
 
   const active = devices.find((d) => d.key === activeKey) ?? devices[0];
   const atLimit = devices.length >= limit;
@@ -214,11 +218,15 @@ export default function CustomerVisitCreateScreen() {
     } catch (e) {
       const refusal = guaranteeRefusal(e);
       const noAnswer = !(e as { response?: unknown })?.response;
+      // The server answered, so an earlier unanswered send is settled by this reply (same key, no duplicate).
+      if (!noAnswer) setUnknownOutcome(false);
       const mayExist = dispatched ? visitMayExist(e) : null;
       if (mayExist !== null) setUnclear(mayExist);
       if (isInspectionFeeConsentError(e)) void inspectionFee.onPolicyChanged(e);
       else if (refusal) guarantee.onRefused(refusal);
-      else if (noAnswer) { setUnknownOutcome(true); setError('Chưa xác nhận được kết quả gửi yêu cầu. Vui lòng kiểm tra Hoạt động của bạn trước khi gửi lại.'); }
+      else if (noAnswer && dispatched) { setUnknownOutcome(true); setError(VISIT_SEND_NO_ANSWER); }
+      // A photo upload that got no answer: the visit itself was never sent.
+      else if (noAnswer) setError('Chưa tải được ảnh lên. Vui lòng kiểm tra kết nối rồi thử lại.');
       else if (isServiceAreaPausedError(e)) { setReviewing(false); setAreaPaused({ addressId, message: serviceAreaPausedMessage(e) }); setPausedAddressIds((ids) => (ids.includes(addressId) ? ids : [...ids, addressId])); }
       else if (isPendingVisitLimitError(e)) { setReviewing(false); setPendingLimit(pendingVisitLimitMessage(e)); }
       else if (mayExist && guarantee.policy) setError(VISIT_SEND_UNCLEAR);
@@ -247,7 +255,13 @@ export default function CustomerVisitCreateScreen() {
         <BackButton />
         <Text accessibilityRole="header" style={styles.headerTitle}>Đặt nhiều thiết bị</Text>
       </View>
-      {enabled === null ? (
+      {contactFailed && enabled === null ? (
+          <View style={styles.center} testID="visit-load-failed">
+            <Text style={styles.hint}>Chưa tải được thông tin đặt nhiều thiết bị. Vui lòng kiểm tra kết nối rồi thử lại.</Text>
+            <TouchableOpacity testID="visit-load-retry" style={styles.secondary} onPress={() => { setContactFailed(false); setLoadError(''); setReloadKey((k) => k + 1); }} accessibilityRole="button"><Text style={styles.secondaryText}>Thử lại</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.secondary} onPress={() => navigation.goBack()} accessibilityRole="button"><Text style={styles.secondaryText}>Quay lại</Text></TouchableOpacity>
+          </View>
+        ) : enabled === null ? (
         <View style={{ flex: 1, paddingTop: 8 }} accessibilityRole="progressbar" accessibilityLabel="Đang tải">
           <CustomerSkeleton variant="orderDetail" rows={3} />
         </View>
@@ -287,15 +301,15 @@ export default function CustomerVisitCreateScreen() {
             {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
             <TouchableOpacity
               testID="visit-review-send"
-              style={[styles.primary, (busy || unknownOutcome || feeBlocked) && styles.disabled]}
-              disabled={busy || unknownOutcome || feeBlocked}
+              style={[styles.primary, (busy || feeBlocked) && styles.disabled]}
+              disabled={busy || feeBlocked}
               onPress={() => void send()}
               accessibilityRole="button"
-              accessibilityState={{ disabled: busy || unknownOutcome || feeBlocked, busy }}
+              accessibilityState={{ disabled: busy || feeBlocked, busy }}
             >
-              {busy ? <ActivityIndicator color={colors.surface} /> : <Text style={styles.primaryText}>Gửi yêu cầu</Text>}
+              {busy ? <ActivityIndicator color={colors.surface} /> : <Text style={styles.primaryText}>{unknownOutcome ? 'Kiểm tra lại' : 'Gửi yêu cầu'}</Text>}
             </TouchableOpacity>
-            <TouchableOpacity testID="visit-review-edit" style={[styles.secondary, busy && styles.disabled]} disabled={busy} onPress={() => setReviewing(false)} accessibilityRole="button">
+            <TouchableOpacity testID="visit-review-edit" style={[styles.secondary, (busy || unknownOutcome) && styles.disabled]} disabled={busy || unknownOutcome} onPress={() => setReviewing(false)} accessibilityRole="button">
               <Text style={styles.secondaryText}>Chỉnh sửa</Text>
             </TouchableOpacity>
           </ScrollView>

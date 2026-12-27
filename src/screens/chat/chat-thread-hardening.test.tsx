@@ -132,3 +132,37 @@ describe('night 2: send failures', () => {
     expect(r.root.findByType(TextInput).props.value).toBe('Tin một\nTin hai');
   });
 });
+
+describe('night 3: older history', () => {
+  const list = (r: ReturnType<typeof create>) => r.root.findAll((n) => typeof n.props.onEndReached === 'function')[0];
+  it('loads the older page once even when the end is reached twice, without repeating a message', async () => {
+    api.listMessages.mockResolvedValueOnce({ data: [message('conv-1', 'm2', 'Tin mới')], nextBefore: 'cursor-1' });
+    let r!: ReturnType<typeof create>;
+    await act(async () => { r = create(<ChatThreadScreen />); });
+    await flush();
+    api.listMessages.mockResolvedValueOnce({ data: [message('conv-1', 'm1', 'Tin cũ'), message('conv-1', 'm2', 'Tin mới')], nextBefore: null });
+    await act(async () => { list(r).props.onEndReached(); list(r).props.onEndReached(); });
+    await flush();
+    expect(api.listMessages).toHaveBeenCalledTimes(2);
+    expect(api.listMessages).toHaveBeenLastCalledWith('conv-1', { limit: 30, before: 'cursor-1' });
+    const shown = texts(r);
+    expect(shown).toContain('Tin cũ');
+    expect(shown.split('Tin mới').length - 1).toBe(1);
+  });
+
+  it('an older page that fails says so and loads on retry', async () => {
+    api.listMessages.mockResolvedValueOnce({ data: [message('conv-1', 'm2', 'Tin mới')], nextBefore: 'cursor-1' });
+    let r!: ReturnType<typeof create>;
+    await act(async () => { r = create(<ChatThreadScreen />); });
+    await flush();
+    api.listMessages.mockRejectedValueOnce(Object.assign(new Error('timeout'), { code: 'ECONNABORTED' }));
+    await act(async () => { list(r).props.onEndReached(); });
+    await flush();
+    expect(texts(r)).toContain('Chưa tải được tin nhắn cũ hơn. Chạm để thử lại.');
+    api.listMessages.mockResolvedValueOnce({ data: [message('conv-1', 'm1', 'Tin cũ')], nextBefore: null });
+    await act(async () => { r.root.findAll((n) => n.props.testID === 'chat-older-retry' && typeof n.props.onPress === 'function')[0].props.onPress(); });
+    await flush();
+    expect(texts(r)).toContain('Tin cũ');
+    expect(texts(r)).not.toContain('Chưa tải được tin nhắn cũ hơn');
+  });
+});

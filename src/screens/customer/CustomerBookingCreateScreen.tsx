@@ -77,7 +77,7 @@ import { confirmAction } from '../../utils/confirm-action';
 import { bookingFreeTextError, devicePrice, deviceProblem, duplicatePhoto, photoKey, visitProblem, type VisitDeviceDraft } from './customer-visit-draft';
 import { formatVnd } from '../../utils/format';
 import { summarizeVisitDevicePrices, visitPriceText, type SummaryPrice } from '../../utils/visit-device-pricing';
-import { VISIT_SEND_UNCLEAR, sendVisit, visitMayExist } from './customer-visit-send';
+import { VISIT_SEND_NO_ANSWER, VISIT_SEND_UNCLEAR, sendVisit, visitMayExist } from './customer-visit-send';
 import { pickVisitPhotos } from './customer-visit-photos';
 import { useAuthStore } from '../../store';
 import { UserRole, type RootStackParamList } from '../../types';
@@ -101,7 +101,7 @@ import CustomerBookingAddressEditor, {
 import BackButton from '../../components/BackButton';
 import BackClosableBottomSheetModal from '../../components/BackClosableBottomSheetModal';
 
-export const VISIT_SEND_NO_ANSWER = 'Chưa xác nhận được kết quả gửi yêu cầu. Khi có mạng, bấm “Kiểm tra lại”: yêu cầu không bị gửi trùng.';
+export { VISIT_SEND_NO_ANSWER };
 
 type CreateRoute = RouteProp<RootStackParamList, 'CustomerBookingCreate'>;
 type UncertainBookingCreate = {
