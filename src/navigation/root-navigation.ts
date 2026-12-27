@@ -1,6 +1,7 @@
 import { createNavigationContainerRef } from '@react-navigation/native';
 import type { RootStackParamList } from '../types';
 import { useAuthStore } from '../store/auth.store';
+import { clearSupportReturn, takeSupportReturn } from './support-return';
 
 // Login may unmount when session role changes; dispatch handoff against the live root.
 export const rootNavigationRef = createNavigationContainerRef<RootStackParamList>();
@@ -11,10 +12,15 @@ let pending: { name: LandingRoute; userId: string; generation: number } | null =
 export function flushAuthHandoff(): void {
   if (!pending) return;
   const session = useAuthStore.getState();
-  if (!session.isAuthenticated || session.user?.id !== pending.userId || session.sessionGeneration !== pending.generation) { pending = null; return; }
+  if (!session.isAuthenticated || session.user?.id !== pending.userId || session.sessionGeneration !== pending.generation) { pending = null; clearSupportReturn(); return; }
   if (!rootNavigationRef.isReady() || !rootNavigationRef.getRootState()?.routeNames.includes(pending.name)) return;
   const target = pending.name === 'TechnicianMain' && !session.technicianWorkspaceApproved ? 'TechnicianOnboarding' : pending.name;
   pending = null;
+  // A guest who asked for support lands on the form, with the customer home below it for Back.
+  if (takeSupportReturn() && target === 'CustomerMain') {
+    rootNavigationRef.resetRoot({ index: 1, routes: [{ name: target }, { name: 'SupportGeneralCreate' }] });
+    return;
+  }
   rootNavigationRef.resetRoot({ index: 0, routes: [{ name: target }] });
 }
 

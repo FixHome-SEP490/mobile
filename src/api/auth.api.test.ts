@@ -3,6 +3,7 @@ import { useAuthStore } from '../store/auth.store';
 import apiClient, { refreshSession } from './client';
 import { storageService } from '../services/storage.service';
 import { UserRole, type UserInfo } from '../types';
+import { requestSupportAfterSignIn, takeSupportReturn } from '../navigation/support-return';
 
 jest.mock('./client', () => ({
   __esModule: true,
@@ -255,6 +256,7 @@ describe('authApi', () => {
       mockedClient.post.mockResolvedValueOnce({ data: { data: session } }).mockResolvedValueOnce({ data: {} });
       mockedStorage.getRefreshToken.mockResolvedValue('refresh');
       useAuthStore.setState({ isAuthenticated: false, user: null, token: null });
+      requestSupportAfterSignIn();
 
       await expect(signIn()).rejects.toMatchObject({ name: 'NonMobileAccountError', message: 'Tài khoản quản trị chỉ dùng trên web FixHome.' });
 
@@ -262,6 +264,7 @@ describe('authApi', () => {
       expect(mockedStorage.removeToken).toHaveBeenCalled();
       expect(mockedStorage.removeRefreshToken).toHaveBeenCalled();
       expect(useAuthStore.getState().isAuthenticated).toBe(false);
+      expect(takeSupportReturn()).toBe(false);
     });
 
     it('still refuses and clears tokens when the revoke cannot reach the server', async () => {

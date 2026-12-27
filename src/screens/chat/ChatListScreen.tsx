@@ -20,6 +20,7 @@ import type { RootStackParamList } from '../../types';
 import { messagingApi, type ConversationItem } from '../../api/messaging.api';
 import { useAppTheme } from '../../constants/theme';
 import { chatSocketService } from '../../services/chat-socket.service';
+import { useAuthStore } from '../../store/auth.store';
 import { vnDateString } from '../../utils/vn-time';
 import { matchesSearch } from '../../utils/search-text';
 import BackButton from '../../components/BackButton';
@@ -62,6 +63,7 @@ export default function ChatListScreen() {
   const { colors, isDark } = useAppTheme();
   const styles = getStyles(colors);
   const navigation = useNavigation<Nav>();
+  const isCustomer = useAuthStore((state) => state.user?.role) === 'customer';
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -202,6 +204,20 @@ export default function ChatListScreen() {
       </View>
 
       {tab === 'support' ? <SupportThreadsPanel /> : <>
+      {/* The support tab has its own button; here the customer reaches FixHome without switching tab. */}
+      {isCustomer && (
+        <TouchableOpacity
+          testID="chat-contact-support"
+          style={styles.supportBtn}
+          onPress={() => navigation.navigate('SupportGeneralCreate')}
+          accessibilityRole="button"
+          accessibilityLabel="Liên hệ hỗ trợ FixHome"
+          activeOpacity={0.8}
+        >
+          <Ionicons name="help-buoy-outline" size={20} color={colors.primaryStrong} />
+          <Text style={styles.supportBtnText} numberOfLines={1}>Liên hệ hỗ trợ</Text>
+        </TouchableOpacity>
+      )}
       {/* Search Bar */}
       <View style={styles.searchContainer}>
         <View style={styles.searchBox}>
@@ -303,6 +319,18 @@ const getStyles = (colors: any) => StyleSheet.create({
   tabText: { fontSize: 15, fontWeight: '600', color: colors.textSecondary },
   tabTextActive: { color: colors.text },
   headerTitle: { flex: 1, textAlign: 'center', fontSize: 18, fontWeight: '700', color: colors.text },
+  supportBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 48,
+    marginHorizontal: 16,
+    marginTop: 12,
+    borderRadius: 12,
+    backgroundColor: colors.primaryTint,
+  },
+  supportBtnText: { fontSize: 15, fontWeight: '600', color: colors.primaryStrong },
   searchContainer: {
     paddingHorizontal: 16,
     paddingVertical: 12,
