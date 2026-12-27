@@ -34,3 +34,9 @@ it('offers the next step of the claim, and none while someone else has to act', 
   expect(isWarrantyInvitation(claim('submitted'))).toBe(true);
   expect(isWarrantyInvitation(claim('accepted'))).toBe(false);
 });
+
+it('night 27/12: a claim the customer cancelled reads "Khách đã hủy", a refused one still reads "Không được bảo hành"', () => {
+  expect(technicianClaimLabel(claim('rejected', { resolutionNotes: 'Khách hàng đã hủy yêu cầu.' })).label).toBe('Khách đã hủy');
+  expect(technicianClaimLabel(claim('rejected', { resolutionNotes: 'Lỗi do người dùng.' })).label).toBe('Không được bảo hành');
+  expect(technicianClaimLabel(claim('rejected')).label).toBe('Không được bảo hành');
+});

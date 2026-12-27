@@ -67,7 +67,7 @@ import { backFromFlow } from '../navigation/resume-order';
 import { goHome } from '../../../components/BackButton';
 import { useLiveRefresh } from '../../../hooks/useLiveRefresh';
 import { useReduceMotion } from '../../../hooks/useReduceMotion';
-import { technicianClaimLabel } from '../../../screens/technician/warranty/technician-warranty-groups';
+import { isCustomerCancelledClaim, technicianClaimLabel } from '../../../screens/technician/warranty/technician-warranty-groups';
 import { captureFreshOrderPosition } from './arrival-proof-production';
 import { isFreshOrderPosition, positionProblem } from './arrival-proof-controller';
 import { showPermissionProblem } from '../../../utils/permission-settings';
@@ -147,7 +147,7 @@ function waitingText(claim: TechnicianWarrantyClaim): string {
       return claim.awaitingPrompt === 'conclusion' ? 'Quản lý đã chốt kết luận. Đang chờ khách phản hồi.' : 'Đã báo hoàn tất. Đang chờ khách xác nhận.';
     case 'disputed': return 'Khách phản đối kết quả. Quản lý dịch vụ đang xem xét.';
     case 'resolved': return claim.outcomeCode === 'unfixed' ? 'Không khắc phục được. Khách đã được hoàn tiền.' : 'Yêu cầu bảo hành đã hoàn tất.';
-    case 'rejected': return 'Yêu cầu không thuộc phạm vi bảo hành.';
+    case 'rejected': return isCustomerCancelledClaim(claim) ? 'Khách hàng đã hủy yêu cầu này. Buổi hẹn đã được nhả.' : 'Yêu cầu không thuộc phạm vi bảo hành.';
     default: return 'Đang chờ phản hồi.';
   }
 }
@@ -1289,7 +1289,7 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
         </View>
       </Card> : null}
 
-      {claim.resolutionNotes ? <Card title="Phản hồi của quản lý dịch vụ">
+      {claim.resolutionNotes && !isCustomerCancelledClaim(claim) ? <Card title="Phản hồi của quản lý dịch vụ">
         <View style={ui.quoteStripe}><Text style={ui.bodyText}>{claim.resolutionNotes}</Text></View>
       </Card> : null}
 

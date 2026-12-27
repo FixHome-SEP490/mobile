@@ -4,6 +4,7 @@ import type {
   WarrantyClaimView,
   WarrantyCoverageItem,
 } from '../../api/orders.api';
+import { isCustomerCancelledClaim } from '../../features/order-flow/shared/warranty-customer-cancel';
 import type { ThemeColors, Tone } from '../../constants/theme';
 import { vnDateTimeString } from '../../utils/vn-time';
 import { formatVnd } from '../../utils/format';
@@ -112,6 +113,7 @@ export function warrantyClaimDisplayMeta(claim: WarrantyClaimView): {
     return { label: 'Đã đồng ý, chờ quản lý dịch vụ đóng', tone: 'info' };
   }
   if (claim.status === 'submitted' && claim.customerSlotRequired) return { label: 'Cần bạn chọn buổi hẹn mới', tone: 'warning' };
+  if (isCustomerCancelledClaim(claim)) return { label: 'Bạn đã hủy yêu cầu', tone: 'neutral' };
   const table: Record<string, { label: string; tone: WarrantyClaimTone }> = {
     submitted: { label: 'Đã gửi yêu cầu', tone: 'info' },
     accepted: { label: 'Kỹ thuật viên đã nhận', tone: 'info' },
