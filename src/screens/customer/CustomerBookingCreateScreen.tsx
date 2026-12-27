@@ -97,6 +97,8 @@ import CustomerBookingAddressEditor, {
 import BackButton from '../../components/BackButton';
 import BackClosableBottomSheetModal from '../../components/BackClosableBottomSheetModal';
 
+export const VISIT_SEND_NO_ANSWER = 'Chưa xác nhận được kết quả gửi yêu cầu. Khi có mạng, bấm “Kiểm tra lại”: yêu cầu không bị gửi trùng.';
+
 type CreateRoute = RouteProp<RootStackParamList, 'CustomerBookingCreate'>;
 type UncertainBookingCreate = {
   flowId: string;
@@ -1387,6 +1389,8 @@ export default function CustomerBookingCreateScreen() {
         ],
       });
     } catch (e) {
+      // Night 27/12: the server answered, so an earlier unanswered send is settled by this reply (same key, no duplicate).
+      if ((e as { response?: unknown })?.response) setVisitUnknown(false);
       const mayExist = dispatched ? visitMayExist(e) : null;
       if (mayExist !== null) setVisitUnclear(mayExist);
       // The fee changed or was not agreed: nothing was saved, so the customer reads it again and ticks again.
@@ -1409,7 +1413,8 @@ export default function CustomerBookingCreateScreen() {
       // A send with no answer may have been saved: the same key makes a retry safe, but the customer checks first.
       if (!(e as { response?: unknown })?.response) {
         setVisitUnknown(true);
-        setReviewError('Chưa xác nhận được kết quả gửi yêu cầu. Vui lòng kiểm tra Hoạt động của bạn trước khi gửi lại.');
+        // Never a dead end: the server replays the same idempotency key, so "Kiểm tra lại" sends again safely.
+        setReviewError(VISIT_SEND_NO_ANSWER);
       } else if (isServiceAreaPausedError(e)) setAreaPaused({ addressId: selectedAddress.id, message: serviceAreaPausedMessage(e) });
       else if (isPendingVisitLimitError(e)) setPendingLimit(pendingVisitLimitMessage(e));
       else if (mayExist && guarantee.policy) setReviewError(VISIT_SEND_UNCLEAR);
@@ -1418,7 +1423,7 @@ export default function CustomerBookingCreateScreen() {
   };
 
   const confirmVisit = () => {
-    if (reviewDisabled || visitBusy || visitUnknown) return;
+    if (reviewDisabled || visitBusy) return;
     if (bookingPhotos.some((p) => p.uploadUncertain)) {
       setReviewError('Có ảnh chưa xác nhận được lượt tải. Hãy quay lại bước trước để chọn lại ảnh.');
       return;
@@ -2382,8 +2387,8 @@ export default function CustomerBookingCreateScreen() {
                 accessibilityState={{ disabled: visitBusy }} style={styles.stageEdit} onPress={() => setVisitReview(false)}>
                 <Text style={{ color: colors.primary, fontWeight: '600' }}>Chỉnh sửa</Text>
               </TouchableOpacity>
-              <BookingPrimaryAction label={visitBusy ? 'Đang gửi yêu cầu...' : 'Xác nhận đặt lịch'} onPress={() => void sendVisitNow()}
-                disabled={visitBusy || visitUnknown || keepingDraft || guarantee.blocked || inspectionFee.blocked(visitNeedsInspectionFee())} colors={colors} accessibilityLabel="Xác nhận đặt lịch" />
+              <BookingPrimaryAction label={visitBusy ? 'Đang gửi yêu cầu...' : visitUnknown ? 'Kiểm tra lại' : 'Xác nhận đặt lịch'} onPress={() => void sendVisitNow()}
+                disabled={visitBusy || keepingDraft || guarantee.blocked || inspectionFee.blocked(visitNeedsInspectionFee())} colors={colors} accessibilityLabel="Xác nhận đặt lịch" />
             </>
           )}
           {!visibleReviewSnapshot && !visitReview && !visibleCreatedBookingId && (
@@ -2391,7 +2396,7 @@ export default function CustomerBookingCreateScreen() {
               ? <BookingPrimaryAction label="Tiếp tục: Chọn địa chỉ" onPress={continueToAddress} disabled={reviewDisabled || !pricingReady} colors={colors} />
               : !addressEditorOpen && (extras.length > 0
                 ? <BookingPrimaryAction label={visitBusy ? 'Đang gửi yêu cầu...' : `Xem lại ${extras.length + 1} thiết bị`}
-                  onPress={confirmVisit} disabled={reviewDisabled || visitBusy || visitUnknown} colors={colors} />
+                  onPress={confirmVisit} disabled={reviewDisabled || visitBusy} colors={colors} />
                 : <BookingPrimaryAction label={isSubmitting ? 'Đang gửi yêu cầu...'
                   : visibleUncertainAttempt ? 'Chờ xác minh yêu cầu' : 'Xem lại yêu cầu'}
                   onPress={continueToReview} disabled={reviewDisabled} colors={colors} />)
