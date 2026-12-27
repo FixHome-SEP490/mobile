@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-27 16:50 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/mobile-night2-2712
+> Cập nhật lần cuối: 2026-12-27 17:22 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/visit-send-unknown-retry
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-27 17:22 (UTC+7) | ToanAltF4 | fix/visit-send-unknown-retry | Đặt nhiều thiết bị: gửi mất mạng không còn khoá nút; nút Kiểm tra lại gửi lại cùng khoá chống trùng (bug 498)
 - 2026-12-27 16:50 (UTC+7) | ToanAltF4 | fix/mobile-night2-2712 | Gộp sửa lỗi đêm 27/12 lần 2 (hậu mãi khách, ví/hồ sơ thợ, phát sinh/thanh toán) lên dev mới
 - 2026-12-27 16:02 (UTC+7) | ToanAltF4 | fix/night2-tech | Rà luồng tài chính và hồ sơ thợ đêm 27/12: rút tiền 5xx/408/429 coi là chưa rõ và đọc lại ví, khoá nút không kẹt khi rời màn, lỗi tải giao dịch/rút/ngân hàng có Thử lại, chống xác nhận rút 2 lần; nhãn Phí linh kiện theo tỉ lệ máy chủ (bỏ mặc định 1,5%); kỳ thu nhập lỗi không hiện số kỳ cũ; Home ghi Doanh thu tuần này; nhận bảo hành mất phản hồi được nhả sau 2 phút; cache bảo hành xoá khi đăng xuất; Thử lại cho đăng ký thợ, khu vực, lịch lên trụ sở, giấy tờ đã nộp; chặn bấm 2 lần khi lưu kỹ năng, nộp KYC, gửi giấy tờ, đặt lịch; quyền ảnh có nút Mở Cài đặt
 - 2026-12-27 15:57 (UTC+7) | ToanAltF4 | fix/night2-cost | Sửa kẹt luồng chi phí phát sinh (khách duyệt 4xx/hết hạn nhả khoá, thợ bấm đúp, màn đề xuất mất mạng giữ form, báo mạng thay vì sai quyền), VNPay không có link nhả khoá ngay, câu từ chối tiếng Anh bị lọc, tiền mặt đọc lỗi có Thử lại, hồ sơ linh kiện khoá bấm đúp + đọc lại + Thử lại lưu, khoá bấm đúp báo cáo không tiếp tục và thanh toán lượt

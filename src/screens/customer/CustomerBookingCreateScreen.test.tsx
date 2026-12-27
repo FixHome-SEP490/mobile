@@ -7,6 +7,7 @@ import type { ServiceItem } from '../../api/services.api';
 import type { AddressData } from '../../api/users.api';
 import { vnWallClockToDate } from '../../utils/vn-time';
 import { createEntryAttemptJournal, type EntryAttemptJournal } from '../../features/order-flow/runtime/entry-attempt-journal';
+import * as visitSendModule from './customer-visit-send';
 let mockEntryJournal: EntryAttemptJournal;
 const mockGetBooking = jest.fn();
 jest.mock('../../features/order-flow/runtime/entry-attempt-production', () => {
@@ -1724,6 +1725,62 @@ describe('changing the service of a device of a multi-device visit (pencil on it
       delete prefill.description;
       delete prefill.devices;
     }
+  });
+});
+
+describe('night 27/12: a multi-device send with no answer is never a dead end', () => {
+  const washer: ServiceItem = { ...service, id: 'cccccccc-3333-4333-8333-cccccccccccc', name: 'Sửa máy giặt', sortOrder: 2 };
+  async function toReview() {
+    mockVisitContact.mockResolvedValue({ enabled: true, deviceLimit: 3, hotline: null });
+    mockGetServices.mockResolvedValue({ data: [service, washer], total: 2 });
+    const prefill = mockRoute.params.prefill as Record<string, unknown>;
+    Object.assign(prefill, { description: 'Máy lạnh chảy nước', devices: [
+      { serviceId: SERVICE_ID, description: 'Máy lạnh chảy nước' }, { serviceId: washer.id, description: 'Máy giặt không vắt' },
+    ] });
+    const renderer = await renderScreen();
+    await act(async () => { (findActions(renderer, 'Tiếp tục: Chọn địa chỉ')[0].props.onPress as () => void)(); await flushPromises(); });
+    const slot = renderer.root.findAll((node) => node.props.testID === 'session-slot-afternoon' && typeof node.props.onPress === 'function')[0];
+    await act(async () => { (slot.props.onPress as () => void)(); await flushPromises(); });
+    await act(async () => { (findActions(renderer, 'Xem lại 2 thiết bị')[0].props.onPress as () => void)(); await flushPromises(); });
+    return renderer;
+  }
+  const cleanup = () => { const prefill = mockRoute.params.prefill as Record<string, unknown>; delete prefill.description; delete prefill.devices; };
+
+  it('offline: shows the notice and "Kiểm tra lại"; online again, the same key is sent and the visit opens', async () => {
+    const send = jest.spyOn(visitSendModule, 'sendVisit')
+      .mockRejectedValueOnce(Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' }))
+      .mockResolvedValueOnce({ id: 'vg-1', leadBookingId: 'b-1' });
+    let renderer: TestRenderer | undefined;
+    try {
+      renderer = await toReview();
+      await act(async () => { (findActions(renderer!, 'Xác nhận đặt lịch')[0].props.onPress as () => void)(); await flushPromises(); });
+      expect(textContent(renderer.root)).toContain('Chưa xác nhận được kết quả gửi yêu cầu');
+      const retry = findActions(renderer, 'Kiểm tra lại')[0];
+      expect(retry).toBeDefined();
+      expect(retry.props.disabled).toBeFalsy();
+      await act(async () => { (retry.props.onPress as () => void)(); await flushPromises(); });
+      expect(send).toHaveBeenCalledTimes(2);
+      const [first, second] = send.mock.calls.map((c) => (c[0] as { idempotencyKey: string }).idempotencyKey);
+      expect(second).toBe(first);
+      expect(mockNavigation.reset).toHaveBeenCalledWith(expect.objectContaining({ routes: expect.arrayContaining([
+        expect.objectContaining({ name: 'CustomerMatching', params: { bookingId: 'b-1', visitGroupId: 'vg-1' } })]) }));
+    } finally { send.mockRestore(); if (renderer) await act(async () => renderer!.unmount()); cleanup(); }
+  });
+
+  it('a refusal after an unanswered send shows the server reason and gives the normal button back', async () => {
+    const send = jest.spyOn(visitSendModule, 'sendVisit')
+      .mockRejectedValueOnce(Object.assign(new Error('timeout'), { code: 'ECONNABORTED' }))
+      .mockRejectedValueOnce({ response: { status: 400, data: { message: 'Khung giờ này đã qua, vui lòng chọn khung giờ khác.' } } });
+    let renderer: TestRenderer | undefined;
+    try {
+      renderer = await toReview();
+      await act(async () => { (findActions(renderer!, 'Xác nhận đặt lịch')[0].props.onPress as () => void)(); await flushPromises(); });
+      await act(async () => { (findActions(renderer!, 'Kiểm tra lại')[0].props.onPress as () => void)(); await flushPromises(); });
+      expect(textContent(renderer.root)).toContain('Khung giờ này đã qua, vui lòng chọn khung giờ khác.');
+      expect(findActions(renderer, 'Kiểm tra lại')).toHaveLength(0);
+      expect(findActions(renderer, 'Xác nhận đặt lịch')[0].props.disabled).toBeFalsy();
+      expect(mockNavigation.reset).not.toHaveBeenCalled();
+    } finally { send.mockRestore(); if (renderer) await act(async () => renderer!.unmount()); cleanup(); }
   });
 });
 
