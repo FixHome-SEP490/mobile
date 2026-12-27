@@ -1,6 +1,7 @@
 import type { WarrantyClaimView } from '../../api/orders.api';
 import { SLOT_LABELS } from '../../utils/booking-session';
 import { vnDateTimeString } from '../../utils/vn-time';
+import { isCustomerCancelledClaim } from '../../features/order-flow/shared/warranty-customer-cancel';
 
 export interface WarrantyTimelineStep { key: string; label: string; note?: string; done: boolean; current: boolean }
 
@@ -51,7 +52,7 @@ export function warrantyTimelineSteps(claim: WarrantyClaimView): WarrantyTimelin
 const CUSTOMER_STEPS = ['Chờ kỹ thuật viên nhận', 'Chờ đến lịch kiểm tra', 'Kỹ thuật viên kiểm tra', 'Chờ duyệt kết luận', 'Đang bảo hành', 'Xác nhận kết quả'] as const;
 
 /** Where the claim stands for the customer: one name for the screen title and how many of the steps are reached (a closed claim fills the bar). */
-export function customerWarrantyStepBar(claim: Pick<WarrantyClaimView, 'status' | 'proof' | 'visitCheckedInAt'>): { label: string; total: number; reached: number } {
+export function customerWarrantyStepBar(claim: Pick<WarrantyClaimView, 'status' | 'proof' | 'visitCheckedInAt'> & { resolutionNotes?: string | null }): { label: string; total: number; reached: number } {
   const total = CUSTOMER_STEPS.length;
   switch (String(claim.status).toLowerCase()) {
     case 'submitted': return { label: CUSTOMER_STEPS[0], total, reached: 1 };
@@ -63,7 +64,7 @@ export function customerWarrantyStepBar(claim: Pick<WarrantyClaimView, 'status' 
     case 'in_progress': return { label: CUSTOMER_STEPS[4], total, reached: 5 };
     case 'disputed': return { label: 'Đang xem xét phản đối', total, reached: total - 1 };
     case 'resolved': return { label: 'Đã hoàn tất', total, reached: total };
-    case 'rejected': return { label: 'Không thuộc bảo hành', total, reached: total };
+    case 'rejected': return { label: isCustomerCancelledClaim(claim) ? 'Bạn đã hủy yêu cầu' : 'Không thuộc bảo hành', total, reached: total };
     default: return { label: CUSTOMER_STEPS[5], total, reached: total };
   }
 }
