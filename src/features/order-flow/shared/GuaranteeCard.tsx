@@ -14,7 +14,7 @@ export function guaranteeStatusText(g: GuaranteeView): string {
     case 'REVIEW_PENDING': return 'FixHome đang xem xét, tiền chưa tự động bị thu';
     case 'APPLIED': return `Đã trừ ${formatVnd(g.appliedVnd)} vào hóa đơn`;
     case 'RELEASED': return `Đã trả ${formatVnd(g.releasedVnd)} về ví`;
-    case 'RETAINED': return `Đã giữ lại ${formatVnd(g.retainedVnd)} theo kết luận của FixHome`;
+    case 'RETAINED': return `Đã giữ lại ${formatVnd(g.retainedVnd)} theo kết luận của FixHome, ví không bị trừ thêm`;
     default: return 'Chưa xác nhận khoản đảm bảo';
   }
 }
@@ -39,7 +39,7 @@ export default function GuaranteeCard({ value }: { value: unknown }) {
       {g.status !== 'APPLIED' && g.appliedVnd > 0 ? <DetailRow label="Đã trừ vào hóa đơn" value={formatVnd(g.appliedVnd)} /> : null}
       {g.status !== 'RELEASED' && g.releasedVnd > 0 ? <DetailRow label="Đã trả về ví" value={formatVnd(g.releasedVnd)} /> : null}
       {g.settledAt ? <DetailRow label="Kết quả lúc" value={vnDateTimeString(g.settledAt)} /> : null}
-      {g.reasonText ? <Text style={{ color: colors.textSecondary, fontSize: 14, lineHeight: 20, paddingVertical: spacing.sm }}>{g.status === 'REVIEW_PENDING' ? g.reasonText : `Lý do: ${g.reasonText}`}</Text> : null}
+      {g.reasonText && g.status !== 'APPLIED' ? <Text style={{ color: colors.textSecondary, fontSize: 14, lineHeight: 20, paddingVertical: spacing.sm }}>{g.status === 'REVIEW_PENDING' ? g.reasonText : `Lý do: ${g.reasonText}`}</Text> : null}
       {g.supportCaseId ? <GuaranteeCaseLink caseId={g.supportCaseId} /> : null}
     </Section>
   );

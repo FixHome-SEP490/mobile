@@ -20,7 +20,7 @@ export default function WalletGuaranteeOutcome({ guarantee: g }: { guarantee: Wa
       <Text style={styles.title}>{guaranteeStatusText(g)}</Text>
       {g.status === 'APPLIED' && g.releasedVnd > 0 ? <Text style={styles.text}>Phần còn lại đã trả về ví.</Text> : null}
       {g.settledAt ? <Text style={styles.text}>Kết quả lúc {vnDateTimeString(g.settledAt)}</Text> : null}
-      {g.reasonText && g.status !== 'REVIEW_PENDING' ? <Text style={styles.text}>Lý do: {g.reasonText}</Text> : null}
+      {g.reasonText && g.status !== 'REVIEW_PENDING' && g.status !== 'APPLIED' ? <Text style={styles.text}>Lý do: {g.reasonText}</Text> : null}
       <View style={styles.links}>
         {open ? <Pressable testID="wallet-guarantee-open" accessibilityRole="button" onPress={open.go} style={styles.link}><Text style={styles.linkText}>{open.label}</Text></Pressable> : null}
         {supportCaseId ? (
