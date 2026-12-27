@@ -16,6 +16,13 @@ export interface WalletSummary {
   securityHold?: { heldVnd: number; withdrawableVnd: number } | null;
   withdrawableBalance: number;
   eligibleForJobs: boolean;
+  /** SM-07: cooperation is separate from the job minimum. These four are absent on older servers. */
+  cooperationState?: 'ACTIVE' | 'EXITED';
+  /** The server confirmed every old job is over: the job minimum no longer stays behind. */
+  minimumReleased?: boolean;
+  /** What stays in the wallet out of the available balance. */
+  retainedBalance?: number;
+  obligationsClearedAt?: string | null;
 }
 
 export type WalletTxType =

@@ -12,6 +12,27 @@ export function heldReserveOf(summary: Partial<Pick<WalletSummary, 'securityRese
   return Number.isSafeInteger(held) && held > 0 ? held : 0;
 }
 
+type JobWallet = Pick<WalletSummary, 'eligibleForJobs' | 'minimumBalance' | 'availableBalance' | 'withdrawableBalance' | 'cooperationState' | 'minimumReleased'>;
+
+/** The job minimum was given back. An older server does not say so; then a fully withdrawable, not eligible wallet is one. */
+export function minimumReleasedOf(wallet: JobWallet): boolean {
+  if (wallet.minimumReleased !== undefined) return wallet.minimumReleased;
+  return wallet.minimumBalance > 0 && wallet.availableBalance > 0 && !wallet.eligibleForJobs
+    && wallet.withdrawableBalance >= wallet.availableBalance;
+}
+
+/** SM-07: cooperation comes first, the job minimum second. A technician who stopped is never "below the minimum". */
+export function walletJobState(wallet: JobWallet): 'exited' | 'eligible' | 'below' {
+  if (wallet.cooperationState === 'EXITED' || (!wallet.cooperationState && minimumReleasedOf(wallet))) return 'exited';
+  return wallet.eligibleForJobs ? 'eligible' : 'below';
+}
+
+/** What is kept back out of the available balance; never negative. */
+export function walletRetained(wallet: Pick<WalletSummary, 'availableBalance' | 'withdrawableBalance' | 'retainedBalance'>): number {
+  const value = wallet.retainedBalance ?? wallet.availableBalance - wallet.withdrawableBalance;
+  return Number.isFinite(value) && wallet.availableBalance > 0 ? Math.max(value, 0) : 0;
+}
+
 export function getWalletSummaryDisplayRows(
   summary: Pick<
     WalletSummary,

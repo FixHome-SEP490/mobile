@@ -8,11 +8,12 @@ import { walletApi } from '../../api/wallet.api';
 import type { WalletSummary, WithdrawalRequest } from '../../types/wallet.types';
 import TechnicianWalletScreen from './TechnicianWalletScreen';
 
+const mockNavigate = jest.fn();
 jest.mock('../../components/customer/CustomerSkeleton', () => ({ __esModule: true, default: () => null }));
 jest.mock('@react-navigation/native', () => {
   const ReactModule = jest.requireActual<typeof import('react')>('react');
   return {
-    useNavigation: () => ({ goBack: jest.fn(), navigate: jest.fn() }),
+    useNavigation: () => ({ goBack: jest.fn(), navigate: mockNavigate }),
     useFocusEffect: (callback: () => void | (() => void)) =>
       ReactModule.useEffect(callback, [callback]),
   };
@@ -479,6 +480,45 @@ describe('wallet M4/M5/M7 (27/12 device round)', () => {
     }
     await act(async () => { search().props.onChangeText('ngoai thuong'); });
     expect(options()).toEqual(['Chọn ngân hàng Vietcombank']);
+    await act(async () => renderer.unmount());
+  });
+});
+
+describe('SM-07: cooperation state and job minimum are separate', () => {
+  it('stopped with work left: says so, what can be withdrawn, what stays and why, and opens the obligations', async () => {
+    mockWalletApi.getMyWallet.mockResolvedValue({ ...summary, availableBalance: 780_000, withdrawableBalance: 580_000, eligibleForJobs: false,
+      cooperationState: 'EXITED', minimumReleased: false, retainedBalance: 200_000, obligationsClearedAt: null });
+    const renderer = await renderScreen();
+    const text = visibleText(renderer);
+    expect(text).toContain('Đã dừng hợp tác');
+    expect(text).toContain('Có thể rút 580.000 ₫'); expect(text).toContain('Giữ lại 200.000 ₫');
+    for (const wrong of ['Dưới mức', 'dưới mức', 'Mức tối thiểu để nhận việc', 'Hãy nạp', 'Đã thanh lý']) expect(text).not.toContain(wrong);
+    await act(async () => { renderer.root.findAllByProps({ testID: 'wallet-obligations-link' })[0].props.onPress(); });
+    expect(mockNavigate).toHaveBeenCalledWith('TechnicianCooperation');
+    await act(async () => renderer.unmount());
+  });
+  it('stopped below the minimum with work left: still no top-up prompt', async () => {
+    mockWalletApi.getMyWallet.mockResolvedValue({ ...summary, balance: 100_000, availableBalance: 100_000, withdrawableBalance: 0, eligibleForJobs: false,
+      cooperationState: 'EXITED', minimumReleased: false, retainedBalance: 100_000, obligationsClearedAt: null });
+    const renderer = await renderScreen();
+    const text = visibleText(renderer);
+    expect(text).toContain('Đã dừng hợp tác'); expect(text).toContain('Giữ lại 100.000 ₫'); expect(text).not.toContain('ưới mức'); expect(text).not.toContain('Hãy nạp');
+    await act(async () => renderer.unmount());
+  });
+  it('stopped and settled: the server time is shown and nothing is kept', async () => {
+    mockWalletApi.getMyWallet.mockResolvedValue({ ...summary, balance: 100_000, availableBalance: 100_000, withdrawableBalance: 100_000, eligibleForJobs: false,
+      cooperationState: 'EXITED', minimumReleased: true, retainedBalance: 0, obligationsClearedAt: '2026-12-27T02:00:00.000Z' });
+    const renderer = await renderScreen();
+    const text = visibleText(renderer);
+    expect(text).toContain('Đã dừng hợp tác'); expect(text).toContain('Đã thanh lý lúc 09:00'); expect(text).not.toContain('Giữ lại');
+    expect(renderer.root.findAllByProps({ testID: 'wallet-obligations-link' })).toHaveLength(0);
+    await act(async () => renderer.unmount());
+  });
+  it('still cooperating below the minimum: the warning stays, whatever can be withdrawn', async () => {
+    mockWalletApi.getMyWallet.mockResolvedValue({ ...summary, balance: 100_000, availableBalance: 100_000, withdrawableBalance: 0, eligibleForJobs: false, cooperationState: 'ACTIVE', minimumReleased: false });
+    const renderer = await renderScreen();
+    const text = visibleText(renderer);
+    expect(text).toContain('Dưới mức tối thiểu'); expect(text).toContain('Hãy nạp thêm tiền vào ví'); expect(text).not.toContain('Đã dừng hợp tác');
     await act(async () => renderer.unmount());
   });
 });
