@@ -51,6 +51,7 @@ import { confirmAction } from '../../utils/confirm-action';
 import { vnDateTimeString } from '../../utils/vn-time';
 import PublicOrderTrackingMap from '../guest/PublicOrderTrackingMap';
 import { chosenSessionLabel, customerWarrantyStepBar } from './warranty-timeline';
+import { isCustomerCancelledClaim } from '../../features/order-flow/shared/warranty-customer-cancel';
 import { partWarrantyText } from '../../features/order-flow/shared/PartDeclarationEditor';
 import {
   claimNeedsCustomerResponse,
@@ -274,7 +275,8 @@ function CustomerWarrantyClaimView({ mode }: { mode: ClaimScreenMode }) {
   };
 
   const cardStyle = { backgroundColor: colors.surface, borderColor: colors.border };
-  const session = claim ? chosenSessionLabel(claim) : '';
+  // A claim the customer withdrew never had its visit: no appointment row to read as still booked.
+  const session = claim && !isCustomerCancelledClaim(claim) ? chosenSessionLabel(claim) : '';
   const meta = claim ? warrantyClaimDisplayMeta(claim) : null;
   const metaTone = meta ? warrantyToneColors(colors, meta.tone) : null;
   const nextStep = claim ? customerNextStep(claim) : null;

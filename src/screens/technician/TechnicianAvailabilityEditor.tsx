@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useAppTheme } from '../../constants/theme';
 import { technicianProfileApi, type TechnicianScheduleSlot, type TechnicianTimeOff } from '../../api/technician-profile.api';
-import { replaceDaySchedule, timeOffPayload, validateSchedule } from './technician-availability';
+import { createTimeOffChecked, deleteTimeOffChecked, replaceDaySchedule, timeOffPayload, validateSchedule } from './technician-availability';
 import { containsUnsafeText, extractApiErrorMessage } from '../../utils/input-validation';
 import { vnDateString } from '../../utils/vn-time';
 import CalendarDateField from '../../components/CalendarDateField';
@@ -144,14 +144,14 @@ export default function TechnicianAvailabilityEditor({ onChanged }: { onChanged:
           if (containsUnsafeText(reason)) { setError('Lý do chứa ký tự không hợp lệ.', 'leave'); return; }
           const payload = timeOffPayload(start, end, reason); if (!payload) { setError('Chọn ngày hợp lệ; ngày kết thúc phải sau hoặc trùng ngày bắt đầu.', 'leave'); return; }
           void mutate(async () => {
-            const saved = await technicianProfileApi.createTimeOff(payload);
-            if (alive.current) { setLeave(previous => [...previous, saved]); setStart(''); setEnd(''); setReason(''); setLeaveOpen(false); }
+            const list = await createTimeOffChecked(technicianProfileApi, payload, leave);
+            if (alive.current) { setLeave(list); setStart(''); setEnd(''); setReason(''); setLeaveOpen(false); }
           }, 'leave');
         }}><Text style={styles.link}>Thêm ngày nghỉ</Text></TouchableOpacity>
       </View>}
       {!!error && errorAt === 'leave' && <ToneNote tone="danger" icon={AlertCircle} alert>{error}</ToneNote>}
       {!leave.length && <Text style={styles.hint}>Chưa có ngày nghỉ đã khai báo.</Text>}
-      {leave.map(item => <View key={item.id} style={styles.leaveCard}><Text style={[styles.leaveText, styles.flex]}>{vnDateString(item.startAt)} – {vnDateString(item.endAt)}{item.reason ? ` · ${item.reason}` : ''}</Text><TouchableOpacity style={styles.secondary} disabled={busy} accessibilityRole="button" accessibilityLabel="Xóa ngày nghỉ" onPress={() => Alert.alert('Xóa ngày nghỉ?', 'Bạn có thể nhận việc trở lại trong khoảng ngày này.', [{ text: 'Giữ lại', style: 'cancel' }, { text: 'Xóa', style: 'destructive', onPress: () => void mutate(async () => { await technicianProfileApi.deleteTimeOff(item.id); if (alive.current) setLeave(previous => previous.filter(value => value.id !== item.id)); }, 'leave') }])}><Trash2 size={20} color={colors.tone.danger.text} /></TouchableOpacity></View>)}
+      {leave.map(item => <View key={item.id} style={styles.leaveCard}><Text style={[styles.leaveText, styles.flex]}>{vnDateString(item.startAt)} – {vnDateString(item.endAt)}{item.reason ? ` · ${item.reason}` : ''}</Text><TouchableOpacity style={styles.secondary} disabled={busy} accessibilityRole="button" accessibilityLabel="Xóa ngày nghỉ" onPress={() => Alert.alert('Xóa ngày nghỉ?', 'Bạn có thể nhận việc trở lại trong khoảng ngày này.', [{ text: 'Giữ lại', style: 'cancel' }, { text: 'Xóa', style: 'destructive', onPress: () => void mutate(async () => { const list = await deleteTimeOffChecked(technicianProfileApi, item.id, leave); if (alive.current) setLeave(list); }, 'leave') }])}><Trash2 size={20} color={colors.tone.danger.text} /></TouchableOpacity></View>)}
     </>}
   </View>;
 }

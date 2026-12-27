@@ -10,9 +10,10 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RouteProp } from '@react-navigation/native';
 import type { AuthStackParamList } from '../../types';
 import { authApi } from '../../api/auth.api';
-import { extractApiErrorMessage, otpCooldownSeconds, validatePassword } from '../../utils/input-validation';
+import { otpCooldownSeconds, validatePassword } from '../../utils/input-validation';
 import BackButton from '../../components/BackButton';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
+import { isUncertainOutcome, RESET_OUTCOME_UNKNOWN, retryableAuthErrorMessage, uncertainAuthErrorMessage } from './auth-request-error';
 
 const RESEND_COOLDOWN_SECONDS = 60;
 const PASSWORD_RULE_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).+$/;
@@ -35,6 +36,10 @@ export default function ResetPasswordScreen() {
   // Mã vừa được gửi ở màn trước, nên nút gửi lại khoá 60 giây ngay từ đầu.
   const [cooldown, setCooldown] = useState(() => Math.max(0, Math.ceil(resendCooldown ?? RESEND_COOLDOWN_SECONDS)));
   const inputRef = useRef<TextInputInstance>(null);
+  // Synchronous lock: a second tap before React re-renders must not send the reset (or a new code) twice.
+  const busyRef = useRef(false);
+  // The reset got no answer: the password may already be the new one, so offer the sign-in screen.
+  const [outcomeUnknown, setOutcomeUnknown] = useState(false);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -45,7 +50,7 @@ export default function ResetPasswordScreen() {
   }, [cooldown]);
 
   const handleSubmit = async () => {
-    if (loading || resending) return;
+    if (busyRef.current || loading || resending) return;
     setError(null);
 
     if (!/^[0-9]{6}$/.test(otp.trim())) {
@@ -71,24 +76,30 @@ export default function ResetPasswordScreen() {
       return;
     }
 
+    busyRef.current = true;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setLoading(true);
+    setOutcomeUnknown(false);
     try {
       await authApi.resetPassword(email, otp.trim(), newPassword);
       Alert.alert('Thành công', 'Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại.', [
         { text: 'Đăng nhập', onPress: () => navigation.reset({ index: 0, routes: [{ name: 'Login' }] }) },
       ]);
     } catch (err: unknown) {
-      setError(extractApiErrorMessage(err, 'Đặt lại mật khẩu thất bại. Vui lòng thử lại.'));
+      setOutcomeUnknown(isUncertainOutcome(err));
+      setError(uncertainAuthErrorMessage(err, 'Đặt lại mật khẩu thất bại. Vui lòng thử lại.', RESET_OUTCOME_UNKNOWN));
     } finally {
+      busyRef.current = false;
       setLoading(false);
     }
   };
 
   const handleResend = async () => {
-    if (loading || resending || cooldown > 0) return;
+    if (busyRef.current || loading || resending || cooldown > 0) return;
+    busyRef.current = true;
     Haptics.selectionAsync();
     setError(null);
+    setOutcomeUnknown(false);
     setResending(true);
     try {
       await authApi.forgotPassword(email);
@@ -101,8 +112,9 @@ export default function ResetPasswordScreen() {
         setCooldown(waitSeconds);
         return;
       }
-      setError(extractApiErrorMessage(err, 'Không thể gửi lại mã OTP. Vui lòng thử lại sau.'));
+      setError(retryableAuthErrorMessage(err, 'Không thể gửi lại mã OTP. Vui lòng thử lại sau.'));
     } finally {
+      busyRef.current = false;
       setResending(false);
     }
   };
@@ -131,6 +143,11 @@ export default function ResetPasswordScreen() {
                 <Ionicons name="alert-circle" size={16} color={colors.error} />
                 <Text style={styles.errorText}>{error}</Text>
               </View>
+            )}
+            {outcomeUnknown && (
+              <TouchableOpacity style={styles.linkButton} accessibilityRole="button" accessibilityLabel="Đăng nhập bằng mật khẩu mới" onPress={() => navigation.reset({ index: 0, routes: [{ name: 'Login' }] })}>
+                <Text style={styles.resendText}>Đăng nhập bằng mật khẩu mới</Text>
+              </TouchableOpacity>
             )}
 
             <Text style={styles.inputLabel}>Mã OTP gồm 6 số</Text>

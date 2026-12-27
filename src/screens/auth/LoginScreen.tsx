@@ -6,9 +6,8 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { RootStackParamList, AuthStackParamList } from '../../types';
+import { UserRole, type RootStackParamList, type AuthStackParamList, type UserInfo } from '../../types';
 import { useAuthStore } from '../../store';
-import { UserRole } from '../../types';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { authApi } from '../../api/auth.api';
 import GoogleSignInButton from '../../components/GoogleSignInButton';
@@ -72,8 +71,7 @@ export default function LoginScreen() {
     setPendingByPhone(false);
     try {
       const result = await authApi.login({ email, password });
-      setAuth(result.accessToken, result.user);
-      await goAfterLogin(result.user.role);
+      await enterSession(result);
     } catch (err: unknown) {
       // `data.message` không tồn tại trong phong bì lỗi của backend, nên nhánh
       // cũ luôn rơi xuống `err.message` của axios và hiện ra cho người dùng câu
@@ -94,16 +92,23 @@ export default function LoginScreen() {
 
   const [googleLoading, setGoogleLoading] = useState(false);
 
-  /** Sau khi có phiên thì đi tiếp y hệt đăng nhập bằng mật khẩu. */
-  const goAfterLogin = async (role: UserRole) => {
-    if (role !== UserRole.CUSTOMER && role !== UserRole.TECHNICIAN) return;
-    const name =
-      role === UserRole.CUSTOMER ? 'CustomerMain' : await technicianLandingRoute();
-    const session = useAuthStore.getState();
-    if (session.user?.role !== role) return;
-    // Đã duyệt thì bật cờ trước khi chuyển, nếu không root bị ép vào màn đăng ký rồi mới nhảy về Main.
-    if (name === 'TechnicianMain') session.setTechnicianWorkspaceApproved(true, session.user.id, session.sessionGeneration);
-    handoffAuthenticatedRoute(name);
+  /**
+   * Sau khi có phiên thì đi tiếp y hệt nhau cho mật khẩu và Google. Kỹ thuật viên: hỏi trạng thái duyệt TRƯỚC khi
+   * lưu phiên vào store (token đã nằm trong SecureStore nên lời gọi vẫn có quyền), để root dựng thẳng đúng nhánh;
+   * trước đây setAuth chạy trước nên thợ đã duyệt thấy màn đăng ký hồ sơ chớp lên rồi mới nhảy về Main (28/12).
+   */
+  const enterSession = async (result: { accessToken: string; user: UserInfo }) => {
+    const role = result.user.role;
+    if (role === UserRole.TECHNICIAN) {
+      const name = await technicianLandingRoute();
+      setAuth(result.accessToken, result.user, { technicianWorkspaceApproved: name === 'TechnicianMain' });
+      if (useAuthStore.getState().user?.role !== role) return;
+      handoffAuthenticatedRoute(name);
+      return;
+    }
+    setAuth(result.accessToken, result.user);
+    if (role !== UserRole.CUSTOMER || useAuthStore.getState().user?.role !== role) return;
+    handoffAuthenticatedRoute('CustomerMain');
   };
 
   const handleGoogleSignIn = async () => {
@@ -115,8 +120,7 @@ export default function LoginScreen() {
     try {
       const code = await startGoogleSignIn();
       const result = await authApi.exchangeGoogleCode(code);
-      setAuth(result.accessToken, result.user);
-      await goAfterLogin(result.user.role);
+      await enterSession(result);
     } catch (err: unknown) {
       // Người dùng tự bấm quay lại thì không phải lỗi, đừng doạ họ bằng thông
       // báo đỏ.

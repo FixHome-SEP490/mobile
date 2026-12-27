@@ -109,3 +109,30 @@ it('stopOrderBackgroundTracking forgets the order and stops the service only if 
   expect(loc.stopLocationUpdatesAsync).not.toHaveBeenCalled();
   expect(await AsyncStorage.getItem('fh.orderLocationTask.orderId')).toBeNull();
 });
+
+describe('night 28/12: the trip ends with the session', () => {
+  const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  it('signing out stops the running location service at once, without waiting for a new position', async () => {
+    await AsyncStorage.setItem('fh.orderLocationTask.orderId', 'order-1');
+    loc.hasStartedLocationUpdatesAsync.mockResolvedValue(true);
+    useAuthStore.setState({ isAuthenticated: false, user: null });
+    await settle();
+    expect(loc.stopLocationUpdatesAsync).toHaveBeenCalledWith(ORDER_LOCATION_TASK);
+    expect(await AsyncStorage.getItem('fh.orderLocationTask.orderId')).toBeNull();
+  });
+
+  it('another account signing in on the phone also stops it', async () => {
+    loc.hasStartedLocationUpdatesAsync.mockResolvedValue(true);
+    useAuthStore.setState({ isAuthenticated: true, user: { id: 'tech-2', role: 'technician' } as never });
+    await settle();
+    expect(loc.stopLocationUpdatesAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('the same session refreshing its token keeps the trip running', async () => {
+    loc.hasStartedLocationUpdatesAsync.mockResolvedValue(true);
+    useAuthStore.setState({ token: 'rotated' });
+    await settle();
+    expect(loc.stopLocationUpdatesAsync).not.toHaveBeenCalled();
+  });
+});

@@ -71,9 +71,31 @@ it('never hands one technician the list of another, and reads nothing while disa
   expect(mockJobs).not.toHaveBeenCalled();
 });
 
-it('a failed read leaves the list empty and stops loading', async () => {
+it('a failed read leaves the list empty, stops loading and says it failed', async () => {
   mockJobs.mockRejectedValue(new Error('offline'));
   await mount({ owner: 'tech-1' });
   expect(latest().items).toEqual([]);
   expect(latest().loading).toBe(false);
+  expect(latest().failed).toBe(true);
+});
+
+it('a reload after a failed read clears the failure and shows the list', async () => {
+  mockJobs.mockRejectedValueOnce(new Error('offline'));
+  await mount({ owner: 'tech-1' });
+  expect(latest().failed).toBe(true);
+  await act(async () => latest().reload());
+  expect(latest().failed).toBe(false);
+  expect(latest().items.map((i) => i.job.id)).toEqual(['a']);
+});
+
+it('one status that could not be read marks the read as failed and is not shared as fresh', async () => {
+  mockStatus.mockImplementation(async (id: string) => {
+    if (id === 'b') throw new Error('timeout');
+    return { eligible: true, block: null, currentOrderCode: 'C', currentOrderId: 'cur', currentOrderStatus: 'UNDER_REPAIR', windowMinutes: 180, delayNotice: null };
+  });
+  await mount({ owner: 'tech-1' });
+  expect(latest().items.map((i) => i.job.id)).toEqual(['a']);
+  expect(latest().failed).toBe(true);
+  await mount({ owner: 'tech-1' });
+  expect(mockJobs).toHaveBeenCalledTimes(2);
 });

@@ -4,6 +4,7 @@ import * as TaskManager from 'expo-task-manager';
 import { Alert } from 'react-native';
 import { ordersApi } from '../../../api/orders.api';
 import { useAuthStore } from '../../../store/auth.store';
+import { onSessionEnd } from '../../../services/session-cleanup';
 
 /**
  * PO 14/12/2026: the technician switches to a navigation app on the way, and the customer must keep seeing them.
@@ -25,6 +26,10 @@ export async function stopOrderBackgroundTracking(): Promise<void> {
     // Expo Go or a device without the task: nothing was started.
   }
 }
+
+// Signing out (or another account signing in) ends the trip on this phone at once. Waiting for the next position
+// left the "đang chia sẻ vị trí" service and GPS running after sign-out while the phone stood still (night 28/12).
+onSessionEnd(stopOrderBackgroundTracking);
 
 // Registered at module load (index.ts imports this file): a background wake-up needs the task before any screen exists.
 TaskManager.defineTask(ORDER_LOCATION_TASK, async ({ data, error }) => {

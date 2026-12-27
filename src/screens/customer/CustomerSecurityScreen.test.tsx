@@ -306,4 +306,58 @@ describe('CustomerSecurityScreen', () => {
     expect(mockLogoutStore).not.toHaveBeenCalled();
     expect(mockResetNavigation).not.toHaveBeenCalled();
   });
+
+  describe('night 28/12: password reset double tap and unknown outcome', () => {
+    async function openFilledForm() {
+      const tree = await mountScreen();
+      await act(async () => {
+        findButton(tree, 'Gửi mã OTP để đổi mật khẩu')?.props.onPress();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      const inputs = tree.root.findAllByType(TextInput);
+      act(() => {
+        inputs.find((n) => n.props.accessibilityLabel === 'Mã OTP đổi mật khẩu')?.props.onChangeText('123456');
+        inputs.find((n) => n.props.accessibilityLabel === 'Mật khẩu mới')?.props.onChangeText('SecurePassword1!');
+        inputs.find((n) => n.props.accessibilityLabel === 'Xác nhận mật khẩu mới')?.props.onChangeText('SecurePassword1!');
+      });
+      return tree;
+    }
+
+    it('two quick taps send the reset once', async () => {
+      let reject!: (e: unknown) => void;
+      mockResetPassword.mockImplementationOnce(() => new Promise((_, r) => { reject = r; }));
+      const tree = await openFilledForm();
+      const confirm = findButton(tree, 'Xác nhận đổi mật khẩu');
+      await act(async () => { confirm?.props.onPress(); confirm?.props.onPress(); await Promise.resolve(); });
+      expect(mockResetPassword).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        reject({ response: { status: 400, data: { error: { message: 'Mã OTP không chính xác. Bạn còn 4 lần thử.' } } } });
+        await Promise.resolve(); await Promise.resolve();
+      });
+      // A refusal shows the reason and the form works again.
+      expect(hasText(tree, 'Mã OTP không chính xác. Bạn còn 4 lần thử.')).toBe(true);
+      await act(async () => { findButton(tree, 'Xác nhận đổi mật khẩu')?.props.onPress(); await Promise.resolve(); await Promise.resolve(); });
+      expect(mockResetPassword).toHaveBeenCalledTimes(2);
+    });
+
+    it('a reset with no answer says the outcome is unknown instead of blaming the code', async () => {
+      mockResetPassword.mockRejectedValueOnce({ isAxiosError: true, request: {}, code: 'ECONNABORTED' });
+      const tree = await openFilledForm();
+      await act(async () => { findButton(tree, 'Xác nhận đổi mật khẩu')?.props.onPress(); await Promise.resolve(); await Promise.resolve(); });
+      expect(hasText(tree, 'Chưa xác nhận được kết quả đổi mật khẩu. Nếu mật khẩu đã đổi, phiên này sẽ kết thúc và bạn đăng nhập lại bằng mật khẩu mới; nếu chưa, hãy thử lại.')).toBe(true);
+      expect(hasText(tree, 'Không thể cập nhật mật khẩu. Vui lòng kiểm tra mã OTP và thử lại.')).toBe(false);
+      expect(mockLogoutStore).not.toHaveBeenCalled();
+    });
+
+    it('sending the code offline says there is no connection', async () => {
+      mockForgotPassword.mockRejectedValueOnce({ isAxiosError: true, request: {} });
+      const tree = await mountScreen();
+      await act(async () => {
+        findButton(tree, 'Gửi mã OTP để đổi mật khẩu')?.props.onPress();
+        await Promise.resolve(); await Promise.resolve();
+      });
+      expect(hasText(tree, 'Không có kết nối mạng. Kiểm tra kết nối rồi thử lại.')).toBe(true);
+    });
+  });
 });

@@ -20,6 +20,11 @@ import { textLength } from '../../../utils/input-validation';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { useReleasableOrders } from './useReleasableOrders';
 import PillText from '../../../components/PillText';
+import { useLiveRefresh } from '../../../hooks/useLiveRefresh';
+import { isClearRejection } from './command-errors';
+
+/** The customer's answer to a delay notice reaches the technician as these notifications (Backend decideDelay). */
+const DELAY_ANSWER_TYPES = ['DELAY_DECISION_WAIT', 'DELAY_DECISION_SWITCH'];
 
 /** Decorative icons next to visible text stay out of the screen reader's way. */
 const Decor = ({ children }: { children: React.ReactNode }) => (
@@ -123,7 +128,7 @@ export default function DelayReportScreen() {
   const navigation = useNavigation<any>();
   const { key, snapshot, loadResource } = useOrderSession();
   useLoadUnloadedResources(snapshot, ['evidence'], loadResource);
-  const { items: all, loading, reload } = useReleasableOrders(key?.userId);
+  const { items: all, loading, failed: readFailed, reload } = useReleasableOrders(key?.userId);
   const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
   const order = orderValue && !isHistoricalOrder(orderValue) ? orderValue : null;
   const repairing = !!order && !!key && snapshot?.access === 'current' && order.id === key.serviceOrderId
@@ -144,6 +149,16 @@ export default function DelayReportScreen() {
   const [justSent, setJustSent] = useState<Report | null>(null);
   // A photo already uploaded keeps its evidence id, so a retry after a failed send never uploads it twice.
   const uploaded = useRef<Record<string, string>>({});
+  // Held synchronously: a double tap never uploads the photos twice or sends two reports before `busy` renders.
+  const sending = useRef(false);
+
+  // The customer answers on their phone (wait, another technician, cancel): the report shown here follows without leaving the page.
+  const watched = new Set(items.map((item) => item.job.id));
+  useLiveRefresh(['order:updated', 'notification:new'], () => reload(), (event) => {
+    const p = event.payload;
+    if (event.name === 'order:updated') return typeof p.serviceOrderId === 'string' && watched.has(p.serviceOrderId);
+    return DELAY_ANSWER_TYPES.includes(String(p.type)) || (typeof p.referenceId === 'string' && watched.has(p.referenceId));
+  }, { pollMs: 30_000 });
 
   const selected = items.find((item) => item.job.id === pickedId) ?? items[0] ?? null;
   const errors = delayDraftErrors({ orderId: selected?.job.id ?? null, reasonCode, reason, photoCount: assets.length, confirmed, minutes });
@@ -167,9 +182,10 @@ export default function DelayReportScreen() {
   };
 
   const submit = async () => {
-    if (busy || !selected || !order) return;
+    if (busy || sending.current || !selected || !order) return;
     setAttempted(true);
     if (Object.keys(errors).length) return;
+    sending.current = true;
     setBusy(true);
     setSendError('');
     try {
@@ -189,20 +205,41 @@ export default function DelayReportScreen() {
       reload();
     } catch (err) {
       setSendError(delayReportErrorText(err));
+      // No clear answer: the notice may have reached the server. Read again; a report found there replaces the form.
+      // Sending the same notice again is safe, Backend treats it as a retry and tells nobody twice.
+      if (!isClearRejection(err)) reload();
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
 
+  /**
+   * After an unclear failure: Backend no longer assigning this order to the technician means the release went through.
+   * Once released, reading the order is refused (403) since it is no longer theirs; that is the same answer.
+   */
+  const releasedOnServer = async (err: unknown, orderId: string) => {
+    if (isClearRejection(err)) return false;
+    try { return (await ordersApi.overrunReleaseStatus(orderId)).block === 'NOT_ASSIGNED'; }
+    catch (readErr) { return (readErr as { response?: { status?: number } } | null)?.response?.status === 403; }
+  };
+
   const release = () => {
-    if (busy || !selected || !order) return;
+    if (busy || sending.current || !selected || !order) return;
     setAttempted(true);
     const { minutes: _skip, ...needed } = delayDraftErrors({ orderId: selected.job.id, reasonCode, reason, photoCount: assets.length, confirmed, minutes: DELAY_MINUTES[0] });
     if (Object.keys(needed).length) return;
     Alert.alert('Nhả đơn này?', `Đơn #${selected.job.code || selected.job.id.slice(0, 8)} không còn thuộc bạn, khách sẽ chọn thợ khác. Không bị trừ điểm.`, [
       { text: 'Giữ đơn', style: 'cancel' },
       { text: 'Nhả đơn', style: 'destructive', onPress: async () => {
+        if (sending.current) return;
+        sending.current = true;
         setBusy(true); setSendError('');
+        const done = () => {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          reload();
+          backFromFlow(navigation);
+        };
         try {
           const ids: string[] = [];
           for (const asset of assets) {
@@ -210,12 +247,12 @@ export default function DelayReportScreen() {
             ids.push(uploaded.current[asset.uri]);
           }
           await ordersApi.releaseForOverrun(selected.job.id, { reasonCode: reasonCode!, reason: reason.trim(), evidenceIds: ids, confirm: true });
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          reload();
-          backFromFlow(navigation);
+          done();
         } catch (err) {
+          if (await releasedOnServer(err, selected.job.id)) { done(); return; }
           setSendError(delayReportErrorText(err));
         } finally {
+          sending.current = false;
           setBusy(false);
         }
       } },
@@ -232,7 +269,15 @@ export default function DelayReportScreen() {
     <TaskScreenShell title="Báo trễ đơn kế tiếp" onBack={() => backFromFlow(navigation)} primary={primary}>
       {!repairing && <ReadOnlyNotice tone="warning">Chỉ báo trễ được khi đơn bạn đang làm còn đang sửa và chưa yêu cầu bàn giao.</ReadOnlyNotice>}
       {repairing && loading && <ReadOnlyNotice>Đang kiểm tra các đơn kế tiếp…</ReadOnlyNotice>}
-      {repairing && !loading && !selected && <ReadOnlyNotice>Chưa có đơn kế tiếp nào cần báo trễ.</ReadOnlyNotice>}
+      {repairing && !loading && readFailed && (
+        <View testID="delay-read-failed" style={styles.stack}>
+          <ReadOnlyNotice tone="warning">{selected ? 'Chưa kiểm tra được hết các đơn kế tiếp. Kiểm tra kết nối rồi thử lại.' : 'Chưa tải được các đơn kế tiếp. Kiểm tra kết nối rồi thử lại.'}</ReadOnlyNotice>
+          <Pressable testID="delay-read-retry" accessibilityRole="button" disabled={busy} onPress={reload} style={({ pressed }) => [styles.editBtn, pressed && styles.pressed]}>
+            <Text style={styles.editText}>Thử lại</Text>
+          </Pressable>
+        </View>
+      )}
+      {repairing && !loading && !readFailed && !selected && <ReadOnlyNotice>Chưa có đơn kế tiếp nào cần báo trễ.</ReadOnlyNotice>}
 
       {showReport && selected && report && (
         <ReportSummary report={report} code={selected.job.code || selected.job.id.slice(0, 8)}

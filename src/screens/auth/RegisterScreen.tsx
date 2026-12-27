@@ -19,7 +19,6 @@ import {
   startGoogleSignIn,
 } from '../../services/google-auth.service';
 import {
-  extractApiErrorMessage,
   normalizePhoneNumber,
   otpCooldownSeconds,
   validateEmail,
@@ -29,6 +28,7 @@ import {
 } from '../../utils/input-validation';
 import BackButton from '../../components/BackButton';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
+import { isNoAnswer, retryableAuthErrorMessage, SMS_SEND_FAILED } from './auth-request-error';
 
 
 /** Seconds the server refuses a new registration code after sending one (auth.service generateAndSendOtp). */
@@ -130,13 +130,16 @@ export default function RegisterScreen() {
 
   const { setAuth } = useAuthStore();
   const [googleLoading, setGoogleLoading] = useState(false);
+  // Synchronous lock: a second tap before React re-renders must not register (and send a code) twice.
+  const submitInFlight = useRef(false);
 
   /**
    * Đăng ký bằng Google không đi qua bước OTP, vì Google đã xác minh email rồi.
    * Người dùng vào thẳng ứng dụng.
    */
   const handleGoogleSignIn = async () => {
-    if (isLoading || googleLoading) return;
+    if (submitInFlight.current || isLoading || googleLoading) return;
+    submitInFlight.current = true;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setGoogleLoading(true);
     try {
@@ -148,12 +151,13 @@ export default function RegisterScreen() {
       if (err instanceof GoogleSignInCancelled) return;
       Alert.alert('Lỗi đăng ký', googleSignInErrorMessage(err));
     } finally {
+      submitInFlight.current = false;
       setGoogleLoading(false);
     }
   };
 
   const handleRegister = async () => {
-    if (isLoading || googleLoading) return;
+    if (submitInFlight.current || isLoading || googleLoading) return;
     setTouchedEmail(true);
     setTouchedFullName(true);
     setTouchedPhone(true);
@@ -178,6 +182,7 @@ export default function RegisterScreen() {
       return;
     }
 
+    submitInFlight.current = true;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setIsLoading(true);
     const trimmedEmail = email.trim();
@@ -204,14 +209,19 @@ export default function RegisterScreen() {
       // Phong bì lỗi của backend là `{ error: { message, details } }`, không có
       // khoá `message` ở cấp ngoài, nên trước đây mọi lỗi validation đều rơi về
       // câu chung chung.
+      // No answer is a connection problem, not wrong details. A server fault while sending an SMS code
+      // (SMS not set up, provider down) leaves no code: say so and point at the email channel.
+      const status = (error as { response?: { status?: unknown } } | null)?.response?.status;
+      const smsFailed = verifyChannel === 'SMS' && !isNoAnswer(error) && typeof status === 'number' && status >= 500;
       Alert.alert(
         'Lỗi đăng ký',
-        extractApiErrorMessage(
+        smsFailed ? SMS_SEND_FAILED : retryableAuthErrorMessage(
           error,
           'Đăng ký thất bại. Vui lòng kiểm tra thông tin và thử lại.',
         ),
       );
     } finally {
+      submitInFlight.current = false;
       setIsLoading(false);
     }
   };

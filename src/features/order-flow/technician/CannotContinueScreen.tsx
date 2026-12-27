@@ -176,6 +176,8 @@ export default function CannotContinueScreen() {
       void refresh('manual');
     } catch (e) {
       setError(e instanceof CannotContinueError ? e.message : extractApiErrorMessage(e, 'Chưa gửi được yêu cầu. Kiểm tra lý do và ảnh chứng cứ rồi thử lại.'));
+      // No clear answer: read the order again, so a stop the server did record shows up instead of a form to resend.
+      if (e instanceof CannotContinueError && e.uncertain) void refresh('manual');
     } finally { sending.current = false; setBusy(false); }
   };
 

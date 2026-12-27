@@ -11,7 +11,10 @@ export type CustomerNotificationTarget =
   | { name: 'CustomerWarranties'; params: { orderId: string } }
   | { name: 'CustomerWarrantyClaimDetail'; params: { claimId: string } }
   | { name: 'ChatThread'; params: { conversationId: string; counterpartName: string } }
-  | { name: 'SupportCaseStandalone'; params: { caseId: string } };
+  | { name: 'SupportCaseStandalone'; params: { caseId: string } }
+  | { name: 'CustomerKyc' }
+  | { name: 'CustomerWallet' }
+  | { name: 'CustomerWithdraw' };
 
 export interface CustomerNotificationTargetDeps {
   getSupportCase: (id: string) => Promise<MySupportCase>;
@@ -31,6 +34,14 @@ export async function resolveCustomerNotificationTarget(
   if (!referenceId || typeof item.referenceType !== 'string') return null;
 
   const type = item.referenceType.trim().toUpperCase();
+
+  // Night 27/12: these customer notices opened nothing. The id only names the record; the screen reads its own data.
+  // An identity check that was refused opens the identity check screen.
+  if (type === 'CUSTOMER_VERIFICATION') return { name: 'CustomerKyc' };
+  // A balance changed by the support team opens the wallet and its history.
+  if (type === 'CUSTOMER_WALLET_TRANSACTION') return { name: 'CustomerWallet' };
+  // A withdrawal paid, refused or returned opens the withdrawal screen with its history.
+  if (type === 'CUSTOMER_WITHDRAWAL') return { name: 'CustomerWithdraw' };
 
   if (type === 'BOOKING') {
     // The technician could not make it (BE 20/10/2026): the request page points to choosing another one.
