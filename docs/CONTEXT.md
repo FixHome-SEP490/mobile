@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-28 05:07 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/network-change-recovery
+> Cập nhật lần cuối: 2026-12-28 06:14 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/visit-filter-counts
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-28 06:14 (UTC+7) | ToanAltF4 | fix/visit-filter-counts | Bộ đếm tab nhiều thiết bị khớp danh sách
 - 2026-12-28 05:07 (UTC+7) | ToanAltF4 | fix/network-change-recovery | App hồi kết nối ngay sau khi đổi mạng (pool OkHttp + ping HTTP/2)
 - 2026-12-28 04:27 (UTC+7) | ToanAltF4 | fix/rebook-session-day | Mở hồ sơ hỗ trợ từ thông báo không còn báo nhầm mất quyền
 - 2026-12-28 04:15 (UTC+7) | ToanAltF4 | fix/rebook-session-day | Sheet đặt lại thợ ghi rõ ngày trên các buổi
@@ -657,7 +658,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-26 23:20 (UTC+7) | ToanAltF4 | fix/call-history-rows | Khung chat hiện dòng ghi cuộc gọi thành mục lịch sử cuộc gọi (đi/đến, nhỡ màu đỏ, thời lượng), thay cho bong bóng tin nhắn tự động (BUG DETECTOR 297/298).
 - 2026-12-26 20:42 (UTC+7) | ToanAltF4 | fix/earnings-fees-labels | Thu nhập thợ (PO 26/12): biểu đồ vẽ thu nhập ròng (435), Hồ sơ hiện thu nhập ròng hoặc doanh thu chưa trừ phí (440), tách phí dịch vụ và phí linh kiện ở Thu nhập theo kỳ và ví (426/429), ô giá linh kiện thành Thành tiền (389/424/443); ghi §3.
 - 2026-12-26 19:58 (UTC+7) | ToanAltF4 | fix/mobile-2612-a | Sửa lỗi mobile đợt 26/12 (BUG DETECTOR 377-450): phiên đăng nhập, socket, chat, quyền máy, ví rút/nạp, KYC, hồ sơ, đặt lịch, sổ địa chỉ, nhiều thiết bị, hỗ trợ; bỏ khoản bảo đảm trên màn Hợp tác, ví báo rút được cả số dư sau khi dừng có hiệu lực
-- 2026-12-26 17:18 (UTC+7) | ToanAltF4 | fix/mobile-bugs-2612 | Sửa lỗi test 26/12: lý do huỷ đơn và lý do dừng hợp tác báo lỗi khi trống/chỉ emoji (380, 434); họ tên trống báo lỗi khi lưu (439); bảo hành mặc định báo lỗi dưới ô (440); thanh toán ví bị máy chủ từ chối có mã rõ ràng thì hiện lý do và cho chọn lại thay vì khoá (442); trả cả lượt bằng ví có bước xác nhận, câu trống tab thợ (450); đổi SM thành FixHome ở câu khách đọc (388); thẻ đơn chưa báo giá ghi Chờ báo giá (382); bấm thông báo tiền mặt mở đơn (448)
 ### Lịch sử giữ lại khi tích hợp
 40 mục mới nhất ở trên; các mục cũ dưới đây được giữ nguyên từ hai nhánh để không mất lịch sử.
 > - 2026-10-23 06:05 (UTC+7) | Hgnv11 | dev | Gộp màn Phạm vi và báo giá (ScopeDetail) vào Thông tin đơn cho cả khách và kỹ thuật viên: Thông tin đơn thêm Giá đã chốt và Số lượng cho đơn giá cố định, các lối vào cũ trỏ về Thông tin đơn, bỏ route ScopeDetail và danh sách vật tư riêng (kỹ thuật viên vẫn có Linh kiện); chỉ đổi điều hướng và giao diện; chưa kiểm chứng trên máy thật

@@ -76,6 +76,14 @@ it('keeps visits still waiting for a technician out of this list, and lists only
   expect(mockGetMyPage).toHaveBeenCalledWith(1, 100, { status: 'matching', q: '' });
 });
 
+it('counts on the pills only what the list shows: a visit waiting for a technician is not "Đang xử lý" here (28/12)', async () => {
+  mockGetMyPage.mockResolvedValue({ data: [row('v1', 'no_technician', '2026-10-25T01:00:00.000Z'), row('v2', 'accepted', '2026-10-24T01:00:00.000Z'), row('v3', 'cancelled', '2026-10-23T01:00:00.000Z')], total: 3 });
+  const all = texts((await mount()).tree);
+  expect(all).toContain('Tất cả (2)');
+  expect(all).toContain('Đang xử lý (1)');
+  expect(all).toContain('Đã hủy (1)');
+});
+
 it('says so when there is no visit, and when a search finds none', async () => {
   mockGetMyPage.mockResolvedValue({ data: [], total: 0 });
   expect(texts((await mount()).tree)).toContain('Chưa có lượt sửa nhiều thiết bị');
