@@ -249,6 +249,15 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
       openBankForm(true);
       return;
     }
+    openWithdrawForm();
+  };
+
+  /** Each opening of the withdrawal form is one attempt: a confirmation queued twice by a quick double tap sends once. */
+  const withdrawAttemptRef = useRef(0);
+  const sentAttemptRef = useRef<number | null>(null);
+  const openWithdrawForm = () => {
+    withdrawAttemptRef.current += 1;
+    controllerRef.current?.clearWithdrawError();
     setWithdrawAmount('');
     setWithdrawVisible(true);
   };
@@ -262,10 +271,7 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
     if (!ok) return;
     setBankVisible(false);
     // They came here on the way to withdrawing: carry on to where they meant to go.
-    if (bankForWithdraw) {
-      setWithdrawAmount('');
-      setWithdrawVisible(true);
-    }
+    if (bankForWithdraw) openWithdrawForm();
   };
 
   // #397: strict amount, then a confirmation with the formatted amount and the account; nothing is sent on the first tap.
@@ -273,17 +279,22 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
     const amount = parseMoneyText(withdrawAmount);
     if (!controllerRef.current?.checkWithdrawal(amount)) return;
     const account = state.bankAccount ? `${state.bankAccount.bankName} · ${maskAccountNumber(state.bankAccount.accountNumber)}` : 'tài khoản đã khai báo';
+    const attempt = withdrawAttemptRef.current;
     confirmAction({
       title: 'Xác nhận rút tiền',
       message: `Rút ${formatVnd(amount)} về ${account}? Tiền được chuyển ngay, không hoàn tác được.`,
       confirmLabel: 'Rút tiền',
-      onConfirm: () => { void sendWithdraw(amount); },
+      onConfirm: () => { void sendWithdraw(amount, attempt); },
     });
   };
 
-  const sendWithdraw = async (amount: number) => {
+  const sendWithdraw = async (amount: number, attempt: number) => {
+    // A second confirmation of the same form after the money already went out must not send again.
+    if (sentAttemptRef.current === attempt) return;
+    sentAttemptRef.current = attempt;
     const result = await controllerRef.current?.submitWithdrawal(amount);
-    if (!result) return;
+    // Nothing was sent or the server refused: the same form may try again.
+    if (!result) { if (sentAttemptRef.current === attempt) sentAttemptRef.current = null; return; }
     setWithdrawVisible(false);
     setWithdrawAmount('');
     // No approval step: the answer is the payout itself.
@@ -534,6 +545,8 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
 
                 {state.transactionsLoading ? (
                   <ActivityIndicator color={colors.primaryStrong} style={styles.listSpinner} />
+                ) : state.transactionsError ? (
+                  <ListRetry styles={styles} testID="wallet-tx-error" message={state.transactionsError} onRetry={() => controllerRef.current?.loadTransactions(state.transactionsPage || 1)} />
                 ) : state.transactions.length === 0 ? (
                   <Text style={styles.emptyText}>Chưa có giao dịch nào.</Text>
                 ) : (
@@ -599,6 +612,8 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
               </>
             ) : state.withdrawalsLoading ? (
               <ActivityIndicator color={colors.primaryStrong} style={styles.listSpinner} />
+            ) : state.withdrawalsError ? (
+              <ListRetry styles={styles} testID="wallet-withdrawals-error" message={state.withdrawalsError} onRetry={() => controllerRef.current?.loadWithdrawals(state.withdrawalsPage || 1)} />
             ) : state.withdrawals.length === 0 ? (
               <Text style={styles.emptyText}>Chưa có yêu cầu rút tiền nào.</Text>
             ) : (
@@ -813,7 +828,9 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
               style={styles.input}
             />
             <ScrollView style={styles.bankList} nestedScrollEnabled keyboardShouldPersistTaps="handled">
-              {state.banks.length === 0 ? (
+              {state.banks.length === 0 && state.banksError ? (
+                <ListRetry styles={styles} testID="wallet-banks-error" message={state.banksError} onRetry={() => controllerRef.current?.loadBanks()} />
+              ) : state.banks.length === 0 ? (
                 <ActivityIndicator color={colors.primaryStrong} style={styles.listSpinner} />
               ) : visibleBanks.length === 0 ? (
                 <Text style={[styles.bodySmall, styles.pad12]}>Không tìm thấy ngân hàng phù hợp.</Text>
@@ -918,6 +935,18 @@ function Banner({ styles, tone, Icon, busy, text }: {
     <View style={[styles.banner, { backgroundColor: tone.bg }]} accessibilityRole="alert">
       {busy ? <ActivityIndicator size="small" color={tone.fg} /> : Icon ? <Icon size={18} color={tone.fg} strokeWidth={1.75} /> : null}
       <Text style={[styles.bannerText, { color: tone.text }]}>{text}</Text>
+    </View>
+  );
+}
+
+/** A list that could not be read says so and offers a retry, instead of looking like an empty history. */
+function ListRetry({ styles, message, onRetry, testID }: { styles: WalletStyles; message: string; onRetry: () => void; testID: string }) {
+  return (
+    <View testID={testID}>
+      <Text style={styles.emptyText} accessibilityRole="alert">{message}</Text>
+      <TouchableOpacity style={styles.textBtn} onPress={onRetry} accessibilityRole="button" accessibilityLabel="Thử tải lại danh sách">
+        <Text style={styles.textBtnLabel}>Thử lại</Text>
+      </TouchableOpacity>
     </View>
   );
 }

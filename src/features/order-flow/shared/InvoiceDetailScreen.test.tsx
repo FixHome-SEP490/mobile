@@ -139,3 +139,40 @@ describe('voucher and guarantee on one invoice', () => {
     expect(await open({ paymentStatus: 'REFUNDED', amountDueVnd: 120000 })).not.toContain('Còn phải trả');
   });
 });
+
+describe('night 2: plain notices instead of internal wording', () => {
+  const render = async () => { let r!: ReturnType<typeof create>; await act(async () => { r = create(<InvoiceDetailScreen />); }); return getText(r); };
+  it('an order without an invoice says so plainly', async () => {
+    mockSnapshot = buildSnapshot(null);
+    const text = await render();
+    expect(text).toContain('Đơn này chưa có hóa đơn.');
+    expect(text).not.toContain('Máy chủ');
+  });
+  it('a failed invoice read points at "Làm mới dữ liệu" (unhappy)', async () => {
+    mockSnapshot = buildSnapshot(null);
+    mockSnapshot.resources.invoice = { status: 'error', error: 'unavailable', requestSeq: 2 } as never;
+    const text = await render();
+    expect(text).toContain('Chưa tải được hóa đơn. Bấm “Làm mới dữ liệu” để thử lại.');
+    expect(text).not.toContain('suy ra');
+  });
+  it('while the order loads it says loading; a revoked order says no access', async () => {
+    mockSnapshot = buildSnapshot(null);
+    mockSnapshot.access = 'unverified';
+    mockSnapshot.order = { status: 'loading', requestSeq: 2 } as never;
+    expect(await render()).toContain('Đang tải thông tin đơn…');
+    mockSnapshot.access = 'revoked';
+    expect(await render()).toContain('Bạn không còn quyền xem hóa đơn của đơn này.');
+    mockSnapshot.access = 'unverified';
+    mockSnapshot.order = { status: 'error', error: 'unavailable', requestSeq: 3 } as never;
+    expect(await render()).toContain('Chưa tải được thông tin đơn.');
+  });
+});
+
+it('night 2: an invoice not requested yet shows loading, not the failed-read warning', async () => {
+  mockSnapshot = buildSnapshot(null);
+  mockSnapshot.resources.invoice = { status: 'unloaded', requestSeq: 0 } as never;
+  let r!: ReturnType<typeof create>;
+  await act(async () => { r = create(<InvoiceDetailScreen />); });
+  expect(getText(r)).toContain('Đang tải hóa đơn…');
+  expect(getText(r)).not.toContain('Chưa tải được hóa đơn');
+});

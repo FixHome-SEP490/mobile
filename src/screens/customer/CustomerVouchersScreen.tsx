@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   FlatList, KeyboardAvoidingView, RefreshControl, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
@@ -9,6 +9,7 @@ import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { vouchersApi, type GeneralVoucher, type VoucherClaim } from '../../api/vouchers.api';
 import { useAppTheme } from '../../constants/theme';
 import { extractApiErrorMessage } from '../../utils/input-validation';
+import { isServerRefusal } from './customer-request-outcome';
 import {
   claimState, conditionLabel, discountLabel, isVoucherCode, splitWallet, unsavedGeneral, voucherCodeProblem, voucherDate,
   VOUCHER_EMPTY, VOUCHER_SAVED_NOTE, VOUCHER_TABS, type VoucherTab,
@@ -40,14 +41,19 @@ export default function CustomerVouchersScreen() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  // The general offers are a bonus: when only they fail, the wallet still shows and that tab says so.
+  const [generalFailed, setGeneralFailed] = useState(false);
+  // Locks a save synchronously: a second tap before the re-render must not post the code again.
+  const busyRef = useRef(false);
 
   const load = useCallback(async (mode: 'first' | 'refresh' = 'first') => {
     if (mode === 'refresh') setRefreshing(true);
     setError('');
     try {
-      const [claims, offers] = await Promise.all([vouchersApi.wallet(), vouchersApi.general()]);
+      const [claims, offers] = await Promise.all([vouchersApi.wallet(), vouchersApi.general().catch(() => null)]);
       setWallet(claims);
-      setGeneral(offers);
+      setGeneral(offers ?? []);
+      setGeneralFailed(offers === null);
     } catch (err) {
       setError(extractApiErrorMessage(err, 'Chưa tải được ví ưu đãi. Vui lòng thử lại.'));
     } finally {
@@ -58,7 +64,8 @@ export default function CustomerVouchersScreen() {
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
   const claim = async (value: string) => {
-    if (busy || !isVoucherCode(value)) return;
+    if (busyRef.current || busy || !isVoucherCode(value)) return;
+    busyRef.current = true;
     setBusy(true);
     setFeedback(null);
     try {
@@ -67,8 +74,19 @@ export default function CustomerVouchersScreen() {
       setFeedback({ ok: true, text: VOUCHER_SAVED_NOTE });
       await load('refresh');
     } catch (err) {
+      // No clear answer: the code may be saved already. Read the wallet back before saying it was not.
+      if (!isServerRefusal(err)) {
+        const saved = await vouchersApi.wallet().catch(() => null);
+        if (saved?.some((item) => item.campaign.code.toUpperCase() === value.trim().toUpperCase())) {
+          setWallet(saved);
+          setCode('');
+          setFeedback({ ok: true, text: VOUCHER_SAVED_NOTE });
+          return;
+        }
+      }
       setFeedback({ ok: false, text: extractApiErrorMessage(err, 'Chưa lưu được ưu đãi. Vui lòng kiểm tra mã rồi thử lại.') });
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -186,8 +204,8 @@ export default function CustomerVouchersScreen() {
             </View>
           ) : (
             <View style={styles.center} testID="voucher-empty">
-              <Text style={styles.cardTitle}>{empty.title}</Text>
-              <Text style={styles.hint}>{empty.message}</Text>
+              <Text style={styles.cardTitle}>{tab === 'general' && generalFailed ? 'Chưa tải được ưu đãi chung' : empty.title}</Text>
+              <Text style={styles.hint}>{tab === 'general' && generalFailed ? 'Kéo xuống để tải lại.' : empty.message}</Text>
             </View>
           )}
         />

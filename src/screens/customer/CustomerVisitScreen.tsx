@@ -57,6 +57,9 @@ type Message = { type: 'success' | 'error'; text: string };
 const PAY_LABEL: Record<VisitPayMethod, string> = { wallet: 'Ví FixHome', vnpay: 'Thanh toán qua VNPay', cash: 'Tiền mặt' };
 const DEVICE_TONE: Record<VisitDeviceState, ToneName> = { succeeded: 'success', failed: 'danger', quote_declined: 'neutral', cancelled: 'neutral', open: 'repair', interrupted: 'neutral' };
 
+/** Visits with a payment or cash answer being sent, held synchronously: two quick taps never start two (two VNPay links, two zero settlements). */
+const runningVisits = new Set<string>();
+
 export default function CustomerVisitScreen() {
   const { colors } = useAppTheme();
   const styles = useMemo(() => getStyles(colors), [colors]);
@@ -205,7 +208,8 @@ export default function CustomerVisitScreen() {
 
   // One write at a time. A failed or unclear write is followed by a fresh read, so the screen shows what the server holds.
   const run = async (action: () => Promise<string | void>, failure: string) => {
-    if (busy) return;
+    if (busy || runningVisits.has(visitGroupId)) return;
+    runningVisits.add(visitGroupId);
     setBusy(true); setMessage(null);
     try {
       const done = await action();
@@ -213,6 +217,7 @@ export default function CustomerVisitScreen() {
     } catch (error) {
       setMessage({ type: 'error', text: extractApiErrorMessage(error, failure) });
     } finally {
+      runningVisits.delete(visitGroupId);
       setBusy(false);
       void load(); void loadWallet();
     }

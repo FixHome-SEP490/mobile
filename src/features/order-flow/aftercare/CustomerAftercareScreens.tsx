@@ -31,6 +31,8 @@ const coverageLabel: Record<string, string> = { active: 'Còn hiệu lực', exp
 const field = { minHeight: 52, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: spacing.md, color: colors.text, backgroundColor: colors.surface, textAlignVertical: 'top' as const };
 function Status({ children }: { children: React.ReactNode }) { return <ReadOnlyNotice>{children}</ReadOnlyNotice>; }
 function Loading({ children = 'Đang tải dữ liệu…' }: { children?: string }) { return <Status>{children}</Status>; }
+/** Phases from which a new prepare may start: nothing pending, or the last attempt is known not to have landed. */
+const RETRYABLE_PHASES: string[] = ['idle', 'failed-known'];
 
 export function CustomerReviewScreen() {
   const navigation = useNavigation<any>();
@@ -69,9 +71,13 @@ export function CustomerReviewScreen() {
 
   const primary = confirmed
     ? { label: busy ? 'Đang gửi…' : 'Xác nhận gửi đánh giá', disabled: busy || state.phase !== 'confirming', accessibilityHint: 'Gửi đánh giá sau khi xác nhận', onPress: () => void controller.submitConfirmation() }
+    : state.phase === 'unknown'
+    // An unclear send is read back on demand, not only when the screen regains focus.
+    ? { label: 'Kiểm tra lại', disabled: false, accessibilityHint: 'Đọc lại kết quả gửi đánh giá từ máy chủ', onPress: () => void controller.verify() }
     : {
         label: busy ? 'Đang kiểm tra…' : 'Chuẩn bị gửi đánh giá',
-        disabled: locked || state.phase !== 'idle' || !can || !Number.isInteger(rating) || formattedComment.length > 2000,
+        // A refused or not-sent attempt ("failed-known") leaves the form ready for another try.
+        disabled: locked || !RETRYABLE_PHASES.includes(state.phase) || !can || !Number.isInteger(rating) || formattedComment.length > 2000,
         accessibilityHint: !can ? 'Đánh giá hiện chưa được phép gửi' : 'Kiểm tra điều kiện và xem lại nội dung trước khi gửi',
         onPress: () => void controller.prepareReview({ rating, ...(formattedComment ? { comment: formattedComment } : {}) }),
       };
@@ -497,6 +503,11 @@ export function WarrantyClaimCreateScreen() {
         label: busy ? 'Đang gửi…' : 'Xác nhận gửi yêu cầu',
         disabled: busy || state.phase !== 'confirming',
         onPress: () => void controller.submitConfirmation(),
+      } : state.phase === 'unknown' ? {
+        label: 'Kiểm tra lại',
+        disabled: false,
+        accessibilityHint: 'Đọc lại kết quả gửi yêu cầu bảo hành từ máy chủ',
+        onPress: () => void controller.verify(),
       } : stage === 0 ? {
         label: 'Tiếp tục',
         disabled: locked || !can || trimmedLen < 10 || !!descError,
@@ -507,7 +518,7 @@ export function WarrantyClaimCreateScreen() {
         onPress: () => setStage(2),
       } : {
         label: busy ? 'Đang kiểm tra…' : 'Kiểm tra yêu cầu',
-        disabled: locked || state.phase !== 'idle' || !can || !session || trimmedLen < 10 || !!descError,
+        disabled: locked || !RETRYABLE_PHASES.includes(state.phase) || !can || !session || trimmedLen < 10 || !!descError,
         accessibilityHint: !can ? 'Chưa xác minh phạm vi bảo hành hoặc không đủ điều kiện' : 'Kiểm tra điều kiện trước khi gửi',
         onPress: () => void controller.prepareClaim({
           description: description.trim(),

@@ -205,13 +205,28 @@ export default function TechnicianOnboardingScreen() {
     }, [refreshStatus]),
   );
 
-  useEffect(() => {
-    let mounted = true;
-    void (async () => {
+  // Night 27/12: "Thử lại" after a failed first load used to read the status only, so the wizard opened at step 1 with
+  // empty locked fields and no service list. The whole first load is one function now, and "Thử lại" runs it again.
+  const mountedRef = useRef(true);
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
+  const loadCatalog = useCallback(async () => {
+    const [servicesRes, categoriesRes, provincesRes] = await Promise.all([
+      servicesApi.getServices({ pageSize: 100 }).catch(() => ({ data: [] as ServiceItem[] })),
+      servicesApi.getCategories().catch(() => [] as CategoryItem[]),
+      geoApi.getProvinces().catch(() => [] as Province[]),
+    ]);
+    if (!mountedRef.current) return;
+    setServices(servicesRes.data.filter((s) => s.isActive));
+    setCategories(categoriesRes);
+    setProvinces(provincesRes);
+  }, []);
+  const loadAll = useCallback(async () => {
+    const mounted = () => mountedRef.current;
+    {
       const [statusRes, servicesRes, categoriesRes, provincesRes, profileRes, offeringsRes] =
         await Promise.all([
           technicianOnboardingApi.getStatus().catch((err) => {
-            if (mounted) {
+            if (mounted()) {
               setError(
                 extractApiErrorMessage(err, 'Không thể tải hồ sơ đăng ký. Vui lòng thử lại.'),
               );
@@ -224,7 +239,7 @@ export default function TechnicianOnboardingScreen() {
           technicianProfileApi.getMyProfile().catch(() => null),
           technicianProfileApi.getMyServices().catch(() => []),
         ]);
-      if (!mounted) return;
+      if (!mounted()) return;
 
       setServices(servicesRes.data.filter((s) => s.isActive));
       setCategories(categoriesRes);
@@ -263,11 +278,12 @@ export default function TechnicianOnboardingScreen() {
       }
       initialised.current = true;
       setLoading(false);
-    })();
-    return () => {
-      mounted = false;
-    };
+    }
   }, []);
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+  const retryFirstLoad = () => { setLoading(true); setError(null); void loadAll(); };
 
   // ── Dẫn xuất ─────────────────────────────────────────────────────────
 
@@ -722,7 +738,9 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
     return (
       <View style={styles.sectionStack}>
         {servicesByCategory.length === 0 && (
-          <Text style={styles.hintText}>Chưa tải được danh sách dịch vụ.</Text>
+          <TouchableOpacity testID="onboarding-retry-services" accessibilityRole="button" accessibilityLabel="Tải lại danh sách dịch vụ" onPress={() => void loadCatalog()}>
+            <Text style={styles.hintText}>Chưa tải được danh sách dịch vụ. <Text style={styles.link}>Thử lại</Text></Text>
+          </TouchableOpacity>
         )}
 
         <OnboardingSection
@@ -970,7 +988,9 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
           )}
         </View>
         {activeDistricts.length === 0 && (
-          <Text style={styles.hintText}>Chưa tải được danh sách quận/huyện.</Text>
+          <TouchableOpacity testID="onboarding-retry-districts" accessibilityRole="button" accessibilityLabel="Tải lại danh sách quận huyện" onPress={() => void loadCatalog()}>
+            <Text style={styles.hintText}>Chưa tải được danh sách quận/huyện. <Text style={styles.link}>Thử lại</Text></Text>
+          </TouchableOpacity>
         )}
         <View style={styles.chipRow}>
           {activeDistricts.map((d) => {
@@ -1096,7 +1116,7 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
         colors.warning,
         'Không thể tải hồ sơ',
         error ?? 'Vui lòng thử lại.',
-        <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={() => void refreshStatus()}>
+        <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={retryFirstLoad} testID="onboarding-retry-load">
           <Text style={styles.primaryBtnText}>Thử lại</Text>
         </TouchableOpacity>,
       );

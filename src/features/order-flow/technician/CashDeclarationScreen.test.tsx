@@ -267,3 +267,42 @@ it('T4: a refused declaration stays on the screen with the server reason; a reco
   expect(mockNavigate).toHaveBeenCalledWith('OrderTask');
   await act(async () => renderer.unmount());
 });
+
+describe('cash request read (night 27/12)', () => {
+  it('a failed read of the cash request offers Thử lại instead of "checking" forever, and the retry recovers', async () => {
+    mockCashGet.mockReset().mockRejectedValueOnce(new Error('Network Error')).mockResolvedValue({ cashFirstEnabled: false, intent: null });
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CashDeclarationScreen />); });
+    expect(JSON.stringify(renderer.toJSON())).toContain('Chưa kiểm tra được trạng thái tiền mặt');
+    expect(renderer.root.findAllByProps({ testID: 'cash-intent-checking' })).toHaveLength(0);
+    await act(async () => { renderer.root.findByProps({ testID: 'cash-intent-retry' }).props.onPress(); });
+    expect(mockCashGet).toHaveBeenCalledTimes(2);
+    expect(renderer.root.findAllByProps({ testID: 'cash-intent-retry' })).toHaveLength(0);
+    expect(renderer.root.findByProps({ testID: 'cash-declare-amount' })).toBeTruthy();
+    await act(async () => renderer.unmount());
+  });
+
+  it('while the read is still running the button waits, without a retry', async () => {
+    mockCashGet.mockReset().mockImplementation(() => new Promise(() => {}));
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CashDeclarationScreen />); });
+    expect(renderer.root.findByProps({ testID: 'cash-intent-checking' }).props.disabled).toBe(true);
+    expect(renderer.root.findAllByProps({ testID: 'cash-intent-retry' })).toHaveLength(0);
+    await act(async () => renderer.unmount());
+  });
+
+  it('two quick taps on "received" send one confirmation', async () => {
+    const intent = { id: 'intent-1', scopeKind: 'SOLO', scopeId: 'order-1', status: 'pending', customerDueVnd: 120000 };
+    mockCashGet.mockReset().mockResolvedValue({ cashFirstEnabled: true, intent });
+    let release!: (v: unknown) => void;
+    mockCashReceive.mockImplementation(() => new Promise((r) => { release = r; }));
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CashDeclarationScreen />); });
+    await act(async () => { renderer.root.findByProps({ testID: 'cash-intent-receive-open' }).props.onPress(); });
+    const submit = renderer.root.findByProps({ testID: 'cash-intent-receive-submit' }).props.onPress;
+    await act(async () => { submit(); submit(); });
+    expect(mockCashReceive).toHaveBeenCalledTimes(1);
+    await act(async () => { release({ ...intent, status: 'received' }); });
+    await act(async () => renderer.unmount());
+  });
+});

@@ -54,6 +54,8 @@ export default function CannotContinueScreen() {
   const [contactError, setContactError] = useState('');
   const [checkoutRec, setCheckoutRec] = useState<{ groupId: string; data: VisitCheckout | null } | null>(null);
   const uploaded = useRef<Record<string, string>>({});
+  // Held synchronously: a double tap never sends two reports or two stops before the busy state renders.
+  const sending = useRef(false);
 
   const registerDevices = useRegisterVisitDevices();
   const groupId = order?.visitGroupId ?? null;
@@ -146,7 +148,8 @@ export default function CannotContinueScreen() {
   const problem = stopFormProblem({ mode, code, reason, confirmed, scope, readiness, devicesKnown });
 
   const send = async () => {
-    if (!order || !code) return;
+    if (!order || !code || sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError('');
     try {
@@ -173,7 +176,7 @@ export default function CannotContinueScreen() {
       void refresh('manual');
     } catch (e) {
       setError(e instanceof CannotContinueError ? e.message : extractApiErrorMessage(e, 'Chưa gửi được yêu cầu. Kiểm tra lý do và ảnh chứng cứ rồi thử lại.'));
-    } finally { setBusy(false); }
+    } finally { sending.current = false; setBusy(false); }
   };
 
   const submit = () => {

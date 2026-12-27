@@ -500,3 +500,28 @@ describe('ExtraDecisionScreen (C07)', () => {
   });
 
 });
+
+describe('offline order read (night 27/12)', () => {
+  const cost = { id: COST_ID_1, serviceOrderId: 'order-1', status: 'PENDING_APPROVAL', expiresAt: '2099-01-01', reason: 'Thay van', totalLaborDelta: 100000, items: [{ id: '99999999-8888-4777-8666-000000000001', type: 'labor', description: 'Công thay van', quantity: 1, unitPrice: 100000 }] };
+  beforeEach(() => { mockActualController = null; mockState = { phase: 'idle', operation: null, targetCostId: null, action: null, error: null, actionSuccess: null, resolvedEntityId: null }; mockJournalList = []; mockRefresh.mockClear(); });
+
+  it('a failed read keeps the proposal on screen, names the network, waits with the decision and offers Thử lại', async () => {
+    ({ key: mockKey, snapshot: mockSnapshot } = createBaseSnapshot([cost]));
+    const good = mockSnapshot;
+    let tree: any;
+    act(() => { tree = create(<ExtraDecisionScreen />); });
+    mockSnapshot = { ...good, order: { status: 'error', requestSeq: 2, error: 'unavailable' }, resources: { ...good.resources, extras: { status: 'error', requestSeq: 2, error: 'unavailable' } } };
+    act(() => { tree.update(<ExtraDecisionScreen />); });
+    const all = JSON.stringify(tree.toJSON());
+    expect(all).not.toContain('Không mở được bước này');
+    expect(all).toContain('Mạng chập chờn nên chưa tải được đơn');
+    expect(all).toContain('Công thay van');
+    expect(tree.root.findByProps({ testID: 'extra-approve' }).props.disabled).toBe(true);
+    await act(async () => { tree.root.findByProps({ testID: 'extra-offline-retry' }).props.onPress(); });
+    expect(mockRefresh).toHaveBeenCalledWith('manual');
+    mockSnapshot = { ...good, order: readyResource((good.order as any).data, 3, 3), resources: { ...good.resources, extras: readyResource([cost] as any, 3, 3) } };
+    act(() => { tree.update(<ExtraDecisionScreen />); });
+    expect(tree.root.findAllByProps({ testID: 'extra-offline' })).toHaveLength(0);
+    expect(tree.root.findByProps({ testID: 'extra-approve' }).props.disabled).toBe(false);
+  });
+});

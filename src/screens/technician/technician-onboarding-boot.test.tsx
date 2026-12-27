@@ -60,3 +60,26 @@ it('a technician still registering sees the form with its logout button once the
   expect(logout()).toHaveLength(1);
   screen.unmount();
 });
+
+it('night 27/12: "Thử lại" after a failed first load runs the whole first load, filling the saved form back', async () => {
+  getStatus.mockClear();
+  getStatus.mockRejectedValueOnce(new Error('Network Error'));
+  await act(async () => { screen = create(<TechnicianOnboardingScreen />); });
+  expect(text()).toContain('Không thể tải hồ sơ');
+  getStatus.mockResolvedValue({ onboardingStatus: 'draft', currentStep: 1, citizenIdNumber: '012345678901', fullName: 'Nguyễn Văn A' } as never);
+  const retry = screen.root.findAllByProps({ testID: 'onboarding-retry-load' })[0];
+  await act(async () => { retry.props.onPress(); });
+  expect(getStatus).toHaveBeenCalledTimes(2);
+  expect(text()).not.toContain('Không thể tải hồ sơ');
+  expect(screen.root.findAll((n) => n.props.value === 'Nguyễn Văn A').length).toBeGreaterThan(0);
+  screen.unmount();
+});
+
+it('night 27/12: a retry that fails again keeps the error and the retry button', async () => {
+  getStatus.mockRejectedValue(new Error('Network Error'));
+  await act(async () => { screen = create(<TechnicianOnboardingScreen />); });
+  await act(async () => { screen.root.findAllByProps({ testID: 'onboarding-retry-load' })[0].props.onPress(); });
+  expect(text()).toContain('Không thể tải hồ sơ');
+  expect(screen.root.findAllByProps({ testID: 'onboarding-retry-load' }).length).toBeGreaterThan(0);
+  screen.unmount();
+});

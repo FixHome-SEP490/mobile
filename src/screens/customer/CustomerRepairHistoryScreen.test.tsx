@@ -190,4 +190,22 @@ describe('CustomerRepairHistoryScreen real UI', () => {
     expect(tree.root.findAllByProps({ testID: 'repair-history-copy-code-service-order-1' })).toHaveLength(0);
     act(() => tree.unmount());
   });
+
+  it('night 2: "Thử lại" after a failed "Tải thêm" retries page 2 and keeps page 1', async () => {
+    mockHistory.mockResolvedValueOnce({ data: [validRow], total: 2 });
+    const tree = await mount();
+    try {
+      mockHistory.mockRejectedValueOnce(new Error('timeout'));
+      await act(async () => { action(tree, 'Tải thêm lịch sử sửa chữa')!.props.onPress(); await Promise.resolve(); await Promise.resolve(); });
+      expect(texts(tree)).toContain('Không thể tải thêm lịch sử sửa chữa. Danh sách đã tải được vẫn được giữ lại.');
+      mockHistory.mockResolvedValueOnce({ data: [{ ...validRow, orderId: 'service-order-2', code: 'FH-002' }], total: 2 });
+      await act(async () => { action(tree, 'Thử tải lại lịch sử sửa chữa')!.props.onPress(); await Promise.resolve(); await Promise.resolve(); });
+      expect(mockHistory).toHaveBeenLastCalledWith(2, 20, 'completed', { excludeVisitGroups: true });
+      const all = texts(tree).join('|');
+      expect(all).toContain('FH-001');
+      expect(all).toContain('FH-002');
+    } finally {
+      act(() => tree.unmount());
+    }
+  });
 });

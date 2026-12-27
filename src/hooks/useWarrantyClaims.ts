@@ -2,11 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { technicianWarrantyApi, type TechnicianWarrantyClaim } from '../api/technician-warranty.api';
 import { listsNeedRead } from '../services/live-kinds';
 import { useLiveRefresh } from './useLiveRefresh';
+import { onSessionEnd } from '../services/session-cleanup';
 
 export const WARRANTY_PAGE_SIZE = 20;
 
 /** The last first page per filter: leaving the warranty list (switching mode in the Jobs tab) and coming back shows it at once and reads again quietly. */
 const firstPages = new Map<string, { items: TechnicianWarrantyClaim[]; total: number }>();
+// Night 27/12: the cached rows (customer names, addresses) belong to the technician who read them; another account on the same phone starts empty.
+onSessionEnd(() => firstPages.clear());
 
 /**
  * The warranty claims assigned to the technician, page by page, like the web "Bảo hành" page. `status` narrows the

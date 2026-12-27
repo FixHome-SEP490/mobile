@@ -16,6 +16,7 @@ const mockInstallPartDeclaration: jest.Mock = jest.fn();
 const mockMarkPartNotUsed: jest.Mock = jest.fn();
 const mockReopenPartDeclaration: jest.Mock = jest.fn();
 const mockDeleteEvidence: jest.Mock = jest.fn(async () => {});
+const mockGetPartDeclarations: jest.Mock = jest.fn(async () => []);
 
 jest.mock('../runtime/OrderSessionProvider', () => ({
   useOptionalOrderSession: () => null,
@@ -41,6 +42,7 @@ jest.mock('../../../api/orders.api', () => {
       markPartNotUsed: (...args: unknown[]) => mockMarkPartNotUsed(...args),
       reopenPartDeclaration: (...args: unknown[]) => mockReopenPartDeclaration(...args),
       deleteEvidence: (...args: unknown[]) => mockDeleteEvidence(...args),
+      getPartDeclarations: (...args: unknown[]) => mockGetPartDeclarations(...args),
     },
   };
 });
@@ -117,6 +119,8 @@ beforeEach(() => {
   mockInstallPartDeclaration.mockReset();
   mockMarkPartNotUsed.mockReset();
   mockReopenPartDeclaration.mockReset();
+  mockGetPartDeclarations.mockReset().mockResolvedValue([]);
+  mockGoBack.mockClear();
   mockSnapshot = makeSnapshot([makePart()]);
 });
 
@@ -219,4 +223,67 @@ it('keeps the serial input editable while the field is being saved', async () =>
   expect(mockPatchPartDeclaration).toHaveBeenCalled();
   expect(inputs().every((n) => n.props.editable === undefined || n.props.editable === true)).toBe(true);
   await act(async () => r.unmount());
+});
+
+describe('network rule on part actions (night 27/12)', () => {
+  const ready = () => makeSnapshot([makePart({ missing: [] })]);
+  it('two quick taps on install send one request', async () => {
+    mockSnapshot = ready();
+    mockInstallPartDeclaration.mockReturnValue(new Promise(() => {}));
+    let r!: ReturnType<typeof create>;
+    await act(async () => { r = create(<PartRecordDetailScreen />); });
+    const press = r.root.findByProps({ testID: 'part-decl-1-install' }).props.onPress;
+    await act(async () => { press(); press(); });
+    expect(mockInstallPartDeclaration).toHaveBeenCalledTimes(1);
+    await act(async () => r.unmount());
+  });
+  it('install with no answer but already installed on the server goes back as done, without an error', async () => {
+    mockSnapshot = ready();
+    mockInstallPartDeclaration.mockRejectedValue(new Error('Network Error'));
+    mockGetPartDeclarations.mockResolvedValue([makePart({ status: 'installed', missing: [] })]);
+    let r!: ReturnType<typeof create>;
+    await act(async () => { r = create(<PartRecordDetailScreen />); });
+    await act(async () => { r.root.findByProps({ testID: 'part-decl-1-install' }).props.onPress(); });
+    expect(mockGoBack).toHaveBeenCalled();
+    expect(r.root.findAllByProps({ testID: 'part-records-error' })).toHaveLength(0);
+    await act(async () => r.unmount());
+  });
+  it('install with no answer and still open on the server shows an error and can be pressed again', async () => {
+    mockSnapshot = ready();
+    mockInstallPartDeclaration.mockRejectedValueOnce(new Error('Network Error')).mockResolvedValueOnce(makePart({ status: 'installed', missing: [] }));
+    mockGetPartDeclarations.mockResolvedValue([makePart({ missing: [] })]);
+    let r!: ReturnType<typeof create>;
+    await act(async () => { r = create(<PartRecordDetailScreen />); });
+    await act(async () => { r.root.findByProps({ testID: 'part-decl-1-install' }).props.onPress(); });
+    expect(JSON.stringify(r.toJSON())).toContain('Kiểm tra kết nối rồi thử lại');
+    expect(mockGoBack).not.toHaveBeenCalled();
+    await act(async () => { r.root.findByProps({ testID: 'part-decl-1-install' }).props.onPress(); });
+    expect(mockInstallPartDeclaration).toHaveBeenCalledTimes(2);
+    expect(mockGoBack).toHaveBeenCalled();
+    await act(async () => r.unmount());
+  });
+  it('a clear 4xx on install shows the server reason without a read-back', async () => {
+    mockSnapshot = ready();
+    mockInstallPartDeclaration.mockRejectedValue({ response: { status: 409, data: { success: false, error: { code: 'PART_RECORD_INCOMPLETE', message: 'x' } } } });
+    let r!: ReturnType<typeof create>;
+    await act(async () => { r = create(<PartRecordDetailScreen />); });
+    await act(async () => { r.root.findByProps({ testID: 'part-decl-1-install' }).props.onPress(); });
+    expect(JSON.stringify(r.toJSON())).toContain('Còn linh kiện chưa hoàn tất hồ sơ');
+    expect(mockGetPartDeclarations).not.toHaveBeenCalled();
+    await act(async () => r.unmount());
+  });
+  it('a failed serial save keeps what was typed and Thử lại sends the same value again', async () => {
+    mockPatchPartDeclaration.mockRejectedValueOnce(new Error('Network Error')).mockResolvedValueOnce(makePart({ serial: 'SN-12' }));
+    let r!: ReturnType<typeof create>;
+    await act(async () => { r = create(<PartRecordDetailScreen />); });
+    const input = () => r.root.findAllByProps({ testID: 'part-decl-1-serial' })[0];
+    await act(async () => { input().props.onChangeText('SN-12'); });
+    await act(async () => { input().props.onBlur(); });
+    expect(input().props.value).toBe('SN-12');
+    await act(async () => { r.root.findByProps({ testID: 'part-records-patch-retry' }).props.onPress(); });
+    expect(mockPatchPartDeclaration).toHaveBeenCalledTimes(2);
+    expect(mockPatchPartDeclaration.mock.calls[1]).toEqual(mockPatchPartDeclaration.mock.calls[0]);
+    expect(r.root.findAllByProps({ testID: 'part-records-patch-retry' })).toHaveLength(0);
+    await act(async () => r.unmount());
+  });
 });

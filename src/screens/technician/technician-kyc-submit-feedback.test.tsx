@@ -101,3 +101,15 @@ test('#417 the portrait is taken with the camera only; the ID card sides may sti
   const cardActions = (alertSpy.mock.calls.at(-1)?.[2] as { text: string }[]).map((action) => action.text);
   expect(cardActions).toContain('Thư viện ảnh');
 });
+
+test('night 27/12: a quick double tap on "Nộp hồ sơ xác minh" uploads the three photos and submits once', async () => {
+  api.requestUploadUrl.mockResolvedValue({ storageObjectPath: 'kyc/user/photo.jpg', uploadUrl: 'https://upload.example/signed' } as never);
+  api.uploadToSignedUrl.mockResolvedValue(undefined as never);
+  api.submit.mockResolvedValue({ id: 'v1', status: 'PENDING', submittedAt: null, rejectionReason: null, documents: [] } as never);
+  await act(async () => { screen = create(<TechnicianKycScreen />); });
+  for (const index of [0, 1, 2]) await select(index);
+  const button = submit();
+  await act(async () => { void button.props.onPress(); void button.props.onPress(); });
+  expect(api.submit).toHaveBeenCalledTimes(1);
+  expect(api.uploadToSignedUrl).toHaveBeenCalledTimes(3);
+});

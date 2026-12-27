@@ -251,8 +251,11 @@ export function TechnicianKycForm({ onChanged }: { onChanged?: () => void }) {
     });
   };
 
+  // Night 27/12: a ref, not `submitting`, so a quick double tap uploads the photos and submits once.
+  const submittingRef = useRef(false);
   const handleSubmit = async () => {
-    if (!canSubmit || submitting) return;
+    if (!canSubmit || submitting || submittingRef.current) return;
+    submittingRef.current = true;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setPhase('uploading');
     setSubmitting(true);
@@ -270,6 +273,7 @@ export function TechnicianKycForm({ onChanged }: { onChanged?: () => void }) {
         extractApiErrorMessage(err, (err as Error)?.message || 'Đã xảy ra lỗi. Vui lòng thử lại.'),
       );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

@@ -124,13 +124,16 @@ export const partRowsTotal = (rows: PartDeclarationRow[]): number =>
   rows.reduce((sum, row) => sum + (row.source === 'customer_supplied' ? 0 : Number(row.referencePriceVnd.trim()) || 0), 0);
 
 /** What a technician needs to know before declaring parts: one place, so both forms say the same short thing. */
-/** Same as the backend default of `parts.warranty_ops_fee_bps` (1,5%); used only until the order carries the live rate. */
-const DEFAULT_OPS_FEE_BPS = 150;
-
-/** One clear sentence: how much is withheld, with a worked example. */
+/**
+ * One clear sentence: how much is withheld, with a worked example. The rate is the order's live `parts.warranty_ops_fee_bps`
+ * (admin can change it); night 27/12: no rate is assumed when the order does not carry one, so a changed rate is never
+ * shown as the old default, and the line is called "Phí linh kiện" like the wallet and earnings screens.
+ */
 export const partFeeNote = (feeBps?: number | null): string => {
-  const bps = typeof feeBps === 'number' ? feeBps : DEFAULT_OPS_FEE_BPS;
-  return `Phí vận hành bảo hành: trừ ${String(bps / 100).replace('.', ',')}% tiền linh kiện khỏi tiền bạn nhận (ví dụ linh kiện ${formatVnd(200000)} thì trừ ${formatVnd(Math.round(200000 * bps / 10000))}).`;
+  if (typeof feeBps !== 'number' || !Number.isFinite(feeBps) || feeBps < 0) {
+    return 'Phí linh kiện: FixHome trừ một phần tiền linh kiện khỏi tiền bạn nhận, theo mức đang áp dụng.';
+  }
+  return `Phí linh kiện: trừ ${String(feeBps / 100).replace('.', ',')}% tiền linh kiện khỏi tiền bạn nhận (ví dụ linh kiện ${formatVnd(200000)} thì trừ ${formatVnd(Math.round(200000 * feeBps / 10000))}).`;
 };
 
 export const partPolicyHint = (feeBps?: number | null): string =>

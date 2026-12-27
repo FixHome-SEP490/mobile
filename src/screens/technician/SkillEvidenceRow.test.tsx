@@ -2,12 +2,16 @@ import React from 'react';
 import { Alert, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import SkillEvidenceRow from './SkillEvidenceRow';
+import SkillEvidenceFormFields from './SkillEvidenceFormFields';
+import * as ImagePicker from 'expo-image-picker';
 
 const mockGetVerification = jest.fn();
 const mockDelete = jest.fn();
 const mockLibrary = jest.fn();
 const mockReuse = jest.fn();
-const mockLaunch = jest.fn(async () => ({ canceled: true }));
+const mockLaunch = jest.fn(async (): Promise<unknown> => ({ canceled: true }));
+const mockSend = jest.fn();
+jest.mock('./skill-evidence', () => ({ ...jest.requireActual('./skill-evidence'), sendSkillEvidence: (...a: unknown[]) => mockSend(...a) }));
 
 jest.mock('lucide-react-native', () => {
   const ReactModule = jest.requireActual<typeof import('react')>('react');
@@ -180,6 +184,66 @@ describe('SkillEvidenceRow detail photo', () => {
     await act(async () => byId(tree, 'skill-evidence-open-d2').props.onPress());
     expect(tree.root.findAllByProps({ testID: 'evidence-photo-stage' })).toHaveLength(0);
     access.mockImplementation(async () => 'https://signed.example/photo.jpg');
+    act(() => tree.unmount());
+  });
+});
+
+describe('night 27/12: adding a new paper photo', () => {
+  const asset = { uri: 'file:///a.jpg', mimeType: 'image/jpeg', fileName: 'a.jpg', fileSize: 1000, width: 10, height: 10 };
+  async function openForm() {
+    mockGetVerification.mockResolvedValue({ id: 'v1', status: 'pending', rejectionReason: null, documents: [] });
+    mockLaunch.mockResolvedValueOnce({ canceled: false, assets: [asset] });
+    const { tree } = await mount('pending');
+    await act(async () => byId(tree, 'skill-evidence-upload-s1').props.onPress());
+    const fields = tree.root.findByType(SkillEvidenceFormFields);
+    await act(async () => { fields.props.onChange({ ...fields.props.form, evidenceType: 'social_insurance' }); });
+    return tree;
+  }
+
+  it('a double tap on Gửi sends the paper once', async () => {
+    let release!: () => void;
+    mockSend.mockImplementationOnce(() => new Promise((r) => { release = () => r({}); }));
+    const tree = await openForm();
+    const send = byId(tree, 'skill-evidence-submit-s1');
+    await act(async () => { send.props.onPress(); send.props.onPress(); });
+    await act(async () => { release(); });
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it('a refusal shows the server reason, keeps the photo and lets it be sent again', async () => {
+    mockSend.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'CONFLICT', message: 'Giấy tờ này đã có ở kỹ năng khác.' } } } });
+    mockSend.mockResolvedValueOnce({});
+    const tree = await openForm();
+    await act(async () => { await byId(tree, 'skill-evidence-submit-s1').props.onPress(); });
+    expect(texts(tree)).toContain('Giấy tờ này đã có ở kỹ năng khác.');
+    await act(async () => { await byId(tree, 'skill-evidence-submit-s1').props.onPress(); });
+    expect(mockSend).toHaveBeenCalledTimes(2);
+    act(() => tree.unmount());
+  });
+
+  it('a photo permission refused for good offers "Mở Cài đặt"', async () => {
+    jest.mocked(ImagePicker.requestMediaLibraryPermissionsAsync).mockResolvedValueOnce({ granted: false, canAskAgain: false } as never);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    mockGetVerification.mockResolvedValue({ id: 'v1', status: 'pending', rejectionReason: null, documents: [] });
+    const { tree } = await mount('pending');
+    await act(async () => byId(tree, 'skill-evidence-upload-s1').props.onPress());
+    const buttons = alert.mock.calls.at(-1)?.[2] as { text: string }[] | undefined;
+    expect(buttons?.map((b) => b.text)).toContain('Mở Cài đặt');
+    expect(mockLaunch).not.toHaveBeenCalled();
+    alert.mockRestore();
+    act(() => tree.unmount());
+  });
+
+  it('a photo permission that can still be asked shows a plain message, no settings button', async () => {
+    jest.mocked(ImagePicker.requestMediaLibraryPermissionsAsync).mockResolvedValueOnce({ granted: false, canAskAgain: true } as never);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    mockGetVerification.mockResolvedValue({ id: 'v1', status: 'pending', rejectionReason: null, documents: [] });
+    const { tree } = await mount('pending');
+    await act(async () => byId(tree, 'skill-evidence-upload-s1').props.onPress());
+    expect(alert.mock.calls.at(-1)?.[0]).toBe('Cần quyền truy cập');
+    expect(alert.mock.calls.at(-1)?.[2]).toBeUndefined();
+    alert.mockRestore();
     act(() => tree.unmount());
   });
 });

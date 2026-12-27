@@ -371,6 +371,26 @@ describe('FINAL F06: "FixHome đã xem" follows the message the read mark names'
   });
 });
 
+
+describe('night 2: support chat send', () => {
+  it('two fast taps on Gửi send the text once', async () => {
+    const ids = jest.requireMock('../../../api/support-chat.api').newSupportChatClientId as jest.Mock;
+    ids.mockReturnValueOnce('client-a').mockReturnValueOnce('client-b');
+    chat.send.mockReturnValue(new Promise(() => undefined));
+    const r = await render();
+    await act(async () => { r.root.findByProps({ testID: 'support-chat-input' }).props.onChangeText('Xin hỗ trợ đơn này'); });
+    const press = r.root.findByProps({ testID: 'support-chat-send' }).props.onPress;
+    await act(async () => { press(); press(); });
+    expect(chat.send).toHaveBeenCalledTimes(1);
+    expect(r.root.findByProps({ testID: 'support-chat-input' }).props.value).toBe('');
+  });
+
+  it('a refused text shows the server reason; a network failure still offers a resend', () => {
+    expect(failedSendNote({ response: { status: 400, data: { message: 'Tin nhắn cần có chữ hoặc số.' } } })).toBe('Tin nhắn cần có chữ hoặc số.');
+    expect(failedSendNote({ response: { status: 503 } })).toBe('Chưa gửi được. Bấm để gửi lại.');
+  });
+});
+
 describe('27/12/2026: booking draft card in the thread', () => {
   const later = new Date(Date.now() + 3_600_000).toISOString();
   const draft = (over: Record<string, unknown> = {}) => normalizeAssistedDraft({ id: 'd-1', caseId: 'case-1', status: 'PENDING', version: 1, kind: 'booking',

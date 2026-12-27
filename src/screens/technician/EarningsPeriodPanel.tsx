@@ -30,7 +30,8 @@ export default function EarningsPeriodPanel({ nowMs }: { nowMs?: number }) {
 
   const load = useCallback(async (page: number) => {
     const mine = ++seq.current;
-    if (page === 1) { setLoading(true); setRows([]); } else setMoreLoading(true);
+    // Night 27/12: a new period drops the old totals too, so a failed load shows "Thử lại", never the previous period's money under the new dates.
+    if (page === 1) { setLoading(true); setRows([]); setSummary(null); } else setMoreLoading(true);
     setError(false);
     try {
       const r = await technicianEarningsApi.getMyEarnings({ ...periodRange(period, offset, now), page, pageSize: PAGE_SIZE });

@@ -214,3 +214,37 @@ describe('TechnicianSkillsScreen', () => {
     act(() => tree.unmount());
   });
 });
+
+describe('night 27/12: saving a skill twice by a quick double tap', () => {
+  it('sends one save and one copy of the staged papers', async () => {
+    mockLibrary.mockResolvedValue([{ documentId: 'd1', serviceId: 's1', serviceIds: ['s1'], fileName: 'a.jpg', mimeType: 'image/jpeg', evidenceType: 'vocational_diploma', issuer: null, referenceNumber: 'AB-1', issuedAt: null, expiresAt: null, claimedYears: null, categories: [] }]);
+    let release!: () => void;
+    mockSetPricing.mockImplementationOnce((serviceId: string) => new Promise((r) => { release = () => r(offering(serviceId, 'pending')); }));
+    const tree = await render();
+    await act(async () => byId(tree, 'skills-group-header-fr').props.onPress());
+    await act(async () => byId(tree, 'skill-switch-s3').props.onValueChange(true));
+    await act(async () => { await byId(tree, 'skill-staged-add-s3').props.onPress(); });
+    await act(async () => byId(tree, 'skill-staged-choice-d1').props.onPress());
+    await act(async () => byId(tree, 'skill-staged-choose-add-s3').props.onPress());
+    const save = byId(tree, 'skill-save-s3');
+    await act(async () => { save.props.onPress(); save.props.onPress(); });
+    await act(async () => { release(); });
+    expect(mockSetPricing).toHaveBeenCalledTimes(1);
+    expect(mockReuse).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it('a failed save opens the button again so the next tap is sent', async () => {
+    mockSetPricing.mockRejectedValueOnce(new Error('Network Error'));
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    const tree = await render();
+    await act(async () => byId(tree, 'skills-group-header-fr').props.onPress());
+    await act(async () => byId(tree, 'skill-switch-s3').props.onValueChange(true));
+    await act(async () => { await byId(tree, 'skill-save-s3').props.onPress(); });
+    expect(alert).toHaveBeenCalled();
+    await act(async () => { await byId(tree, 'skill-save-s3').props.onPress(); });
+    expect(mockSetPricing).toHaveBeenCalledTimes(2);
+    alert.mockRestore();
+    act(() => tree.unmount());
+  });
+});

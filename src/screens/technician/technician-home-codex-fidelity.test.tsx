@@ -358,6 +358,8 @@ describe('TechnicianHome Codex fidelity T-NATIVE-01A (mocked layout)', () => {
     ).toBe(1);
     expect(text).toContain('Hôm nay');
     expect(text).toContain('Thu nhập');
+    // Night 27/12: the weekly figure is the bills before fees, so it is called revenue, not income.
+    expect(text).toContain('Doanh thu tuần này');
     expect(text).not.toMatch(/Ngày mẫu|Quận 3|SO-DEMO|Minh mẫu/i);
     await act(async () => renderer.unmount());
   });

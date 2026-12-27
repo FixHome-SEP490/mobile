@@ -10,6 +10,8 @@ export const SUPPORT_CREATE_SETTLE_MS = 45 * 1000;
 /** An unanswered create older than this, still not found, is treated as never sent (also after a restart). */
 export const SUPPORT_CREATE_MARKER_TTL_MS = 30 * 60 * 1000;
 export const SUPPORT_NOT_SENT_MESSAGE = 'Yêu cầu hỗ trợ chưa được gửi tới hệ thống. Bạn có thể gửi lại.';
+/** The case list could not be read to check the conditions (network): nothing was refused, try again. */
+export const SUPPORT_READ_FAILED = 'Chưa tải được dữ liệu để kiểm tra. Kiểm tra kết nối rồi thử lại.';
 export const SUPPORT_REFUSED_FALLBACK = 'Chưa gửi được yêu cầu hỗ trợ. Kiểm tra lại nội dung rồi thử lại.';
 export interface AftercareOwner { userId: string; role: OrderRole; sessionGeneration: number }
 export interface SupportContext { kind: 'order' | 'booking'; id: string; phase: string; completedAt?: string | null; arrivalVerified?: boolean; authorizedRefs: readonly string[]; linkedOrderId?: string }
@@ -140,6 +142,7 @@ export function createSupportController(deps: SupportDependencies) {
         if (pending(o, c).length) { publish({ phase: 'unknown', message: FINANCIAL_UNKNOWN }); return; }
         await deps.refreshContext(); if (!same(o, c) || generation !== epoch) return;
         const current = deps.getContext()!; await readList(o, current); if (!same(o, c) || generation !== epoch) return;
+        if (state.list.status === 'error') { publish({ phase: 'failed-known', message: SUPPORT_READ_FAILED }); return; }
         if (!eligible(o, current, input.caseType)) { publish({ phase: 'denied', message: 'Loại hỗ trợ hoặc điều kiện hiện tại chưa cho phép gửi. Hãy làm mới hoặc liên hệ quản lý dịch vụ.' }); return; }
         const dto = supportPayload({ ...input, [current.kind === 'order' ? 'serviceOrderId' : 'bookingId']: current.id }, refs(current)); if (dto.evidenceRefs) Object.freeze(dto.evidenceRefs);
         publish({ phase: 'confirming', message: null, confirmation: Object.freeze({ owner: Object.freeze({ ...o }), context: Object.freeze({ ...current, authorizedRefs: Object.freeze([...current.authorizedRefs]) }), signature: contextSignature(current), dto: Object.freeze(dto) }) });

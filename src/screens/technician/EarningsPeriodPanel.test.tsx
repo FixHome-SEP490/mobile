@@ -1,4 +1,5 @@
 import React from 'react';
+import { Text } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import { technicianEarningsApi, type EarningsSummary } from '../../api/technician-earnings.api';
 import { ordersApi } from '../../api/orders.api';
@@ -101,6 +102,38 @@ describe('EarningsPeriodPanel', () => {
     expect(byId(r, 'earnings-parts-fee')).toHaveLength(0);
     expect(byId(r, 'earnings-row-fees-o1')).toHaveLength(0);
     expect(textOf(r, 'earnings-revenue')).toBe('Doanh thu (công + linh kiện) 1.000 ₫');
+    act(() => r.unmount());
+  });
+});
+
+describe('night 27/12: a failed period change never shows the previous period money', () => {
+  const allText = (r: ReturnType<typeof create>) => r.root.findAllByType(Text).map((n) => [n.props.children].flat().join('')).join('\n');
+
+  it('drops the old totals and offers "Thử lại", which then loads the new period', async () => {
+    api.getMyEarnings.mockResolvedValueOnce(summary({ totalNet: 900 }));
+    const r = await mount();
+    expect(byId(r, 'earnings-net').length).toBeGreaterThan(0);
+    api.getMyEarnings.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => { byId(r, 'earnings-prev')[0].props.onPress(); });
+    await flush();
+    expect(byId(r, 'earnings-net')).toHaveLength(0);
+    expect(allText(r)).toContain('Chưa tải được thu nhập.');
+    api.getMyEarnings.mockResolvedValueOnce(summary({ totalNet: 450, payouts: [], total: 0 }));
+    const retry = r.root.findAll((n) => n.props.accessibilityRole === 'button' && typeof n.props.onPress === 'function' && n.findAllByType(Text).some((t) => t.props.children === 'Thử lại'))[0];
+    await act(async () => { retry.props.onPress(); });
+    await flush();
+    expect(api.getMyEarnings).toHaveBeenLastCalledWith({ from: '2026-10-05', to: '2026-10-11', page: 1, pageSize: 10 });
+    expect(byId(r, 'earnings-net').length).toBeGreaterThan(0);
+    act(() => r.unmount());
+  });
+
+  it('a failed "Tải thêm" keeps the period totals and the rows already shown', async () => {
+    const r = await mount();
+    api.getMyEarnings.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => { byId(r, 'earnings-more')[0].props.onPress(); });
+    await flush();
+    expect(byId(r, 'earnings-net').length).toBeGreaterThan(0);
+    expect(allText(r)).toContain('Không tải thêm được.');
     act(() => r.unmount());
   });
 });
