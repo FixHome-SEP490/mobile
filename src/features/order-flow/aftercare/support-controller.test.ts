@@ -93,11 +93,32 @@ it('revoked context clears already-loaded support details even without an open c
   await c.loadDetail(ids.case); expect(c.getState().detail.status).toBe('ready'); f.context.phase = 'revoked'; c.revalidateConfirmation(); expect(c.getState().detail.status).toBe('unloaded');
 });
 
-it('the "no longer allowed" notice from leaving the screen is gone once the list reads fine again', async () => {
-  const f = setup(); f.c.invalidatePresentation();
-  expect(f.c.getState().message).toContain('không còn quyền');
+it('leaving the screen clears what was shown without saying access is lost (28/12, same rule as aftercare M-25)', async () => {
+  const f = setup(); f.cases.push(caseRow()); await f.c.loadDetail(ids.case);
+  f.c.invalidatePresentation();
+  expect(f.c.getState().detail.status).toBe('unloaded');
+  expect(f.c.getState().message).toBeNull(); expect(f.c.getState().phase).not.toBe('denied');
   await f.c.loadList();
   expect(f.c.getState().list.status).toBe('ready'); expect(f.c.getState().message).toBeNull(); expect(f.c.getState().phase).toBe('idle');
+});
+
+it('a case opened from a notification before its order is read still loads once the order is there (28/12)', async () => {
+  const f = setup(); f.cases.push(caseRow());
+  let orderRead = false;
+  const c = createSupportController({ ...f.deps, getContext: () => (orderRead ? f.context : null), isContextRevoked: () => !orderRead });
+  // The screen mounts first: the lifecycle revalidates and the inactive runtime invalidates, nothing is on screen yet.
+  c.revalidateConfirmation(); c.invalidatePresentation();
+  expect(c.getState().message ?? '').not.toContain('không còn quyền'); expect(c.getState().phase).not.toBe('denied');
+  await c.loadDetail(ids.case); expect(f.transport.getMine).not.toHaveBeenCalled();
+  orderRead = true;
+  await c.loadDetail(ids.case);
+  expect(c.getState().detail.status).toBe('ready');
+});
+
+it('a refused read still says access is lost', async () => {
+  const f = setup(); f.transport.getMine.mockRejectedValueOnce({ response: { status: 403 } });
+  await f.c.loadDetail(ids.case);
+  expect(f.c.getState().message).toContain('không còn quyền');
 });
 describe('V4b M3: the order list pages by the server total and merges by id', () => {
   it('reads page 1, then merges page 2 by id; nothing more once every page is shown', async () => {

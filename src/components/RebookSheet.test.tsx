@@ -36,6 +36,27 @@ beforeEach(() => { jest.clearAllMocks(); forgetRebook('u1', 'b1'); });
 afterEach(() => { jest.useRealTimers(); });
 
 describe('RebookSheet', () => {
+  it('names the day above its sessions, so two mornings in a row read apart', async () => {
+    api.availableSessions.mockResolvedValue({
+      technicianId: 'tech-1',
+      sessions: [
+        { date: '2030-10-21', slot: 'morning', label: 'Buổi sáng (8:00 - 12:00)', available: true, reason: null },
+        { date: '2030-10-21', slot: 'evening', label: 'Buổi tối (18:00 - 23:00)', available: true, reason: null },
+        { date: '2030-10-22', slot: 'morning', label: 'Buổi sáng (8:00 - 12:00)', available: false, reason: 'Thợ cũ bận' },
+      ],
+    });
+    let r!: ReturnType<typeof create>;
+    await act(async () => { r = create(<RebookSheet bookingId="b1" visible onClose={jest.fn()} />); });
+    await flush();
+    const text = shown(r);
+    // 21/10/2030 is a Monday, 22/10/2030 a Tuesday.
+    expect(text).toContain('21/10');
+    expect(text).toContain('22/10');
+    expect(text.indexOf('21/10')).toBeLessThan(text.indexOf('22/10'));
+    expect(text.match(/21\/10/g)).toHaveLength(1);
+    act(() => r.unmount());
+  });
+
   it('asks for a session before booking', async () => {
     const r = await mount();
     await act(async () => { r.root.findByProps({ testID: 'rebook-confirm' }).props.onPress(); });

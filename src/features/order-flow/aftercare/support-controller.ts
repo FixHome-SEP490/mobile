@@ -40,7 +40,10 @@ export function createSupportController(deps: SupportDependencies) {
   const sameOwner = (o: AftercareOwner) => { const current = deps.getOwner(); return deps.isActive() && !!current && current.userId === o.userId && current.role === o.role && current.sessionGeneration === o.sessionGeneration; };
   const same = (o: AftercareOwner, c: SupportContext) => { const current = deps.getContext(); return sameOwner(o) && current?.kind === c.kind && current.id === c.id; };
   const DENIED_MESSAGE = SUPPORT_ACCESS_DENIED_MESSAGE;
-  function purge() { epoch++; seq++; presentation = null; state = empty(); publish({ phase: 'denied', message: DENIED_MESSAGE }); }
+  // Only a refused read (or a context the server revoked while something was on screen) says access is lost. Leaving the
+  // screen, the app going to the background or an order not read yet just clears what was shown, quietly: a case opened
+  // from a notification mounts before its order is read, and a loud purge then left "không còn quyền" for good (28/12).
+  function purge(notify = true) { epoch++; seq++; presentation = null; state = empty(); publish(notify ? { phase: 'denied', message: DENIED_MESSAGE } : {}); }
   const pending = (o: AftercareOwner, c: SupportContext) => deps.journal.list(o.userId).filter((m): m is SupportMarker => m.kind === 'support-create' && m.role === o.role && m.contextKind === c.kind && m.contextId === c.id && !m.resolved);
   const matchesCase = (r: MySupportCase, c: SupportContext) => c.kind === 'order' ? r.serviceOrderId === c.id : r.bookingId === c.id;
   function mine(value: unknown, c: SupportContext, exactId?: string): MySupportCase {
@@ -150,10 +153,10 @@ export function createSupportController(deps: SupportDependencies) {
       finally { busy = false; }
     },
     cancelConfirmation() { epoch++; publish({ confirmation: null, ...(busy ? {} : { phase: 'idle' as const }) }); },
-    invalidatePresentation: purge,
+    invalidatePresentation: () => purge(false),
     revalidateConfirmation() {
       const c = deps.getContext();
-      if (deps.isContextRevoked?.() || (presentation && (!sameOwner(presentation.owner) || (c && (c.id !== presentation.context.id || c.kind !== presentation.context.kind))))) { purge(); return; }
+      if (deps.isContextRevoked?.() || (presentation && (!sameOwner(presentation.owner) || (c && (c.id !== presentation.context.id || c.kind !== presentation.context.kind))))) { purge(!!presentation || !!state.confirmation); return; }
       if (state.confirmation && !matches(state.confirmation)) { epoch++; publish({ confirmation: null, ...(busy ? {} : { phase: 'idle' as const }) }); }
     },
     async submitConfirmation() {
