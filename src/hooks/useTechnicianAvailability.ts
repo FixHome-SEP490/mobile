@@ -8,6 +8,10 @@ import { availabilityText } from '../utils/availability';
 import { formatVnd } from '../utils/format';
 import { extractApiErrorMessage } from '../utils/input-validation';
 
+/** No HTTP answer at all (offline, timeout): the change may or may not have reached the server. */
+const noAnswer = (err: unknown) => !(err as { response?: unknown } | null)?.response;
+const OFFLINE_TEXT = 'Kiểm tra kết nối mạng rồi thử lại.';
+
 /** Technician "nhận đơn mới" switch. Refreshes on focus; the in-flight flag blocks double taps. */
 export function useTechnicianAvailability() {
   const [isAvailable, setIsAvailable] = useState<boolean | null>(null);
@@ -54,7 +58,18 @@ export function useTechnicianAvailability() {
       setIsAvailable(updated.isAvailable);
       refreshStatus();
     } catch (err: unknown) {
-      Alert.alert('Lỗi', extractApiErrorMessage(err, 'Không thể cập nhật trạng thái nhận việc.'));
+      if (noAnswer(err)) {
+        // The answer was lost, not necessarily the change: read back what the server holds before saying it failed.
+        const profile = await technicianProfileApi.getMyProfile().catch(() => null);
+        if (profile) {
+          setIsAvailable(profile.isAvailable);
+          refreshStatus();
+          if (profile.isAvailable === !isAvailable) return;
+        }
+        Alert.alert('Chưa cập nhật được trạng thái nhận việc', OFFLINE_TEXT);
+        return;
+      }
+      Alert.alert('Chưa cập nhật được', extractApiErrorMessage(err, 'Không thể cập nhật trạng thái nhận việc.'));
     } finally {
       setToggling(false);
     }
@@ -70,7 +85,16 @@ export function useTechnicianAvailability() {
       setAutoAccept(updated.autoAcceptInvitations);
       return true;
     } catch (err: unknown) {
-      Alert.alert('Lỗi', extractApiErrorMessage(err, 'Chưa đổi được chế độ tự nhận việc. Vui lòng thử lại.'));
+      if (noAnswer(err)) {
+        const profile = await technicianProfileApi.getMyProfile().catch(() => null);
+        if (profile) {
+          setAutoAccept(profile.autoAcceptInvitations);
+          if (profile.autoAcceptInvitations === !autoAccept) return true;
+        }
+        Alert.alert('Chưa đổi được chế độ tự nhận việc', OFFLINE_TEXT);
+        return false;
+      }
+      Alert.alert('Chưa đổi được', extractApiErrorMessage(err, 'Chưa đổi được chế độ tự nhận việc. Vui lòng thử lại.'));
       return false;
     } finally {
       setTogglingAuto(false);

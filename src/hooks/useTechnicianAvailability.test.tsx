@@ -55,4 +55,35 @@ describe('useTechnicianAvailability', () => {
     await act(async () => { await current().toggle(); });
     expect(profileApi.updateMyProfile).toHaveBeenCalledWith({ isAvailable: true });
   });
+
+  it('a lost answer whose change did reach the server shows the new state without an error', async () => {
+    wallet.getMyWallet.mockResolvedValue({ eligibleForJobs: true, minimumBalance: 200000 } as never);
+    profileApi.updateMyProfile.mockRejectedValue(new Error('timeout of 15000ms exceeded'));
+    await mount();
+    profileApi.getMyProfile.mockResolvedValue({ isAvailable: true, autoAcceptInvitations: false } as never);
+    await act(async () => { await current().toggle(); });
+    expect(current().isAvailable).toBe(true);
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+
+  it('offline: keeps the old state and points at the connection', async () => {
+    wallet.getMyWallet.mockResolvedValue({ eligibleForJobs: true, minimumBalance: 200000 } as never);
+    profileApi.updateMyProfile.mockRejectedValue(new Error('Network Error'));
+    await mount();
+    profileApi.getMyProfile.mockRejectedValue(new Error('Network Error'));
+    await act(async () => { await current().toggle(); });
+    expect(current().isAvailable).toBe(false);
+    expect(Alert.alert).toHaveBeenCalledWith('Chưa cập nhật được trạng thái nhận việc', 'Kiểm tra kết nối mạng rồi thử lại.');
+  });
+
+  it('auto-accept: a lost answer whose change reached the server counts as saved', async () => {
+    profileApi.updateMyProfile.mockRejectedValue(new Error('timeout'));
+    await mount();
+    profileApi.getMyProfile.mockResolvedValue({ isAvailable: false, autoAcceptInvitations: true } as never);
+    let saved = false;
+    await act(async () => { saved = await current().toggleAutoAccept(); });
+    expect(saved).toBe(true);
+    expect(current().autoAccept).toBe(true);
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
 });
