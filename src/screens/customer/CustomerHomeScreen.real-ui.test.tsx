@@ -175,6 +175,23 @@ describe('CustomerHomeScreen real UI (ServiceArtwork popular layout)', () => {
       expect(mockNavigate).toHaveBeenCalledWith('CustomerServices');
     } finally { act(() => tree.unmount()); }
   });
+  it('shows "Liên hệ hỗ trợ" on Home: a customer opens the form, a guest signs in first and the request is remembered', () => {
+    const { takeSupportReturn } = jest.requireActual('../../navigation/support-return') as typeof import('../../navigation/support-return');
+    const tree = mountScreen();
+    try {
+      act(() => tree.root.findByProps({ testID: 'home-contact-support' }).props.onPress());
+      expect(mockNavigate).toHaveBeenLastCalledWith('SupportGeneralCreate');
+      expect(takeSupportReturn()).toBe(false);
+    } finally { act(() => tree.unmount()); }
+    storeMock.useAuthStore.mockImplementation(() => GUEST_SESSION);
+    const guest = mountScreen();
+    try {
+      expect(guest.root.findAllByType(Text).some((node) => node.props.children === 'Liên hệ hỗ trợ')).toBe(true);
+      act(() => guest.root.findByProps({ testID: 'home-contact-support' }).props.onPress());
+      expect(mockNavigate).toHaveBeenLastCalledWith('Auth');
+      expect(takeSupportReturn()).toBe(true);
+    } finally { act(() => guest.unmount()); }
+  });
   it('renders a visible vector chat icon and unread badge in the 40dp action at phone widths', () => {
     for (const width of [320, 360, 390, 430]) {
       Dimensions.set({

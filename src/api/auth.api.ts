@@ -5,6 +5,7 @@ import { isAuthRejection } from '../utils/request-errors';
 import { storageService } from '../services/storage.service';
 import { useAuthStore } from '../store/auth.store';
 import { isMobileRole, NonMobileAccountError } from '../utils/mobile-role';
+import { clearSupportReturn } from '../navigation/support-return';
 import type {
   UserInfo,
   RegisterResponse,
@@ -68,6 +69,7 @@ async function acceptSession(result: AuthResponse): Promise<AuthResponse> {
     await authApi.logout();
     // Fence any late refresh of the revoked session so it cannot write its tokens back.
     useAuthStore.getState().logout();
+    clearSupportReturn();
     throw new NonMobileAccountError();
   }
   return result;

@@ -1,8 +1,9 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { AppState, Text } from 'react-native';
-import SupportChatScreen, { failedSendNote, mergeSupportMessages, supportChatSeen } from './SupportChatScreen';
+import SupportChatScreen, { applyDraftToMessages, failedSendNote, mergeSupportMessages, supportChatSeen } from './SupportChatScreen';
 import { supportChatApi, type SupportChatMessage } from '../../../api/support-chat.api';
+import { normalizeAssistedDraft } from '../../../api/assisted-booking-drafts.api';
 import type { ChatSocketHandlers } from '../../../services/chat-socket.service';
 
 const mockHandlers: ChatSocketHandlers[] = [];
@@ -18,8 +19,9 @@ jest.mock('../../../api/support-chat.api', () => ({
   newSupportChatClientId: jest.fn(() => 'client-1'),
 }));
 let mockFocused = true;
+const mockNavigate = jest.fn();
 jest.mock('@react-navigation/native', () => ({
-  useNavigation: () => ({ goBack: jest.fn() }),
+  useNavigation: () => ({ goBack: jest.fn(), navigate: mockNavigate }),
   useRoute: () => ({ params: { caseId: 'case-1' } }),
   useIsFocused: () => mockFocused,
 }));
@@ -30,7 +32,7 @@ jest.mock('../../../hooks/useKeyboardInset', () => ({ useKeyboardInset: () => 0 
 const chat = supportChatApi as unknown as Record<'getChannel' | 'listMessages' | 'send' | 'markRead', jest.Mock>;
 const msg = (over: Partial<SupportChatMessage>): SupportChatMessage => ({
   id: 'm1', caseId: 'case-1', channel: 'customer', senderRole: 'manager', senderId: null, senderName: 'FixHome', mine: false,
-  content: 'Chào bạn', clientMessageId: null, createdAt: '2026-12-18T02:00:00.000Z', ...over,
+  content: 'Chào bạn', clientMessageId: null, createdAt: '2026-12-18T02:00:00.000Z', assistedDraft: null, ...over,
 });
 const channel = (over: Record<string, unknown> = {}) => ({
   caseId: 'case-1', channel: 'customer', canSend: true, readOnlyReason: null, counterpart: null, unreadCount: 1,
@@ -386,5 +388,73 @@ describe('night 2: support chat send', () => {
   it('a refused text shows the server reason; a network failure still offers a resend', () => {
     expect(failedSendNote({ response: { status: 400, data: { message: 'Tin nhắn cần có chữ hoặc số.' } } })).toBe('Tin nhắn cần có chữ hoặc số.');
     expect(failedSendNote({ response: { status: 503 } })).toBe('Chưa gửi được. Bấm để gửi lại.');
+  });
+});
+
+describe('27/12/2026: booking draft card in the thread', () => {
+  const later = new Date(Date.now() + 3_600_000).toISOString();
+  const draft = (over: Record<string, unknown> = {}) => normalizeAssistedDraft({ id: 'd-1', caseId: 'case-1', status: 'PENDING', version: 1, kind: 'booking',
+    schedule: { mode: 'scheduled', date: '2026-12-30', slot: 'morning' },
+    quote: { lines: [{ serviceId: 's-1', serviceName: 'Vệ sinh điều hòa', pricingMode: 'fixed_price', unitPriceVnd: 150000, quantity: 2, variantCode: null, scope: null }], computedAt: null, fingerprint: 'fp' },
+    contextNote: 'Đặt giúp bạn buổi sáng', expiresAt: later, bookingId: null, visitGroupId: null, ...over })!;
+  const cards = (r: ReactTestRenderer, id = 'd-1') => r.root.findAll(n => n.props.testID === `support-chat-draft-${id}` && typeof n.type === 'string');
+  const pressable = (r: ReactTestRenderer, id: string) => r.root.findAll(n => n.props.testID === id && typeof n.props.onPress === 'function')[0];
+  const sent = (over: Partial<SupportChatMessage> = {}) => msg({ id: 'm1', content: 'FixHome gửi đơn nháp', assistedDraft: draft(), ...over });
+
+  it('shows the card on the newest message of a draft only, and "Đặt dịch vụ" opens the confirmation', async () => {
+    const revised = draft({ version: 2 });
+    chat.listMessages.mockResolvedValue({ data: [
+      sent({ id: 'm2', content: 'FixHome đã cập nhật đơn nháp', createdAt: '2026-12-18T03:00:00.000Z', assistedDraft: revised }), sent({ assistedDraft: revised }),
+    ], nextBefore: null });
+    const r = await render();
+    expect(cards(r)).toHaveLength(1);
+    const shown = texts(r);
+    expect(shown).toContain('FixHome gửi đơn nháp');
+    ['Đơn nháp từ FixHome', 'Vệ sinh điều hòa', '30/12/2026', 'Đặt giúp bạn buổi sáng', 'Chưa tạo đơn cho đến khi bạn xác nhận'].forEach(t => expect(shown).toContain(t));
+    await act(async () => { pressable(r, 'support-chat-draft-book').props.onPress(); });
+    expect(mockNavigate).toHaveBeenCalledWith('AssistedBookingConfirm', { draftId: 'd-1' });
+  });
+
+  it('a waiting draft past its expiry offers nothing', async () => {
+    chat.listMessages.mockResolvedValue({ data: [sent({ assistedDraft: draft({ expiresAt: '2026-01-01T00:00:00.000Z' }) })], nextBefore: null });
+    const r = await render();
+    expect(texts(r)).toContain('Đơn nháp đã hết hạn');
+    expect(pressable(r, 'support-chat-draft-book')).toBeUndefined();
+  });
+
+  it('support-chat:draft updates the card in place: accepted opens the booking; another case and an older version change nothing', async () => {
+    chat.listMessages.mockResolvedValue({ data: [sent()], nextBefore: null });
+    const r = await render();
+    const push = async (payload: unknown) => { await act(async () => { mockHandlers.forEach(h => h.onSupportChatDraft?.(payload)); }); };
+    await push({ caseId: 'case-2', channel: 'customer', draft: { ...draft({ status: 'WITHDRAWN', version: 5 }), caseId: 'case-2' } });
+    expect(pressable(r, 'support-chat-draft-book')).toBeTruthy();
+    await push({ caseId: 'case-1', channel: 'customer', draft: draft({ status: 'ACCEPTED', version: 2, bookingId: 'b-9' }) });
+    expect(pressable(r, 'support-chat-draft-book')).toBeUndefined();
+    await push({ caseId: 'case-1', channel: 'customer', draft: draft() });
+    await act(async () => { pressable(r, 'assisted-draft-open-booking').props.onPress(); });
+    expect(mockNavigate).toHaveBeenCalledWith('CustomerBookingDetail', { bookingId: 'b-9' });
+  });
+
+  it('coming back to the screen and a reconnect read the thread again, so a missed event still shows', async () => {
+    chat.listMessages.mockResolvedValue({ data: [sent()], nextBefore: null });
+    const r = await render();
+    chat.listMessages.mockResolvedValue({ data: [sent({ assistedDraft: draft({ status: 'ACCEPTED', version: 2, visitGroupId: 'vg-1', kind: 'visit_group' }) })], nextBefore: null });
+    mockFocused = false;
+    await act(async () => { r.update(<SupportChatScreen />); });
+    mockFocused = true;
+    await act(async () => { r.update(<SupportChatScreen />); });
+    expect(chat.listMessages).toHaveBeenLastCalledWith('case-1', {}, { fresh: true });
+    await act(async () => { pressable(r, 'assisted-draft-open-booking').props.onPress(); });
+    expect(mockNavigate).toHaveBeenCalledWith('CustomerVisit', { visitGroupId: 'vg-1' });
+    chat.listMessages.mockResolvedValue({ data: [sent({ assistedDraft: draft({ status: 'WITHDRAWN', version: 3 }) })], nextBefore: null });
+    await act(async () => { mockHandlers.forEach(h => h.onReconnected?.()); });
+    expect(texts(r)).toContain('FixHome đã rút lại đơn nháp này');
+  });
+
+  it('a slow read never puts an older draft state back', () => {
+    const now = applyDraftToMessages([sent()], draft({ status: 'DECLINED', version: 2 }));
+    expect(now[0].assistedDraft?.status).toBe('DECLINED');
+    expect(mergeSupportMessages(now, [sent()])[0].assistedDraft?.status).toBe('DECLINED');
+    expect(mergeSupportMessages(now, [sent({ assistedDraft: draft({ version: 3 }) })])[0].assistedDraft?.version).toBe(3);
   });
 });

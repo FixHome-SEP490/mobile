@@ -3,6 +3,7 @@ import {
   isSupportChatRateLimited,
   isSupportChatReadOnlyError,
   normalizeSupportChatChannel,
+  normalizeSupportChatDraftEvent,
   normalizeSupportChatMessage,
   normalizeSupportChatReadEvent,
   supportChatApi,
@@ -69,4 +70,23 @@ it('V5: markRead sends throughMessageId when given, no body otherwise (old behav
   expect(api.post).toHaveBeenLastCalledWith(`/support/cases/mine/${CASE_ID}/chat/read`, { throughMessageId: 'm-9' });
   await supportChatApi.markRead(CASE_ID);
   expect(api.post).toHaveBeenLastCalledWith(`/support/cases/mine/${CASE_ID}/chat/read`, undefined);
+});
+
+describe('assistedDraft (27/12/2026)', () => {
+  const draft = { id: 'd-1', caseId: CASE_ID, status: 'PENDING', version: 1, kind: 'booking', schedule: { mode: 'scheduled', date: '2026-12-30', slot: 'morning' },
+    quote: { lines: [], computedAt: null, fingerprint: 'fp' }, contextNote: null, expiresAt: '2026-12-29T01:00:00.000Z', bookingId: null, visitGroupId: null };
+
+  it('is null when the field is absent (older server), unreadable, of another case or on the technician thread', () => {
+    expect(normalizeSupportChatMessage(message).assistedDraft).toBeNull();
+    expect(normalizeSupportChatMessage({ ...message, assistedDraft: { id: 'd-1' } }).assistedDraft).toBeNull();
+    expect(normalizeSupportChatMessage({ ...message, assistedDraft: { ...draft, caseId: 'other' } }).assistedDraft).toBeNull();
+    expect(normalizeSupportChatMessage({ ...message, channel: 'technician', assistedDraft: draft }).assistedDraft).toBeNull();
+    expect(normalizeSupportChatMessage({ ...message, assistedDraft: draft }).assistedDraft).toMatchObject({ id: 'd-1', status: 'PENDING', schedule: { date: '2026-12-30', slot: 'morning' } });
+  });
+
+  it('reads the draft event and drops a malformed one', () => {
+    expect(normalizeSupportChatDraftEvent({ caseId: CASE_ID, channel: 'customer', draft })?.draft.id).toBe('d-1');
+    expect(normalizeSupportChatDraftEvent({ caseId: CASE_ID, channel: 'customer' })).toBeNull();
+    expect(normalizeSupportChatDraftEvent(null)).toBeNull();
+  });
 });

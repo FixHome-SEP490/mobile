@@ -1,3 +1,4 @@
+import { normalizeAssistedDraft, type AssistedDraft } from './assisted-booking-drafts.api';
 import apiClient, { type FreshReadConfig } from './client';
 
 /**
@@ -39,6 +40,8 @@ export interface SupportChatMessage {
   /** Only on the reader's own messages. */
   clientMessageId: string | null;
   createdAt: string;
+  /** The booking draft this message carries, as it is now; null for an ordinary message or from an older server. */
+  assistedDraft: AssistedDraft | null;
 }
 
 export interface SupportChatPage {
@@ -57,6 +60,9 @@ export interface SupportChatReadEvent {
   lastReadMessageId: string | null;
 }
 
+/** `support-chat:draft`: a draft already in the thread was revised, withdrawn, accepted or declined. */
+export interface SupportChatDraftEvent { caseId: string; draft: AssistedDraft }
+
 export const SUPPORT_CHAT_MAX_LENGTH = 2000;
 export const SUPPORT_CHAT_MANAGER_LABEL = 'FixHome';
 
@@ -71,6 +77,12 @@ const str = (v: unknown, field: string): string => {
   return v;
 };
 const optStr = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+
+/** Only a draft of this very case; a draft the app cannot read leaves the message as plain text. */
+function draftOfCase(value: unknown, caseId: string): AssistedDraft | null {
+  const draft = value ? normalizeAssistedDraft(value) : null;
+  return draft && draft.caseId === caseId ? draft : null;
+}
 
 export function normalizeSupportChatMessage(value: unknown): SupportChatMessage {
   const raw = unwrap(value);
@@ -89,6 +101,7 @@ export function normalizeSupportChatMessage(value: unknown): SupportChatMessage 
     content: typeof raw.content === 'string' ? raw.content : '',
     clientMessageId: optStr(raw.clientMessageId),
     createdAt: str(raw.createdAt, 'createdAt'),
+    assistedDraft: raw.channel === 'customer' ? draftOfCase(raw.assistedDraft, str(raw.caseId, 'caseId')) : null,
   };
 }
 
@@ -119,6 +132,12 @@ export function normalizeSupportChatReadEvent(value: unknown): SupportChatReadEv
   if ((value.side !== 'manager' && value.side !== 'party') || typeof value.lastReadAt !== 'string') return null;
   return { caseId: value.caseId, channel: value.channel as SupportChatChannel, side: value.side, lastReadAt: value.lastReadAt,
     lastReadMessageId: typeof value.lastReadMessageId === 'string' && value.lastReadMessageId ? value.lastReadMessageId : null };
+}
+
+export function normalizeSupportChatDraftEvent(value: unknown): SupportChatDraftEvent | null {
+  if (!isRecord(value) || typeof value.caseId !== 'string' || value.channel !== 'customer') return null;
+  const draft = draftOfCase(value.draft, value.caseId);
+  return draft ? { caseId: value.caseId, draft } : null;
 }
 
 /** Same shape as the booking chat's ids; the server only asks for 1-64 letters, digits, dash or underscore. */

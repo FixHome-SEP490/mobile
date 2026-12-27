@@ -57,6 +57,7 @@ import { appEntryRoute, appNavigatorKey } from './app-entry';
 import { authApi } from '../api/auth.api';
 import { isMobileRole, NON_MOBILE_ACCOUNT_MESSAGE } from '../utils/mobile-role';
 import { flushAuthHandoff, rootNavigationRef } from './root-navigation';
+import { dropStaleSupportReturn } from './support-return';
 import { flushPendingOpen } from '../services/push.service';
 import { handleWalletUrl, settleWalletQueue, type WalletReturnNav } from './customer-wallet-return';
 import { openedByNotification, parseCallUrl } from '../services/call-intent';
@@ -71,7 +72,13 @@ import WarrantyProofScreen from '../features/order-flow/shared/WarrantyProofScre
 import TechnicianOrderWarrantyScreen from '../features/order-flow/technician/TechnicianOrderWarrantyScreen';
 
 // A tapped push that launched the app opens its screen once the navigator is up.
-const onNavigationReady = () => { flushAuthHandoff(); flushPendingOpen(); };
+const onNavigationReady = () => {
+  const { isAuthenticated, user } = useAuthStore.getState();
+  const state = rootNavigationRef.isReady() ? rootNavigationRef.getRootState() : undefined;
+  dropStaleSupportReturn({ authenticated: isAuthenticated, role: user?.role ?? null }, state?.routes[state.index]?.name);
+  flushAuthHandoff();
+  flushPendingOpen();
+};
 
 function TechnicianWarrantyDevPreviewScreen() {
   const route = useRoute<any>();

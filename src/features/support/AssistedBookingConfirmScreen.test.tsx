@@ -48,7 +48,7 @@ beforeEach(() => { jest.clearAllMocks(); mockPrimary = undefined; });
 it('accepts with key, version and the fingerprint shown, then opens the created booking in place', async () => {
   api.detail.mockResolvedValueOnce(draft());
   await act(async () => { create(<AssistedBookingConfirmScreen />); });
-  expect(mockPrimary?.label).toBe('Xác nhận đặt lịch');
+  expect(mockPrimary?.label).toBe('Xác nhận đặt dịch vụ');
   api.accept.mockResolvedValueOnce({ draft: null, bookingId: 'b-1', visitGroupId: null, replayed: false });
   await press();
   expect(api.accept).toHaveBeenCalledWith('d-1', { operationKey: 'key-1', expectedVersion: 2, quoteFingerprint: 'fp-1' });

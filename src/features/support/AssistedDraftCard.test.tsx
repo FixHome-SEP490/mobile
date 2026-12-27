@@ -38,7 +38,7 @@ it('a waiting draft shows its content and opens the confirmation screen', async 
   api.detail.mockResolvedValueOnce(draft());
   let r!: ReactTestRenderer;
   await act(async () => { r = create(<AssistedDraftCard caseId="case-1" refreshKey={1} />); });
-  expect(texts(r)).toContain('Đề xuất đặt dịch vụ từ FixHome');
+  expect(texts(r)).toContain('Đơn nháp từ FixHome');
   expect(texts(r)).toContain('Vệ sinh điều hòa');
   await act(async () => { byId(r, 'assisted-draft-review').props.onPress(); });
   expect(mockNavigate).toHaveBeenCalledWith('AssistedBookingConfirm', { draftId: 'd-1' });
