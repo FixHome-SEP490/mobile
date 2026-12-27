@@ -9,6 +9,7 @@ const mockGetOrderWarranties = jest.fn();
 const mockGetWarrantyClaimTracking = jest.fn();
 const mockRespondWarrantyClaim = jest.fn();
 const mockCancelWarrantyClaim = jest.fn();
+const mockReschedule = jest.fn();
 
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ navigate: jest.fn(), goBack: jest.fn() }),
@@ -64,9 +65,10 @@ jest.mock('../../components/PillText', () => {
   };
 });
 
+const mockSheet: { props: Record<string, any> | null } = { props: null };
 jest.mock('../../components/WarrantySlotSheet', () => ({
   __esModule: true,
-  default: () => null,
+  default: (props: Record<string, unknown>) => { mockSheet.props = props; return null; },
 }));
 
 jest.mock('../../components/customer/CustomerSkeleton', () => {
@@ -95,7 +97,7 @@ jest.mock('../../api/orders.api', () => ({
     getWarrantyClaim: (...args: unknown[]) => mockGetWarrantyClaim(...args),
     getOrderWarranties: (...args: unknown[]) => mockGetOrderWarranties(...args),
     getWarrantyClaimTracking: (...args: unknown[]) => mockGetWarrantyClaimTracking(...args),
-    rescheduleWarrantyClaim: jest.fn(),
+    rescheduleWarrantyClaim: (...args: unknown[]) => mockReschedule(...args),
     cancelWarrantyClaim: (...args: unknown[]) => mockCancelWarrantyClaim(...args),
     respondWarrantyClaim: (...args: unknown[]) => mockRespondWarrantyClaim(...args),
   },
@@ -217,5 +219,42 @@ describe('warranty claim respond / cancel read-back', () => {
     await flush();
     expect(texts(t)).toContain('Yêu cầu chưa được hủy. Bạn có thể thử lại.');
     act(() => t.unmount());
+  });
+
+  describe('reschedule', () => {
+    const slot = { date: '2027-01-05', slot: 'morning' as const };
+    const accepted = awaiting({ status: 'accepted', awaitingPrompt: null, preferredDate: '2027-01-04', preferredSlot: 'afternoon', canReschedule: true });
+    it('a lost answer whose new session landed closes the sheet without an error', async () => {
+      mockGetWarrantyClaim.mockResolvedValueOnce(accepted).mockResolvedValue({ ...accepted, preferredDate: slot.date, preferredSlot: slot.slot });
+      mockReschedule.mockRejectedValue(new Error('Network Error'));
+      const t = await mountStep();
+      await act(async () => { mockSheet.props!.onPick(slot); });
+      await flush();
+      expect(mockSheet.props!.error).toBe('');
+      expect(mockSheet.props!.visible).toBe(false);
+      act(() => t.unmount());
+    });
+    it('a lost answer with the old session still there says it was not changed', async () => {
+      mockGetWarrantyClaim.mockResolvedValue(accepted);
+      mockReschedule.mockRejectedValue({ response: { status: 504 } });
+      const t = await mountStep();
+      await act(async () => { mockSheet.props!.onPick(slot); });
+      await flush();
+      expect(mockSheet.props!.error).toBe('Lịch hẹn chưa được đổi. Bạn có thể thử lại.');
+      expect(mockSheet.props!.busy).toBe(false);
+      act(() => t.unmount());
+    });
+    it('a refused session shows the server reason; a double pick sends once', async () => {
+      mockGetWarrantyClaim.mockResolvedValue(accepted);
+      let refuse!: () => void;
+      mockReschedule.mockImplementationOnce(() => new Promise((_r, rej) => { refuse = () => rej({ response: { status: 409, data: { message: 'Buổi này đã kín lịch.' } } }); }));
+      const t = await mountStep();
+      await act(async () => { mockSheet.props!.onPick(slot); mockSheet.props!.onPick(slot); });
+      expect(mockReschedule).toHaveBeenCalledTimes(1);
+      await act(async () => { refuse(); });
+      await flush();
+      expect(mockSheet.props!.error).toBe('Buổi này đã kín lịch.');
+      act(() => t.unmount());
+    });
   });
 });

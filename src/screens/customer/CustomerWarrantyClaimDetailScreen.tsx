@@ -162,6 +162,8 @@ function CustomerWarrantyClaimView({ mode }: { mode: ClaimScreenMode }) {
   }, { pollMs: 15_000 });
 
   const reschedule = async (session: { date: string; slot: 'morning' | 'afternoon' | 'evening' }) => {
+    if (sendingRef.current) return;
+    sendingRef.current = true;
     setMoveBusy(true);
     setMoveError('');
     try {
@@ -171,8 +173,17 @@ function CustomerWarrantyClaimView({ mode }: { mode: ClaimScreenMode }) {
         setMoving(false);
       }
     } catch (error) {
-      if (alive.current) setMoveError(extractApiErrorMessage(error, 'Chưa đổi được lịch. Vui lòng chọn buổi khác.'));
+      if (isServerRefusal(error)) {
+        if (alive.current) setMoveError(extractApiErrorMessage(error, 'Chưa đổi được lịch. Vui lòng chọn buổi khác.'));
+        return;
+      }
+      // No clear answer: the new session may already be booked. Read the claim back before asking again.
+      const fresh = await readBack();
+      if (!alive.current) return;
+      if (fresh && fresh.preferredDate === session.date && fresh.preferredSlot === session.slot) { setMoving(false); return; }
+      setMoveError(fresh ? 'Lịch hẹn chưa được đổi. Bạn có thể thử lại.' : UNCLEAR_SEND);
     } finally {
+      sendingRef.current = false;
       if (alive.current) setMoveBusy(false);
     }
   };
