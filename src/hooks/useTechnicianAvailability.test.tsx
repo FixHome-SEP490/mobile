@@ -84,6 +84,27 @@ describe('useTechnicianAvailability', () => {
     expect(Alert.alert).toHaveBeenCalledWith('Chưa cập nhật được trạng thái nhận việc', 'Kiểm tra kết nối mạng rồi thử lại.');
   });
 
+  it('offline: a read-back that never answers still frees the switch after a few seconds', async () => {
+    wallet.getMyWallet.mockResolvedValue({ eligibleForJobs: true, minimumBalance: 200000 } as never);
+    profileApi.updateMyProfile.mockRejectedValue(new Error('Network Error'));
+    await mount();
+    jest.useFakeTimers();
+    try {
+      profileApi.getMyProfile.mockReturnValue(new Promise(() => undefined) as never);
+      let done = false;
+      await act(async () => { void current().toggle().then(() => { done = true; }); });
+      expect(current().toggling).toBe(true);
+      await act(async () => { jest.advanceTimersByTime(5000); });
+      await act(async () => { await Promise.resolve(); });
+      expect(done).toBe(true);
+      expect(current().toggling).toBe(false);
+      expect(current().isAvailable).toBe(false);
+      expect(Alert.alert).toHaveBeenCalledWith('Chưa cập nhật được trạng thái nhận việc', 'Kiểm tra kết nối mạng rồi thử lại.');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('auto-accept: a lost answer whose change reached the server counts as saved', async () => {
     profileApi.updateMyProfile.mockRejectedValue(new Error('timeout'));
     await mount();

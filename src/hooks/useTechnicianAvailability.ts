@@ -12,6 +12,15 @@ import { extractApiErrorMessage } from '../utils/input-validation';
 /** No HTTP answer at all (offline, timeout): the change may or may not have reached the server. */
 const noAnswer = (err: unknown) => !(err as { response?: unknown } | null)?.response;
 const OFFLINE_TEXT = 'Kiểm tra kết nối mạng rồi thử lại.';
+const READ_BACK_LIMIT_MS = 5000;
+
+/** Reads the profile back, but never longer than a few seconds: offline, a new connection can wait for the network
+ * far past the request timeout, and the switch must not stay on "Đang cập nhật…" meanwhile. Null when unknown. */
+function readBackProfile() {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), READ_BACK_LIMIT_MS); });
+  return Promise.race([technicianProfileApi.getMyProfile().catch(() => null), limit]).finally(() => clearTimeout(timer));
+}
 
 /** Technician "nhận đơn mới" switch. Refreshes on focus; the in-flight flag blocks double taps. */
 export function useTechnicianAvailability() {
@@ -66,7 +75,7 @@ export function useTechnicianAvailability() {
     } catch (err: unknown) {
       if (noAnswer(err)) {
         // The answer was lost, not necessarily the change: read back what the server holds before saying it failed.
-        const profile = await technicianProfileApi.getMyProfile().catch(() => null);
+        const profile = await readBackProfile();
         if (profile) {
           setIsAvailable(profile.isAvailable);
           refreshStatus();
@@ -92,7 +101,7 @@ export function useTechnicianAvailability() {
       return true;
     } catch (err: unknown) {
       if (noAnswer(err)) {
-        const profile = await technicianProfileApi.getMyProfile().catch(() => null);
+        const profile = await readBackProfile();
         if (profile) {
           setAutoAccept(profile.autoAcceptInvitations);
           if (profile.autoAcceptInvitations === !autoAccept) return true;
