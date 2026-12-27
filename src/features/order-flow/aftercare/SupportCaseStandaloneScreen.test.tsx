@@ -14,9 +14,10 @@ jest.mock('./useSupportCaseLive', () => ({ useSupportCaseLive: jest.fn() }));
 jest.mock('../../../store/auth.store', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { role: mockRole } }) }));
 let mockRole = 'customer';
 let mockFocused = true;
+let mockParams: Record<string, unknown> = { caseId: 'case-1' };
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ goBack: jest.fn(), navigate: jest.fn() }),
-  useRoute: () => ({ params: { caseId: 'case-1' } }),
+  useRoute: () => ({ params: mockParams }),
   useIsFocused: () => mockFocused,
 }));
 let mockRefresh: (() => unknown) | null = null;
@@ -41,7 +42,7 @@ const item = (over: Record<string, unknown> = {}) => ({ id: 'case-1', status: 'i
 const last = () => mockPanel.mock.calls[mockPanel.mock.calls.length - 1]?.[0];
 const notices = (r: ReactTestRenderer) => r.root.findAllByProps({ testID: 'notice' }).map(n => [].concat(n.props.children).join(''));
 
-beforeEach(() => { jest.clearAllMocks(); mockFocused = true; mockRefresh = null; });
+beforeEach(() => { jest.clearAllMocks(); mockFocused = true; mockRefresh = null; mockParams = { caseId: 'case-1' }; });
 
 it('a manual refresh locks at once (current=false, same panel), a fresh copy unlocks; a network error keeps a locked copy', async () => {
   api.getMine.mockResolvedValueOnce(item());
@@ -138,4 +139,21 @@ it('the draft card is offered on every customer case, whatever its category; not
   mockRole = 'technician';
   expect(await shown({ scope: 'GENERAL', category: 'booking_help' })).toBe(false);
   mockRole = 'customer';
+});
+
+it('shows the closing time in Vietnam time and drops the "sent" note once the case is closed', async () => {
+  mockParams = { caseId: 'case-1', notice: 'created' };
+  mockRows.length = 0;
+  api.getMine.mockResolvedValueOnce(item({ scope: 'GENERAL', category: 'app_issue' }));
+  let r!: ReactTestRenderer;
+  await act(async () => { r = create(<SupportCaseStandaloneScreen />); });
+  expect(notices(r).join(' ')).toContain('Đã gửi yêu cầu.');
+  act(() => r.unmount());
+
+  mockRows.length = 0;
+  api.getMine.mockResolvedValueOnce(item({ scope: 'GENERAL', category: 'app_issue', status: 'rejected', resolvedAt: '2026-12-27T13:33:50.008Z' }));
+  await act(async () => { r = create(<SupportCaseStandaloneScreen />); });
+  expect(notices(r).join(' ')).not.toContain('Đã gửi yêu cầu.');
+  expect(mockRows).toContainEqual(expect.objectContaining({ label: 'Thời điểm xử lý', value: '20:33 27/12/2026' }));
+  act(() => r.unmount());
 });

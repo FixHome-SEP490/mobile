@@ -5,6 +5,7 @@ import { supportCasesApi, type MySupportCase } from '../../../api/support-cases.
 import { useAuthStore } from '../../../store/auth.store';
 import { lightTheme as colors } from '../../../constants/theme';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/TaskScreenShell';
+import { vnDateTimeString } from '../../../utils/vn-time';
 import { caseStatusLabel, caseTypeLabel, supportCaseWaitingText } from './support-case-copy';
 import SupportChatButton from './SupportChatButton';
 import SupportCaseProgressPanel from './SupportCaseProgressPanel';
@@ -95,7 +96,8 @@ export default function SupportCaseStandaloneScreen() {
     {load.status === 'checking' ? <ReadOnlyNotice>Đang kiểm tra trạng thái mới… Thao tác mới tạm khóa.</ReadOnlyNotice> : null}
     {load.status === 'error' ? <ReadOnlyNotice>{item ? 'Chưa cập nhật được. Đang hiển thị nội dung lần đọc trước; hãy làm mới để thử lại.'
       : 'Không thể tải yêu cầu hỗ trợ. Vui lòng thử lại.'}</ReadOnlyNotice> : null}
-    {sentNotice && SENT_NOTICE[sentNotice] ? <ReadOnlyNotice tone={sentNotice === 'created' ? 'success' : 'info'}>{SENT_NOTICE[sentNotice]}</ReadOnlyNotice> : null}
+    {/* The "sent" note belongs to the moment of sending: once the case is closed the result replaces it. */}
+    {sentNotice && SENT_NOTICE[sentNotice] && !(item && isClosedStatus(item.status)) ? <ReadOnlyNotice tone={sentNotice === 'created' ? 'success' : 'info'}>{SENT_NOTICE[sentNotice]}</ReadOnlyNotice> : null}
     {item ? <Section title="Yêu cầu hỗ trợ">
       <DetailRow label="Mã yêu cầu" value={`#${item.id.slice(0, 8).toUpperCase()}`} />
       <DetailRow label="Tình trạng" value={item.scope && item.scope !== 'ORDER' ? supportStatusLabel(item.status, item.scope) : caseStatusLabel[item.status] || 'Chưa xác định'} />
@@ -105,7 +107,7 @@ export default function SupportCaseStandaloneScreen() {
       <DetailRow label={item.scope === 'GENERAL' ? 'Nội dung' : 'Lý do'} value={item.reason} />
       {item.scope !== 'GENERAL' || item.description ? <DetailRow label="Mô tả" value={item.description} /> : null}
       <DetailRow label="Lý do xử lý" value={item.resolutionReason} />
-      <DetailRow label="Thời điểm xử lý" value={item.resolvedAt} />
+      <DetailRow label="Thời điểm xử lý" value={vnDateTimeString(item.resolvedAt)} />
       <SupportChatButton caseId={item.id} />
       {openOrder ? <Pressable testID="support-standalone-open-order" accessibilityRole="button" onPress={openOrder}
         style={{ minHeight: 44, justifyContent: 'center' }}>
