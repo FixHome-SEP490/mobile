@@ -213,7 +213,7 @@ it('known-insufficient policy blocks handover; proposal return carries only type
   await act(async () => { renderer = create(<AfterEvidenceScreen />); });
   expect(renderer.root.findByProps({ testID: 'task-handover-link' }).props.disabled).toBe(true);
   expect(renderer.root.findAllByProps({ testID: 'task-handover-next' }).length).toBe(0);
-  expect(JSON.stringify(renderer.toJSON())).toContain('chưa đạt yêu cầu đã biết');
+  expect(JSON.stringify(renderer.toJSON())).toContain('Cần ít nhất 2 ảnh, hiện có 1');
   await act(async () => { renderer.root.findByProps({ testID: 'after-return-proposal' }).props.onPress(); });
   expect(mockNavigate).toHaveBeenCalledWith('ExtraProposal', { proposalId: 'extra-1', capturedAfter: true }, { pop: true, merge: true });
   expect(mockNavigate).not.toHaveBeenCalledWith('CompletionRequest', expect.anything());
@@ -229,4 +229,37 @@ it('return with no mounted parent never creates a blank proposal', async () => {
   await act(async () => { renderer.root.findByProps({ testID: 'after-return-proposal' }).props.onPress(); });
   expect(mockNavigate).not.toHaveBeenCalled();
   await act(async () => renderer.unmount());
+});
+
+it('offline: an order that cannot be read keeps the draft, blames the network and re-reads by itself', async () => {
+  jest.useFakeTimers();
+  try {
+    mockCaptureCameraPhoto.mockResolvedValue({ ok: true, asset: { uri: 'file:///after-new.jpg', mimeType: 'image/jpeg', fileName: 'after-new.jpg' } });
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<AfterEvidenceScreen />); });
+    await act(async () => { renderer.root.findByProps({ testID: 'after-capture' }).props.onPress(); });
+    expect(renderer.root.findByProps({ testID: 'after-send' })).toBeTruthy();
+
+    mockSnapshot = { ...mockSnapshot, order: { status: 'error', requestSeq: 2, error: 'unavailable' } as any };
+    await act(async () => { renderer.update(<AfterEvidenceScreen />); });
+    const text = JSON.stringify(renderer.toJSON());
+    expect(text).not.toContain('không còn thuộc về bạn');
+    expect(text).toContain('Mạng chập chờn');
+    // The draft is still there, but nothing can be sent until the order is read again.
+    expect(renderer.root.findByProps({ testID: 'after-send' }).props.disabled).toBe(true);
+
+    mockRefresh.mockClear();
+    await act(async () => { jest.advanceTimersByTime(8000); });
+    expect(mockRefresh).toHaveBeenCalledWith('focus');
+
+    mockSnapshot = snapshotFor('UNDER_REPAIR');
+    await act(async () => { renderer.update(<AfterEvidenceScreen />); });
+    expect(renderer.root.findByProps({ testID: 'after-send' }).props.disabled).toBe(false);
+    mockRefresh.mockClear();
+    await act(async () => { jest.advanceTimersByTime(16000); });
+    expect(mockRefresh).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  } finally {
+    jest.useRealTimers();
+  }
 });

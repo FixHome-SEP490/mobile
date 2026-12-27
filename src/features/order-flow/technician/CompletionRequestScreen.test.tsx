@@ -264,3 +264,39 @@ it('T5: an older server estimate built on 0 labour for a fixed-price order is no
   expect(text).toContain('120.000'); expect(text).not.toContain('Bạn nhận'); expect(text).not.toContain('Đang cập nhật');
   await act(async () => renderer.unmount());
 });
+
+it('offline: an order that cannot be read is not "no longer yours"; it offers retry, re-reads by itself and keeps the note', async () => {
+  jest.useFakeTimers();
+  try {
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CompletionRequestScreen />); });
+    await act(async () => { renderer.root.findByProps({ testID: 'completion-note' }).props.onChangeText('Đã vệ sinh dàn lạnh'); });
+    const ready = mockSnapshot;
+
+    mockSnapshot = { ...ready, order: { status: 'error', requestSeq: 2, error: 'unavailable' } as any };
+    await act(async () => { renderer.update(<CompletionRequestScreen />); });
+    const text = JSON.stringify(renderer.toJSON());
+    expect(text).not.toContain('thuộc về bạn');
+    expect(text).toContain('Mạng chập chờn');
+    mockRefresh.mockClear();
+    await act(async () => { renderer.root.findByProps({ testID: 'completion-retry-read' }).props.onPress(); });
+    expect(mockRefresh).toHaveBeenCalledWith('manual');
+    mockRefresh.mockClear();
+    await act(async () => { jest.advanceTimersByTime(8000); });
+    expect(mockRefresh).toHaveBeenCalledWith('focus');
+
+    mockSnapshot = { ...ready, order: { status: 'loading', requestSeq: 3 } as any };
+    await act(async () => { renderer.update(<CompletionRequestScreen />); });
+    expect(JSON.stringify(renderer.toJSON())).toContain('Đang tải đơn');
+
+    mockSnapshot = ready;
+    await act(async () => { renderer.update(<CompletionRequestScreen />); });
+    expect(renderer.root.findByProps({ testID: 'completion-note' }).props.value).toBe('Đã vệ sinh dàn lạnh');
+    mockRefresh.mockClear();
+    await act(async () => { jest.advanceTimersByTime(16000); });
+    expect(mockRefresh).not.toHaveBeenCalledWith('focus');
+    await act(async () => renderer.unmount());
+  } finally {
+    jest.useRealTimers();
+  }
+});

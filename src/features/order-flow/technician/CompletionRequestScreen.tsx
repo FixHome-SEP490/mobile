@@ -18,6 +18,8 @@ import { formatVnd } from '../../../utils/format';
  * prevent sending; missing effective minimum may still ask the server with
  * own AFTER. Never claims enough images and never auto-completes.
  */
+const UNREADABLE_RETRY_MS = 8000;
+
 export default function CompletionRequestScreen() {
   const { key, snapshot, refresh, loadResource } = useOrderSession();
   const { controller, state } = useTechnicianCompletion();
@@ -40,6 +42,14 @@ export default function CompletionRequestScreen() {
     && key.role === 'technician' && assignmentValid && order.status === 'UNDER_REPAIR' && !order.completionRequestedAt;
   const refreshing = snapshot?.order.status === 'loading';
   const canRefresh = snapshot?.access === 'current' && !!key && !refreshing;
+  // A failed or running read (offline, timeout) says nothing about the order: it is not "no longer yours". Say so, keep the
+  // note, and read again every few seconds (this app has no network listener) until the order answers.
+  const orderUnreadable = snapshot?.access === 'current' && snapshot.order.status === 'error';
+  useEffect(() => {
+    if (!orderUnreadable || !key) return;
+    const timer = setInterval(() => { void refresh('focus'); }, UNREADABLE_RETRY_MS);
+    return () => clearInterval(timer);
+  }, [orderUnreadable, key, refresh]);
 
   const busy = state.phase === 'submitting' || state.phase === 'verifying';
   const unknown = state.phase === 'unknown' || (!!key && !!snapshot?.pendingIntent);
@@ -135,6 +145,20 @@ export default function CompletionRequestScreen() {
     setConfirming(false);
     void controller.submitConfirmation().then(() => { if (controller.getState().phase === 'resolved') navigation.navigate('OrderTask'); });
   };
+
+  if (orderUnreadable || (refreshing && !order && snapshot?.access === 'current')) {
+    return (
+      <TaskScreenShell
+        title="Bàn giao và yêu cầu thanh toán"
+        onBack={() => backFromFlow(navigation)}
+        primary={orderUnreadable ? { label: 'Thử lại', testID: 'completion-retry-read', disabled: !canRefresh, onPress: () => { if (canRefresh) void refresh('manual'); } } : undefined}
+      >
+        {orderUnreadable
+          ? <ReadOnlyNotice tone="error">Mạng chập chờn nên chưa tải được đơn. Ứng dụng sẽ tự tải lại khi có mạng, nội dung bạn đã nhập vẫn được giữ.</ReadOnlyNotice>
+          : <ReadOnlyNotice>Đang tải đơn…</ReadOnlyNotice>}
+      </TaskScreenShell>
+    );
+  }
 
   if (!current || !order) {
     return (
