@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-27 20:19 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/warranty-cancel-banner
+> Cập nhật lần cuối: 2026-12-27 20:37 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm27
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -579,7 +579,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 ## 8. Việc đang dở và rủi ro đã biết
 
 - L02 trên mobile (24/12/2026): màn hủy đơn (khách, thợ) và hủy lượt (khách) đọc cancel-preview, hiện điểm bị trừ, thợ đang giữ, phí kiểm tra; gửi `previewToken` của đúng nội dung đang hiện. 409 `CANCEL_PREVIEW_STALE` thì đọc lại và hỏi lại, không tự gửi lại; máy chủ không cho hủy thì khóa nút kèm lý do. Đọc preview lỗi hoặc quá 3 giây thì hủy như trước, không token. Hủy booking chưa có đơn chưa có preview (backend không có route). CHƯA KIỂM CHỨNG trên máy thật.
-- D2: chỉ tìm bản nháp mới nhất của case (không liệt kê lịch sử nhiều bản); `?caseId=` cần backend 7e3d06a, server cũ dùng đường lọc ở máy trên 50 bản mới nhất. Chưa có thông báo đẩy mở thẳng màn xác nhận (thông báo mở case).
+- D2: chỉ tìm bản nháp mới nhất của case (không liệt kê lịch sử nhiều bản); `?caseId=` cần backend 7e3d06a, server cũ dùng đường lọc ở máy trên 50 bản mới nhất. Chưa có thông báo đẩy mở thẳng màn xác nhận (thông báo mở case). UAT 27/12/2026 (nhánh `hoang_sm27`): thẻ nháp mở form đặt lịch có sẵn (route param `assistedDraft`), chỉ gọi accept của nháp, có Tới ngay; màn chi phí phát sinh có nút báo cáo; ảnh trong chat hỗ trợ; ví khách và đơn hủy hiện kết quả khoản đảm bảo; ví thợ tách trạng thái hợp tác khỏi mức tối thiểu và có danh sách nghĩa vụ.
 - N01: form hỗ trợ chung chưa có ảnh (backend `POST /support/cases/general` chỉ nhận `requestId`, `category`, `message`; chat hỗ trợ chỉ chữ). Chưa có ô tìm kiếm, lọc theo `scope` và badge tổng trên lối vào Tin nhắn; app khách không có tab Tin nhắn ở thanh dưới, lối vào là biểu tượng ở Trang chủ và dòng ở Tài khoản.
 - Theo dõi thợ (14/12/2026): luồng bảo hành (`warranty-location-tracker`) chưa chạy nền và chưa lưu lộ trình; web chưa vẽ đường đi và lộ trình; hạn giữ điểm GPS chưa chốt (đề xuất 90 ngày, cần PO); bản đồ thợ gần bạn chưa có cho đặt lịch theo lượt. Thợ vuốt tắt app thì không còn gửi vị trí (task không có phiên). CHƯA KIỂM CHỨNG trên thiết bị thật.
 - Phí kiểm tra: Backend áp dụng chính sách phí cả khi gửi qua bản nháp (`booking-drafts`, đơn lẻ và lượt). Bản tóm tắt đơn lịch sử của thợ không có `visitGroupId` nhưng có `inspectionVisitGroupId` cho thợ báo giá khi phí lượt còn nợ. Khi bật thanh toán tiền mặt theo bước mới mà không bật tương thích cũ, thợ không báo nhận tiền mặt phí kiểm tra được (409) và khách cũng không có bước chọn tiền mặt cho hoá đơn phí; chỉ còn ví/VNPay. Mobile không có màn cấu hình phí cho admin. CHƯA KIỂM CHỨNG.
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-27 20:37 (UTC+7) | hoangtruong01 | hoang_sm27 | UAT SM 27/12 (SM-01 đến SM-07): nháp Tới ngay và form đặt lịch điền sẵn, báo chi phí phát sinh, ảnh trong chat hỗ trợ, kết quả khoản đảm bảo, ví và nghĩa vụ khi dừng hợp tác. Cần backend `hoang_sm27`. Chưa UAT.
 - 2026-12-27 20:19 (UTC+7) | ToanAltF4 | fix/warranty-cancel-banner | Bảo hành khách hủy: banner bước tiếp theo và dòng kết quả của thợ không còn ghi không thuộc phạm vi bảo hành
 - 2026-12-27 19:24 (UTC+7) | ToanAltF4 | fix/tech-warranty-customer-cancel | Bảo hành: yêu cầu khách tự huỷ hiện Khách đã hủy (thợ) và Bạn đã hủy yêu cầu (khách) thay vì Không được bảo hành (bug 503)
 - 2026-12-27 18:40 (UTC+7) | ToanAltF4 | fix/review-stale-check-error | Hậu mãi: tải lại đánh giá/bảo hành thành công thì xoá dòng Chưa tải được dữ liệu để kiểm tra (bug 502)
@@ -657,7 +658,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-24 09:43 (UTC+7) | hoangtruong01 | hoang_sm_r4_n01 | L06 hợp tác của thợ: guard episodeId/returnRequestId/expectedVersion khi xin quay lại, câu cho COOPERATION_VERSION_CHANGED, hiện sharedHold ở bản xem trước.
 - 2026-12-24 09:38 (UTC+7) | hoangtruong01 | hoang_sm_r4_n01 | N01 + L03: tab "Hỗ trợ FixHome" trong Tin nhắn, form hỗ trợ chung, khiếu nại sau hủy của thợ, thông báo case chung mở đúng case; ghi mục §3, nợ ảnh/tìm kiếm/badge ở §8.
 - 2026-12-24 00:18 (UTC+7) | hoangtruong01 | hoang_sm_r4_warranty | Thợ kết luận bảo hành: dòng công chỉ bắt buộc lý do (ảnh 0–3 tùy chọn), linh kiện giữ lý do và 1–3 ảnh; payload phải có đúng tập `lineFindings` khớp `coveredCoverageIds` và `faultyPartIds`, mọi ảnh phải là ảnh đã tải lên, thiếu `lineFindings` thì báo cập nhật ứng dụng. Cần backend mới (nhận `evidenceRefs: []` cho dòng công) nên merge sau backend.
-- 2026-12-23 16:08 (UTC+7) | ToanAltF4 | feat/reputation-rules-from-api | Thẻ điểm uy tín đọc luật phạt đang áp dụng (rules trong GET /reputation/me: điểm trừ, chu kỳ, ba mức khoá do admin chỉnh); server cũ không gửi thì giữ chữ mặc định
 ### Lịch sử giữ lại khi tích hợp
 40 mục mới nhất ở trên; các mục cũ dưới đây được giữ nguyên từ hai nhánh để không mất lịch sử.
 > - 2026-10-23 06:05 (UTC+7) | Hgnv11 | dev | Gộp màn Phạm vi và báo giá (ScopeDetail) vào Thông tin đơn cho cả khách và kỹ thuật viên: Thông tin đơn thêm Giá đã chốt và Số lượng cho đơn giá cố định, các lối vào cũ trỏ về Thông tin đơn, bỏ route ScopeDetail và danh sách vật tư riêng (kỹ thuật viên vẫn có Linh kiện); chỉ đổi điều hướng và giao diện; chưa kiểm chứng trên máy thật
