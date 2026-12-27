@@ -39,3 +39,15 @@ export function goHome(): void {
   if (!rootNavigationRef.isReady() || !role) return;
   rootNavigationRef.resetRoot({ index: 0, routes: [{ name: role === 'technician' ? (useAuthStore.getState().technicianWorkspaceApproved ? 'TechnicianMain' : 'TechnicianOnboarding') : 'CustomerMain' }] });
 }
+
+/** Night 27/12: "Về đơn của tôi" on a finished order opened the home tab; it now lands on the order list tab. */
+export function goToOrderList(): void {
+  const session = useAuthStore.getState();
+  const role = session.user?.role;
+  if (!rootNavigationRef.isReady() || !role) return;
+  if (role === 'technician' && !session.technicianWorkspaceApproved) { goHome(); return; }
+  const route = role === 'technician'
+    ? { name: 'TechnicianMain' as const, params: { screen: 'Jobs' as const } }
+    : { name: 'CustomerMain' as const, params: { screen: 'Bookings' } };
+  rootNavigationRef.resetRoot({ index: 0, routes: [route as never] });
+}

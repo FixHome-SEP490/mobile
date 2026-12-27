@@ -8,7 +8,7 @@ import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder, ordersApi } from '../../../api/orders.api';
 import { warrantyClaimDisplayMeta } from '../../../screens/customer/customer-warranty';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
-import { goHome } from '../../../components/BackButton';
+import { goToOrderList } from '../../../components/BackButton';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from './TaskScreenShell';
 import GuaranteeCard, { GuaranteeInvoiceRows } from './GuaranteeCard';
 import { quoteMoneyText } from './DecisionSummary';
@@ -132,7 +132,7 @@ export default function CompletedOrderScreen({ role }: { role: 'customer' | 'tec
       primary={{
         label: role === 'customer' ? 'Về đơn của tôi' : 'Về danh sách công việc',
         testID: 'completed-back-home',
-        onPress: goHome,
+        onPress: goToOrderList,
       }}
     >
       <View style={{ backgroundColor: colors.surface, borderRadius: 14, paddingHorizontal: spacing.md }}>

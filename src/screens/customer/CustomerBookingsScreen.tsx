@@ -682,7 +682,7 @@ export default function CustomerBookingsScreen() {
   };
 
   const kindEmptyText = activeKind === 'repair'
-    ? (activityTab === 'completed' ? 'Chưa có đơn sửa chữa hoàn tất' : activityTab === 'cancelled' ? 'Chưa có đơn sửa chữa đã hủy' : 'Chưa có đơn sửa chữa nào')
+    ? (activityTab === 'completed' ? 'Chưa có đơn sửa chữa hoàn tất' : activityTab === 'cancelled' ? 'Chưa có đơn sửa chữa đã hủy' : activityTab === 'in_progress' ? 'Không có đơn sửa chữa đang xử lý' : 'Chưa có đơn sửa chữa nào')
     : ({ all: 'Chưa có yêu cầu đặt lịch nào', no_tech: 'Không có yêu cầu nào chưa có thợ', sent: 'Không có yêu cầu đã gửi', cancelled: 'Chưa có yêu cầu đặt lịch đã hủy' })[requestFilter];
   const withCount = (label: string, count: number | undefined) => (count === undefined ? label : `${label} (${count})`);
   const filterChips = activeKind === 'request'
