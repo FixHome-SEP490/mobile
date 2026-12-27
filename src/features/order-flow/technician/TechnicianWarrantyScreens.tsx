@@ -1346,7 +1346,7 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
 
       {claim.visit?.checkedInAt || claim.outcomeCode ? <CollapsibleCard title="Thông tin" defaultOpen={task === 'TW06'}>
         {claim.visit?.checkedInAt ? <DetailRow label="Đã có mặt lúc" value={vnDateTimeString(claim.visit.checkedInAt)} /> : null}
-        {claim.outcomeCode ? <DetailRow label="Kết quả xử lý" value={outcomeLabel[claim.outcomeCode]} /> : null}
+        {claim.outcomeCode ? <DetailRow label="Kết quả xử lý" value={isCustomerCancelledClaim(claim) ? 'Khách đã hủy' : outcomeLabel[claim.outcomeCode]} /> : null}
         {claim.outcomeCode === 'unfixed' && claim.refundAmount ? <DetailRow label="Đã hoàn cho khách" value={formatVnd(claim.refundAmount)} /> : null}
       </CollapsibleCard> : null}
       </> : null}
