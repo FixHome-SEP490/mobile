@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, Text, TouchableOpacity, Linking } from 'react-native';
+import { Alert, Text, TouchableOpacity, Linking, ScrollView } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import CustomerVisitScreen from './CustomerVisitScreen';
 
@@ -261,6 +261,22 @@ it('asks before cancelling the whole visit and reads again if the cancel fails',
   await act(async () => { await Promise.resolve(); });
   expect(mockVisit.cancel).toHaveBeenCalledWith('v1', FIRST_REASON);
   expect(mockVisit.get.mock.calls.length).toBeGreaterThan(readsBefore);
+  alert.mockRestore();
+});
+
+it('night 27/12: a failed cancel scrolls back to its message instead of looking like nothing happened', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  mockVisit.get.mockResolvedValue(baseVisit());
+  mockVisit.getCheckout.mockResolvedValue(baseCheckout());
+  mockVisit.cancel.mockRejectedValue(new Error('Network Error'));
+  const tree = await mount();
+  await startCancel(tree);
+  const list = tree.root.findAllByType(ScrollView).find((node) => typeof node.instance?.scrollTo === 'function')!.instance;
+  const scrollTo = jest.spyOn(list, 'scrollTo').mockImplementation(() => undefined);
+  await act(async () => { alert.mock.calls[0][2]!.find((b) => b.text === 'Hủy lượt sửa')!.onPress!(); });
+  await act(async () => { await Promise.resolve(); });
+  expect(tree.root.findByProps({ testID: 'visit-message' })).toBeTruthy();
+  expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: true });
   alert.mockRestore();
 });
 
