@@ -550,7 +550,8 @@ export default function TechnicianHomeScreen() {
             </View>
             <View style={styles.statsRow}>
               <View style={[styles.card, styles.statCard]}>
-                <Text style={styles.caption}>Tuần này</Text>
+                {/* Night 27/12: the sum of completed bills before fees, so it is revenue, not the net income of the Thu nhập screen. */}
+                <Text style={styles.caption}>Doanh thu tuần này</Text>
                 <Text style={styles.statValue} numberOfLines={2}>{formatVnd(week.earnings)}</Text>
               </View>
               <View style={[styles.card, styles.statCard]}>

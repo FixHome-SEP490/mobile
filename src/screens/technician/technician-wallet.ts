@@ -46,11 +46,14 @@ export interface WalletUiState {
   transactionsTotal: number;
   transactionsPage: number;
   transactionsLoading: boolean;
+  /** The list could not be read: shown with "Thử lại", never as an empty history. */
+  transactionsError: string | null;
 
   withdrawals: WithdrawalRequest[];
   withdrawalsTotal: number;
   withdrawalsPage: number;
   withdrawalsLoading: boolean;
+  withdrawalsError: string | null;
 
   topUpBusy: boolean;
   topUpPending: boolean;
@@ -62,6 +65,8 @@ export interface WalletUiState {
   /** The one account withdrawals are paid to; null until saved. */
   bankAccount: BankAccount | null;
   banks: BankOption[];
+  /** The bank list could not be read: the form shows "Thử lại" instead of a spinner that never ends. */
+  banksError: string | null;
   bankBusy: boolean;
   bankError: string | null;
 }
@@ -76,10 +81,12 @@ export const initialWalletState: WalletUiState = {
   transactionsTotal: 0,
   transactionsPage: 0,
   transactionsLoading: false,
+  transactionsError: null,
   withdrawals: [],
   withdrawalsTotal: 0,
   withdrawalsPage: 0,
   withdrawalsLoading: false,
+  withdrawalsError: null,
   topUpBusy: false,
   topUpPending: false,
   topUpError: null,
@@ -87,6 +94,7 @@ export const initialWalletState: WalletUiState = {
   withdrawError: null,
   bankAccount: null,
   banks: [],
+  banksError: null,
   bankBusy: false,
   bankError: null,
 };
@@ -209,6 +217,19 @@ function isTopUpRefused(error: unknown): boolean {
   return status !== undefined && status >= 400 && status < 500;
 }
 
+/**
+ * Night 27/12: the server rewrites every 5xx code to a generic one (INTERNAL_SERVER_ERROR, SERVICE_UNAVAILABLE), so
+ * "5xx without a code" never happened and a 500 after the payout started read as a plain failure inviting a blind
+ * retry. No answer, a timeout, 408, 429 or any 5xx is unclear; only a named refusal (payout gateway off) is a "no".
+ */
+function isWithdrawalUnclear(error: unknown): boolean {
+  const status = statusOf(error);
+  if (status === undefined || status === 408 || status === 429) return true;
+  return status >= 500 && errorCodeOf(error) !== 'PAYMENT_PROVIDER_UNAVAILABLE';
+}
+
+const LIST_LOAD_ERROR = 'Chưa tải được danh sách. Vui lòng thử lại.';
+
 const OPEN_WITHDRAWAL_MESSAGE = {
   PENDING: 'Bạn đang có một yêu cầu rút tiền chờ xử lý.',
   PROCESSING: 'Bạn đang có một lệnh rút đang được chuyển về ngân hàng.',
@@ -226,6 +247,7 @@ export function createWalletController(
   let topUpSubmitting = false;
   let withdrawSubmitting = false;
   let bankSubmitting = false;
+  let banksLoading = false;
 
   const publish = (patch: Partial<WalletUiState>) => {
     state = { ...state, ...patch };
@@ -263,7 +285,7 @@ export function createWalletController(
   async function loadTransactions(page = 1): Promise<void> {
     const technicianId = deps.getTechnicianId();
     if (!technicianId || !deps.isFocused()) return;
-    publish({ transactionsLoading: true });
+    publish({ transactionsLoading: true, transactionsError: null });
     try {
       const type = state.txFilter === 'ALL' ? undefined : state.txFilter;
       const res = await deps.getTransactions(page, type);
@@ -276,14 +298,14 @@ export function createWalletController(
       });
     } catch {
       if (!same(technicianId)) return;
-      publish({ transactionsLoading: false });
+      publish({ transactionsLoading: false, transactionsError: LIST_LOAD_ERROR });
     }
   }
 
   async function loadWithdrawals(page = 1): Promise<void> {
     const technicianId = deps.getTechnicianId();
     if (!technicianId || !deps.isFocused()) return;
-    publish({ withdrawalsLoading: true });
+    publish({ withdrawalsLoading: true, withdrawalsError: null });
     try {
       const res = await deps.getWithdrawals(page);
       if (!same(technicianId)) return;
@@ -295,7 +317,7 @@ export function createWalletController(
       });
     } catch {
       if (!same(technicianId)) return;
-      publish({ withdrawalsLoading: false });
+      publish({ withdrawalsLoading: false, withdrawalsError: LIST_LOAD_ERROR });
     }
   }
 
@@ -313,11 +335,15 @@ export function createWalletController(
 
   /** The bank list only matters once the form opens, so it loads lazily. */
   async function loadBanks(): Promise<void> {
-    if (state.banks.length > 0) return;
+    if (state.banks.length > 0 || banksLoading) return;
+    banksLoading = true;
+    if (state.banksError) publish({ banksError: null });
     try {
-      publish({ banks: await deps.listBanks() });
+      publish({ banks: await deps.listBanks(), banksError: null });
     } catch {
-      publish({ bankError: 'Không tải được danh sách ngân hàng. Vui lòng thử lại.' });
+      publish({ banksError: 'Không tải được danh sách ngân hàng. Vui lòng thử lại.' });
+    } finally {
+      banksLoading = false;
     }
   }
 
@@ -388,6 +414,8 @@ export function createWalletController(
       return false;
     } finally {
       topUpSubmitting = false;
+      // Left the screen while waiting: the answer is dropped, but the button must not stay locked for the next visit.
+      if (state.topUpBusy) publish({ topUpBusy: false });
     }
   }
 
@@ -431,6 +459,7 @@ export function createWalletController(
       return false;
     } finally {
       bankSubmitting = false;
+      if (state.bankBusy) publish({ bankBusy: false });
     }
   }
 
@@ -496,8 +525,7 @@ export function createWalletController(
       // #407: no answer (timeout, network) or a server fault: the payout may have happened. The endpoint takes no idempotency
       // key, so never invite a blind retry: read the balance and the withdrawals again first (an open payout then blocks a
       // second one through openWithdrawalOf) and say what to check.
-      if (status === undefined || (status >= 500 && !errorCodeOf(error))) {
-
+      if (isWithdrawalUnclear(error)) {
         publish({ withdrawBusy: false, withdrawError: WITHDRAW_UNCLEAR_MESSAGE });
         await refreshAll();
         return null;
@@ -512,6 +540,7 @@ export function createWalletController(
       return null;
     } finally {
       withdrawSubmitting = false;
+      if (state.withdrawBusy) publish({ withdrawBusy: false });
     }
   }
 
@@ -527,8 +556,14 @@ export function createWalletController(
     ]).then(() => undefined);
   }
 
+  /** A new withdrawal form starts clean: an old "chưa rõ" or refusal belongs to the attempt it was about. */
+  function clearWithdrawError(): void {
+    if (state.withdrawError) publish({ withdrawError: null });
+  }
+
   return {
     focus,
+    clearWithdrawError,
     refreshAll,
     loadTransactions,
     loadWithdrawals,

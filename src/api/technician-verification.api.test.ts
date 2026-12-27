@@ -127,7 +127,8 @@ describe('technicianVerificationApi', () => {
       );
     });
 
-    it('throws with the status code when the storage provider rejects the upload', async () => {
+    // Night 27/12: the message is shown to the technician, so it no longer carries the HTTP code; the code stays on error.status.
+    it('throws a plain Vietnamese message, keeping the status code off the text', async () => {
       xhrMock.send.mockImplementation(() => {
         xhrMock.status = 403;
         xhrMock.onload?.();
@@ -137,7 +138,7 @@ describe('technicianVerificationApi', () => {
         technicianVerificationApi.uploadToSignedUrl('https://storage.example/upload', 'image/jpeg', {
           uri: 'file:///tmp/photo.jpg',
         }),
-      ).rejects.toThrow('403');
+      ).rejects.toMatchObject({ message: 'Tải ảnh lên không thành công. Vui lòng thử lại.', status: 403 });
     });
   });
 

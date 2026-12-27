@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { servicesApi, type CategoryItem, type ServiceItem } from '../../api/services.api';
@@ -57,7 +57,11 @@ export default function TechnicianEvidenceScreen() {
     [offerings],
   );
   // One request per refused skill, one after the other (Backend opens a request per skill); the papers already sent go with them.
+  // Night 27/12: a ref, not `resending`, so a quick double tap sends each refused skill back once.
+  const resendingRef = useRef(false);
   const resubmitAll = async () => {
+    if (resendingRef.current) return;
+    resendingRef.current = true;
     setResending(true);
     setNotice('');
     try {
@@ -66,6 +70,7 @@ export default function TechnicianEvidenceScreen() {
     } catch (err: unknown) {
       Alert.alert('Chưa gửi lại được', extractApiErrorMessage(err, 'Vui lòng thử lại.'));
     } finally {
+      resendingRef.current = false;
       setResending(false);
       setPapersTick((n) => n + 1);
       void load();

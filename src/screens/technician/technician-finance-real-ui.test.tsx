@@ -7,7 +7,7 @@
 // covered elsewhere; this file only asserts what the screens render.
 // No network, no device, no real financial actions.
 import React from 'react';
-import { Modal, Text, TouchableOpacity } from 'react-native';
+import { Alert, Modal, Text, TextInput, TouchableOpacity } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { EarningsSummary } from './technician-earnings';
 import { fetchAllOrders, summarizeEarnings } from './technician-earnings';
@@ -20,16 +20,17 @@ let mockReduceMotion = false;
 
 jest.mock('@react-navigation/native', () => {
   const ReactModule = jest.requireActual<typeof import('react')>('react');
+  // One navigation object, as in the app: a new one per render would rebuild the wallet controller every render.
+  const navigation = { getParent: () => null, goBack: jest.fn(), navigate: jest.fn() };
   return {
-    useNavigation: () => ({
-      getParent: () => null,
-      goBack: jest.fn(),
-      navigate: jest.fn(),
-    }),
+    useNavigation: () => navigation,
     useFocusEffect: (callback: () => void | (() => void)) =>
       ReactModule.useEffect(callback, [callback]),
   };
 });
+
+const mockConfirms: { title: string; onConfirm: () => void }[] = [];
+jest.mock('../../utils/confirm-action', () => ({ confirmAction: (o: { title: string; onConfirm: () => void }) => { mockConfirms.push(o); } }));
 
 jest.mock('../../store', () => ({
   useAuthStore: () => ({ user: { id: 'tech-a' } }),
@@ -347,5 +348,71 @@ describe('technician finance real UI (T-RUI4)', () => {
     }
     await act(async () => earnings.unmount());
     await act(async () => wallet.unmount());
+  });
+});
+
+describe('night 27/12: wallet screen double confirm and list errors', () => {
+  const account = { bankBin: '970436', bankCode: 'VCB', bankName: 'Vietcombank', accountNumber: '0123456789', accountName: 'PHAM DUC TOAN', updatedAt: '2026-10-01T00:00:00Z' };
+  const press = (renderer: ReactTestRenderer, label: string) => {
+    const btn = renderer.root.findAll((n) => n.type === TouchableOpacity && n.props.accessibilityLabel === label)[0];
+    expect(btn).toBeDefined();
+    return btn;
+  };
+
+  it('two confirmations queued by a double tap send the withdrawal once', async () => {
+    mockConfirms.length = 0;
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    mockWalletApi.getMyWallet.mockResolvedValue({ ...walletSummary, pendingWithdrawal: 0, processingWithdrawal: 0 });
+    mockWalletApi.getMyWithdrawals.mockResolvedValue({ data: [], meta: { page: 1, limit: 15, total: 0, totalPages: 1 } });
+    mockWalletApi.getMyBankAccount.mockResolvedValue(account);
+    mockWalletApi.requestWithdrawal.mockResolvedValue({ ...withdrawal, status: 'SUCCESS', message: 'Đã chuyển tiền' } as never);
+    const renderer = await renderWallet();
+    await act(async () => { press(renderer, 'Rút tiền').props.onPress(); });
+    const input = renderer.root.findAll((n) => n.type === TextInput && n.props.accessibilityLabel === 'Số tiền rút')[0];
+    await act(async () => { input.props.onChangeText('100000'); });
+    const submit = press(renderer, 'Xác nhận rút tiền về tài khoản đã khai báo');
+    await act(async () => { submit.props.onPress(); submit.props.onPress(); });
+    const confirms = mockConfirms.filter((c) => c.title === 'Xác nhận rút tiền');
+    expect(confirms).toHaveLength(2);
+    await act(async () => {
+      for (const c of confirms) c.onConfirm();
+    });
+    expect(mockWalletApi.requestWithdrawal).toHaveBeenCalledTimes(1);
+    alertSpy.mockRestore();
+    await act(async () => renderer.unmount());
+  });
+
+  it('a refused withdrawal lets the same form send again after the reason', async () => {
+    mockConfirms.length = 0;
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    mockWalletApi.getMyWallet.mockResolvedValue({ ...walletSummary, pendingWithdrawal: 0, processingWithdrawal: 0 });
+    mockWalletApi.getMyWithdrawals.mockResolvedValue({ data: [], meta: { page: 1, limit: 15, total: 0, totalPages: 1 } });
+    mockWalletApi.getMyBankAccount.mockResolvedValue(account);
+    mockWalletApi.requestWithdrawal
+      .mockRejectedValueOnce({ response: { status: 400, data: { error: { code: 'BAD_REQUEST', message: 'Tên tài khoản chưa khớp' } } } })
+      .mockResolvedValueOnce({ ...withdrawal, status: 'SUCCESS', message: 'Đã chuyển tiền' } as never);
+    const renderer = await renderWallet();
+    await act(async () => { press(renderer, 'Rút tiền').props.onPress(); });
+    const input = renderer.root.findAll((n) => n.type === TextInput && n.props.accessibilityLabel === 'Số tiền rút')[0];
+    await act(async () => { input.props.onChangeText('100000'); });
+    for (let i = 0; i < 2; i += 1) {
+      await act(async () => { press(renderer, 'Xác nhận rút tiền về tài khoản đã khai báo').props.onPress(); });
+      const last = mockConfirms.filter((c) => c.title === 'Xác nhận rút tiền').at(-1)!;
+      await act(async () => { last.onConfirm(); });
+      if (i === 0) expect(visibleText(renderer)).toContain('Tên tài khoản chưa khớp');
+    }
+    expect(mockWalletApi.requestWithdrawal).toHaveBeenCalledTimes(2);
+    alertSpy.mockRestore();
+    await act(async () => renderer.unmount());
+  });
+
+  it('a transactions load error shows "Thử lại" instead of "Chưa có giao dịch nào", and the retry loads', async () => {
+    mockWalletApi.getMyTransactions.mockRejectedValueOnce(new Error('offline'));
+    const renderer = await renderWallet();
+    expect(visibleText(renderer)).toContain('Chưa tải được danh sách');
+    expect(visibleText(renderer)).not.toContain('Chưa có giao dịch nào.');
+    await act(async () => { press(renderer, 'Thử tải lại danh sách').props.onPress(); });
+    expect(visibleText(renderer)).toContain('Chưa có giao dịch nào.');
+    await act(async () => renderer.unmount());
   });
 });

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Text } from 'react-native';
+import { Alert, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import TechnicianEvidenceScreen from './TechnicianEvidenceScreen';
 
@@ -94,6 +94,25 @@ describe('TechnicianEvidenceScreen', () => {
   it('shows no resend box when nothing was refused', async () => {
     const tree = await render();
     expect(tree.root.findAllByProps({ testID: 'evidence-rejected-box' })).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+});
+
+describe('night 27/12: sending refused skills back', () => {
+  it('a quick double tap sends each refused skill once; after a failure the next tap is sent', async () => {
+    mockMyServices.mockResolvedValue([offering('s1', 'rejected'), offering('s3', 'rejected')]);
+    const tree = await render();
+    const button = byId(tree, 'evidence-resubmit-all');
+    await act(async () => { void button.props.onPress(); void button.props.onPress(); });
+    expect(mockResubmit.mock.calls.map((c) => c[0])).toEqual(['s1', 's3']);
+    mockResubmit.mockClear();
+    mockResubmit.mockRejectedValueOnce(new Error('Network Error'));
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    await act(async () => { await byId(tree, 'evidence-resubmit-all').props.onPress(); });
+    expect(alert).toHaveBeenCalledWith('Chưa gửi lại được', expect.any(String));
+    await act(async () => { await byId(tree, 'evidence-resubmit-all').props.onPress(); });
+    expect(mockResubmit).toHaveBeenCalledTimes(3);
+    alert.mockRestore();
     act(() => tree.unmount());
   });
 });

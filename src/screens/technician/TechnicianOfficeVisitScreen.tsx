@@ -1,5 +1,5 @@
 // Chọn trụ sở + giờ lên gặp sau khi admin xác nhận danh tính (PO 09/11/2026).
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -30,6 +30,8 @@ export default function TechnicianOfficeVisitScreen() {
   const [slot, setSlot] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [changing, setChanging] = useState(false);
+  // Night 27/12: a ref, not `saving`, so a quick double tap books once.
+  const bookingRef = useRef(false);
 
   const load = useCallback(async () => {
     try {
@@ -44,6 +46,7 @@ export default function TechnicianOfficeVisitScreen() {
     }
   }, []);
   useFocusEffect(useCallback(() => { void load(); }, [load]));
+  const retry = () => { setLoading(true); void load(); };
 
   const office = data?.offices.find((o) => o.id === officeId);
   const slotsOfDay = useMemo(
@@ -57,17 +60,22 @@ export default function TechnicianOfficeVisitScreen() {
   const call = (phone: string) => void Linking.openURL(`tel:${phone}`);
 
   const book = async () => {
-    if (!officeId || !slot) return;
+    if (!officeId || !slot || bookingRef.current) return;
+    bookingRef.current = true;
     setSaving(true);
     try {
       await technicianOfficeVisitApi.book(officeId, slot);
+      const officeName = data?.offices.find((o) => o.id === officeId)?.name;
       setSlot(null);
       setChanging(false);
+      // Said at once, so a reload that fails right after never makes a booked visit look unbooked.
+      Alert.alert('Đã đặt lịch', `Bạn hẹn lên trụ sở lúc ${formatVisitTime(slot)}${officeName ? ` tại ${officeName}` : ''}.`);
       await load();
     } catch (e) {
       Alert.alert('Không đặt được lịch', extractApiErrorMessage(e, 'Vui lòng chọn giờ khác.'));
       void load();
     } finally {
+      bookingRef.current = false;
       setSaving(false);
     }
   };
@@ -89,7 +97,14 @@ export default function TechnicianOfficeVisitScreen() {
       );
     }
     if (!data) {
-      return <ToneNote tone="danger" icon={Info} alert>{error ?? 'Không tải được lịch hẹn.'}</ToneNote>;
+      return (
+        <View style={{ gap: 12 }}>
+          <ToneNote tone="danger" icon={Info} alert>{error ?? 'Không tải được lịch hẹn.'}</ToneNote>
+          <TouchableOpacity testID="office-visit-retry" style={s.secondaryBtn} onPress={retry} accessibilityRole="button">
+            <Text style={s.secondaryText}>Thử lại</Text>
+          </TouchableOpacity>
+        </View>
+      );
     }
     if (data.blocked) {
       return (
@@ -187,7 +202,14 @@ export default function TechnicianOfficeVisitScreen() {
         <Text style={s.headerTitle} accessibilityRole="header">Lịch lên trụ sở</Text>
         <View style={{ width: 44, height: 44 }} />
       </View>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 48 }}>{body()}</ScrollView>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 48, gap: 12 }}>
+        {!loading && data && error ? (
+          <TouchableOpacity testID="office-visit-stale" onPress={retry} accessibilityRole="button" accessibilityLabel="Tải lại lịch hẹn">
+            <ToneNote tone="warning" icon={Info}>{`${error} Bấm để tải lại.`}</ToneNote>
+          </TouchableOpacity>
+        ) : null}
+        {body()}
+      </ScrollView>
     </SafeAreaView>
   );
 }

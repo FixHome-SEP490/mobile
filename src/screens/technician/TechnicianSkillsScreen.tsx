@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -131,12 +131,16 @@ export default function TechnicianSkillsScreen() {
     void persist(service, draft, isFixedPrice, pricing.values);
   };
 
+  // Night 27/12: a ref, not the `saving` state, so a quick double tap cannot save twice and send the staged papers twice.
+  const savingRef = useRef(new Set<string>());
   const persist = async (
     service: ServiceItem,
     draft: (typeof drafts)[string],
     isFixedPrice: boolean,
     values: { listedLaborPrice: number | null; typicalWarrantyDays: number | null },
   ) => {
+    if (savingRef.current.has(service.id)) return;
+    savingRef.current.add(service.id);
     setSavingId(service.id);
     try {
       const offering = await technicianProfileApi.setSkillPricing(service.id, {
@@ -155,6 +159,7 @@ export default function TechnicianSkillsScreen() {
     } catch (err: unknown) {
       Alert.alert('Lỗi', extractApiErrorMessage(err, 'Không thể lưu kỹ năng này.'));
     } finally {
+      savingRef.current.delete(service.id);
       setSavingId(null);
     }
   };
