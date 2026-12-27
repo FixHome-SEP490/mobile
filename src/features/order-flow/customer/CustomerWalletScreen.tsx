@@ -285,7 +285,7 @@ export default function CustomerWalletScreen({ route }: { route?: { params?: Roo
         <View style={styles.listBlock}>
           <Text style={styles.sectionTitle}>Lịch sử giao dịch</Text>
           {!summary ? (
-            <Text style={styles.mutedText}>Đang tải sổ giao dịch…</Text>
+            <Text testID="wallet-ledger-state" style={styles.mutedText}>{summaryError ? 'Chưa tải được lịch sử giao dịch.' : 'Đang tải sổ giao dịch…'}</Text>
           ) : summary.transactions.length === 0 ? (
             <Text style={styles.mutedText}>Chưa có giao dịch nào.</Text>
           ) : (
