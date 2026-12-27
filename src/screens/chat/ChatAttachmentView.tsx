@@ -19,8 +19,15 @@ function Player({ uri, onError }: { uri: string; onError: () => void }) {
 }
 
 export default function ChatAttachmentView({
-  messageId, attachment, localUri, textColor,
-}: { messageId: string; attachment: ChatAttachment; localUri?: string; textColor: string }) {
+  messageId, attachment, localUri, textColor, photoSource,
+}: {
+  messageId: string;
+  attachment: Pick<ChatAttachment, 'kind'>;
+  localUri?: string;
+  textColor: string;
+  /** Where the photo is read from; the order chat's own route when left out. Must keep the same identity between renders. */
+  photoSource?: (messageId: string, attempt: number) => Promise<{ uri: string; headers?: Record<string, string> }>;
+}) {
   const isVideo = attachment.kind === 'video';
   const [photo, setPhoto] = useState<{ uri: string; headers?: Record<string, string> } | null>(localUri && !isVideo ? { uri: localUri } : null);
   const [failed, setFailed] = useState(false);
@@ -35,9 +42,9 @@ export default function ChatAttachmentView({
   useEffect(() => {
     if (isVideo || localUri || messageId.startsWith('local-')) return;
     let live = true;
-    messagingApi.getAttachmentPhotoSource(messageId, attempt).then((s) => { if (live) setPhoto(s); }, () => { if (live) setFailed(true); });
+    (photoSource ? photoSource(messageId, attempt) : messagingApi.getAttachmentPhotoSource(messageId, attempt)).then((s) => { if (live) setPhoto(s); }, () => { if (live) setFailed(true); });
     return () => { live = false; };
-  }, [messageId, isVideo, localUri, attempt]);
+  }, [messageId, isVideo, localUri, attempt, photoSource]);
 
   const onPhotoError = useCallback(() => {
     if (localUri) { setFailed(true); return; }

@@ -32,7 +32,7 @@ jest.mock('../../../hooks/useKeyboardInset', () => ({ useKeyboardInset: () => 0 
 const chat = supportChatApi as unknown as Record<'getChannel' | 'listMessages' | 'send' | 'markRead', jest.Mock>;
 const msg = (over: Partial<SupportChatMessage>): SupportChatMessage => ({
   id: 'm1', caseId: 'case-1', channel: 'customer', senderRole: 'manager', senderId: null, senderName: 'FixHome', mine: false,
-  content: 'Chào bạn', clientMessageId: null, createdAt: '2026-12-18T02:00:00.000Z', assistedDraft: null, ...over,
+  content: 'Chào bạn', clientMessageId: null, createdAt: '2026-12-18T02:00:00.000Z', assistedDraft: null, attachment: null, ...over,
 });
 const channel = (over: Record<string, unknown> = {}) => ({
   caseId: 'case-1', channel: 'customer', canSend: true, readOnlyReason: null, counterpart: null, unreadCount: 1,
