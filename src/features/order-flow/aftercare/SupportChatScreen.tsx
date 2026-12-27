@@ -20,6 +20,8 @@ import {
   type SupportChatMessage,
 } from '../../../api/support-chat.api';
 import { useSupportCaseLive } from './useSupportCaseLive';
+import { extractApiErrorMessage } from '../../../utils/input-validation';
+import { isServerRefusal } from '../../../screens/customer/customer-request-outcome';
 
 /** A message typed here that the server has not confirmed yet. Retried with the same clientMessageId. */
 interface Pending {
@@ -82,6 +84,8 @@ export function failedSendNote(error: unknown): string {
     const seconds = supportChatRetryAfter(error);
     return seconds ? `Gửi quá nhanh. Thử lại sau ${seconds} giây.` : 'Gửi quá nhanh. Thử lại sau ít giây.';
   }
+  // A clear refusal (text not allowed...) gives the server's reason: sending the same text again would fail the same way.
+  if (isServerRefusal(error)) return extractApiErrorMessage(error, 'Tin nhắn chưa hợp lệ. Hãy sửa nội dung rồi gửi lại.');
   return 'Chưa gửi được. Bấm để gửi lại.';
 }
 
@@ -102,6 +106,9 @@ export default function SupportChatScreen() {
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error' | 'missing'>('loading');
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [draft, setDraft] = useState('');
+  // The text as typed, read synchronously by Gửi: a second tap before the re-render finds it empty and sends nothing.
+  const draftRef = useRef('');
+  const changeDraft = useCallback((text: string) => { draftRef.current = text; setDraft(text); }, []);
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   const generation = useRef(0);
   // V4 C1c: while the right to send is being read again (case changed, technician replaced, back in the foreground),
@@ -263,11 +270,11 @@ export default function SupportChatScreen() {
   };
 
   const send = () => {
-    const content = draft.trim();
+    const content = draftRef.current.trim();
     if (!content || !canWriteRef.current) return;
     const item: Pending = { clientMessageId: newSupportChatClientId(), content, status: 'sending', note: null };
     setPending(current => [item, ...current]);
-    setDraft('');
+    changeDraft('');
     void deliver(item);
   };
 
@@ -362,7 +369,7 @@ export default function SupportChatScreen() {
             testID="support-chat-input"
             accessibilityLabel="Nội dung tin nhắn hỗ trợ"
             value={draft}
-            onChangeText={setDraft}
+            onChangeText={changeDraft}
             placeholder="Nhập tin nhắn"
             placeholderTextColor={colors.textSecondary}
             maxLength={SUPPORT_CHAT_MAX_LENGTH}
