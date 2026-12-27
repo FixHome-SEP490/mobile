@@ -4,6 +4,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { useBookingAftercare } from './useBookingAftercare';
 import type { SupportDraft } from '../aftercare/support-controller';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
+import { vnDateTimeString } from '../../../utils/vn-time';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 
 const caseTypeLabel: Record<string, string> = { matching_exhausted: 'Chưa tìm được kỹ thuật viên', arrival_abnormal: 'Vấn đề khi kỹ thuật viên đến', cash_non_response: 'Chưa xác nhận tiền mặt', cash_mismatch: 'Sai lệch tiền mặt', cancellation_review: 'Xem xét hủy đơn', parts_dispute: 'Tranh chấp linh kiện', warranty_dispute: 'Vấn đề bảo hành', mid_job_interruption: 'Gián đoạn công việc', property_damage: 'Tài sản bị ảnh hưởng', quality: 'Chất lượng sửa chữa', pricing_dispute: 'Tranh chấp chi phí', conduct: 'Ứng xử', other: 'Nội dung khác', technician_replacement: 'Đổi kỹ thuật viên', quote_dispute: 'Tranh chấp báo giá' };
@@ -78,7 +79,7 @@ function BookingAftercareForId({ bookingId }: { bookingId?: string }) {
         <ReadOnlyNotice>Ảnh mới đang chờ hỗ trợ lưu trữ riêng tư. Chỉ bằng chứng đã được cấp quyền mới có thể dùng.</ReadOnlyNotice>
         {confirmedSupport ? <ReadOnlyNotice>Hãy xem lại loại và nội dung hỗ trợ trước khi xác nhận gửi.</ReadOnlyNotice> : null}
       </> : null}
-      {activeMode === 'support-detail' ? detail ? <View style={{ backgroundColor: colors.surface, borderRadius: 12, paddingHorizontal: spacing.md }}><DetailRow label="Mã yêu cầu" value={detail.id} /><DetailRow label="Tình trạng" value={caseStatusLabel[detail.status] || 'Chưa xác định'} /><DetailRow label="Loại hỗ trợ" value={caseTypeLabel[detail.caseType] || 'Yêu cầu hỗ trợ'} /><DetailRow label="Lý do" value={detail.reason} /><DetailRow label="Mô tả" value={detail.description} /><DetailRow label="Lý do xử lý" value={detail.resolutionReason} /><DetailRow label="Thời điểm xử lý" value={detail.resolvedAt} /></View> : supportState.detail.status === 'error' ? <ReadOnlyNotice>Không thể xác minh yêu cầu hỗ trợ này. Hãy mở từ danh sách và thử lại.</ReadOnlyNotice> : <ReadOnlyNotice>Đang xác minh yêu cầu hỗ trợ…</ReadOnlyNotice> : null}
+      {activeMode === 'support-detail' ? detail ? <View style={{ backgroundColor: colors.surface, borderRadius: 12, paddingHorizontal: spacing.md }}><DetailRow label="Mã yêu cầu" value={detail.id} /><DetailRow label="Tình trạng" value={caseStatusLabel[detail.status] || 'Chưa xác định'} /><DetailRow label="Loại hỗ trợ" value={caseTypeLabel[detail.caseType] || 'Yêu cầu hỗ trợ'} /><DetailRow label="Lý do" value={detail.reason} /><DetailRow label="Mô tả" value={detail.description} /><DetailRow label="Lý do xử lý" value={detail.resolutionReason} /><DetailRow label="Thời điểm xử lý" value={vnDateTimeString(detail.resolvedAt)} /></View> : supportState.detail.status === 'error' ? <ReadOnlyNotice>Không thể xác minh yêu cầu hỗ trợ này. Hãy mở từ danh sách và thử lại.</ReadOnlyNotice> : <ReadOnlyNotice>Đang xác minh yêu cầu hỗ trợ…</ReadOnlyNotice> : null}
       {bookingState.message || supportState.message ? <ReadOnlyNotice>{bookingState.message || supportState.message}</ReadOnlyNotice> : null}
     </>}
   </TaskScreenShell>;
