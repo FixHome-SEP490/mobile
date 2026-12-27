@@ -6,6 +6,7 @@ import { bookingsApi, type SessionOption } from '../api/bookings.api';
 import { useAppTheme } from '../constants/theme';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { extractApiErrorMessage } from '../utils/input-validation';
+import { SLOT_SHORT, sessionDayLabel } from '../utils/booking-session';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../constants/keyboard';
 import { useAuthStore } from '../store/auth.store';
 import { isServerRefusal } from '../screens/customer/customer-request-outcome';
@@ -140,7 +141,11 @@ export default function RebookSheet({ bookingId, visible, onClose }: { bookingId
           {loading ? <ActivityIndicator style={styles.loader} color={colors.primary} /> : (
             <ScrollView style={styles.list}>
               {!hasPrevious && <Text style={[styles.hint, { color: colors.textSecondary }]}>Yêu cầu cũ chưa có thợ nhận, bạn sẽ chọn thợ sau khi đặt.</Text>}
-              {sessions.map((s) => {
+              {/* The server label names only the session: several mornings in a row read alike, so each day gets its own heading. */}
+              {[...new Set(sessions.map((s) => s.date))].map((date) => (
+              <View key={date} style={styles.day}>
+              <Text style={[styles.dayTitle, { color: colors.text }]}>{sessionDayLabel(date)}</Text>
+              {sessions.filter((s) => s.date === date).map((s) => {
                 const on = selected?.date === s.date && selected.slot === s.slot;
                 return (
                   <Pressable
@@ -152,11 +157,13 @@ export default function RebookSheet({ bookingId, visible, onClose }: { bookingId
                     onPress={() => setSelected(s)}
                     style={({ pressed }) => [styles.row, { borderColor: on ? colors.primary : colors.border, opacity: pressed ? 0.8 : 1 }]}
                   >
-                    <Text style={{ color: colors.text, fontWeight: on ? '700' : '500' }}>{s.label}</Text>
+                    <Text style={{ color: colors.text, fontWeight: on ? '700' : '500' }}>{SLOT_SHORT[s.slot] ?? s.label}</Text>
                     {!s.available && <Text style={[styles.busy, { color: colors.textSecondary }]}>{s.reason ?? 'Thợ cũ bận'} · chọn thợ khác</Text>}
                   </Pressable>
                 );
               })}
+              </View>
+              ))}
               {!loadFailed && sessions.length === 0 && <Text style={[styles.hint, { color: colors.textSecondary }]}>Chưa có buổi nào để chọn.</Text>}
               {loadFailed && (
                 <Pressable testID="rebook-sessions-retry" accessibilityRole="button" onPress={() => setLoadKey((k) => k + 1)} style={styles.btn}>
@@ -203,6 +210,8 @@ const styles = StyleSheet.create({
   hint: { fontSize: 13, lineHeight: 19 },
   loader: { paddingVertical: 32 },
   list: { maxHeight: 280 },
+  day: { gap: 8, marginBottom: 8 },
+  dayTitle: { fontSize: 14, lineHeight: 20, fontWeight: '700' },
   row: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderRadius: 12, marginBottom: 8 },
   busy: { fontSize: 12, lineHeight: 18 },
   input: { minHeight: 56, borderWidth: 1, borderRadius: 12, padding: 12 },

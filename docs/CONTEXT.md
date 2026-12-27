@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-28 03:44 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/cannot-continue-offline-read
+> Cập nhật lần cuối: 2026-12-28 04:15 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/rebook-session-day
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-28 04:15 (UTC+7) | ToanAltF4 | fix/rebook-session-day | Sheet đặt lại thợ ghi rõ ngày trên các buổi
 - 2026-12-28 03:44 (UTC+7) | ToanAltF4 | fix/cannot-continue-offline-read | Không thể tiếp tục: đọc lại đơn lỗi khi mất mạng không còn hiện sai 'chỉ báo cáo sau check-in', giữ form + kết quả chờ; lần đọc đầu lỗi có thử lại, đang tải có vòng quay (BUG 522)
 - 2026-12-28 02:00 (UTC+7) | ToanAltF4 | fix/mobile-night3-2812 | Đêm 28/12: tài khoản (khoá bấm 2 lần, báo đúng khi mất mạng, badge/vị trí nền xoá khi đăng xuất), thợ (Không thể tiếp tục không khoá đơn khi bị từ chối, báo trễ đọc lỗi/tự cập nhật, ngày nghỉ không trùng), khách (đặt lại thợ không tạo trùng, đặt nhiều máy/đổi lịch đọc lại, chat tải tin cũ thử lại, thông báo ví/KYC/rút tiền mở đúng màn, bảo hành khách huỷ không hiện buổi hẹn)
 - 2026-12-28 01:56 (UTC+7) | ToanAltF4 | fix/night3-a | Tài khoản (đêm 28/12): khoá chống bấm 2 lần ở Đăng ký, Quên/Đặt lại mật khẩu, đổi mật khẩu trong Bảo mật; mất mạng báo không có kết nối, không phản hồi khi đặt lại mật khẩu/nhập mã báo chưa xác nhận kết quả (kèm lối Đăng nhập); gửi lại mã khi tài khoản đã kích hoạt có nút Về trang đăng nhập; lỗi máy chủ khi gửi SMS gợi ý chọn Email; thợ đã duyệt đăng nhập vào thẳng Main; đăng xuất xoá số badge và dừng chia sẻ vị trí nền
@@ -657,7 +658,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-26 17:18 (UTC+7) | ToanAltF4 | fix/mobile-bugs-2612 | Sửa lỗi test 26/12: lý do huỷ đơn và lý do dừng hợp tác báo lỗi khi trống/chỉ emoji (380, 434); họ tên trống báo lỗi khi lưu (439); bảo hành mặc định báo lỗi dưới ô (440); thanh toán ví bị máy chủ từ chối có mã rõ ràng thì hiện lý do và cho chọn lại thay vì khoá (442); trả cả lượt bằng ví có bước xác nhận, câu trống tab thợ (450); đổi SM thành FixHome ở câu khách đọc (388); thẻ đơn chưa báo giá ghi Chờ báo giá (382); bấm thông báo tiền mặt mở đơn (448)
 - 2026-12-25 22:36 (UTC+7) | hoangtruong01 | hoang_uat25_mobile | UAT 25/12: lý do hủy, thợ được mời, thông báo bảo hành, khoản bảo đảm của thợ, báo lỗi tải khoản đảm bảo; ghi §3.
 - 2026-12-25 22:16 (UTC+7) | Hgnv11 | chore/apk-size-reduction | Giảm APK: bỏ ABI x86, nén .so; ghi §6.
-- 2026-12-24 23:30 (UTC+7) | hoangtruong01 | hoang_booking_guarantee_mobile | Sửa sau rà soát khoản đảm bảo: giữ nháp khi nạp tiền, khóa lựa chọn khi 5xx, số tiền khi có voucher, báo giá phải gửi lại, bảng xem trước khi nhận; ghi §3.
 ### Lịch sử giữ lại khi tích hợp
 40 mục mới nhất ở trên; các mục cũ dưới đây được giữ nguyên từ hai nhánh để không mất lịch sử.
 > - 2026-10-23 06:05 (UTC+7) | Hgnv11 | dev | Gộp màn Phạm vi và báo giá (ScopeDetail) vào Thông tin đơn cho cả khách và kỹ thuật viên: Thông tin đơn thêm Giá đã chốt và Số lượng cho đơn giá cố định, các lối vào cũ trỏ về Thông tin đơn, bỏ route ScopeDetail và danh sách vật tư riêng (kỹ thuật viên vẫn có Linh kiện); chỉ đổi điều hướng và giao diện; chưa kiểm chứng trên máy thật
