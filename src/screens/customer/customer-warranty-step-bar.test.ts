@@ -16,4 +16,5 @@ it('names the step the customer waits on and how many of the six steps are reach
 it('fills the bar once the claim is closed, and says how it ended', () => {
   expect(customerWarrantyStepBar(claim('resolved'))).toEqual({ label: 'Đã hoàn tất', total: 6, reached: 6 });
   expect(customerWarrantyStepBar(claim('rejected'))).toEqual({ label: 'Không thuộc bảo hành', total: 6, reached: 6 });
+  expect(customerWarrantyStepBar(claim('rejected', { resolutionNotes: 'Khách hàng đã hủy yêu cầu.' }))).toEqual({ label: 'Bạn đã hủy yêu cầu', total: 6, reached: 6 });
 });
