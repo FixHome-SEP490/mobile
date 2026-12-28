@@ -24,7 +24,7 @@ import StatusBadge from '../../components/StatusBadge';
 import { bookingStatusView, serviceOrderDisplayView } from '../technician/technician-status';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
-import VisitGroupsPanel from '../../components/customer/VisitGroupsPanel';
+import VisitGroupsPanel, { type PendingRequestStage } from '../../components/customer/VisitGroupsPanel';
 import { listsNeedRead } from '../../services/live-kinds';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../types';
@@ -118,6 +118,11 @@ export default function CustomerBookingsScreen() {
   ));
   // Exact totals come from the server, so they do not move while the lists page in; read again after every list refresh.
   const [counts, setCounts] = useState<ActivityCounts | null>(null);
+  // Multi-device visits still waiting for a technician are listed in the requests tab; the server counts leave them out.
+  const [pendingVisits, setPendingVisits] = useState<Record<PendingRequestStage, number>>({ no_tech: 0, sent: 0 });
+  const onPendingCounts = useCallback((next: Record<PendingRequestStage, number>) => {
+    setPendingVisits((current) => (current.no_tech === next.no_tech && current.sent === next.sent ? current : next));
+  }, []);
   useEffect(() => {
     if (loading || refreshing) return;
     let current = true;
@@ -685,11 +690,15 @@ export default function CustomerBookingsScreen() {
     ? (activityTab === 'completed' ? 'Chưa có đơn sửa chữa hoàn tất' : activityTab === 'cancelled' ? 'Chưa có đơn sửa chữa đã hủy' : activityTab === 'in_progress' ? 'Không có đơn sửa chữa đang xử lý' : 'Chưa có đơn sửa chữa nào')
     : ({ all: 'Chưa có yêu cầu đặt lịch nào', no_tech: 'Không có yêu cầu nào chưa có thợ', sent: 'Không có yêu cầu đã gửi', cancelled: 'Chưa có yêu cầu đặt lịch đã hủy' })[requestFilter];
   const withCount = (label: string, count: number | undefined) => (count === undefined ? label : `${label} (${count})`);
+  const plus = (count: number | undefined, extra: number) => (count === undefined ? undefined : count + extra);
+  const pendingVisitTotal = pendingVisits.no_tech + pendingVisits.sent;
+  const requestAll = plus(counts?.request.all, pendingVisitTotal);
+  const pendingVisitsShown = requestFilter === 'all' ? pendingVisitTotal : requestFilter === 'cancelled' ? 0 : pendingVisits[requestFilter];
   const filterChips = activeKind === 'request'
     ? ([
-      { id: 'all', label: withCount('Tất cả', counts?.request.all), testID: 'activity-request-filter-all' },
-      { id: 'no_tech', label: withCount('Chưa có thợ', counts?.request.no_technician), testID: 'activity-request-filter-no-tech' },
-      { id: 'sent', label: withCount('Đã gửi', counts?.request.sent), testID: 'activity-request-filter-sent' },
+      { id: 'all', label: withCount('Tất cả', requestAll), testID: 'activity-request-filter-all' },
+      { id: 'no_tech', label: withCount('Chưa có thợ', plus(counts?.request.no_technician, pendingVisits.no_tech)), testID: 'activity-request-filter-no-tech' },
+      { id: 'sent', label: withCount('Đã gửi', plus(counts?.request.sent, pendingVisits.sent)), testID: 'activity-request-filter-sent' },
       { id: 'cancelled', label: withCount('Đã hủy', counts?.request.cancelled), testID: 'activity-request-filter-cancelled' },
     ] as const).map((chip) => ({ ...chip, selected: requestFilter === chip.id, onPress: () => setRequestFilter(chip.id) }))
     : ([
@@ -701,7 +710,7 @@ export default function CustomerBookingsScreen() {
   const kindTabs = [
     { id: 'repair', label: 'Đơn 1 thiết bị', count: counts?.repair.all ?? null, urgent: 0 },
     { id: 'visit', label: 'Đơn nhiều thiết bị', count: null, urgent: 0 },
-    { id: 'request', label: 'Yêu cầu đặt lịch', count: counts?.request.all ?? null, urgent: urgentCount },
+    { id: 'request', label: 'Yêu cầu đặt lịch', count: requestAll ?? null, urgent: urgentCount },
   ] as const;
 
   return (
@@ -864,10 +873,10 @@ export default function CustomerBookingsScreen() {
             </View>
           )}
           {activeKind === 'request' && (
-            <VisitGroupsPanel pendingOnly search={activitySearch} onOpen={(visit) => navigation.navigate('CustomerVisit', { visitGroupId: visit.id })} />
+            <VisitGroupsPanel pendingOnly requestFilter={requestFilter} onPendingCounts={onPendingCounts} search={activitySearch} onOpen={(visit) => navigation.navigate('CustomerVisit', { visitGroupId: visit.id })} />
           )}
           {activeKind === 'request' && shownRequests.map(renderActiveCard)}
-          {filteredCards.length > 0 && (activeKind === 'repair' ? repairCards.length === 0 : shownRequests.length === 0) && (
+          {filteredCards.length > 0 && (activeKind === 'repair' ? repairCards.length === 0 : shownRequests.length === 0 && pendingVisitsShown === 0) && (
             <View style={styles.kindEmpty} testID="activity-kind-empty">
               <Ionicons name={activeKind === 'repair' ? 'construct-outline' : 'calendar-outline'} size={40} color={colors.muted} />
               <Text style={styles.emptyTitle}>{kindEmptyText}</Text>
@@ -883,8 +892,9 @@ export default function CustomerBookingsScreen() {
       ) : (
         <>
         {activeKind === 'request' && (
-          <VisitGroupsPanel pendingOnly search={activitySearch} onOpen={(visit) => navigation.navigate('CustomerVisit', { visitGroupId: visit.id })} />
+          <VisitGroupsPanel pendingOnly requestFilter={requestFilter} onPendingCounts={onPendingCounts} search={activitySearch} onOpen={(visit) => navigation.navigate('CustomerVisit', { visitGroupId: visit.id })} />
         )}
+        {!(activeKind === 'request' && pendingVisitsShown > 0) && (
         <View style={styles.emptyContainer}>
           <Image source={CUSTOMER_UI_ARTWORK.emptySearch} style={{ width: 144, height: 112 }} resizeMode="contain" accessible={false} testID="activity-empty-art" />
           <Text style={styles.emptyTitle}>{emptyTitle}</Text>
@@ -900,6 +910,7 @@ export default function CustomerBookingsScreen() {
             <Text style={styles.retryText}>Làm mới</Text>
           </TouchableOpacity>
         </View>
+        )}
         </>
       )}
       </View>
