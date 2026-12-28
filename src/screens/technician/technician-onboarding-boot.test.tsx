@@ -83,3 +83,12 @@ it('night 27/12: a retry that fails again keeps the error and the retry button',
   expect(screen.root.findAllByProps({ testID: 'onboarding-retry-load' }).length).toBeGreaterThan(0);
   screen.unmount();
 });
+
+it('28/12: a submitted profile waiting for review shows one "Kiểm tra lại trạng thái" button, not two', async () => {
+  getStatus.mockResolvedValue({ onboardingStatus: 'submitted', currentStep: 5, reviewStage: 'identity_review', kycStatus: 'pending' } as never);
+  await act(async () => { screen = create(<TechnicianOnboardingScreen />); });
+  expect(text()).toContain('Đang chờ xét duyệt');
+  const checks = screen.root.findAllByType(Text).filter((node) => node.props.children === 'Kiểm tra lại trạng thái');
+  expect(checks).toHaveLength(1);
+  screen.unmount();
+});

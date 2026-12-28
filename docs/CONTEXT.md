@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-28 14:48 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/payment-offline-keeps-screen
+> Cập nhật lần cuối: 2026-12-28 22:32 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/onboarding-pending-one-check
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-28 22:32 (UTC+7) | ToanAltF4 | fix/onboarding-pending-one-check | Đăng ký thợ: màn Đang chờ xét duyệt chỉ còn một nút Kiểm tra lại trạng thái (bỏ nút trùng)
 - 2026-12-28 14:48 (UTC+7) | ToanAltF4 | fix/payment-offline-keeps-screen | Thanh toán: chọn cách trả lúc mất mạng giữ nguyên hoá đơn trên màn và báo chưa kết nối được, không chuyển sang màn lỗi đơn (lần đọc payment-prepare)
 - 2026-12-28 11:08 (UTC+7) | ToanAltF4 | feat/technician-change-password | Hồ sơ thợ có mục Bảo mật tài khoản: đổi mật khẩu bằng OTP email, đăng xuất mọi thiết bị (dùng chung màn của khách)
 - 2026-12-28 10:57 (UTC+7) | ToanAltF4 | fix/request-tab-counts | Tab Yêu cầu đặt lịch: lượt nhiều thiết bị chờ thợ theo bộ lọc và được cộng vào bộ đếm (BUG DETECTOR 528)
@@ -657,7 +658,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-27 02:55 (UTC+7) | ToanAltF4 | fix/mobile-night-2712 | Gộp sửa lỗi đêm 27/12 (dùng chung, khách, thợ) lên bản vá Expo; tìm ngân hàng rút tiền khách bỏ dấu; màn bảo mật mở ô nhập mã khi đang chờ gửi lại
 - 2026-12-27 02:53 (UTC+7) | ToanAltF4 | fix/night-k | Night fix K (customer): network outcome rules for address, booking create, support, cancel, withdraw, KYC; Vietnamese errors instead of status codes; progress history title (378); emoji-only description/note blocked (379); support message check (447)
 - 2026-12-27 02:35 (UTC+7) | ToanAltF4 | chore/expo-patch-2712 | Nâng các bản vá Expo SDK 58 (expo install --fix) cho check:expo xanh
-- 2026-12-27 02:26 (UTC+7) | ToanAltF4 | fix/night-t | Kỹ thuật viên: lệnh mất phản hồi được đọc lại và nhả khoá khi chưa áp dụng (xuất phát, check-in, ảnh, bàn giao, tiền mặt), sửa báo giá đang chờ, lý do từ chối lời mời tiếng Việt, mở Cài đặt khi tắt quyền, ví dưới mức tối thiểu, tiền theo formatVnd, tìm ngân hàng không dấu
 ### Lịch sử giữ lại khi tích hợp
 40 mục mới nhất ở trên; các mục cũ dưới đây được giữ nguyên từ hai nhánh để không mất lịch sử.
 > - 2026-10-23 06:05 (UTC+7) | Hgnv11 | dev | Gộp màn Phạm vi và báo giá (ScopeDetail) vào Thông tin đơn cho cả khách và kỹ thuật viên: Thông tin đơn thêm Giá đã chốt và Số lượng cho đơn giá cố định, các lối vào cũ trỏ về Thông tin đơn, bỏ route ScopeDetail và danh sách vật tư riêng (kỹ thuật viên vẫn có Linh kiện); chỉ đổi điều hướng và giao diện; chưa kiểm chứng trên máy thật
