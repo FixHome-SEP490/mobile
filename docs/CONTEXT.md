@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-28 06:14 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/visit-filter-counts
+> Cập nhật lần cuối: 2026-12-28 08:34 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm28
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -579,7 +579,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 ## 8. Việc đang dở và rủi ro đã biết
 
 - L02 trên mobile (24/12/2026): màn hủy đơn (khách, thợ) và hủy lượt (khách) đọc cancel-preview, hiện điểm bị trừ, thợ đang giữ, phí kiểm tra; gửi `previewToken` của đúng nội dung đang hiện. 409 `CANCEL_PREVIEW_STALE` thì đọc lại và hỏi lại, không tự gửi lại; máy chủ không cho hủy thì khóa nút kèm lý do. Đọc preview lỗi hoặc quá 3 giây thì hủy như trước, không token. Hủy booking chưa có đơn chưa có preview (backend không có route). CHƯA KIỂM CHỨNG trên máy thật.
-- D2: chỉ tìm bản nháp mới nhất của case (không liệt kê lịch sử nhiều bản); `?caseId=` cần backend 7e3d06a, server cũ dùng đường lọc ở máy trên 50 bản mới nhất. Chưa có thông báo đẩy mở thẳng màn xác nhận (thông báo mở case). UAT 27/12/2026 (nhánh `hoang_sm27`): thẻ nháp mở form đặt lịch có sẵn (route param `assistedDraft`), chỉ gọi accept của nháp, có Tới ngay; màn chi phí phát sinh có nút báo cáo; ảnh trong chat hỗ trợ; ví khách và đơn hủy hiện kết quả khoản đảm bảo; ví thợ tách trạng thái hợp tác khỏi mức tối thiểu và có danh sách nghĩa vụ.
+- D2: chỉ tìm bản nháp mới nhất của case (không liệt kê lịch sử nhiều bản); `?caseId=` cần backend 7e3d06a, server cũ dùng đường lọc ở máy trên 50 bản mới nhất. Chưa có thông báo đẩy mở thẳng màn xác nhận (thông báo mở case). UAT 27/12/2026 (nhánh `hoang_sm27`): thẻ nháp mở form đặt lịch có sẵn (route param `assistedDraft`), chỉ gọi accept của nháp, có Tới ngay; màn chi phí phát sinh có nút báo cáo; ảnh trong chat hỗ trợ; ví khách và đơn hủy hiện kết quả khoản đảm bảo; ví thợ tách trạng thái hợp tác khỏi mức tối thiểu và có danh sách nghĩa vụ. 28/12/2026 (nhánh `hoang_sm28`): khách nhận nháp FixHome tự đồng ý phí kiểm tra như đặt thường (một hoặc nhiều thiết bị; chọn đảm bảo thì không hỏi phí).
 - N01: form hỗ trợ chung chưa có ảnh (backend `POST /support/cases/general` chỉ nhận `requestId`, `category`, `message`; chat hỗ trợ chỉ chữ). Chưa có ô tìm kiếm, lọc theo `scope` và badge tổng trên lối vào Tin nhắn; app khách không có tab Tin nhắn ở thanh dưới, lối vào là biểu tượng ở Trang chủ và dòng ở Tài khoản.
 - Theo dõi thợ (14/12/2026): luồng bảo hành (`warranty-location-tracker`) chưa chạy nền và chưa lưu lộ trình; web chưa vẽ đường đi và lộ trình; hạn giữ điểm GPS chưa chốt (đề xuất 90 ngày, cần PO); bản đồ thợ gần bạn chưa có cho đặt lịch theo lượt. Thợ vuốt tắt app thì không còn gửi vị trí (task không có phiên). CHƯA KIỂM CHỨNG trên thiết bị thật.
 - Phí kiểm tra: Backend áp dụng chính sách phí cả khi gửi qua bản nháp (`booking-drafts`, đơn lẻ và lượt). Bản tóm tắt đơn lịch sử của thợ không có `visitGroupId` nhưng có `inspectionVisitGroupId` cho thợ báo giá khi phí lượt còn nợ. Khi bật thanh toán tiền mặt theo bước mới mà không bật tương thích cũ, thợ không báo nhận tiền mặt phí kiểm tra được (409) và khách cũng không có bước chọn tiền mặt cho hoá đơn phí; chỉ còn ví/VNPay. Mobile không có màn cấu hình phí cho admin. CHƯA KIỂM CHỨNG.
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-28 08:34 (UTC+7) | hoangtruong01 | hoang_sm28 | Khách đồng ý phí kiểm tra khi nhận nháp FixHome (một hoặc nhiều thiết bị). Cần backend `hoang_sm28`. Chưa UAT.
 - 2026-12-28 06:14 (UTC+7) | ToanAltF4 | fix/visit-filter-counts | Bộ đếm tab nhiều thiết bị khớp danh sách
 - 2026-12-28 05:07 (UTC+7) | ToanAltF4 | fix/network-change-recovery | App hồi kết nối ngay sau khi đổi mạng (pool OkHttp + ping HTTP/2)
 - 2026-12-28 04:27 (UTC+7) | ToanAltF4 | fix/rebook-session-day | Mở hồ sơ hỗ trợ từ thông báo không còn báo nhầm mất quyền
@@ -657,7 +658,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-27 02:18 (UTC+7) | ToanAltF4 | fix/night-s | Sửa lỗi đêm 27/12 phần dùng chung: từ chối tài khoản quản trị trên mobile (đăng nhập, Google, OTP, khôi phục phiên), journal khoá có hạn 15 phút và xoá khi đăng xuất, client refresh route auth cần đăng nhập, thử lại GET rớt mạng, đăng xuất không treo, chat đổi cuộc trò chuyện/gửi 2 lần/ảnh token hết hạn/nối lại, cúp máy trước khi có callId, OTP gửi lại có đếm ngược, đăng ký từ lựa chọn kỹ thuật viên giữ vai trò.
 - 2026-12-26 23:20 (UTC+7) | ToanAltF4 | fix/call-history-rows | Khung chat hiện dòng ghi cuộc gọi thành mục lịch sử cuộc gọi (đi/đến, nhỡ màu đỏ, thời lượng), thay cho bong bóng tin nhắn tự động (BUG DETECTOR 297/298).
 - 2026-12-26 20:42 (UTC+7) | ToanAltF4 | fix/earnings-fees-labels | Thu nhập thợ (PO 26/12): biểu đồ vẽ thu nhập ròng (435), Hồ sơ hiện thu nhập ròng hoặc doanh thu chưa trừ phí (440), tách phí dịch vụ và phí linh kiện ở Thu nhập theo kỳ và ví (426/429), ô giá linh kiện thành Thành tiền (389/424/443); ghi §3.
-- 2026-12-26 19:58 (UTC+7) | ToanAltF4 | fix/mobile-2612-a | Sửa lỗi mobile đợt 26/12 (BUG DETECTOR 377-450): phiên đăng nhập, socket, chat, quyền máy, ví rút/nạp, KYC, hồ sơ, đặt lịch, sổ địa chỉ, nhiều thiết bị, hỗ trợ; bỏ khoản bảo đảm trên màn Hợp tác, ví báo rút được cả số dư sau khi dừng có hiệu lực
 ### Lịch sử giữ lại khi tích hợp
 40 mục mới nhất ở trên; các mục cũ dưới đây được giữ nguyên từ hai nhánh để không mất lịch sử.
 > - 2026-10-23 06:05 (UTC+7) | Hgnv11 | dev | Gộp màn Phạm vi và báo giá (ScopeDetail) vào Thông tin đơn cho cả khách và kỹ thuật viên: Thông tin đơn thêm Giá đã chốt và Số lượng cho đơn giá cố định, các lối vào cũ trỏ về Thông tin đơn, bỏ route ScopeDetail và danh sách vật tư riêng (kỹ thuật viên vẫn có Linh kiện); chỉ đổi điều hướng và giao diện; chưa kiểm chứng trên máy thật
