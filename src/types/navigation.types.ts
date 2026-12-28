@@ -15,7 +15,7 @@ export type RootStackParamList = {
   CustomerGuestHome: undefined;
   PublicOrderTracking: undefined;
   CustomerMain: undefined;
-  TechnicianMain: { screen?: 'Home' | 'Invitations' | 'Jobs' | 'Notifications' | 'Profile'; params?: { mode?: 'warranty' } } | undefined;
+  TechnicianMain: { screen?: 'Home' | 'Invitations' | 'Jobs' | 'Notifications' | 'Profile'; params?: { mode?: 'warranty' | 'visits' } } | undefined;
   /** `carry`: what the customer already told the assistant, handed on to the booking form of the service they pick by hand. */
   CustomerServices: { query?: string; categoryCode?: string; serviceCode?: string; serviceAlias?: string; carry?: BookingCarry } | undefined;
   CustomerServiceDetail: { serviceId: string; carry?: BookingCarry };
@@ -171,7 +171,7 @@ export type CustomerTabParamList = {
 export type TechnicianTabParamList = {
   Home: undefined;
   Invitations: undefined;
-  Jobs: { mode?: 'warranty' } | undefined;
+  Jobs: { mode?: 'warranty' | 'visits' } | undefined;
   Notifications: undefined;
   Profile: undefined;
 };

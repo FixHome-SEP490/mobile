@@ -86,8 +86,9 @@ jest.mock('lucide-react-native', () => {
 });
 
 const mockNavigate = jest.fn();
+let mockRouteParams: { mode?: 'warranty' | 'visits' } | undefined;
 jest.mock('@react-navigation/native', () => ({
-  useRoute: () => ({ params: undefined }),
+  useRoute: () => ({ params: mockRouteParams }),
   useNavigation: () => ({ navigate: mockNavigate, isFocused: () => true, addListener: () => () => undefined }),
   useFocusEffect: () => undefined,
 }));
@@ -254,6 +255,23 @@ describe('TechnicianJobsScreen real-UI presentation (T-RUI2B)', () => {
     expect(amount).toBeDefined();
     expect(StyleSheet.flatten(amount!.props.style)).toMatchObject({ fontVariant: ['tabular-nums'] });
     await act(async () => renderer.unmount());
+  });
+
+  it('FH-P07: a visit notice opens the "Nhiều thiết bị" part, also when the tab is already open elsewhere', async () => {
+    const selected = (renderer: ReturnType<typeof create>) => ['orders', 'visits', 'warranty'].find(
+      (mode) => renderer.root.findAll((n) => n.props.testID === `jobs-mode-${mode}`)[0].props.accessibilityState.selected);
+    mockRouteParams = { mode: 'visits' };
+    try {
+      let renderer!: ReturnType<typeof create>;
+      await act(async () => { renderer = create(React.createElement(TechnicianJobsScreen)); });
+      expect(selected(renderer)).toBe('visits');
+      await act(async () => { renderer.root.findAll((n) => n.props.testID === 'jobs-mode-warranty')[0].props.onPress(); });
+      expect(selected(renderer)).toBe('warranty');
+      mockRouteParams = { mode: 'visits' };
+      await act(async () => { renderer.update(React.createElement(TechnicianJobsScreen)); });
+      expect(selected(renderer)).toBe('visits');
+      await act(async () => renderer.unmount());
+    } finally { mockRouteParams = undefined; }
   });
 
   it('shows honest retry copy on load failure instead of an empty-list claim', async () => {

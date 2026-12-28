@@ -85,15 +85,18 @@ export default function TechnicianJobsScreen() {
   const setTabBarVisible = useUIStore((s) => s.setTabBarVisible);
   const [activeTab, setActiveTab] = useState<JobTab>('all');
   // Visits of several devices are listed apart (the single-order list leaves their devices out).
-  const route = useRoute<{ key: string; name: string; params?: { mode?: 'warranty' } }>();
-  const [visitMode, setVisitMode] = useState(false);
-  const [visitSeen, setVisitSeen] = useState(false);
+  const route = useRoute<{ key: string; name: string; params?: { mode?: 'warranty' | 'visits' } }>();
+  const [visitMode, setVisitMode] = useState(route.params?.mode === 'visits');
+  const [visitSeen, setVisitSeen] = useState(route.params?.mode === 'visits');
   // The warranty claims of the technician sit next to the jobs: a third part of the same tab.
   const [warrantyMode, setWarrantyMode] = useState(route.params?.mode === 'warranty');
   const warrantyWaiting = useBadgeStore((state) => state.pendingWarranty);
-  const openedWith = route.params?.mode;
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- opening the tab with a mode (profile, notification) selects that part
-  useEffect(() => { if (openedWith === 'warranty') setWarrantyMode(true); }, [openedWith]);
+  const openedWith = route.params;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- opening the tab with a mode (profile, notification) selects that part
+    if (openedWith?.mode === 'warranty') setWarrantyMode(true);
+    if (openedWith?.mode === 'visits') { setWarrantyMode(false); setVisitMode(true); setVisitSeen(true); }
+  }, [openedWith]);
   // Codex T09 local code search: read-only UI state, no server query.
   const [codeQuery, setCodeQuery] = useState('');
   const [jobsState, setJobsState] = useState(getCachedJobsState);
