@@ -15,10 +15,11 @@ export function customerSecuritySession(
     sessionGeneration: number;
   },
 ): CustomerSecuritySessionSnapshot | null {
+  // Customers and technicians share this screen (OTP to the account email, every session ends after the change).
   if (
     !state.isAuthenticated
     || !state.user
-    || state.user.role !== UserRole.CUSTOMER
+    || (state.user.role !== UserRole.CUSTOMER && state.user.role !== UserRole.TECHNICIAN)
   ) {
     return null;
   }
