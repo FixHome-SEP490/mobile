@@ -1,4 +1,5 @@
 import type { MySupportCase } from '../../api/support-cases.api';
+import { parsePushData, pushOpenTarget } from '../../services/push-routing';
 import { resolveCustomerNotificationTarget } from './customer-notification-target';
 
 const BOOKING_ID = '11111111-1111-4111-8111-111111111111';
@@ -203,5 +204,24 @@ describe('night 3: wallet and identity notices', () => {
     await expect(resolveCustomerNotificationTarget({ referenceId: 'not-a-uuid', referenceType: 'CUSTOMER_WALLET_TRANSACTION' }, deps)).resolves.toBeNull();
     await expect(resolveCustomerNotificationTarget({ referenceId: CASE_ID, referenceType: 'TECHNICIAN_PROFILE' }, deps)).resolves.toBeNull();
     expect(deps.getSupportCase).not.toHaveBeenCalled();
+  });
+});
+
+describe('FH-P07: cash received by the technician', () => {
+  const deps = { getSupportCase: jest.fn() };
+  it('opens the order of a single-order payment (SOLO) and the visit of a group one, from the list and from a push alike', async () => {
+    for (const [referenceType, target] of [
+      ['SOLO', { name: 'CustomerOrderDetail', params: { serviceOrderId: ORDER_ID } }],
+      ['VISIT_GROUP', { name: 'CustomerVisit', params: { visitGroupId: ORDER_ID } }],
+    ] as const) {
+      const notice = { type: 'CASH_INTENT_RECEIVED', referenceType, referenceId: ORDER_ID };
+      const push = pushOpenTarget(parsePushData({ kind: 'notification', notificationId: 'n1', ...notice })!, {});
+      if (push.screen !== 'Notifications') throw new Error('not a notice');
+      await expect(resolveCustomerNotificationTarget(notice, deps)).resolves.toEqual(target);
+      await expect(resolveCustomerNotificationTarget(push.item, deps)).resolves.toEqual(target);
+    }
+  });
+  it('opens nothing for a malformed id', async () => {
+    await expect(resolveCustomerNotificationTarget({ type: 'CASH_INTENT_RECEIVED', referenceType: 'SOLO', referenceId: 'FH-1' }, deps)).resolves.toBeNull();
   });
 });

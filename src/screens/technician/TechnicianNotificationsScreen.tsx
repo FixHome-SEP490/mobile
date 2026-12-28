@@ -55,8 +55,12 @@ import {
   technicianNotificationOrderId,
   technicianNotificationOpensInvitations,
   technicianNotificationSupportCaseId,
+  technicianNotificationVisitId,
+  technicianVisitDevice,
 } from './technician-notifications';
 import { supportCasesApi } from '../../api/support-cases.api';
+import { visitGroupsApi } from '../../api/visit-groups.api';
+import { rememberedVisitDevice } from '../../features/order-flow/navigation/visit-device-tabs';
 import BackButton from '../../components/BackButton';
 
 const PAGE_SIZE = 20;
@@ -345,6 +349,23 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
     // Other warranty notices open the warranty part of the Jobs tab, where the claims are managed, not the original order.
     if (String(item.type ?? '').startsWith('WARRANTY_')) {
       navigation.navigate('TechnicianMain', { screen: 'Jobs', params: { mode: 'warranty' } });
+      return;
+    }
+    // FH-P07: a notice of a whole visit names the visit. The server says which orders it holds (and whether this
+    // technician may read it); anything else opens the technician's own visit list, never the visit id as an order.
+    const visitId = technicianNotificationVisitId(item);
+    if (visitId) {
+      const tap = ++tapRef.current;
+      const account = accountRef.current;
+      const current = () => tap === tapRef.current && account === accountRef.current;
+      void visitGroupsApi.getCheckout(visitId)
+        .then((visit) => (visit.visitGroupId === visitId ? technicianVisitDevice(visit, rememberedVisitDevice(visitId)) : null))
+        .catch(() => null)
+        .then((target) => {
+          if (!current()) return;
+          if (target) openOrResume(target.orderIds, () => navigation.navigate('TechnicianOrderDetail', { serviceOrderId: target.orderId }));
+          else navigation.navigate('TechnicianMain', { screen: 'Jobs', params: { mode: 'visits' } });
+        });
       return;
     }
     const serviceOrderId = technicianNotificationOrderId(item);
