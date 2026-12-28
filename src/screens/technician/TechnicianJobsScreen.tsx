@@ -54,6 +54,7 @@ import {
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import StatusBadge from '../../components/StatusBadge';
 import ContactActions from '../../components/ContactActions';
+import CooperationExitedNotice from '../../components/CooperationExitedNotice';
 import { serviceOrderDisplayView } from './technician-status';
 import {
   loadReleasable,
@@ -350,6 +351,8 @@ export default function TechnicianJobsScreen() {
           />
         </View>
       </View>
+
+      <CooperationExitedNotice onOpen={() => navigation.navigate('TechnicianCooperation')} />
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.modeScroll} contentContainerStyle={styles.modeRow} accessibilityRole="tablist">
         {([['orders', 'Công việc đơn'], ['visits', 'Nhiều thiết bị'], ['warranty', 'Bảo hành']] as const).map(([mode, label]) => {
