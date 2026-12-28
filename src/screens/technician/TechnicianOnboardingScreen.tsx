@@ -1238,7 +1238,6 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
             setChecking(true);
             void refreshStatus().finally(() => setChecking(false));
           })}
-          {homeBtn}
         </View>,
       );
     }
