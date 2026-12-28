@@ -44,6 +44,8 @@ import {
   visitDeviceStateLabel,
   visitInspectionFeeLine,
   visitPayMethods,
+  inspectionCashOffered,
+  INSPECTION_NO_CASH_TEXT,
   type VisitPayMethod,
 } from './customer-visit';
 import InvitedTechnicians from './InvitedTechnicians';
@@ -108,7 +110,6 @@ export default function CustomerVisitScreen() {
   const generation = useRef(0);
   // Cash first (web #184): the customer asks for cash, the server fixes the amount, the technician confirms receipt.
   const cashIntent = useCashIntent('VISIT_GROUP', visitGroupId);
-  const cashFirstOffer = cashIntent.cashFirst && !cashIntent.active;
 
   const load = useCallback(async (mode: 'first' | 'refresh' = 'refresh') => {
     const mine = ++generation.current;
@@ -185,7 +186,9 @@ export default function CustomerVisitScreen() {
   // With a held voucher the visit is paid at the server-calculated due; a cash declaration made against it keeps the hold past the 15 minutes.
   const held = voucher && voucher.scopeId === visitGroupId && !checkout?.paid && (!!checkout?.pendingCash || secondsLeft(voucher) > 0) ? voucher : null;
   const payable = held ? held.customerDueVnd : checkout ? visitDue(checkout) : 0;
-  const methods = visitPayMethods(payable);
+  const inspectionDue = checkout?.inspectionFee?.status === 'due';
+  const cashFirstOffer = cashIntent.cashFirst && !cashIntent.active && !inspectionDue;
+  const methods = visitPayMethods(payable, !inspectionDue || inspectionCashOffered(cashIntent.capability?.cashFirstEnabled ?? null));
   const method = methods.includes(payMethod) ? payMethod : 'wallet';
   const baseState = resolveVisitCheckoutState(checkout ? { ...checkout, total: visitDue(checkout) } : checkout, method, walletBalance);
   const payState = held && checkout && ['ready', 'vnpay', 'wallet_short'].includes(baseState)
@@ -634,6 +637,7 @@ export default function CustomerVisitScreen() {
                       {m === 'wallet' && <Text style={styles.hint}>{walletBalance === null ? 'Chưa tải được số dư' : `Số dư ${formatVnd(walletBalance)}`}</Text>}
                     </TouchableOpacity>
                   ))}
+                  {inspectionDue && cashIntent.cashFirst && <Text style={styles.hint} testID="visit-inspection-no-cash">{INSPECTION_NO_CASH_TEXT}</Text>}
                   {!fullyFunded && method === 'cash' && cashFirstOffer && <Text style={styles.hint} testID="visit-cash-intent-hint">{`Hệ thống sẽ chốt số tiền của cả lượt (${formatVnd(payable)}) và báo cho kỹ thuật viên. Chỉ trả tiền sau khi gửi yêu cầu; kỹ thuật viên xác nhận khi đã nhận đủ.`}</Text>}
                   {!fullyFunded && method === 'cash' && !cashFirstOffer && <Text style={styles.hint}>{`Trả tiền trực tiếp cho kỹ thuật viên số tiền của cả lượt: ${formatVnd(payable)}. Đây chỉ là hướng dẫn, chưa ghi nhận đã thanh toán. Kỹ thuật viên khai báo số tiền đã nhận, sau đó bạn xác nhận đúng số tiền hoặc báo chưa đúng.`}</Text>}
                   {payState === 'wallet_short' && (

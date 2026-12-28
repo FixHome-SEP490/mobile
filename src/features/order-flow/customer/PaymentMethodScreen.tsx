@@ -20,6 +20,7 @@ import VoucherCheckoutSection from './VoucherCheckoutSection';
 import CashIntentPanel from './CashIntentPanel';
 import { useCashIntent } from './useCashIntent';
 import { secondsLeft } from './voucher-checkout';
+import { inspectionCashOffered, INSPECTION_NO_CASH_TEXT } from '../../../screens/customer/customer-visit';
 
 /** VNPay does not take less than this; the backend answers 422 before it creates a payment. */
 const VNPAY_MIN = 5000;
@@ -50,9 +51,9 @@ export default function PaymentMethodScreen() {
   const navigation = useNavigation<any>();
   const { controller, state } = useCustomerOrderPayment();
   useLoadUnloadedResources(snapshot, ['invoice', 'cash'], loadResource);
-  // The inspection fee of a refused quote: no voucher, no handover, cash only after the technician declares it.
+  // The inspection fee of a refused quote: no voucher, no handover, no cash request; cash only once the technician declared it.
   const inspectionFee = inspectionFeeSession(snapshot);
-  const cashIntent = useCashIntent('SOLO', inspectionFee ? null : key?.serviceOrderId ?? null);
+  const cashIntent = useCashIntent('SOLO', key?.serviceOrderId ?? null);
   // Cash first: the customer asks, the server fixes the amount, the technician confirms receipt.
   const [cashAsk, setCashAsk] = useState(false);
 
@@ -97,6 +98,9 @@ export default function PaymentMethodScreen() {
     && sheet.amount === invoice.amount && sheet.ownerKey === ownerKey && state.confirmation !== null
     && state.confirmation.invoiceId === invoice.id;
 
+  // Cash the technician already reported is answered here even after cash-first was turned on.
+  const cashOffered = !inspectionFee || cashAwaiting || inspectionCashOffered(cashIntent.capability?.cashFirstEnabled ?? null);
+
   const choose = (method: PaymentMethod) => {
     if (!current || frozen || !unpaid || !key) return;
     // Wallet opens its focused screen; that screen requests and confirms explicitly.
@@ -105,7 +109,7 @@ export default function PaymentMethodScreen() {
       return;
     }
     if (method === 'cash' && !cashAwaiting) {
-      if (cashIntent.cashFirst && !cashIntent.active) setCashAsk(true);
+      if (cashIntent.cashFirst && !cashIntent.active && !inspectionFee) setCashAsk(true);
       return;
     }
     if (!invoice || !ownerKey) return;
@@ -123,7 +127,7 @@ export default function PaymentMethodScreen() {
   };
 
   const submitCashAsk = () => {
-    if (!current || frozen || !unpaid || !cashIntent.cashFirst || cashIntent.active) return;
+    if (!current || frozen || !unpaid || inspectionFee || !cashIntent.cashFirst || cashIntent.active) return;
     setCashAsk(false);
     void cashIntent.create(voucher?.reservationId);
   };
@@ -270,14 +274,15 @@ export default function PaymentMethodScreen() {
       ) : null}
       {cashIntent.cashFirst ? <CashIntentPanel intent={cashIntent.intent} busy={cashIntent.busy} onCancel={() => { void cashIntent.cancel(); }} /> : null}
       {cashIntent.error ? <ReadOnlyNotice tone="error">{cashIntent.error}</ReadOnlyNotice> : null}
-      {cashIntent.active ? null : <HubSection title="Phương thức thanh toán" items={(invoice?.amount === 0 ? [NO_CHARGE_METHOD] : voucher?.customerDueVnd === 0 ? [VOUCHER_ZERO_METHOD] : METHODS).map((method): HubLink => {
+      {inspectionFee && unpaid && cashIntent.cashFirst && !cashAwaiting ? <ReadOnlyNotice>{INSPECTION_NO_CASH_TEXT}</ReadOnlyNotice> : null}
+      {cashIntent.active ? null : <HubSection title="Phương thức thanh toán" items={(invoice?.amount === 0 ? [NO_CHARGE_METHOD] : voucher?.customerDueVnd === 0 ? [VOUCHER_ZERO_METHOD] : METHODS.filter(m => m.id !== 'cash' || cashOffered)).map((method): HubLink => {
         const cashFirstOffer = cashIntent.cashFirst && !cashIntent.active && !inspectionFee;
         const cashBlocked = method.id === 'cash' && !cashAwaiting && !cashFirstOffer;
         const vnpayTooSmall = method.id === 'vnpay' && !!invoice && payable < VNPAY_MIN;
         return {
           screen: method.id, testID: `payment-method-${method.id}`, label: method.label, Icon: METHOD_ICONS[method.id],
           accessibilityHint: method.hint,
-          sub: cashBlocked ? (inspectionFee ? 'Chỉ xác nhận sau khi kỹ thuật viên báo đã nhận tiền mặt.' : 'Chờ kỹ thuật viên khai báo số tiền đã nhận.') : method.id === 'cash' && !cashAwaiting && cashFirstOffer ? 'Gửi yêu cầu để kỹ thuật viên xác nhận khi nhận tiền.' : vnpayTooSmall ? 'VNPay chỉ nhận từ 5.000 ₫; hãy dùng ví hoặc tiền mặt.' : method.hint,
+          sub: cashBlocked ? (inspectionFee ? 'Chỉ xác nhận sau khi kỹ thuật viên báo đã nhận tiền mặt.' : 'Chờ kỹ thuật viên khai báo số tiền đã nhận.') : method.id === 'cash' && !cashAwaiting && cashFirstOffer ? 'Gửi yêu cầu để kỹ thuật viên xác nhận khi nhận tiền.' : vnpayTooSmall ? cashOffered ? 'VNPay chỉ nhận từ 5.000 ₫; hãy dùng ví hoặc tiền mặt.' : 'VNPay chỉ nhận từ 5.000 ₫; hãy dùng ví.' : method.hint,
           disabled: frozen || !unpaid || !invoice || cashBlocked || vnpayTooSmall || busy,
           onPress: () => choose(method.id),
         };

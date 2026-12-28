@@ -487,6 +487,39 @@ describe('inspection fee of a visit whose devices were refused', () => {
     expect(all).not.toContain('Bạn không duyệt báo giá, không tính tiền');
     expect(press(tree, 'mock-voucher-apply')).toBeUndefined();
   });
+  // FH-P03: the server refuses a cash request for the inspection fee of a cancelled visit, so the app must not offer one.
+  const refusedVisit = () => {
+    mockVisit.get.mockResolvedValue({ ...baseVisit('CLOSED'), status: 'submitted' });
+    mockVisit.getCheckout.mockResolvedValue(declined());
+    mockOrder.mockImplementation(async (id: string) => ({ id, status: 'CANCELLED' }));
+  };
+  it('cash-first on: only the wallet and VNPay, with the reason, and no cash request', async () => {
+    mockCash.get.mockResolvedValue({ cashFirstEnabled: true, intent: null });
+    refusedVisit();
+    const tree = await mount();
+    expect(press(tree, 'visit-pay-wallet')).toBeDefined();
+    expect(press(tree, 'visit-pay-vnpay')).toBeDefined();
+    expect(press(tree, 'visit-pay-cash')).toBeUndefined();
+    expect(texts(tree).some((t) => t.includes('không nhận tiền mặt'))).toBe(true);
+    await act(async () => { press(tree, 'visit-pay-submit').props.onPress(); });
+    expect(mockCash.create).not.toHaveBeenCalled();
+    expect(mockVisit.payWithWallet).toHaveBeenCalledWith('v1');
+  });
+  it('the cash setting could not be read: cash is not offered for the fee', async () => {
+    mockCash.get.mockRejectedValue(new Error('offline'));
+    refusedVisit();
+    const tree = await mount();
+    expect(press(tree, 'visit-pay-wallet')).toBeDefined();
+    expect(press(tree, 'visit-pay-cash')).toBeUndefined();
+  });
+  it('cash-first off: the older cash instructions stay', async () => {
+    refusedVisit();
+    const tree = await mount();
+    await act(async () => { press(tree, 'visit-pay-cash').props.onPress(); });
+    expect(texts(tree).some((t) => t.startsWith('Trả tiền trực tiếp cho kỹ thuật viên'))).toBe(true);
+    expect(texts(tree).some((t) => t.includes('không nhận tiền mặt'))).toBe(false);
+    expect(mockCash.create).not.toHaveBeenCalled();
+  });
   it('a paid fee says so; no fee keeps the old wording and a cancelled visit shows no payment', async () => {
     mockVisit.get.mockResolvedValue({ ...baseVisit('CLOSED'), status: 'cancelled' });
     mockVisit.getCheckout.mockResolvedValue(declined({ total: 0, paid: true, inspectionFee: { status: 'paid', amountVnd: 50000, serviceOrderId: 'o1', invoiceId: 'inv1' } }));
