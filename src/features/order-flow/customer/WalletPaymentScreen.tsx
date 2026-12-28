@@ -6,7 +6,7 @@ import { isHistoricalOrder } from '../../../api/orders.api';
 import { wholeVnd } from '../../../api/customer-wallet.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useCustomerOrderPayment } from './useCustomerOrderPayment';
-import { invoiceFact, paymentStageOpen } from './payment-facts';
+import { GUARANTEE_COVERS_INVOICE, invoiceFact, paymentStageOpen } from './payment-facts';
 import { secondsLeft } from './voucher-checkout';
 import { sameOrderSession } from '../domain/order-session.types';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/TaskScreenShell';
@@ -53,6 +53,7 @@ export default function WalletPaymentScreen() {
   const unknown = state.phase === 'unknown' || (!!key && !!snapshot?.pendingIntent);
   const frozen = busy || unknown;
   const unpaid = !!invoice && invoice.status === 'unpaid';
+  const covered = !!invoice?.coveredByGuarantee;
   const balance = state.wallet.status === 'ready' ? wholeVnd(state.wallet.data.balance) : null;
   const walletError = state.wallet.status === 'error';
   // With a held voucher the wallet pays the server-calculated due, not the invoice total.
@@ -68,7 +69,7 @@ export default function WalletPaymentScreen() {
   useEffect(() => { if (needsWallet) void controller.loadWallet(); }, [needsWallet, controller]);
 
   const request = () => {
-    if (!current || frozen || !unpaid) return;
+    if (!current || frozen || !unpaid || covered) return;
     setSheet(null);
     // With the balance known this is the pay button: once the server re-check holds a confirmation, open the sheet straight away.
     void controller.requestPayment('wallet').then(() => {
@@ -126,6 +127,8 @@ export default function WalletPaymentScreen() {
                 onPress: submitSheet }
             : state.confirmation && !sheet && sufficient
               ? { label: 'Xem lại và xác nhận', testID: 'wallet-open-sheet', disabled: frozen, onPress: openSheet }
+              : covered
+              ? { label: 'Kiểm tra lại hóa đơn', testID: 'wallet-guarantee-check', disabled: !canRefresh || busy, onPress: () => { void refresh('manual'); } }
               : { label: busy ? 'Đang xử lý…' : sufficient && unpaid ? `Thanh toán ${formatVnd(payable)}` : 'Kiểm tra số dư ví', testID: 'wallet-request',
                   disabled: frozen || !unpaid, onPress: request }
       }
@@ -148,6 +151,8 @@ export default function WalletPaymentScreen() {
       ) : null}
       {!unpaid ? (
         <ReadOnlyNotice>Hóa đơn hiện không ở trạng thái chờ thanh toán.</ReadOnlyNotice>
+      ) : covered ? (
+        <ReadOnlyNotice>{GUARANTEE_COVERS_INVOICE}</ReadOnlyNotice>
       ) : walletError ? (
         <ReadOnlyNotice>Chưa tải được số dư ví. Kiểm tra kết nối mạng rồi làm mới để xem số dư trước khi thanh toán.</ReadOnlyNotice>
       ) : balance !== null && invoice && !sufficient ? (
@@ -171,7 +176,7 @@ export default function WalletPaymentScreen() {
           </TouchableOpacity>
         </View>
       ) : null}
-      {state.message && state.phase !== 'unknown' ? <ReadOnlyNotice>{state.message}</ReadOnlyNotice> : null}
+      {state.message && state.message !== GUARANTEE_COVERS_INVOICE && state.phase !== 'unknown' ? <ReadOnlyNotice>{state.message}</ReadOnlyNotice> : null}
     </TaskScreenShell>
   );
 }

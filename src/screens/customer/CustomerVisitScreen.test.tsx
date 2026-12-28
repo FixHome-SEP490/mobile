@@ -600,3 +600,14 @@ it('a refused zero settlement shows the reason and can be tried again (night 27/
   await act(async () => { press(tree, 'visit-pay-submit').props.onPress(); });
   expect(mockFunded.zero).toHaveBeenCalledTimes(2);
 });
+
+it('FH-P04: a visit the guarantee fully covers says so and sends no payment', async () => {
+  mockVisit.get.mockResolvedValue(baseVisit('MATCHED'));
+  mockVisit.getCheckout.mockResolvedValue(baseCheckout({ total: 40000, ready: true, guaranteeAppliedVnd: 40000, amountDueVnd: 0,
+    devices: [device(1, { serviceOrderId: 'o1', state: 'succeeded', amount: 40000 }), device(2, { serviceOrderId: 'o2', state: 'failed' })] }));
+  const tree = await mount();
+  expect(texts(tree).some((t) => t.startsWith('Khoản đảm bảo đã đủ trả hóa đơn'))).toBe(true);
+  expect(texts(tree)).not.toContain('Không phát sinh khoản cần thanh toán.');
+  expect(press(tree, 'visit-pay-submit')).toBeUndefined();
+  expect(mockVisit.payWithWallet).not.toHaveBeenCalled();
+});

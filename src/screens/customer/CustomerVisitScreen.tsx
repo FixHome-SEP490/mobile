@@ -46,6 +46,7 @@ import {
   visitPayMethods,
   inspectionCashOffered,
   INSPECTION_NO_CASH_TEXT,
+  VISIT_GUARANTEE_COVERS_TEXT,
   type VisitPayMethod,
 } from './customer-visit';
 import InvitedTechnicians from './InvitedTechnicians';
@@ -595,7 +596,7 @@ export default function CustomerVisitScreen() {
 
               {payState === 'waiting' && <Text style={styles.hint}>Chờ kết quả các thiết bị. Bạn chỉ trả tiền một lần, sau khi mọi thiết bị đã có kết quả, và chỉ trả cho máy đã sửa xong.</Text>}
               {payState === 'paid' && <Text style={[styles.value, { color: tone('success').text }]}>Đã thanh toán</Text>}
-              {payState === 'zero_due' && <Text style={styles.hint}>Không phát sinh khoản cần thanh toán.</Text>}
+              {payState === 'zero_due' && <Text style={styles.hint}>{checkout.total > 0 ? VISIT_GUARANTEE_COVERS_TEXT : 'Không phát sinh khoản cần thanh toán.'}</Text>}
               {cashIntent.cashFirst && payState !== 'paid' ? <CashIntentPanel intent={cashIntent.intent} busy={cashIntent.busy} onCancel={() => { void cashIntent.cancel(); }} /> : null}
               {!!cashIntent.error && <Text style={styles.errorText} accessibilityRole="alert" testID="visit-cash-intent-error">{cashIntent.error}</Text>}
               {payState === 'pending_cash' && checkout.pendingCash && (

@@ -150,6 +150,9 @@ export const VNPAY_MIN_VND = 5000;
 export const visitDue = (checkout: Pick<VisitCheckout, 'total' | 'guaranteeAppliedVnd' | 'amountDueVnd'>): number =>
   checkout.guaranteeAppliedVnd && checkout.amountDueVnd !== undefined ? checkout.amountDueVnd : checkout.total;
 
+/** The visit has a bill but the guarantee pays all of it: the server closes it by itself, nobody pays or confirms 0 đ. */
+export const VISIT_GUARANTEE_COVERS_TEXT = 'Khoản đảm bảo đã đủ trả hóa đơn của cả lượt, bạn không cần trả thêm. Hệ thống đang ghi nhận.';
+
 export const vnpayAllowed = (total: number): boolean => total >= VNPAY_MIN_VND;
 
 /** `cash: false` when the server takes no cash for what is due (see inspectionCashOffered). */

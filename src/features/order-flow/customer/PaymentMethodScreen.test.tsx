@@ -304,3 +304,21 @@ describe('inspection fee of a refused quote', () => {
     await act(async () => renderer.unmount());
   });
 });
+
+// FH-P04: due 0 because the guarantee covers the bill, not because the invoice is 0 đ.
+describe('invoice fully covered by the booking guarantee', () => {
+  it('offers no method and no free confirmation, only reading the invoice again', async () => {
+    mockSnapshot = snapshotWith(null);
+    Object.assign((mockSnapshot.resources.invoice as any).data, { grandTotal: '40000', guaranteeAppliedVnd: 40000, amountDueVnd: 0 });
+    mockCashGet.mockResolvedValue({ cashFirstEnabled: true, intent: null });
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<PaymentMethodScreen />); });
+    for (const method of ['no_charge', 'wallet', 'vnpay', 'cash']) expect(renderer.root.findAllByProps({ testID: `payment-method-${method}` })).toHaveLength(0);
+    expect(text(renderer)).toContain('Khoản đảm bảo đã đủ trả hóa đơn');
+    await act(async () => { renderer.root.findByProps({ testID: 'payment-guarantee-check' }).props.onPress(); });
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    expect(mockRequestPayment).not.toHaveBeenCalled();
+    expect(mockCashCreate).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+});

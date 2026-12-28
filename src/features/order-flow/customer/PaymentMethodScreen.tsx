@@ -8,7 +8,7 @@ import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useCustomerOrderPayment } from './useCustomerOrderPayment';
-import { invoiceFact, cashFact, inspectionFeeSession, paymentStageOpen } from './payment-facts';
+import { invoiceFact, cashFact, GUARANTEE_COVERS_INVOICE, inspectionFeeSession, paymentStageOpen } from './payment-facts';
 import { sameOrderSession } from '../domain/order-session.types';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { InspectionFeeInvoiceCard, M6InvoiceSummary } from '../shared/M6InvoiceSummary';
@@ -89,6 +89,7 @@ export default function PaymentMethodScreen() {
     return () => clearTimeout(timer);
   }, [vnpayOpen, state.linkExpiresAt, controller]);
   const unpaid = !!invoice && invoice.status === 'unpaid';
+  const covered = !!invoice?.coveredByGuarantee;
   const cashAwaiting = !!cash && cash.status === 'pending_confirmation';
   // The hold that pays this order, and what the server says is due with it (the invoice total otherwise).
   const held = state.voucher;
@@ -191,6 +192,9 @@ export default function PaymentMethodScreen() {
                 testID: 'payment-confirm-submit', disabled: busy, onPress: submitSheet }
             : state.urlReady
               ? { label: 'Mở cổng thanh toán', testID: 'payment-open-browser', disabled: busy, onPress: openBrowser }
+              : covered
+              ? { label: 'Kiểm tra lại hóa đơn', testID: 'payment-guarantee-check', disabled: !canRefresh || busy,
+                  accessibilityHint: 'Đọc lại trạng thái hóa đơn từ máy chủ, không gửi thanh toán', onPress: () => { void refresh('manual'); } }
               : { label: 'Chọn phương thức bên dưới', testID: 'payment-choose-hint', disabled: true, onPress: () => {} }
       }
     >
@@ -275,7 +279,8 @@ export default function PaymentMethodScreen() {
       {cashIntent.cashFirst ? <CashIntentPanel intent={cashIntent.intent} busy={cashIntent.busy} onCancel={() => { void cashIntent.cancel(); }} /> : null}
       {cashIntent.error ? <ReadOnlyNotice tone="error">{cashIntent.error}</ReadOnlyNotice> : null}
       {inspectionFee && unpaid && cashIntent.cashFirst && !cashAwaiting ? <ReadOnlyNotice>{INSPECTION_NO_CASH_TEXT}</ReadOnlyNotice> : null}
-      {cashIntent.active ? null : <HubSection title="Phương thức thanh toán" items={(invoice?.amount === 0 ? [NO_CHARGE_METHOD] : voucher?.customerDueVnd === 0 ? [VOUCHER_ZERO_METHOD] : METHODS.filter(m => m.id !== 'cash' || cashOffered)).map((method): HubLink => {
+      {covered ? <ReadOnlyNotice>{GUARANTEE_COVERS_INVOICE}</ReadOnlyNotice> : null}
+      {cashIntent.active || covered ? null : <HubSection title="Phương thức thanh toán" items={(invoice?.free ? [NO_CHARGE_METHOD] : voucher?.customerDueVnd === 0 ? [VOUCHER_ZERO_METHOD] : METHODS.filter(m => m.id !== 'cash' || cashOffered)).map((method): HubLink => {
         const cashFirstOffer = cashIntent.cashFirst && !cashIntent.active && !inspectionFee;
         const cashBlocked = method.id === 'cash' && !cashAwaiting && !cashFirstOffer;
         const vnpayTooSmall = method.id === 'vnpay' && !!invoice && payable < VNPAY_MIN;
@@ -292,7 +297,7 @@ export default function PaymentMethodScreen() {
         sub: 'Ảnh, ghi chú và phạm vi bàn giao trước khi thanh toán',
         onPress: () => { if (current) navigation.navigate('HandoverReview'); },
       }]} onOpen={() => {}} />}
-      {state.message && state.phase !== 'unknown' && !vnpayOpen ? <ReadOnlyNotice>{state.message}</ReadOnlyNotice> : null}
+      {state.message && state.message !== GUARANTEE_COVERS_INVOICE && state.phase !== 'unknown' && !vnpayOpen ? <ReadOnlyNotice>{state.message}</ReadOnlyNotice> : null}
     </TaskScreenShell>
   );
 }
