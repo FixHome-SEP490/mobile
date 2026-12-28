@@ -400,6 +400,52 @@ it('goes back to the full total when the voucher is released', async () => {
   expect(mockFunded.wallet).not.toHaveBeenCalled();
 });
 
+const cashVisit = () => {
+  mockVisit.get.mockResolvedValue(baseVisit('MATCHED'));
+  mockVisit.getCheckout.mockResolvedValue(baseCheckout({ ready: true, pendingCash: { id: 'c1', amount: 300000, declaredAt: 'x' }, devices: [device(1, { serviceOrderId: 'o1', state: 'succeeded', amount: 300000 })] }));
+};
+const cashNote = (tree: ReactTestRenderer) => tree.root.findAll((n) => n.props.testID === 'visit-cash-dispute-reason' && typeof n.props.onChangeText === 'function')[0];
+
+it('sends the note the customer typed when the cash amount is wrong, then clears it', async () => {
+  cashVisit();
+  mockVisit.confirmCash.mockResolvedValue(undefined);
+  const tree = await mount();
+  expect(cashNote(tree).props.maxLength).toBe(2000);
+  await act(async () => { cashNote(tree).props.onChangeText('  Tôi chỉ trả 200.000 ₫  '); });
+  await act(async () => { press(tree, 'visit-cash-disagree').props.onPress(); });
+  expect(mockVisit.confirmCash).toHaveBeenCalledWith('v1', false, 'Tôi chỉ trả 200.000 ₫');
+  expect(cashNote(tree).props.value).toBe('');
+});
+
+it('keeps the default cash dispute text when the note is empty or only spaces', async () => {
+  cashVisit();
+  mockVisit.confirmCash.mockResolvedValue(undefined);
+  const tree = await mount();
+  await act(async () => { cashNote(tree).props.onChangeText('   '); });
+  await act(async () => { press(tree, 'visit-cash-disagree').props.onPress(); });
+  expect(mockVisit.confirmCash).toHaveBeenCalledWith('v1', false, 'Số tiền mặt chưa đúng');
+});
+
+it('keeps the cash note on screen when sending it fails', async () => {
+  cashVisit();
+  mockVisit.confirmCash.mockRejectedValue(new Error('offline'));
+  const tree = await mount();
+  await act(async () => { cashNote(tree).props.onChangeText('Tôi chưa trả tiền'); });
+  await act(async () => { press(tree, 'visit-cash-disagree').props.onPress(); });
+  expect(cashNote(tree).props.value).toBe('Tôi chưa trả tiền');
+});
+
+it('sends the cash note through the hold when a voucher is held', async () => {
+  cashVisit();
+  mockFunded.confirmCash.mockResolvedValue(undefined);
+  const tree = await mount();
+  await act(async () => { press(tree, 'mock-voucher-apply').props.onPress(); });
+  await act(async () => { cashNote(tree).props.onChangeText('Tôi chưa trả tiền'); });
+  await act(async () => { press(tree, 'visit-cash-disagree').props.onPress(); });
+  expect(mockFunded.confirmCash).toHaveBeenCalledWith({ kind: 'VISIT_GROUP', id: 'v1' }, 'hold-1', { agreed: false, disputeReason: 'Tôi chưa trả tiền' });
+  expect(mockVisit.confirmCash).not.toHaveBeenCalled();
+});
+
 it('confirms the technician cash through the hold when a voucher is held', async () => {
   mockVisit.get.mockResolvedValue(baseVisit('MATCHED'));
   mockVisit.getCheckout.mockResolvedValue(baseCheckout({ ready: true, pendingCash: { amount: 200000 }, devices: [device(1, { serviceOrderId: 'o1', state: 'succeeded', amount: 300000 })] }));

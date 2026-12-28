@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Linking, Modal, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Linking, Modal, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CheckCircle2, Clock, MapPin, MessageCircle, Phone, User } from 'lucide-react-native';
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -26,6 +26,7 @@ import type { RootStackParamList } from '../../types';
 import { sessionLabel, type BookingSchedule } from '../../utils/booking-session';
 import { formatVnd } from '../../utils/format';
 import { extractApiErrorMessage } from '../../utils/input-validation';
+import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
 import { failedBookingIds } from './failed-repair-rebook';
 import { fundedCheckoutApi } from '../../api/funded-checkout.api';
 import VoucherCheckoutSection from '../../features/order-flow/customer/VoucherCheckoutSection';
@@ -58,6 +59,9 @@ type VisitRoute = RouteProp<RootStackParamList, 'CustomerVisit'>;
 type Message = { type: 'success' | 'error'; text: string };
 
 const PAY_LABEL: Record<VisitPayMethod, string> = { wallet: 'Ví FixHome', vnpay: 'Thanh toán qua VNPay', cash: 'Tiền mặt' };
+/** Same optional note and same default as the web visit page; 2000 is the server limit. */
+const CASH_DISPUTE_DEFAULT = 'Số tiền mặt chưa đúng';
+const CASH_DISPUTE_MAX = 2000;
 const DEVICE_TONE: Record<VisitDeviceState, ToneName> = { succeeded: 'success', failed: 'danger', quote_declined: 'neutral', cancelled: 'neutral', open: 'repair', interrupted: 'neutral' };
 
 /** Visits with a payment or cash answer being sent, held synchronously: two quick taps never start two (two VNPay links, two zero settlements). */
@@ -108,6 +112,7 @@ export default function CustomerVisitScreen() {
   const [vnpayOpened, setVnpayOpened] = useState(false);
   // A voucher held for the whole visit; the amounts are the server's.
   const [voucher, setVoucher] = useState<AppliedVoucher | null>(null);
+  const [cashNote, setCashNote] = useState('');
   const generation = useRef(0);
   // Cash first (web #184): the customer asks for cash, the server fixes the amount, the technician confirms receipt.
   const cashIntent = useCashIntent('VISIT_GROUP', visitGroupId);
@@ -336,12 +341,14 @@ export default function CustomerVisitScreen() {
   };
 
   const answerCash = (agreed: boolean) => void run(async () => {
+    const disputeReason = cashNote.trim() || CASH_DISPUTE_DEFAULT;
     if (held) {
-      await fundedCheckoutApi.confirmCash(scope, held.reservationId, agreed ? { agreed: true } : { agreed: false, disputeReason: 'Số tiền mặt chưa đúng' });
+      await fundedCheckoutApi.confirmCash(scope, held.reservationId, agreed ? { agreed: true } : { agreed: false, disputeReason });
       if (agreed) setVoucher(null);
     } else {
-      await visitGroupsApi.confirmCash(visitGroupId, agreed, agreed ? undefined : 'Số tiền mặt chưa đúng');
+      await visitGroupsApi.confirmCash(visitGroupId, agreed, agreed ? undefined : disputeReason);
     }
+    setCashNote('');
     return agreed ? 'Đã xác nhận trả tiền mặt cho cả lượt.' : 'Đã báo FixHome kiểm tra lại số tiền mặt.';
   }, agreed ? 'Chưa xác nhận được.' : 'Chưa gửi được yêu cầu kiểm tra tiền mặt. Vui lòng thử lại.');
 
@@ -399,8 +406,8 @@ export default function CustomerVisitScreen() {
           </TouchableOpacity>
         </View>
       ) : (
-        <>
-        <ScrollView ref={scrollRef} style={styles.flex} contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load()} />}>
+        <KeyboardAvoidingView style={styles.flex} behavior={KEYBOARD_AVOIDING_BEHAVIOR}>
+        <ScrollView ref={scrollRef} style={styles.flex} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load()} />}>
           {!!loadError && <Text style={styles.errorText} accessibilityRole="alert">{loadError}</Text>}
           {message && (
             <View style={[styles.banner, { backgroundColor: tone(message.type === 'success' ? 'success' : 'danger').bg }]} accessibilityRole="alert" testID="visit-message">
@@ -602,11 +609,16 @@ export default function CustomerVisitScreen() {
               {payState === 'pending_cash' && checkout.pendingCash && (
                 <View style={{ gap: 8 }}>
                   <Text style={styles.value}>Kỹ thuật viên báo đã thu {formatVnd(checkout.pendingCash.amount)} tiền mặt.</Text>
+                  <Text style={styles.hint}>Ghi chú nếu số tiền chưa đúng (tuỳ chọn)</Text>
+                  <TextInput testID="visit-cash-dispute-reason" accessibilityLabel="Ghi chú nếu số tiền chưa đúng (tuỳ chọn)"
+                    placeholder="Ví dụ: Tôi chỉ trả 200.000 ₫ tiền mặt" placeholderTextColor={colors.textSecondary}
+                    value={cashNote} onChangeText={setCashNote} maxLength={CASH_DISPUTE_MAX} editable={!busy} multiline
+                    style={{ minHeight: 64, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.text, textAlignVertical: 'top' }} />
                   <View style={styles.row}>
                     <TouchableOpacity style={[styles.primaryBtn, styles.flex]} disabled={busy} onPress={() => answerCash(true)} accessibilityRole="button" accessibilityState={{ disabled: busy }}>
                       <Text style={styles.primaryText}>Đúng, tôi đã trả</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity style={[styles.secondaryBtn, styles.flex]} disabled={busy} onPress={() => answerCash(false)} accessibilityRole="button" accessibilityState={{ disabled: busy }}>
+                    <TouchableOpacity testID="visit-cash-disagree" style={[styles.secondaryBtn, styles.flex]} disabled={busy} onPress={() => answerCash(false)} accessibilityRole="button" accessibilityState={{ disabled: busy }}>
                       <Text style={styles.secondaryText}>Chưa đúng</Text>
                     </TouchableOpacity>
                   </View>
@@ -687,7 +699,7 @@ export default function CustomerVisitScreen() {
             </TouchableOpacity>
           </View>
         )}
-        </>
+        </KeyboardAvoidingView>
       )}
 
       <Modal visible={cancelReasonOpen} transparent animationType="slide" onRequestClose={() => setCancelReasonOpen(false)}>
