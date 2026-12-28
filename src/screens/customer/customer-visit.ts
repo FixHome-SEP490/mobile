@@ -150,11 +150,21 @@ export const VNPAY_MIN_VND = 5000;
 export const visitDue = (checkout: Pick<VisitCheckout, 'total' | 'guaranteeAppliedVnd' | 'amountDueVnd'>): number =>
   checkout.guaranteeAppliedVnd && checkout.amountDueVnd !== undefined ? checkout.amountDueVnd : checkout.total;
 
+/** The visit has a bill but the guarantee pays all of it: the server closes it by itself, nobody pays or confirms 0 đ. */
+export const VISIT_GUARANTEE_COVERS_TEXT = 'Khoản đảm bảo đã đủ trả hóa đơn của cả lượt, bạn không cần trả thêm. Hệ thống đang ghi nhận.';
+
 export const vnpayAllowed = (total: number): boolean => total >= VNPAY_MIN_VND;
 
-export function visitPayMethods(total: number): VisitPayMethod[] {
-  return vnpayAllowed(total) ? ['wallet', 'vnpay', 'cash'] : ['wallet', 'cash'];
+/** `cash: false` when the server takes no cash for what is due (see inspectionCashOffered). */
+export function visitPayMethods(total: number, cash = true): VisitPayMethod[] {
+  return (['wallet', 'vnpay', 'cash'] as VisitPayMethod[]).filter((m) => (m !== 'vnpay' || vnpayAllowed(total)) && (m !== 'cash' || cash));
 }
+/**
+ * Cash for the inspection fee of refused quotes. Cash requests are for repairs only: with cash-first on the server refuses one for
+ * this fee, so cash is offered only once the server said cash-first is off (null = not read yet or unreadable).
+ */
+export const inspectionCashOffered = (cashFirstEnabled: boolean | null): boolean => cashFirstEnabled === false;
+export const INSPECTION_NO_CASH_TEXT = 'Phí kiểm tra không nhận tiền mặt. Bạn thanh toán bằng ví FixHome hoặc VNPay.';
 
 export function resolveVisitCheckoutState(checkout: VisitCheckout | null, method: VisitPayMethod, walletBalance: number | null): VisitCheckoutState {
   if (checkout?.paid) return 'paid';

@@ -175,3 +175,15 @@ it('guarantee and voucher together: "Còn phải trả" is what the server charg
   expect(rows(renderer, 'Còn phải trả')).toEqual([expect.stringMatching(/^40\.000/)]);
   await act(async () => renderer.unmount());
 });
+
+it('FH-P04: an invoice the guarantee fully covers takes nothing from the wallet, it is only read again', async () => {
+  Object.assign((mockSnapshot.resources.invoice as any).data, { grandTotal: '40000', guaranteeAppliedVnd: 40000, amountDueVnd: 0 });
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<WalletPaymentScreen />); });
+  expect(renderer.root.findAllByProps({ testID: 'wallet-request' })).toHaveLength(0);
+  expect(JSON.stringify(renderer.toJSON())).toContain('Khoản đảm bảo đã đủ trả hóa đơn');
+  await act(async () => { renderer.root.findByProps({ testID: 'wallet-guarantee-check' }).props.onPress(); });
+  expect(mockRefresh).toHaveBeenCalledTimes(1);
+  expect(mockRequestPayment).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});

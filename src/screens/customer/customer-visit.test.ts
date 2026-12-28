@@ -10,6 +10,7 @@ import {
   visitGrandTotal,
   visitInspectionFeeLine,
   visitPayMethods,
+  inspectionCashOffered,
   visitStatusView,
   visitStep,
 } from './customer-visit';
@@ -105,6 +106,11 @@ describe('payment', () => {
   it('hides VNPay under 5.000 ₫', () => {
     expect(visitPayMethods(4999)).toEqual(['wallet', 'cash']);
     expect(visitPayMethods(5000)).toEqual(['wallet', 'vnpay', 'cash']);
+  });
+  it('FH-P03: offers cash for the inspection fee only once the server said cash-first is off', () => {
+    expect([true, null, false].map(inspectionCashOffered)).toEqual([false, false, true]);
+    expect(visitPayMethods(50000, false)).toEqual(['wallet', 'vnpay']);
+    expect(visitPayMethods(4999, false)).toEqual(['wallet']);
   });
   it('waits until every device has its result', () => {
     expect(resolveVisitCheckoutState(null, 'wallet', 1)).toBe('waiting');

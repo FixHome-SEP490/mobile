@@ -264,3 +264,61 @@ it('guarantee and voucher together: "Còn phải trả" is what the server charg
   expect(rows(renderer, 'Còn phải trả')).toEqual([expect.stringMatching(/^40\.000/)]);
   await act(async () => renderer.unmount());
 });
+
+// FH-P03: the inspection fee of a refused quote. The server refuses a cash request for it.
+describe('inspection fee of a refused quote', () => {
+  const feeSnapshot = (cash: unknown = null) => {
+    const snapshot = snapshotWith(cash);
+    Object.assign((snapshot.order as any).data, { status: 'CANCELLED', completionRequestedAt: null });
+    Object.assign((snapshot.resources.invoice as any).data, { kind: 'INSPECTION', grandTotal: '50000' });
+    return snapshot;
+  };
+  const mountFee = async (cash?: unknown) => {
+    mockSnapshot = feeSnapshot(cash);
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<PaymentMethodScreen />); });
+    return renderer;
+  };
+  it('cash-first on: no cash choice, the reason is shown, nothing is requested', async () => {
+    mockCashGet.mockResolvedValue({ cashFirstEnabled: true, intent: null });
+    const renderer = await mountFee();
+    expect(renderer.root.findAllByProps({ testID: 'payment-method-wallet' }).length).toBeGreaterThan(0);
+    expect(renderer.root.findAllByProps({ testID: 'payment-method-vnpay' }).length).toBeGreaterThan(0);
+    expect(renderer.root.findAllByProps({ testID: 'payment-method-cash' })).toHaveLength(0);
+    expect(text(renderer)).toContain('không nhận tiền mặt');
+    expect(mockCashCreate).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+  it('cash-first off: cash still waits for the technician to report it', async () => {
+    const renderer = await mountFee();
+    expect(renderer.root.findByProps({ testID: 'payment-method-cash' }).props.disabled).toBe(true);
+    expect(text(renderer)).toContain('sau khi kỹ thuật viên báo đã nhận tiền mặt');
+    expect(text(renderer)).not.toContain('không nhận tiền mặt');
+    await act(async () => renderer.unmount());
+  });
+  it('cash the technician already reported can still be answered after cash-first is turned on', async () => {
+    mockCashGet.mockResolvedValue({ cashFirstEnabled: true, intent: null });
+    const renderer = await mountFee({ id: 'cash-1', serviceOrderId: 'order-1', status: 'pending_confirmation', declaredAmount: '50000', declaredByTechnicianId: 'tech-1', declaredAt: '2026-10-13T04:00:00.000Z' });
+    expect(renderer.root.findByProps({ testID: 'payment-method-cash' }).props.disabled).toBe(false);
+    expect(mockCashCreate).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+});
+
+// FH-P04: due 0 because the guarantee covers the bill, not because the invoice is 0 đ.
+describe('invoice fully covered by the booking guarantee', () => {
+  it('offers no method and no free confirmation, only reading the invoice again', async () => {
+    mockSnapshot = snapshotWith(null);
+    Object.assign((mockSnapshot.resources.invoice as any).data, { grandTotal: '40000', guaranteeAppliedVnd: 40000, amountDueVnd: 0 });
+    mockCashGet.mockResolvedValue({ cashFirstEnabled: true, intent: null });
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<PaymentMethodScreen />); });
+    for (const method of ['no_charge', 'wallet', 'vnpay', 'cash']) expect(renderer.root.findAllByProps({ testID: `payment-method-${method}` })).toHaveLength(0);
+    expect(text(renderer)).toContain('Khoản đảm bảo đã đủ trả hóa đơn');
+    await act(async () => { renderer.root.findByProps({ testID: 'payment-guarantee-check' }).props.onPress(); });
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    expect(mockRequestPayment).not.toHaveBeenCalled();
+    expect(mockCashCreate).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+});

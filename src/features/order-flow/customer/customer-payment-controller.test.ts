@@ -1,4 +1,4 @@
-import { createOrderPaymentController, PAYMENT_OFFLINE } from './customer-payment-controller';
+import { createOrderPaymentController, GUARANTEE_COVERS_INVOICE, PAYMENT_OFFLINE } from './customer-payment-controller';
 import { createOrderCommandJournal } from '../runtime/order-command-journal';
 import { m6Fixture, deferred, walletSummary } from './m6-fixtures.test-utils';
 jest.mock('../../../api/client', () => ({ __esModule: true, default: {} }));
@@ -12,7 +12,7 @@ function setup() {
   const deps = { ...f.runtime, transport };
   return { ...f, transport, deps, controller: createOrderPaymentController(deps) };
 }
-async function pay(f: ReturnType<typeof setup>, method: 'wallet' | 'vnpay' = 'wallet') {
+async function pay(f: ReturnType<typeof setup>, method: 'wallet' | 'vnpay' | 'no_charge' = 'wallet') {
   await f.controller.requestPayment(method); await f.controller.submitConfirmation();
 }
 it('customerConfirmed false still allows whole invoice wallet pay, PAID is independent of COMPLETED', async () => {
@@ -328,4 +328,39 @@ it('UAT 28/12: choosing VNPay offline keeps the invoice on screen, says so, star
   f.server.failOrder = false;
   await pay(f, 'vnpay');
   expect(f.transport.createVnpayUrl).toHaveBeenCalledTimes(1);
+});
+
+// FH-P04: nothing left to pay because the guarantee covers the bill is not a free (0 đ) invoice. The server closes it by itself.
+describe('invoice fully covered by the booking guarantee', () => {
+  const covered = () => {
+    const f = setup();
+    Object.assign(f.server.invoice!, { grandTotal: '40000', guaranteeAppliedVnd: 40000, amountDueVnd: 0 });
+    return f;
+  };
+  it('sends no free confirmation and no payment, and says the guarantee pays', async () => {
+    const f = covered();
+    for (const method of ['no_charge', 'wallet', 'vnpay'] as const) {
+      await pay(f, method);
+      expect(f.controller.getState()).toMatchObject({ phase: 'denied', confirmation: null, message: GUARANTEE_COVERS_INVOICE });
+    }
+    expect(f.transport.confirmNoCharge).not.toHaveBeenCalled();
+    expect(f.transport.payWallet).not.toHaveBeenCalled();
+    expect(f.transport.createVnpayUrl).not.toHaveBeenCalled();
+    expect(f.journal.list('customer')).toHaveLength(0);
+  });
+  it('a double tap still sends nothing, and the invoice the server closed reads as paid', async () => {
+    const f = covered();
+    await Promise.all([pay(f, 'no_charge'), pay(f, 'no_charge')]);
+    expect(f.transport.confirmNoCharge).not.toHaveBeenCalled();
+    f.server.invoice!.paymentStatus = 'paid';
+    await f.controller.requestPayment('no_charge');
+    expect(f.controller.getState().result).toBe('paid-awaiting-order');
+    expect(f.transport.confirmNoCharge).not.toHaveBeenCalled();
+  });
+  it('what the guarantee does not cover is still paid by the usual methods', async () => {
+    const f = covered();
+    Object.assign(f.server.invoice!, { grandTotal: '120000', guaranteeAppliedVnd: 50000, amountDueVnd: 70000 });
+    await pay(f, 'no_charge'); expect(f.transport.confirmNoCharge).not.toHaveBeenCalled();
+    await pay(f, 'wallet'); expect(f.transport.payWallet).toHaveBeenCalledWith('invoice');
+  });
 });
