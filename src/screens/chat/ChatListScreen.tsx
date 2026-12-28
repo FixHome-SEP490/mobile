@@ -26,6 +26,7 @@ import { matchesSearch } from '../../utils/search-text';
 import BackButton from '../../components/BackButton';
 import PillText from '../../components/PillText';
 import SupportThreadsPanel from '../../features/support/SupportThreadsPanel';
+import { useSupportUnreadCount } from '../../hooks/useSupportUnreadCount';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -76,6 +77,7 @@ export default function ChatListScreen() {
   // Opened again with another tab asked for (the profile's "Yêu cầu hỗ trợ của tôi"): follow it.
   const [lastAsked, setLastAsked] = useState(asked);
   if (lastAsked !== asked) { setLastAsked(asked); setTab(asked); }
+  const supportUnread = useSupportUnreadCount();
 
   const load = useCallback(async (mode: 'initial' | 'refresh' = 'initial') => {
     if (mode === 'refresh') setRefreshing(true);
@@ -195,10 +197,14 @@ export default function ChatListScreen() {
             style={[styles.tab, tab === key && styles.tabActive]}
             onPress={() => setTab(key)}
             accessibilityRole="tab"
+            accessibilityLabel={key === 'support' && supportUnread > 0 ? `${label}, ${supportUnread} yêu cầu có tin chưa đọc` : label}
             accessibilityState={{ selected: tab === key }}
             activeOpacity={0.8}
           >
-            <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
+            <Text style={[styles.tabText, tab === key && styles.tabTextActive]} numberOfLines={1}>{label}</Text>
+            {key === 'support' && supportUnread > 0 && (
+              <View style={styles.badge}><PillText testID="support-unread" style={styles.badgeText}>{supportUnread > 99 ? '99+' : supportUnread}</PillText></View>
+            )}
           </TouchableOpacity>
         ))}
       </View>
@@ -314,9 +320,9 @@ const getStyles = (colors: any) => StyleSheet.create({
     justifyContent: 'center',
   },
   tabs: { flexDirection: 'row', marginHorizontal: 16, marginTop: 12, padding: 4, borderRadius: 12, backgroundColor: colors.divider },
-  tab: { flex: 1, minHeight: 40, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  tab: { flex: 1, minHeight: 40, borderRadius: 9, flexDirection: 'row', paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
   tabActive: { backgroundColor: colors.surface },
-  tabText: { fontSize: 15, fontWeight: '600', color: colors.textSecondary },
+  tabText: { flexShrink: 1, fontSize: 15, fontWeight: '600', color: colors.textSecondary },
   tabTextActive: { color: colors.text },
   headerTitle: { flex: 1, textAlign: 'center', fontSize: 18, fontWeight: '700', color: colors.text },
   supportBtn: {
