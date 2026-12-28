@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-28 22:55 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_p28
+> Cập nhật lần cuối: 2026-12-28 23:12 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/payment-notice-near-methods
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-28 23:12 (UTC+7) | ToanAltF4 | fix/payment-notice-near-methods | Màn chọn thanh toán: thông báo không mở được thanh toán (mất mạng) hiện ngay trên danh sách phương thức thay vì dưới mục Bàn giao
 - 2026-12-28 22:55 (UTC+7) | hoangtruong01 | hoang_p28 | Đồng bộ web/mobile FH-P02, P03, P04, P07, P08, P09: phí và đảm bảo, tiền mặt cho phí kiểm tra, thông báo tiền mặt, đơn đã dừng, sửa yêu cầu trước khi có thợ; tìm kiếm trên server. Chưa UAT.
 - 2026-12-28 22:32 (UTC+7) | ToanAltF4 | fix/onboarding-pending-one-check | Đăng ký thợ: màn Đang chờ xét duyệt chỉ còn một nút Kiểm tra lại trạng thái (bỏ nút trùng)
 - 2026-12-28 14:48 (UTC+7) | ToanAltF4 | fix/payment-offline-keeps-screen | Thanh toán: chọn cách trả lúc mất mạng giữ nguyên hoá đơn trên màn và báo chưa kết nối được, không chuyển sang màn lỗi đơn (lần đọc payment-prepare)
@@ -657,7 +658,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-27 05:24 (UTC+7) | ToanAltF4 | fix/quote-revise-send | Sửa báo giá: màn chờ giữ form sửa trong lúc gửi (trước đây tải lại báo giá làm form bị gỡ, bản sửa không được gửi); câu báo mẫu GPS cũ khi check-in nói rõ bấm Lấy vị trí mới
 - 2026-12-27 04:13 (UTC+7) | ToanAltF4 | fix/booking-manage-readback | Huỷ/đổi lịch booking: bản trong máy đã cũ thì đọc lại máy chủ thay vì báo chưa xác minh
 - 2026-12-27 02:55 (UTC+7) | ToanAltF4 | fix/mobile-night-2712 | Gộp sửa lỗi đêm 27/12 (dùng chung, khách, thợ) lên bản vá Expo; tìm ngân hàng rút tiền khách bỏ dấu; màn bảo mật mở ô nhập mã khi đang chờ gửi lại
-- 2026-12-27 02:53 (UTC+7) | ToanAltF4 | fix/night-k | Night fix K (customer): network outcome rules for address, booking create, support, cancel, withdraw, KYC; Vietnamese errors instead of status codes; progress history title (378); emoji-only description/note blocked (379); support message check (447)
 ### Lịch sử giữ lại khi tích hợp
 40 mục mới nhất ở trên; các mục cũ dưới đây được giữ nguyên từ hai nhánh để không mất lịch sử.
 > - 2026-10-23 06:05 (UTC+7) | Hgnv11 | dev | Gộp màn Phạm vi và báo giá (ScopeDetail) vào Thông tin đơn cho cả khách và kỹ thuật viên: Thông tin đơn thêm Giá đã chốt và Số lượng cho đơn giá cố định, các lối vào cũ trỏ về Thông tin đơn, bỏ route ScopeDetail và danh sách vật tư riêng (kỹ thuật viên vẫn có Linh kiện); chỉ đổi điều hướng và giao diện; chưa kiểm chứng trên máy thật
