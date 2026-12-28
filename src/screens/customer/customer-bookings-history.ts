@@ -1,6 +1,7 @@
 import { formatVnd } from '../../utils/format';
 import type { BookingItem, BookingsPage } from '../../api/bookings.api';
-import type { CanonicalOrderStatus, OrdersPage, ServiceOrderItem } from '../../api/orders.api';
+import type { OrdersPage, ServiceOrderItem } from '../../api/orders.api';
+import { isAwaitingReplacement, isOrderWorkStopped } from '../../api/order-work-stopped';
 import { UserRole, type UserInfo } from '../../types/auth.types';
 import { canChooseTechnicians } from '../../utils/booking-candidate-selection';
 
@@ -76,7 +77,7 @@ export function linkedReplacementState(
   booking: BookingItem | null | undefined,
   order: ServiceOrderItem | null | undefined,
 ): LinkedReplacementState | null {
-  if (!booking || !order) return null;
+  if (!booking || !order || isOrderWorkStopped(order)) return null;
   if (typeof booking.id !== 'string' || booking.id.length === 0) return null;
   if (order.bookingId !== booking.id) return null;
   const bookingStatus = String(booking.status).toUpperCase();
@@ -93,7 +94,9 @@ export type HistoryCard =
 
 /** A repair order is one a technician currently holds (or finished); an order that lost its technician is a booking request again. */
 export function isRepairCard(card: HistoryCard): boolean {
-  return card.kind === 'order' || (card.order !== null && linkedReplacementState(card.booking, card.order) === null);
+  // Before its booking is loaded, such an order is told by having nobody on it, as the server counts do.
+  if (card.kind === 'order') return !isAwaitingReplacement(card.order);
+  return card.order !== null && linkedReplacementState(card.booking, card.order) === null;
 }
 
 /**
@@ -116,8 +119,8 @@ export type RequestStage = 'no_tech' | 'sent' | 'cancelled';
 
 /** The stage of a booking request, for the filter chips of the requests tab. */
 export function requestStage(card: HistoryCard): RequestStage {
-  if (card.kind !== 'booking') return 'sent';
-  if (card.order !== null) return 'no_tech';
+  // Only an order that lost its technician is a request card.
+  if (card.kind === 'order' || card.order !== null) return 'no_tech';
   const status = String(card.booking.status).toUpperCase();
   return status === 'CANCELLED' ? 'cancelled' : status === 'CLOSED' ? 'no_tech' : 'sent';
 }
@@ -175,8 +178,10 @@ export interface BookingsView {
   ordersCoverageText: string | null;
 }
 
-function orderBucket(status: CanonicalOrderStatus): Bucket | null {
-  const s = String(status).toUpperCase();
+function orderBucket(order: ServiceOrderItem): Bucket | null {
+  // Stopped on site: the server keeps EN_ROUTE / UNDER_REPAIR for history, the customer finds it under "Đã hủy" (as on the web).
+  if (isOrderWorkStopped(order)) return 'cancelled';
+  const s = String(order.status).toUpperCase();
   if (['ACCEPTED', 'EN_ROUTE', 'UNDER_REPAIR', 'IN_PROGRESS'].includes(s)) return 'in_progress';
   if (s === 'COMPLETED') return 'completed';
   if (s === 'CANCELLED') return 'cancelled';
@@ -191,8 +196,8 @@ function bookingBucket(status: BookingItem['status']): Bucket | null {
 }
 
 function cardBucket(card: HistoryCard): Bucket | null {
-  if (card.kind === 'order') return orderBucket(card.order.status);
-  if (card.order) return orderBucket(card.order.status);
+  if (card.kind === 'order') return orderBucket(card.order);
+  if (card.order) return orderBucket(card.order);
   return bookingBucket(card.booking.status);
 }
 
@@ -291,6 +296,7 @@ export function homeResumeTarget(
     (order) => order
       && typeof order.id === 'string'
       && order.id.length > 0
+      && !isOrderWorkStopped(order)
       && HOME_ACTIVE_ORDER_STATUSES.has(String(order.status).toUpperCase()),
   );
   if (activeOrders.length > 0) {
