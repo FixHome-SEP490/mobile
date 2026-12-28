@@ -43,6 +43,9 @@ const FILTERS_TECHNICIAN: { key: VisitFilter; label: string }[] = [
   { key: 'all', label: 'Tất cả' }, { key: 'pending', label: 'Chờ thực hiện' }, { key: 'repair', label: 'Đang sửa chữa' }, { key: 'done', label: 'Hoàn thành' }, { key: 'cancelled', label: 'Đã hủy' },
 ];
 const matchesFilter = (status: string, filter: VisitFilter) => filter === 'all' || FILTER_GROUPS[filter].includes(status);
+/** The requests-tab chip a waiting visit sits under, the way a one-device request is sorted: none found yet is "no technician", the rest "sent". */
+export type PendingRequestStage = 'no_tech' | 'sent';
+export const pendingRequestStage = (status: string): PendingRequestStage => (status === 'no_technician' ? 'no_tech' : 'sent');
 
 const OUTCOME_TEXT = {
   succeeded: 'Đã sửa xong',
@@ -52,8 +55,12 @@ const OUTCOME_TEXT = {
 } as const;
 
 /** Multi-device visits of the customer, paged by the server (web "Lượt sửa nhiều thiết bị" tab). */
-export default function VisitGroupsPanel({ search, onOpen, onScroll, bottomInset = 0, terminalOnly = false, pendingOnly = false, assigned = false, emptyTitle }: {
+export default function VisitGroupsPanel({ search, onOpen, onScroll, bottomInset = 0, terminalOnly = false, pendingOnly = false, assigned = false, emptyTitle, requestFilter = 'all', onPendingCounts }: {
   search: string;
+  /** Requests tab: the chip the customer chose; a waiting visit shows only under "all" and its own stage. */
+  requestFilter?: 'all' | PendingRequestStage | 'cancelled';
+  /** Requests tab: how many waiting visits sit under each chip, so the chip counts include them. */
+  onPendingCounts?: (counts: Record<PendingRequestStage, number>) => void;
   /** Technician view: visits assigned to the signed-in technician (`assigned-page`). */
   assigned?: boolean;
   emptyTitle?: string;
@@ -132,6 +139,11 @@ export default function VisitGroupsPanel({ search, onOpen, onScroll, bottomInset
   // counting it here read "Đang xử lý (1)" over an empty list (emulator 28/12).
   const listed = (row: VisitGroupPageItem, key: VisitFilter) => matchesFilter(row.status, key) && !(hidePending && PENDING_STATUSES.includes(row.status));
   const shown = rows.filter((row) => listed(row, filter));
+  const pendingNoTech = pendingOnly ? rows.filter((row) => pendingRequestStage(row.status) === 'no_tech').length : 0;
+  const pendingSent = pendingOnly ? rows.length - pendingNoTech : 0;
+  useEffect(() => {
+    if (pendingOnly && !loading) onPendingCounts?.({ no_tech: pendingNoTech, sent: pendingSent });
+  }, [pendingOnly, loading, pendingNoTech, pendingSent, onPendingCounts]);
   // A pill that leaves few rows keeps reading the next pages (the list may be too short to scroll to the end).
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the read of the next page is the effect
@@ -251,13 +263,15 @@ export default function VisitGroupsPanel({ search, onOpen, onScroll, bottomInset
     );
   };
 
-  // Inside the requests tab: the visits still waiting for a technician, as plain cards above that tab's own list.
+  // Inside the requests tab: the visits still waiting for a technician, as plain cards above that tab's own list. They
+  // follow the tab's chips and add to its counts: they showed under "Đã hủy" and the chips left them out (emulator 28/12).
   if (pendingOnly) {
     if (loading) return null;
+    const requested = shown.filter((row) => requestFilter === 'all' || pendingRequestStage(row.status) === requestFilter);
     return (
       <View testID="visit-groups-pending">
         {!!error && <Text style={styles.hint} accessibilityRole="alert">{error}</Text>}
-        {shown.map((item) => <View key={item.id}>{renderCard({ item })}</View>)}
+        {requested.map((item) => <View key={item.id}>{renderCard({ item })}</View>)}
       </View>
     );
   }
