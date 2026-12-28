@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -11,6 +11,8 @@ import BackButton from '../../components/BackButton';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
 import PillText from '../../components/PillText';
+import { vnIncludes } from '../../utils/vn-text';
+import { extractApiErrorMessage } from '../../utils/input-validation';
 
 /** The technician edits the districts they serve after onboarding (same picker as onboarding). */
 export default function TechnicianServiceAreasScreen() {
@@ -26,8 +28,10 @@ export default function TechnicianServiceAreasScreen() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  // Night 27/12: the load error said "Kéo xuống" but there was no pull-to-refresh nor a retry button.
+  const savingRef = useRef(false);
 
-  useFocusEffect(useCallback(() => {
+  const load = useCallback(() => {
     let alive = true;
     setLoading(true);
     setError('');
@@ -40,16 +44,17 @@ export default function TechnicianServiceAreasScreen() {
         setKeys(current);
         setProvince(initialProvince(current));
       })
-      .catch(() => alive && setError('Chưa tải được khu vực. Kéo xuống hoặc mở lại để thử lại.'))
+      .catch(() => alive && setError('Chưa tải được khu vực.'))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, []));
+  }, []);
+  useFocusEffect(load);
 
   const active = provinces.find((p) => p.code === province);
   const districts = active?.districts ?? [];
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (q ? provinces.filter((p) => p.name.toLowerCase().includes(q)) : provinces).slice(0, 12);
+    return (q ? provinces.filter((p) => vnIncludes(p.name, q)) : provinces).slice(0, 12);
   }, [provinces, query]);
   const allSelected = districts.length > 0 && districts.every((d) => keys.includes(toAreaKey(province, d.code)));
 
@@ -67,15 +72,18 @@ export default function TechnicianServiceAreasScreen() {
       Alert.alert('Chưa chọn khu vực', 'Chọn ít nhất một quận/huyện bạn có thể phục vụ.');
       return;
     }
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       const areas = keysToServiceAreas(keys);
       await technicianProfileApi.updateMyServiceAreas(areas);
       setSaved(areas);
       Alert.alert('Đã lưu', `Bạn đang phục vụ ${keys.length} khu vực.`);
-    } catch {
-      Alert.alert('Chưa lưu được', 'Kiểm tra kết nối rồi thử lại.');
+    } catch (err) {
+      Alert.alert('Chưa lưu được', extractApiErrorMessage(err, 'Kiểm tra kết nối rồi thử lại.'));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -96,7 +104,14 @@ export default function TechnicianServiceAreasScreen() {
         <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 32 + insets.bottom }]} keyboardShouldPersistTaps="handled">
           <TechnicianLocationEditor />
           <Text style={[styles.headerTitle, { marginTop: 16 }]} accessibilityRole="header">Khu vực phục vụ</Text>
-          {!!error && <Text style={styles.error}>{error}</Text>}
+          {!!error && (
+            <View style={styles.rowBetween}>
+              <Text style={styles.error}>{error}</Text>
+              <TouchableOpacity testID="areas-retry" onPress={() => { load(); }} accessibilityRole="button" accessibilityLabel="Tải lại khu vực">
+                <Text style={styles.link}>Thử lại</Text>
+              </TouchableOpacity>
+            </View>
+          )}
           <Text style={styles.label}>Tỉnh/thành phố</Text>
           <TouchableOpacity style={styles.select} onPress={() => setPicking((v) => !v)} accessibilityRole="button" testID="areas-province">
             <Text style={styles.selectText}>{active?.name ?? 'Chọn tỉnh/thành phố'}</Text>

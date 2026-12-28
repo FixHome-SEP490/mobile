@@ -254,3 +254,18 @@ test('the header names step 2 of 5 only when opened from the registration wizard
   await render();
   expect(text()).toContain('Bước 2/5 · Xác minh danh tính');
 });
+
+test('T8: a camera or gallery refused for good offers "Mở Cài đặt"; a first refusal does not', async () => {
+  await render();
+  jest.mocked(ImagePicker.requestCameraPermissionsAsync).mockResolvedValueOnce({ granted: false, canAskAgain: false } as ImagePicker.CameraPermissionResponse);
+  await select(2);
+  let last = alertSpy.mock.calls.at(-1)!;
+  expect(last[0]).toBe('Cần quyền camera');
+  expect((last[2] as { text: string }[]).map((b) => b.text)).toContain('Mở Cài đặt');
+  jest.mocked(ImagePicker.requestMediaLibraryPermissionsAsync).mockResolvedValueOnce({ granted: false, canAskAgain: true } as ImagePicker.MediaLibraryPermissionResponse);
+  await select(0);
+  last = alertSpy.mock.calls.at(-1)!;
+  expect(last[0]).toBe('Cần quyền thư viện ảnh'); expect(last[2]).toBeUndefined();
+  expect(ImagePicker.launchCameraAsync).not.toHaveBeenCalled();
+  expect(ImagePicker.launchImageLibraryAsync).not.toHaveBeenCalled();
+});

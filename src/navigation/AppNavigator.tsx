@@ -1,7 +1,7 @@
 // src/navigation/AppNavigator.tsx
 import CustomerWarrantyClaimDetailScreen, { CustomerWarrantyDetailScreen } from '../screens/customer/CustomerWarrantyClaimDetailScreen';
-import React, { useEffect } from 'react';
-import { DeviceEventEmitter, Linking } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Alert, AppState, DeviceEventEmitter, Linking } from 'react-native';
 import { PHONE_NOT_VERIFIED_EVENT, promptPhoneVerification } from '../utils/phone-verification';
 import { NavigationContainer, useRoute } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -53,11 +53,14 @@ import CallOverlay from '../components/call/CallOverlay';
 import CustomerRoleChoiceScreen from '../screens/onboarding/CustomerRoleChoiceScreen';
 import CustomerOnboardingScreen from '../screens/onboarding/CustomerOnboardingScreen';
 import CustomerGuestHomeScreen from '../screens/guest/CustomerGuestHomeScreen';
-import { appEntryRoute } from './app-entry';
+import { appEntryRoute, appNavigatorKey } from './app-entry';
+import { authApi } from '../api/auth.api';
+import { isMobileRole, NON_MOBILE_ACCOUNT_MESSAGE } from '../utils/mobile-role';
 import { flushAuthHandoff, rootNavigationRef } from './root-navigation';
+import { dropStaleSupportReturn } from './support-return';
 import { flushPendingOpen } from '../services/push.service';
 import { handleWalletUrl, settleWalletQueue, type WalletReturnNav } from './customer-wallet-return';
-import { parseCallUrl } from '../services/call-intent';
+import { openedByNotification, parseCallUrl } from '../services/call-intent';
 import { handleCallIntent } from '../store/call.store';
 import OrderFlowEntry from '../features/order-flow/navigation/OrderFlowEntry';
 import { CustomerOrderDetailEntry, TechnicianOrderDetailEntry } from '../features/order-flow/navigation/OrderDetailEntry';
@@ -69,7 +72,13 @@ import WarrantyProofScreen from '../features/order-flow/shared/WarrantyProofScre
 import TechnicianOrderWarrantyScreen from '../features/order-flow/technician/TechnicianOrderWarrantyScreen';
 
 // A tapped push that launched the app opens its screen once the navigator is up.
-const onNavigationReady = () => { flushAuthHandoff(); flushPendingOpen(); };
+const onNavigationReady = () => {
+  const { isAuthenticated, user } = useAuthStore.getState();
+  const state = rootNavigationRef.isReady() ? rootNavigationRef.getRootState() : undefined;
+  dropStaleSupportReturn({ authenticated: isAuthenticated, role: user?.role ?? null }, state?.routes[state.index]?.name);
+  flushAuthHandoff();
+  flushPendingOpen();
+};
 
 function TechnicianWarrantyDevPreviewScreen() {
   const route = useRoute<any>();
@@ -77,6 +86,9 @@ function TechnicianWarrantyDevPreviewScreen() {
 }
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
+
+// One thread per conversation: a push for chat B while chat A is open opens B instead of re-labelling A (27/12).
+const chatThreadId = ({ params }: { params?: { conversationId?: string } }) => params?.conversationId;
 
 function readWalletNav(): WalletReturnNav {
   return {
@@ -100,13 +112,18 @@ function readWalletNav(): WalletReturnNav {
 function CallNotificationGate() {
   useEffect(() => {
     let live = true;
-    const onUrl = (url: string | null | undefined) => {
+    let activeSince: number | null = AppState.currentState === 'active' ? Date.now() : null;
+    const appState = AppState.addEventListener('change', next => {
+      if (next !== 'active') activeSince = null;
+      else if (activeSince === null) activeSince = Date.now();
+    });
+    const onUrl = (url: string | null | undefined, cold: boolean) => {
       const intent = live ? parseCallUrl(url) : null;
-      if (intent) handleCallIntent(intent);
+      if (intent) handleCallIntent({ ...intent, leaveAfter: openedByNotification(cold, AppState.currentState, activeSince) });
     };
-    void Linking.getInitialURL().then(onUrl);
-    const subscription = Linking.addEventListener('url', event => onUrl(event.url));
-    return () => { live = false; subscription.remove(); };
+    void Linking.getInitialURL().then(url => onUrl(url, true));
+    const subscription = Linking.addEventListener('url', event => onUrl(event.url, false));
+    return () => { live = false; subscription.remove(); appState.remove(); };
   }, []);
   return null;
 }
@@ -139,6 +156,21 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
     return () => subscription.remove();
   }, []);
 
+  // Last line of defence: a Service Manager/Admin session that got here by any path is signed out with a
+  // reason instead of sitting on a guest screen with no tabs and no sign-out (27/12).
+  const refusingRef = useRef(false);
+  useEffect(() => {
+    if (!isAuthenticated || !user || isMobileRole(user.role) || refusingRef.current) return;
+    refusingRef.current = true;
+    const refusedId = user.id;
+    void authApi.logout().finally(() => {
+      refusingRef.current = false;
+      const state = useAuthStore.getState();
+      if (state.isAuthenticated && state.user?.id === refusedId) state.logout();
+      Alert.alert('Không đăng nhập được', NON_MOBILE_ACCOUNT_MESSAGE);
+    });
+  }, [isAuthenticated, user]);
+
   // A push tapped on a cold start waits for the signed-in screens; open it once they are mounted.
   useEffect(() => {
     if (!isAuthenticated) return undefined;
@@ -150,7 +182,7 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
     <NavigationContainer ref={rootNavigationRef} onReady={onNavigationReady} onStateChange={onNavigationReady}>
       <CustomerWalletReturnGate />
       <CallNotificationGate />
-      <Stack.Navigator key={isAuthenticated ? `${user?.role}:${user?.id}:${sessionGeneration}:${technicianWorkspaceApproved}` : 'guest'} initialRouteName={appEntryRoute(isAuthenticated, user?.role ?? null, firstRunSeen, sessionGeneration, technicianWorkspaceApproved)} screenOptions={{ headerShown: false }}>
+      <Stack.Navigator key={appNavigatorKey(isAuthenticated, user?.role ?? null, user?.id ?? null, technicianWorkspaceApproved)} initialRouteName={appEntryRoute(isAuthenticated, user?.role ?? null, firstRunSeen, sessionGeneration, technicianWorkspaceApproved)} screenOptions={{ headerShown: false }}>
         {isAuthenticated && user?.role === UserRole.TECHNICIAN ? (
           !technicianWorkspaceApproved ? <>
             <Stack.Screen name="TechnicianOnboarding" component={TechnicianOnboardingScreen} />
@@ -202,7 +234,7 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
             <Stack.Screen name="TechnicianEarnings" component={TechnicianEarningsScreen} />
             <Stack.Screen name="TechnicianNotifications" component={TechnicianNotificationsScreen} />
             <Stack.Screen name="ChatList" component={ChatListScreen} />
-            <Stack.Screen name="ChatThread" component={ChatThreadScreen} />
+            <Stack.Screen name="ChatThread" component={ChatThreadScreen} getId={chatThreadId} />
             <Stack.Screen name="SupportCaseStandalone" component={SupportCaseStandaloneScreen} />
             <Stack.Screen name="SupportCaseChat" component={SupportChatScreen} />
             <Stack.Screen name="SupportGeneralCreate" component={SupportGeneralCreateScreen} />
@@ -251,7 +283,7 @@ export default function AppNavigator({ firstRunSeen = false }: { firstRunSeen?: 
             {__DEV__ && <Stack.Screen name="M7AftercareDevPreview" component={M7AftercareDevPreviewScreen} />}
             {__DEV__ && <Stack.Screen name="BookingAftercareDevPreview" component={BookingAftercareScreen} />}
             <Stack.Screen name="ChatList" component={ChatListScreen} />
-            <Stack.Screen name="ChatThread" component={ChatThreadScreen} />
+            <Stack.Screen name="ChatThread" component={ChatThreadScreen} getId={chatThreadId} />
             <Stack.Screen name="SupportCaseStandalone" component={SupportCaseStandaloneScreen} />
             <Stack.Screen name="SupportCaseChat" component={SupportChatScreen} />
             <Stack.Screen name="SupportGeneralCreate" component={SupportGeneralCreateScreen} />

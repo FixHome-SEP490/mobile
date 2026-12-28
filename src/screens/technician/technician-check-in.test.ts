@@ -213,7 +213,33 @@ it('asks for permission on tap and stops on denial without POST', async () => {
   expect(busy(h).mock.calls[busy(h).mock.calls.length - 1]).toEqual([null]);
 });
 
+it('#396 a refused permission offers "Mở Cài đặt" that opens the system settings', async () => {
+  const h = setup();
+  const openSettings = jest.fn();
+  h.deps.openSettings = openSettings;
+  permission(h).mockResolvedValue('denied');
+  await h.checkIn(ORDER_ID);
+  const action = notified(h).mock.calls[0][2] as { label: string; onPress: () => void };
+  expect(action.label).toBe('Mở Cài đặt');
+  action.onPress();
+  expect(openSettings).toHaveBeenCalledTimes(1);
+  expect(postCheckIn(h)).not.toHaveBeenCalled();
+});
+
+it('#411 a mock-location fix is refused with a clear message and never POSTed', async () => {
+  const h = setup();
+  position(h).mockResolvedValue({ lat: 10.1, lng: 106.1, accuracy: 8, mocked: true });
+  await h.checkIn(ORDER_ID);
+  expect(postCheckIn(h)).not.toHaveBeenCalled();
+  expect(h.notified()[0]).toEqual(['Vị trí không hợp lệ', expect.stringContaining('vị trí giả lập')]);
+  // A real fix afterwards goes through: the mocked sample took no no-repost lock.
+  position(h).mockResolvedValue({ lat: 10.1, lng: 106.1, accuracy: 8, mocked: false });
+  await h.checkIn(ORDER_ID);
+  expect(postCheckIn(h)).toHaveBeenCalledTimes(1);
+});
+
 it('stops when location services are off or the prompt throws', async () => {
+
   const h = setup();
   permission(h).mockResolvedValue('unavailable');
   await h.checkIn(ORDER_ID);

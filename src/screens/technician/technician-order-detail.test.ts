@@ -295,4 +295,9 @@ describe('historicalCancelNote', () => {
     expect(historicalCancelNote({ cancelledBy: 'technician', cancelReason: 'Xe hỏng' })).toContain('Xe hỏng');
     expect(historicalCancelNote({})).toBeNull();
   });
+  it('shows the manager conclusion when the server sends it, and keeps the technician own withdrawal', () => {
+    const cancellation = { by: 'service_manager', reason: null, at: null, quoteDispute: { decision: 'UNREASONABLE', decidedAt: null, caseId: null } };
+    expect(historicalCancelNote({ cancelledBy: 'service_manager', cancellation })).toBe('Quản lý dịch vụ đã hủy đơn. Quản lý dịch vụ kết luận báo giá không hợp lý.');
+    expect(historicalCancelNote({ cancelledBy: 'technician', cancelReason: 'Xe hỏng', cancellation: { by: 'technician', reason: 'Xe hỏng' } })).toBe('Bạn đã rút khỏi đơn. Lý do: Xe hỏng');
+  });
 });

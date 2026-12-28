@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CalendarClock, X } from 'lucide-react-native';
@@ -7,6 +7,8 @@ import { useAppTheme } from '../constants/theme';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 import { SLOT_SHORT, sessionDayLabel, sessionLabel } from '../utils/booking-session';
 import { extractApiErrorMessage } from '../utils/input-validation';
+import { appliedSchedule } from '../screens/customer/customer-booking-manage';
+import { isServerRefusal } from '../screens/customer/customer-request-outcome';
 
 /**
  * Moves a booking whose technician already accepted: only the sessions that technician is free
@@ -43,16 +45,28 @@ export default function AcceptedRescheduleSheet({
   }, [visible, bookingId]);
 
   const close = () => { if (!busy) onClose(); };
+  // A second tap before the button is drawn as busy sends nothing.
+  const savingRef = useRef(false);
   const save = async () => {
-    if (busy || !selected) return;
+    if (savingRef.current || busy || !selected) return;
+    savingRef.current = true;
     setBusy(true); setError('');
+    const schedule = { mode: 'scheduled' as const, date: selected.date, slot: selected.slot };
     try {
-      await bookingsApi.reschedule(bookingId, { mode: 'scheduled', date: selected.date, slot: selected.slot });
+      await bookingsApi.reschedule(bookingId, schedule);
       onDone();
       onClose();
     } catch (e) {
-      setError(extractApiErrorMessage(e, 'Chưa đổi được lịch, thử lại sau.'));
+      // Night 27/12: a timeout may have moved it (and a resend is then refused, the server allows one move), so the
+      // booking is read back first; only a move that did not happen is reported as not done.
+      let applied = false;
+      try { applied = appliedSchedule(await bookingsApi.getBooking(bookingId), schedule); } catch { /* still unknown */ }
+      if (applied) { onDone(); onClose(); return; }
+      setError(isServerRefusal(e)
+        ? extractApiErrorMessage(e, 'Chưa đổi được lịch. Vui lòng chọn buổi khác.')
+        : 'Chưa xác nhận được việc đổi lịch. Vui lòng kiểm tra kết nối rồi thử lại.');
     } finally {
+      savingRef.current = false;
       setBusy(false);
     }
   };

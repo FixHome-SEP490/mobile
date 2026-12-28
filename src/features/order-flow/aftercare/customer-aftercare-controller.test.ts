@@ -1,4 +1,4 @@
-import { createCustomerAftercareController } from './customer-aftercare-controller';
+import { AFTERCARE_NOT_SENT, AFTERCARE_READ_FAILED, AFTERCARE_SETTLE_MS, createCustomerAftercareController } from './customer-aftercare-controller';
 import { createOrderCommandJournal } from '../runtime/order-command-journal';
 import { ids, m7Fixture, claimRow, deferred } from './m7-fixtures.test-utils';
 jest.mock('../../../api/client', () => ({ __esModule: true, default: {} }));
@@ -129,4 +129,80 @@ it('M-25: a session that is still opening is loading, not "no permission"', () =
   f.c.revalidateConfirmation();
   expect(f.c.getState().phase).not.toBe('denied');
   expect(f.c.getState().message).toBeNull();
+});
+
+describe('27/12 night 2: a lost send that never landed is released after the settle delay, not held for the 15-minute TTL', () => {
+  let now = 1_000_000;
+  beforeEach(() => { now = 1_000_000; jest.spyOn(Date, 'now').mockImplementation(() => now); });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('review: no answer and no review on the server after the delay -> not sent, the form can send again', async () => {
+    const f = setup(); f.transport.submitReview.mockRejectedValueOnce(Error('timeout'));
+    await f.c.prepareReview({ rating: 4 }); await f.c.submitConfirmation();
+    expect(f.c.getState().phase).toBe('unknown'); expect(f.c.canSubmitReview()).toBe(false);
+    now += 30_000; await f.c.verify(); expect(f.c.getState().phase).toBe('unknown');
+    now += AFTERCARE_SETTLE_MS; await f.c.verify();
+    expect(f.c.getState().phase).toBe('failed-known'); expect(f.c.getState().message).toBe(AFTERCARE_NOT_SENT); expect(f.c.canSubmitReview()).toBe(true);
+    await f.c.prepareReview({ rating: 4 }); await f.c.submitConfirmation();
+    expect(f.transport.submitReview).toHaveBeenCalledTimes(2); expect(f.c.getState().phase).toBe('resolved');
+  });
+
+  it('review: the review shows up on the server later -> resolved, never sent twice', async () => {
+    const f = setup(); f.transport.submitReview.mockRejectedValueOnce(Error('timeout'));
+    await f.c.prepareReview({ rating: 4 }); await f.c.submitConfirmation();
+    f.server.review = { id: ids.review, serviceOrderId: ids.order, customerId: ids.customer, rating: 4, comment: null, createdAt: '2026-10-14T00:00:00Z' };
+    now += AFTERCARE_SETTLE_MS + 1; await f.c.verify();
+    expect(f.c.getState().phase).toBe('resolved'); expect(f.transport.submitReview).toHaveBeenCalledTimes(1);
+  });
+
+  it('warranty claim: no answer and no open claim after the delay -> not sent; an open claim with its id lost stays unclear', async () => {
+    const f = setup(); f.transport.createClaim.mockRejectedValueOnce(Error('network'));
+    await f.c.prepareClaim({ description: 'Lỗi vẫn còn xuất hiện' }); await f.c.submitConfirmation();
+    expect(f.c.getState().phase).toBe('unknown');
+    now += AFTERCARE_SETTLE_MS; await f.c.verify();
+    expect(f.c.getState().phase).toBe('failed-known'); expect(f.c.canClaim()).toBe(true);
+    const g = setup(); g.transport.createClaim.mockImplementationOnce(async () => { g.server.claims.push(claimRow()); throw Error('timeout'); });
+    await g.c.prepareClaim({ description: 'Lỗi vẫn còn xuất hiện' }); await g.c.submitConfirmation();
+    now += AFTERCARE_SETTLE_MS; await g.c.verify(); expect(g.c.getState().phase).toBe('unknown');
+  });
+
+  it('warranty response: still unanswered after the delay -> not sent, can answer again', async () => {
+    const f = setup(), row = claimRow(); row.status = 'awaiting_customer'; row.awaitingPrompt = 'completion'; f.server.claims = [row];
+    f.transport.respondClaim.mockRejectedValueOnce(Error('timeout'));
+    await f.c.prepareResponse(ids.claim, { decision: 'agree' }); await f.c.submitConfirmation();
+    expect(f.c.getState().phase).toBe('unknown');
+    now += AFTERCARE_SETTLE_MS; await f.c.verify();
+    expect(f.c.getState().phase).toBe('failed-known'); expect(f.c.canRespond(ids.claim)).toBe(true);
+  });
+
+  it('a clear refusal is still shown at once with the server reason (unhappy 4xx)', async () => {
+    const f = setup(); f.transport.submitReview.mockRejectedValueOnce({ response: { status: 409, data: { message: 'Đơn này đã được đánh giá.' } } });
+    await f.c.prepareReview({ rating: 4 }); await f.c.submitConfirmation();
+    expect(f.c.getState().phase).toBe('failed-known'); expect(f.c.getState().message).toBe('Đơn này đã được đánh giá.');
+  });
+});
+
+it('night 2: a failed read while checking a review or claim is a connection notice, not "not allowed", and can be retried', async () => {
+  const f = setup(); f.transport.getReview.mockRejectedValueOnce(Error('offline'));
+  await f.c.prepareReview({ rating: 5 });
+  expect(f.c.getState()).toMatchObject({ phase: 'failed-known', message: AFTERCARE_READ_FAILED });
+  await f.c.prepareReview({ rating: 5 }); expect(f.c.getState().phase).toBe('confirming');
+  const g = setup(); g.transport.getClaims.mockRejectedValueOnce({ response: { status: 503 } });
+  await g.c.prepareClaim({ description: 'Lỗi vẫn còn xuất hiện' });
+  expect(g.c.getState()).toMatchObject({ phase: 'failed-known', message: AFTERCARE_READ_FAILED });
+  expect(g.transport.createClaim).not.toHaveBeenCalled();
+});
+
+it('night 27/12: a reload that works clears the read-failure notice, and a reload that fails again keeps it', async () => {
+  const f = setup(); f.transport.getReview.mockRejectedValueOnce(Error('offline')).mockRejectedValueOnce(Error('offline'));
+  await f.c.prepareReview({ rating: 4 });
+  expect(f.c.getState().message).toBe(AFTERCARE_READ_FAILED);
+  await f.c.loadReview();
+  expect(f.c.getState().message).toBe(AFTERCARE_READ_FAILED);
+  await f.c.loadReview();
+  expect(f.c.getState()).toMatchObject({ phase: 'idle', message: null });
+  const g = setup(); g.transport.getClaims.mockRejectedValueOnce({ response: { status: 503 } });
+  await g.c.prepareClaim({ description: 'Lỗi vẫn còn xuất hiện' });
+  await g.c.loadWarranty();
+  expect(g.c.getState()).toMatchObject({ phase: 'idle', message: null });
 });

@@ -10,6 +10,7 @@ import { invoiceFact, paymentStageOpen } from './payment-facts';
 import { secondsLeft } from './voucher-checkout';
 import { sameOrderSession } from '../domain/order-session.types';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/TaskScreenShell';
+import { GuaranteeInvoiceRows } from '../shared/GuaranteeCard';
 import { quoteMoneyText } from '../shared/DecisionSummary';
 import { formatVnd } from '../../../utils/format';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
@@ -132,9 +133,10 @@ export default function WalletPaymentScreen() {
       <Section title="Thanh toán bằng ví">
         <View style={{ paddingVertical: 12, gap: 4, borderBottomWidth: 0.5, borderBottomColor: colors.border }}>
           <Text style={{ color: colors.textSecondary, fontSize: 13 }}>Tổng tiền phải trả</Text>
-          <Text style={{ color: colors.primaryStrong, fontSize: 26, lineHeight: 34, fontWeight: '700' }}>{voucher ? formatVnd(voucher.customerDueVnd) : invoice ? quoteMoneyText(invoice.grandTotal) : 'Chưa có dữ liệu'}</Text>
+          <Text style={{ color: colors.primaryStrong, fontSize: 26, lineHeight: 34, fontWeight: '700' }}>{voucher ? formatVnd(voucher.customerDueVnd) : invoice ? quoteMoneyText(invoice.guaranteeAppliedVnd ? invoice.amount : invoice.grandTotal) : 'Chưa có dữ liệu'}</Text>
           {voucher ? <Text style={{ color: colors.textSecondary, fontSize: 13 }}>Đã giảm {formatVnd(voucher.discountVnd)} từ tổng gốc {formatVnd(voucher.originalGrossVnd)} bằng voucher.</Text> : null}
         </View>
+        <GuaranteeInvoiceRows invoice={invoice} dueVnd={voucher?.customerDueVnd} />
         <DetailRow
           label="Số dư ví"
           value={balance !== null ? formatVnd(balance) : walletError ? 'Chưa tải được số dư' : 'Đang tải…'}
@@ -147,7 +149,7 @@ export default function WalletPaymentScreen() {
       {!unpaid ? (
         <ReadOnlyNotice>Hóa đơn hiện không ở trạng thái chờ thanh toán.</ReadOnlyNotice>
       ) : walletError ? (
-        <ReadOnlyNotice>Chưa tải được số dư ví. Số dư lỗi không được xem như số dư 0; hãy làm mới dữ liệu.</ReadOnlyNotice>
+        <ReadOnlyNotice>Chưa tải được số dư ví. Kiểm tra kết nối mạng rồi làm mới để xem số dư trước khi thanh toán.</ReadOnlyNotice>
       ) : balance !== null && invoice && !sufficient ? (
         <ReadOnlyNotice>Số dư ví chưa đủ để trả hóa đơn này. Hãy nạp thêm ví ở mục Ví của bạn rồi quay lại; ứng dụng không tự trừ tiền sau khi nạp.</ReadOnlyNotice>
       ) : null}

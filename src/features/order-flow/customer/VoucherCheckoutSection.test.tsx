@@ -49,6 +49,15 @@ it('lists the saved vouchers, reads the server price and holds the voucher', asy
   expect(onApplied).toHaveBeenCalledWith(expect.objectContaining({ reservationId: 'hold', customerDueVnd: 70000, discountVnd: 50000, scopeId: 'order' }));
 });
 
+it('the preview shows the voucher\'s own discount when a guarantee is taken off the same bill', async () => {
+  mockFunded.preview.mockResolvedValue(preview({ fixHomeDiscountSubsidyVnd: 30000, customerDueVnd: 40000 }));
+  const { tree } = await mount();
+  await act(async () => { find(tree, 'voucher-checkout-toggle').props.onPress(); });
+  await act(async () => { find(tree, `voucher-option-${CLAIM}`).props.onPress(); });
+  expect(text(tree)).toContain('- 30.000');
+  expect(text(tree)).not.toContain('80.000');
+});
+
 it('does not hold when the server does not allow it', async () => {
   mockFunded.preview.mockResolvedValue(preview({ paymentAvailable: false, reason: 'VOUCHER_FUNDING_NOT_READY' }));
   const { tree, onApplied } = await mount();
@@ -83,4 +92,32 @@ it('lets go of an expired hold, unless a cash declaration still waits on it', as
   expect(dropped.onReleased).toHaveBeenCalledWith(expect.stringContaining('Thời gian giữ voucher đã hết'));
   const kept = await mount({ applied: expired, keepWhenExpired: true });
   expect(kept.onReleased).not.toHaveBeenCalled();
+});
+
+it('C21: a saved code stays saved and is previewed even when the wallet refresh fails', async () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { vouchersApi } = require('../../../api/vouchers.api') as { vouchersApi: { claim: jest.Mock } };
+  const saved = { ...claim, id: 'c2', campaign: { ...claim.campaign, code: 'NEW10' } };
+  vouchersApi.claim.mockResolvedValueOnce(saved);
+  mockFunded.preview.mockResolvedValue(preview({ claimId: 'c2' }));
+  const { tree } = await mount();
+  await act(async () => { find(tree, 'voucher-checkout-toggle').props.onPress(); });
+  mockWallet.mockRejectedValueOnce({ isAxiosError: true, request: {} });
+  await act(async () => { tree.root.findAll((n) => n.props.testID === 'voucher-code-input' && n.props.onChangeText)[0].props.onChangeText('NEW10'); });
+  await act(async () => { find(tree, 'voucher-code-submit').props.onPress(); });
+  expect(vouchersApi.claim).toHaveBeenCalledWith('NEW10');
+  expect(mockFunded.preview).toHaveBeenCalledWith('c2', 'order');
+  expect(text(tree)).not.toContain('Chưa lưu được mã ưu đãi');
+});
+
+it('C21: a refused code shows the server reason', async () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { vouchersApi } = require('../../../api/vouchers.api') as { vouchersApi: { claim: jest.Mock } };
+  vouchersApi.claim.mockRejectedValueOnce({ response: { status: 404, data: { error: { message: 'Mã ưu đãi không tồn tại.' } } } });
+  const { tree } = await mount();
+  await act(async () => { find(tree, 'voucher-checkout-toggle').props.onPress(); });
+  await act(async () => { tree.root.findAll((n) => n.props.testID === 'voucher-code-input' && n.props.onChangeText)[0].props.onChangeText('BAD10'); });
+  await act(async () => { find(tree, 'voucher-code-submit').props.onPress(); });
+  expect(text(tree)).toContain('Mã ưu đãi không tồn tại.');
+  expect(mockFunded.preview).not.toHaveBeenCalled();
 });

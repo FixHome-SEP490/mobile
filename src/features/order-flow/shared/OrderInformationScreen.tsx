@@ -30,6 +30,10 @@ import { AiSummaryCard } from '../../../components/technician/InvitationJobDetai
 import { bookingsApi, type AiBookingSummary } from '../../../api/bookings.api';
 import TravelRouteSection from './TravelRouteSection';
 import OrderSupportCard from '../aftercare/OrderSupportCard';
+import GuaranteeCard from './GuaranteeCard';
+import OrderCancellationCard from './OrderCancellationCard';
+import TechnicianGuaranteeCard from '../technician/TechnicianGuaranteeCard';
+import QuoteDeclinedCard from '../technician/QuoteDeclinedCard';
 import ScopedSupportCasesCard from '../aftercare/ScopedSupportCasesCard';
 
 const PRICING_LABELS: Record<string, string> = {
@@ -147,6 +151,8 @@ export default function OrderInformationScreen() {
       <InfoRow label="Mã đơn dịch vụ" value={historicalOrder.id} />
       <InfoRow label="Loại bản ghi" value="Đơn lịch sử rút gọn" last />
     </Section>}
+    {String((order ?? historicalOrder)?.status).toUpperCase() === 'CANCELLED' ? <OrderCancellationCard value={(order ?? historicalOrder)!.cancellation} reader={isTech ? 'technician' : 'customer'} /> : null}
+    {isTech && historicalOrder ? <TechnicianGuaranteeCard outcome={historicalOrder.guaranteeOutcome} /> : null}
     {historicalOrder ? <ScopedSupportCasesCard scope={{ serviceOrderId: historicalOrder.id }} eyebrow="HỖ TRỢ ĐƠN CŨ"
       emptyText="Bạn không có yêu cầu hỗ trợ nào trên đơn này." readOnlyNote="Chỉ xem. Bạn không còn phụ trách đơn này."
       testID="historical-support-card" /> : null}
@@ -211,6 +217,8 @@ export default function OrderInformationScreen() {
       {aiSummary ? <AiSummaryCard ai={aiSummary} /> : null}
       {order.scopeDescription ? <Section title="Phạm vi ban đầu"><Text selectable style={styles.bodyText}>{order.scopeDescription}</Text></Section> : null}
     </>}
+    {order && !history && !isTech ? <GuaranteeCard value={order.guarantee} /> : null}
+    {isTech && (order ?? historicalOrder)?.quoteDeclined ? <QuoteDeclinedCard orderCode={(order ?? historicalOrder)!.code} declined={(order ?? historicalOrder)!.quoteDeclined!} onChanged={() => void refresh('manual')} /> : null}
     {order && !history ? <OrderCostHistory /> : null}
     {order && !history ? <OrderSupportCard rebook={canRebook ? rebook : null} /> : null}
     {order && !history ? <HubSection title="Thao tác" items={actions} onOpen={screen => navigation.navigate(screen as never)} /> : null}

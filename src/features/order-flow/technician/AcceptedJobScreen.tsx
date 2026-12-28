@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { NOT_OPENABLE, UNKNOWN_RESULT } from '../shared/notice-copy';
 import { View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useTechnicianArrivalProof } from './useTechnicianArrivalProof';
@@ -11,6 +12,13 @@ import { vnDateTimeString } from '../../../utils/vn-time';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { backFromFlow } from '../navigation/resume-order';
 import RoutePreviewCard from './RoutePreviewCard';
+import { departGateWake } from './depart-gate-wake';
+
+import { visitGroupsApi } from '../../../api/visit-groups.api';
+import { useVisitDeviceNames, visitServiceTitle } from '../../../utils/visit-label';
+
+const readVisitNames = async (groupId: string) =>
+  [...(await visitGroupsApi.getCheckout(groupId)).devices].sort((a, b) => a.sequence - b.sequence).map((d) => d.serviceName || d.deviceLabel);
 
 /** T02 — ACCEPTED. Explicit two-step departure through the frozen controller. No location tracking here. */
 export default function AcceptedJobScreen() {
@@ -30,6 +38,14 @@ export default function AcceptedJobScreen() {
   const refreshing = snapshot?.order.status === 'loading';
   const canRefresh = snapshot?.access === 'current' && !!key && !refreshing;
   const busy = state.phase === 'submitting' || state.phase === 'verifying';
+  // #445(2): a visit of several devices names them all, not only the device this order belongs to.
+  const visitNames = useVisitDeviceNames(order?.visitGroupId, readVisitNames);
+  const serviceValue = order?.visitGroupId
+    ? visitNames && visitNames.length > 1
+      ? visitServiceTitle(visitNames, order.serviceName)
+
+      : `${order.serviceName || 'Thiết bị'} (lượt sửa nhiều thiết bị)`
+    : order?.serviceName;
 
   // Re-evaluated on a 30s tick so the depart button lights up on time.
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -39,6 +55,10 @@ export default function AcceptedJobScreen() {
   }, []);
 
   const opensAt = order?.departAvailableAt ? Date.parse(order.departAvailableAt) : Number.NaN;
+  // #391: also at the exact opening time and when the app comes back to the front (timers sleep in the background),
+  // so "Chưa đến giờ" never outlives the opening time until a tap.
+  useEffect(() => departGateWake(opensAt, () => setNowTick(Date.now())), [opensAt]);
+
   const timeGatePassed = !revoked && Number.isFinite(opensAt) && (opensAt as number) <= nowTick;
   const canDepart = !revoked && !busy && order?.status === 'ACCEPTED' && timeGatePassed;
 
@@ -87,7 +107,8 @@ export default function AcceptedJobScreen() {
     >
       <View style={{ backgroundColor: colors.surface, borderRadius: 14, paddingHorizontal: spacing.md }}>
         <DetailRow label="Mã đơn" value={order?.code} />
-        <DetailRow label="Dịch vụ" value={order?.serviceName} />
+        <DetailRow label="Dịch vụ" value={serviceValue} />
+
         <DetailRow
           label="Lịch hẹn"
           value={order?.scheduledAt ? vnDateTimeString(order.scheduledAt) : 'Chưa có thông tin'}

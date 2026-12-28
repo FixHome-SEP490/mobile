@@ -1,4 +1,4 @@
-import { createOrderReadCoordinator } from './order-read-coordinator';
+import { createOrderReadCoordinator, OrderReadUnavailableError } from './order-read-coordinator';
 import { readyResource } from '../domain/order-session.types';
 import type { OrderSessionKey } from '../domain/order-session.types';
 const key: OrderSessionKey = { userId: 'tech', role: 'technician', sessionGeneration: 1, serviceOrderId: 'o' };
@@ -158,4 +158,24 @@ it('a push that lands while a read is in flight reads once more, so a status the
   const snap = c.getSnapshot();
   expect(snap?.order.status === 'ready' && snap.order.data.status).toBe('UNDER_REPAIR');
   expect(calls).toBe(3);
+});
+it('payment-prepare that cannot reach the server keeps the invoice on screen and tells the caller to stop (UAT 28/12 offline VNPay)', async () => {
+  let orderDown = false, invoiceDown = false;
+  const c = createOrderReadCoordinator({
+    readOrder: async () => { if (orderDown) throw new Error('Network Error'); return row; },
+    readResource: async () => { if (invoiceDown) throw new Error('timeout'); return { id: 'invoice', serviceOrderId: 'o', paymentStatus: 'unpaid', grandTotal: 1 }; },
+  });
+  c.activate(key); await c.refreshOrderSession(key, 'focus'); await c.loadResource(key, 'invoice');
+  orderDown = true;
+  await expect(c.refreshOrderSession(key, 'payment-prepare')).rejects.toBeInstanceOf(OrderReadUnavailableError);
+  expect(c.getSnapshot()?.order.status).toBe('ready'); expect(c.getSnapshot()?.resources.invoice.status).toBe('ready');
+  // The order answers but the invoice does not: the older invoice stays visible, still not fresh enough to pay on.
+  orderDown = false; invoiceDown = true;
+  await expect(c.refreshOrderSession(key, 'payment-prepare')).rejects.toBeInstanceOf(OrderReadUnavailableError);
+  expect(c.getSnapshot()?.resources.invoice.status).toBe('ready');
+  invoiceDown = false;
+  await expect(c.refreshOrderSession(key, 'payment-prepare')).resolves.toBeUndefined();
+  // Other read-backs keep the old rule: a failed read is an error, never a stale target.
+  orderDown = true; await c.refreshOrderSession(key, 'payment-readback');
+  expect(c.getSnapshot()?.order.status).toBe('error');
 });

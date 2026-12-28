@@ -37,17 +37,22 @@ import { useReduceMotion } from '../../hooks/useReduceMotion';
 import StatusBadge from '../../components/StatusBadge';
 import type { StatusView } from './technician-status';
 import { formatVnd } from '../../utils/format';
+import { matchesSearch } from '../../utils/search-text';
 import type { RootStackParamList } from '../../types';
 import type { WalletTransaction, WalletTxType, WithdrawalRequest } from '../../types/wallet.types';
+import { confirmAction } from '../../utils/confirm-action';
 import {
   MIN_TOP_UP,
+  MONEY_INPUT_MAX_LENGTH,
+  parseMoneyText,
   createWalletController,
   initialWalletState,
   minimumWithdrawalOf,
   openWithdrawalOf,
   type WalletUiState,
 } from './technician-wallet';
-import { getWalletSummaryDisplayRows, maskAccountNumber } from './technician-wallet-presentation';
+import { earningBreakdownLines, getWalletSummaryDisplayRows, heldReserveOf, maskAccountNumber, minimumReleasedOf, walletJobState, walletRetained, type EarningBreakdownLine } from './technician-wallet-presentation';
+
 import { vnDateTimeString } from '../../utils/vn-time';
 import BackButton from '../../components/BackButton';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
@@ -72,6 +77,7 @@ const TX_TYPE_LABELS: Record<WalletTxType, string> = {
   WITHDRAW_REFUND: 'Hoàn tiền rút không thành công',
   ONLINE_EARNING: 'Thu nhập đơn online',
   PLATFORM_FEE: 'Phí nền tảng (đơn tiền mặt)',
+  GUARANTEE_COMPENSATION: 'Bù từ khoản đảm bảo của khách',
   ADJUSTMENT: 'Điều chỉnh bởi Admin',
 };
 
@@ -181,30 +187,44 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
   const minimumWithdrawal = minimumWithdrawalOf(summary);
   const canWithdraw =
     !!summary && !openWithdrawal && summary.withdrawableBalance >= minimumWithdrawal;
+  // SM-07: cooperation first, the job minimum second.
+  const jobState = summary ? walletJobState(summary) : null;
+  const retained = summary ? walletRetained(summary) : 0;
   const summaryMetrics = summary ? getWalletSummaryDisplayRows(summary) : [];
 
   const selectedBank = state.banks.find((b) => b.bin === bankBin) ?? null;
-  const visibleBanks = useMemo(() => {
-    const query = bankSearch.trim().toLowerCase();
-    if (!query) return state.banks;
-    return state.banks.filter(
-      (b) =>
-        b.shortName.toLowerCase().includes(query) ||
-        b.code.toLowerCase().includes(query) ||
-        b.name.toLowerCase().includes(query),
-    );
-  }, [bankSearch, state.banks]);
+  // M7: accents and case ignored ("a chau" finds "Á Châu"), on the short name, code and full name.
+  const visibleBanks = useMemo(
+    () => state.banks.filter((b) => matchesSearch(bankSearch, b.shortName, b.code, b.name)),
+    [bankSearch, state.banks],
+  );
+  // M4: a greyed-out "Rút tiền" always says why.
+  const withdrawBlockedReason = !summary || canWithdraw ? null
+    : openWithdrawal ? 'Đang có lệnh rút tiền chưa xong.'
+      : summary.withdrawableBalance <= 0 ? 'Chưa có số tiền rút được.'
+        : `Số tiền rút được ${formatVnd(summary.withdrawableBalance)} chưa đạt mức rút tối thiểu ${formatVnd(minimumWithdrawal)}.`;
 
   const onRefresh = () => {
     void controllerRef.current?.refreshAll();
   };
 
-  const submitTopUp = async () => {
-    const ok = await controllerRef.current?.startTopUp(Number(topUpAmount.replace(/\D/g, '')) || 0);
-    if (ok) {
-      setTopUpVisible(false);
-      setTopUpAmount('');
-    }
+  // #397: the amount is read strictly and confirmed with its formatted value before anything is sent.
+  const submitTopUp = () => {
+    const amount = parseMoneyText(topUpAmount);
+    if (!controllerRef.current?.checkTopUp(amount)) return;
+    confirmAction({
+      title: 'Xác nhận nạp tiền',
+      message: `Nạp ${formatVnd(amount)} vào ví qua VNPay?`,
+      confirmLabel: 'Nạp tiền',
+      onConfirm: () => {
+        void controllerRef.current?.startTopUp(amount).then((ok) => {
+          if (ok) {
+            setTopUpVisible(false);
+            setTopUpAmount('');
+          }
+        });
+      },
+    });
   };
 
   const openBankForm = (forWithdraw: boolean) => {
@@ -232,6 +252,15 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
       openBankForm(true);
       return;
     }
+    openWithdrawForm();
+  };
+
+  /** Each opening of the withdrawal form is one attempt: a confirmation queued twice by a quick double tap sends once. */
+  const withdrawAttemptRef = useRef(0);
+  const sentAttemptRef = useRef<number | null>(null);
+  const openWithdrawForm = () => {
+    withdrawAttemptRef.current += 1;
+    controllerRef.current?.clearWithdrawError();
     setWithdrawAmount('');
     setWithdrawVisible(true);
   };
@@ -245,17 +274,30 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
     if (!ok) return;
     setBankVisible(false);
     // They came here on the way to withdrawing: carry on to where they meant to go.
-    if (bankForWithdraw) {
-      setWithdrawAmount('');
-      setWithdrawVisible(true);
-    }
+    if (bankForWithdraw) openWithdrawForm();
   };
 
-  const submitWithdraw = async () => {
-    const result = await controllerRef.current?.submitWithdrawal(
-      Number(withdrawAmount.replace(/\D/g, '')) || 0,
-    );
-    if (!result) return;
+  // #397: strict amount, then a confirmation with the formatted amount and the account; nothing is sent on the first tap.
+  const submitWithdraw = () => {
+    const amount = parseMoneyText(withdrawAmount);
+    if (!controllerRef.current?.checkWithdrawal(amount)) return;
+    const account = state.bankAccount ? `${state.bankAccount.bankName} · ${maskAccountNumber(state.bankAccount.accountNumber)}` : 'tài khoản đã khai báo';
+    const attempt = withdrawAttemptRef.current;
+    confirmAction({
+      title: 'Xác nhận rút tiền',
+      message: `Rút ${formatVnd(amount)} về ${account}? Tiền được chuyển ngay, không hoàn tác được.`,
+      confirmLabel: 'Rút tiền',
+      onConfirm: () => { void sendWithdraw(amount, attempt); },
+    });
+  };
+
+  const sendWithdraw = async (amount: number, attempt: number) => {
+    // A second confirmation of the same form after the money already went out must not send again.
+    if (sentAttemptRef.current === attempt) return;
+    sentAttemptRef.current = attempt;
+    const result = await controllerRef.current?.submitWithdrawal(amount);
+    // Nothing was sent or the server refused: the same form may try again.
+    if (!result) { if (sentAttemptRef.current === attempt) sentAttemptRef.current = null; return; }
     setWithdrawVisible(false);
     setWithdrawAmount('');
     // No approval step: the answer is the payout itself.
@@ -325,12 +367,26 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
               </Text>
               <StatusBadge
                 view={
-                  summary.eligibleForJobs
+                  jobState === 'exited'
+                    ? { label: 'Đã dừng hợp tác', tone: 'neutral', icon: 'Minus' }
+                    : jobState === 'eligible'
                     ? { label: 'Đủ điều kiện nhận việc', tone: 'success', icon: 'CheckCircle2' }
-                    : { label: 'Dưới mức ký quỹ', tone: 'danger', icon: 'AlertTriangle' }
+                    : { label: 'Dưới mức tối thiểu', tone: 'danger', icon: 'AlertTriangle' }
                 }
               />
-              <Text style={styles.heroMinBalance}>Mức tối thiểu để nhận việc: {formatVnd(summary.minimumBalance)}</Text>
+              {jobState !== 'exited' ? (
+                <Text style={styles.heroMinBalance}>Mức tối thiểu để nhận việc: {formatVnd(summary.minimumBalance)}</Text>
+              ) : minimumReleasedOf(summary) ? (
+                <Text testID="wallet-minimum-released" style={styles.heroMinBalance}>
+                  {summary.obligationsClearedAt ? `Đã thanh lý lúc ${vnDateTimeString(summary.obligationsClearedAt)}. ` : ''}Dừng hợp tác đã có hiệu lực, bạn rút được cả số dư khả dụng.
+                </Text>
+              ) : (
+                <Text testID="wallet-retained-why" style={styles.heroMinBalance}>
+                  {`Có thể rút ${formatVnd(summary.withdrawableBalance)}. `}{retained > 0
+                    ? `Giữ lại ${formatVnd(retained)} tới khi đơn, bảo hành và yêu cầu bảo hành cũ kết thúc. Đây vẫn là tiền của bạn.`
+                    : 'Đơn, bảo hành và yêu cầu bảo hành cũ vẫn tiếp tục tới khi kết thúc.'}
+                </Text>
+              )}
             </View>
             <View style={styles.heroActions}>
                 <TouchableOpacity
@@ -354,8 +410,19 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
                   <Text style={styles.secondaryBtnText}>Rút tiền</Text>
                 </TouchableOpacity>
             </View>
+            {withdrawBlockedReason ? (
+              <Text testID="wallet-withdraw-blocked" style={styles.bodySmall}>
+                {withdrawBlockedReason}{!state.bankAccount ? ' Hãy khai báo tài khoản nhận tiền trước.' : ''}
+              </Text>
+            ) : null}
 
-            {!summary.eligibleForJobs && !balanceNegative && (
+            {jobState === 'exited' && !minimumReleasedOf(summary) ? (
+              <TouchableOpacity testID="wallet-obligations-link" style={styles.textBtn} accessibilityRole="button" onPress={() => navigation.navigate('TechnicianCooperation')}>
+                <Text style={styles.textBtnLabel}>Xem nghĩa vụ còn lại</Text>
+              </TouchableOpacity>
+            ) : null}
+
+            {jobState === 'below' && !balanceNegative && (
               <Banner
                 styles={styles}
                 tone={colors.tone.warning}
@@ -389,7 +456,7 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
             )}
 
             <View style={styles.statGrid}>
-              {[summaryMetrics.slice(0, 2), summaryMetrics.slice(2, 4)].map((row, index) => (
+              {[summaryMetrics.slice(0, 2), summaryMetrics.slice(2, 4), summaryMetrics.slice(4)].filter((row) => row.length > 0).map((row, index) => (
                 <View key={index} style={styles.statRow}>
                   {row.map((metric) => {
                     const value = metric.value === undefined ? 'Chưa xác định' : formatVnd(metric.value);
@@ -409,6 +476,16 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
               ))}
             </View>
             <Text style={styles.bodySmall}>Khoản đang chuyển đã được trừ khỏi số dư ví.</Text>
+            {heldReserveOf(summary) > 0 && (
+              <View testID="wallet-security-hold">
+                <Text style={styles.bodySmall}>
+                  Khoản bảo đảm vẫn là tiền của bạn trong ví, chỉ tạm thời chưa rút được. FixHome trả lại khi đơn và bảo hành cũ đã xong.
+                </Text>
+                <TouchableOpacity style={styles.textBtn} testID="wallet-security-hold-link" accessibilityRole="button" onPress={() => navigation.navigate('TechnicianCooperation')}>
+                  <Text style={styles.textBtnLabel}>Xem vì sao đang giữ</Text>
+                </TouchableOpacity>
+              </View>
+            )}
 
             {/* Receiving bank account */}
             <View style={styles.bankCard}>
@@ -488,26 +565,32 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
 
                 {state.transactionsLoading ? (
                   <ActivityIndicator color={colors.primaryStrong} style={styles.listSpinner} />
+                ) : state.transactionsError ? (
+                  <ListRetry styles={styles} testID="wallet-tx-error" message={state.transactionsError} onRetry={() => controllerRef.current?.loadTransactions(state.transactionsPage || 1)} />
                 ) : state.transactions.length === 0 ? (
                   <Text style={styles.emptyText}>Chưa có giao dịch nào.</Text>
                 ) : (
                   state.transactions.map((tx: WalletTransaction) => {
                     const isCredit = tx.balanceAfter >= tx.balanceBefore;
                     const hasDetail = tx.type === 'ONLINE_EARNING' && tx.referenceType === 'SERVICE_ORDER' && !!tx.referenceId;
+                    // The technician's part of a customer's guarantee opens the order it was decided on.
+                    const guaranteeOrder = tx.referenceType === 'BOOKING_GUARANTEE' && tx.link?.serviceOrderId ? tx.link : null;
                     return (
                       <TouchableOpacity
                         key={tx.id}
                         style={styles.txRow}
-                        disabled={!hasDetail}
-                        onPress={() => void openEarning(tx)}
-                        accessibilityRole={hasDetail ? 'button' : undefined}
-                        accessibilityHint={hasDetail ? 'Xem chi tiết khoản thu nhập' : undefined}
+                        disabled={!hasDetail && !guaranteeOrder}
+                        onPress={() => guaranteeOrder ? navigation.navigate('TechnicianOrderDetail', { serviceOrderId: guaranteeOrder.serviceOrderId! }) : void openEarning(tx)}
+                        accessibilityRole={hasDetail || guaranteeOrder ? 'button' : undefined}
+                        accessibilityHint={hasDetail ? 'Xem chi tiết khoản thu nhập' : guaranteeOrder ? 'Mở đơn liên quan' : undefined}
                         accessible
-                        accessibilityLabel={`${TX_TYPE_LABELS[tx.type] ?? tx.type}, ${isCredit ? 'cộng' : 'trừ'} ${formatVnd(tx.amount)}, ${vnDateTimeString(tx.createdAt, VN_DATETIME)}`}
+                        accessibilityLabel={`${TX_TYPE_LABELS[String(tx.type).toUpperCase() as WalletTxType] ?? 'Giao dịch khác'}, ${isCredit ? 'cộng' : 'trừ'} ${formatVnd(tx.amount)}, ${vnDateTimeString(tx.createdAt, VN_DATETIME)}`}
                       >
                         <View style={styles.flex1}>
-                          <Text style={styles.rowTitle}>{TX_TYPE_LABELS[tx.type] ?? tx.type}</Text>
+                          <Text style={styles.rowTitle}>{TX_TYPE_LABELS[String(tx.type).toUpperCase() as WalletTxType] ?? 'Giao dịch khác'}</Text>
                           {!!tx.description && <Text style={styles.bodySmall}>{tx.description}</Text>}
+                          {guaranteeOrder?.serviceOrderCode ? <Text style={styles.bodySmall}>Đơn #{guaranteeOrder.serviceOrderCode} ›</Text> : null}
+                          {guaranteeOrder?.guaranteeReason ? <Text style={styles.bodySmall}>Lý do: {guaranteeOrder.guaranteeReason}</Text> : null}
                           <Text style={styles.caption}>{vnDateTimeString(tx.createdAt, VN_DATETIME)}</Text>
                         </View>
                         <Text
@@ -553,6 +636,8 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
               </>
             ) : state.withdrawalsLoading ? (
               <ActivityIndicator color={colors.primaryStrong} style={styles.listSpinner} />
+            ) : state.withdrawalsError ? (
+              <ListRetry styles={styles} testID="wallet-withdrawals-error" message={state.withdrawalsError} onRetry={() => controllerRef.current?.loadWithdrawals(state.withdrawalsPage || 1)} />
             ) : state.withdrawals.length === 0 ? (
               <Text style={styles.emptyText}>Chưa có yêu cầu rút tiền nào.</Text>
             ) : (
@@ -640,6 +725,7 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
           value={topUpAmount}
           onChangeText={setTopUpAmount}
           keyboardType="numeric"
+          maxLength={MONEY_INPUT_MAX_LENGTH}
           placeholder={`Tối thiểu ${formatVnd(MIN_TOP_UP)}`}
           placeholderTextColor={colors.textSecondary}
           accessibilityLabel="Số tiền nạp"
@@ -685,6 +771,8 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
           value={withdrawAmount}
           onChangeText={setWithdrawAmount}
           keyboardType="numeric"
+          maxLength={MONEY_INPUT_MAX_LENGTH}
+
           placeholder={`Tối thiểu ${formatVnd(minimumWithdrawal)}`}
           placeholderTextColor={colors.textSecondary}
           accessibilityLabel="Số tiền rút"
@@ -764,7 +852,9 @@ export default function TechnicianWalletScreen({ route }: { route?: { name: stri
               style={styles.input}
             />
             <ScrollView style={styles.bankList} nestedScrollEnabled keyboardShouldPersistTaps="handled">
-              {state.banks.length === 0 ? (
+              {state.banks.length === 0 && state.banksError ? (
+                <ListRetry styles={styles} testID="wallet-banks-error" message={state.banksError} onRetry={() => controllerRef.current?.loadBanks()} />
+              ) : state.banks.length === 0 ? (
                 <ActivityIndicator color={colors.primaryStrong} style={styles.listSpinner} />
               ) : visibleBanks.length === 0 ? (
                 <Text style={[styles.bodySmall, styles.pad12]}>Không tìm thấy ngân hàng phù hợp.</Text>
@@ -873,7 +963,20 @@ function Banner({ styles, tone, Icon, busy, text }: {
   );
 }
 
-/** What the customer paid and what FixHome deducted to reach the amount credited. The fee on declared parts is the remainder. */
+/** A list that could not be read says so and offers a retry, instead of looking like an empty history. */
+function ListRetry({ styles, message, onRetry, testID }: { styles: WalletStyles; message: string; onRetry: () => void; testID: string }) {
+  return (
+    <View testID={testID}>
+      <Text style={styles.emptyText} accessibilityRole="alert">{message}</Text>
+      <TouchableOpacity style={styles.textBtn} onPress={onRetry} accessibilityRole="button" accessibilityLabel="Thử tải lại danh sách">
+        <Text style={styles.textBtnLabel}>Thử lại</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+/** What the customer paid and what FixHome deducted to reach the amount credited (lines from earningBreakdownLines). */
+
 function EarningBreakdown({ styles, tx, invoice, error, onClose }: { styles: WalletStyles; tx: WalletTransaction; invoice: Record<string, number> | null; error: string | null; onClose: () => void }) {
   if (!invoice) return (
     <>
@@ -881,14 +984,8 @@ function EarningBreakdown({ styles, tx, invoice, error, onClose }: { styles: Wal
       <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12 }]} onPress={onClose} accessibilityRole="button"><Text style={styles.secondaryBtnText}>Đóng</Text></TouchableOpacity>
     </>
   );
-  const n = (key: string) => Number(invoice[key] ?? 0);
-  const grand = n('grandTotal'), commission = n('commissionAmount'), fixHome = n('fixHomePartsTotal'), shipping = n('shippingFee');
-  const opsFee = Math.max(0, grand - commission - fixHome - shipping - tx.amount);
-  const pct = Math.round(n('commissionRateSnapshot') * 1000) / 10;
-  const opsPct = n('partsTotal') > 0 ? Math.round(opsFee / n('partsTotal') * 1000) / 10 : 0;
-  const pctText = (v: number) => String(v).replace('.', ',');
-  const line = (label: string, value: number, minus = false, bold = false) => (
-    <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 6 }}>
+  const line = ({ key, label, value, minus, bold }: EarningBreakdownLine) => (
+    <View key={key} testID={`earning-line-${key}`} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 6 }}>
       <Text style={[bold ? styles.rowTitle : styles.bodySmall, styles.flex1]}>{label}</Text>
       <Text style={styles.rowTitle}>{minus ? '-' : ''}{formatVnd(value)}</Text>
     </View>
@@ -896,14 +993,7 @@ function EarningBreakdown({ styles, tx, invoice, error, onClose }: { styles: Wal
   return (
     <>
       {!!tx.description && <Text style={[styles.bodySmall, { marginBottom: 8 }]}>{tx.description}</Text>}
-      {line('Tiền công', n('laborTotal'))}
-      {n('partsTotal') > 0 ? line('Linh kiện', n('partsTotal')) : null}
-      {line('Khách thanh toán', grand, false, true)}
-      {commission > 0 ? line(`Phí nền tảng${pct > 0 ? ` (${pctText(pct)}% tiền công)` : ''}`, commission, true) : null}
-      {opsFee > 0 ? line(`Phí vận hành bảo hành (${pctText(opsPct)}% tiền linh kiện)`, opsFee, true) : null}
-      {fixHome > 0 ? line('Linh kiện FixHome cấp', fixHome, true) : null}
-      {shipping > 0 ? line('Phí vận chuyển', shipping, true) : null}
-      {line('Thực nhận vào ví', tx.amount, false, true)}
+      {earningBreakdownLines(invoice, tx.amount).map(line)}
       <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12 }]} onPress={onClose} accessibilityRole="button"><Text style={styles.secondaryBtnText}>Đóng</Text></TouchableOpacity>
     </>
   );

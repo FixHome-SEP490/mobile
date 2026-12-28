@@ -42,12 +42,19 @@ describe('customer security helpers', () => {
     })).toBe(false);
   });
 
-  it('rejects non-customer sessions', () => {
+  it('serves technicians too (change password from the technician profile, 28/12) and rejects back-office roles', () => {
     expect(customerSecuritySession({
       isAuthenticated: true,
-      user: { ...user, role: UserRole.TECHNICIAN },
+      user: { ...user, id: 'tech-1', role: UserRole.TECHNICIAN },
       sessionGeneration: 1,
-    })).toBeNull();
+    })).toEqual({ userId: 'tech-1', generation: 1 });
+    for (const role of [UserRole.SERVICE_MANAGER, UserRole.ADMIN]) {
+      expect(customerSecuritySession({
+        isAuthenticated: true,
+        user: { ...user, role },
+        sessionGeneration: 1,
+      })).toBeNull();
+    }
   });
 
   it('matches Backend OTP and password boundaries for immediate UX', () => {

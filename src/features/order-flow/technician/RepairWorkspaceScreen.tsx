@@ -3,6 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 import { ChevronRight } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 import { actionableExtras } from '../domain/order-task-resolver';
+import { isCostUnderReview, latestCostClosedByReview } from '../domain/extra-cost-dispute';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { getRestoredExtraRecovery } from '../domain/extra-and-parts-recovery';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
@@ -30,6 +31,9 @@ export default function RepairWorkspaceScreen() {
   const revoked = !snapshot || snapshot.access !== 'current' || !key || !order || !assignmentValid;
   const isFixedPrice = order?.pricingMode?.toUpperCase() === 'FIXED_PRICE';
   const pending = snapshot ? actionableExtras(snapshot) ?? [] : [];
+  const allUnderReview = pending.length > 0 && pending.every(isCostUnderReview);
+  const closed = !revoked && !pending.length && snapshot?.resources.extras.status === 'ready' ? latestCostClosedByReview(snapshot.resources.extras.data.filter(e => e.serviceOrderId === key?.serviceOrderId && e.technicianId === key?.userId)) : null;
+  const toResend = closed?.dispute?.status === 'REVISION_REQUESTED' ? closed : null;
 
   const open = (screen: 'EvidenceGallery' | 'AfterEvidence' | 'CompletionRequest' | 'PartRecords') => {
     if (!revoked) navigation.navigate(screen as never);
@@ -119,9 +123,19 @@ export default function RepairWorkspaceScreen() {
           style={{ backgroundColor: colors.tone.warning.bg, borderRadius: 14, padding: spacing.md, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <View style={{ flex: 1 }}>
             <Text style={{ color: colors.tone.warning.text, fontSize: 15, lineHeight: 22, fontWeight: '600' }}>
-              {pending.length > 1 ? `${pending.length} đề xuất phát sinh đang chờ khách duyệt` : 'Đề xuất phát sinh đang chờ khách duyệt'}
+              {allUnderReview ? 'Chi phí phát sinh đang được FixHome xem xét' : pending.length > 1 ? `${pending.length} đề xuất phát sinh đang chờ khách duyệt` : 'Đề xuất phát sinh đang chờ khách duyệt'}
             </Text>
-            <Text style={{ color: colors.tone.warning.text, fontSize: 13, lineHeight: 19 }}>Bạn vẫn có thể sửa phạm vi cũ. Bấm để xem hoặc sửa đề xuất.</Text>
+            <Text style={{ color: colors.tone.warning.text, fontSize: 13, lineHeight: 19 }}>{allUnderReview ? 'Bạn vẫn sửa phạm vi cũ. Bấm để xem.' : 'Bạn vẫn có thể sửa phạm vi cũ. Bấm để xem hoặc sửa đề xuất.'}</Text>
+          </View>
+          <ChevronRight size={20} strokeWidth={1.75} color={colors.tone.warning.fg} />
+        </Pressable>
+      ) : null}
+      {toResend ? (
+        <Pressable testID="workspace-resend-extra" accessibilityRole="button" onPress={() => navigation.navigate('ExtraWaiting')}
+          style={{ backgroundColor: colors.tone.warning.bg, borderRadius: 14, padding: spacing.md, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: colors.tone.warning.text, fontSize: 15, lineHeight: 22, fontWeight: '600' }}>FixHome yêu cầu gửi lại chi phí phát sinh</Text>
+            <Text style={{ color: colors.tone.warning.text, fontSize: 13, lineHeight: 19 }}>Khoản cũ không còn hiệu lực. Bấm để xem kết luận, sửa và gửi lại.</Text>
           </View>
           <ChevronRight size={20} strokeWidth={1.75} color={colors.tone.warning.fg} />
         </Pressable>

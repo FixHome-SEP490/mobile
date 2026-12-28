@@ -3,10 +3,12 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useBookingAftercare } from './useBookingAftercare';
 import type { SupportDraft } from '../aftercare/support-controller';
+import { caseKindLabel } from '../aftercare/support-case-copy';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
+import { vnDateTimeString } from '../../../utils/vn-time';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 
-const caseTypeLabel: Record<string, string> = { matching_exhausted: 'Chưa tìm được kỹ thuật viên', arrival_abnormal: 'Vấn đề khi kỹ thuật viên đến', cash_non_response: 'Chưa xác nhận tiền mặt', cash_mismatch: 'Sai lệch tiền mặt', cancellation_review: 'Xem xét hủy đơn', parts_dispute: 'Tranh chấp linh kiện', warranty_dispute: 'Vấn đề bảo hành', mid_job_interruption: 'Gián đoạn công việc', property_damage: 'Tài sản bị ảnh hưởng', quality: 'Chất lượng sửa chữa', pricing_dispute: 'Tranh chấp chi phí', conduct: 'Ứng xử', other: 'Nội dung khác', technician_replacement: 'Đổi kỹ thuật viên' };
+const caseTypeLabel: Record<string, string> = { matching_exhausted: 'Chưa tìm được kỹ thuật viên', arrival_abnormal: 'Vấn đề khi kỹ thuật viên đến', cash_non_response: 'Chưa xác nhận tiền mặt', cash_mismatch: 'Sai lệch tiền mặt', cancellation_review: 'Xem xét hủy đơn', parts_dispute: 'Tranh chấp linh kiện', warranty_dispute: 'Vấn đề bảo hành', mid_job_interruption: 'Gián đoạn công việc', property_damage: 'Tài sản bị ảnh hưởng', quality: 'Chất lượng sửa chữa', pricing_dispute: 'Tranh chấp chi phí', conduct: 'Ứng xử', other: 'Nội dung khác', technician_replacement: 'Đổi kỹ thuật viên', quote_dispute: 'Tranh chấp báo giá' };
 const caseStatusLabel: Record<string, string> = { open: 'Đang mở', in_review: 'Đang được xem xét', resolved: 'Đã xử lý', rejected: 'Không được chấp nhận' };
 const bookingStatusLabel: Record<string, string> = { SUBMITTED: 'Đã gửi yêu cầu', PENDING: 'Đang chờ xác nhận', MATCHING: 'Đang tìm kỹ thuật viên', MATCHED: 'Đã tìm được kỹ thuật viên', CONFIRMED: 'Đã xác nhận lịch', CLOSED: 'Đã đóng', CANCELLED: 'Đã hủy' };
 
@@ -67,7 +69,7 @@ function BookingAftercareForId({ bookingId }: { bookingId?: string }) {
         {supportState.list.status === 'loading' || supportState.list.status === 'unloaded' ? <ReadOnlyNotice>Đang tải danh sách hỗ trợ…</ReadOnlyNotice> : null}
         {supportState.list.status === 'error' ? <ReadOnlyNotice>Không tải được danh sách hỗ trợ. Hãy làm mới để thử lại.</ReadOnlyNotice> : null}
         {supportState.list.status === 'ready' ? <ReadOnlyNotice>{`Đã xác minh ${supportState.knownActorOpenCount ?? 0} yêu cầu đang mở do bạn tạo. Đây là số đã biết, không phải tổng số yêu cầu đang mở.`}</ReadOnlyNotice> : null}
-        {supportRows.map(item => <Pressable key={item.id} accessibilityRole="button" onPress={() => { void support.loadDetail(item.id); setMode('support-detail'); }} style={choice}><Text style={{ color: colors.primaryStrong }}>{caseTypeLabel[item.caseType] || 'Yêu cầu hỗ trợ'} · {caseStatusLabel[item.status] || 'Chưa xác định'} ›</Text></Pressable>)}
+        {supportRows.map(item => <Pressable key={item.id} accessibilityRole="button" onPress={() => { void support.loadDetail(item.id); setMode('support-detail'); }} style={choice}><Text style={{ color: colors.primaryStrong }}>{caseKindLabel(item)} · {caseStatusLabel[item.status] || 'Chưa xác định'} ›</Text></Pressable>)}
         <Pressable accessibilityRole="button" onPress={() => { setType(support.allowedTypes()[0] ?? null); setMode('support-create'); }} style={choice}><Text style={{ color: colors.primaryStrong }}>Tạo yêu cầu hỗ trợ ›</Text></Pressable>
       </> : null}
       {activeMode === 'support-create' ? <>
@@ -78,7 +80,7 @@ function BookingAftercareForId({ bookingId }: { bookingId?: string }) {
         <ReadOnlyNotice>Ảnh mới đang chờ hỗ trợ lưu trữ riêng tư. Chỉ bằng chứng đã được cấp quyền mới có thể dùng.</ReadOnlyNotice>
         {confirmedSupport ? <ReadOnlyNotice>Hãy xem lại loại và nội dung hỗ trợ trước khi xác nhận gửi.</ReadOnlyNotice> : null}
       </> : null}
-      {activeMode === 'support-detail' ? detail ? <View style={{ backgroundColor: colors.surface, borderRadius: 12, paddingHorizontal: spacing.md }}><DetailRow label="Mã yêu cầu" value={detail.id} /><DetailRow label="Tình trạng" value={caseStatusLabel[detail.status] || 'Chưa xác định'} /><DetailRow label="Loại hỗ trợ" value={caseTypeLabel[detail.caseType] || 'Yêu cầu hỗ trợ'} /><DetailRow label="Lý do" value={detail.reason} /><DetailRow label="Mô tả" value={detail.description} /><DetailRow label="Lý do xử lý" value={detail.resolutionReason} /><DetailRow label="Thời điểm xử lý" value={detail.resolvedAt} /></View> : supportState.detail.status === 'error' ? <ReadOnlyNotice>Không thể xác minh yêu cầu hỗ trợ này. Hãy mở từ danh sách và thử lại.</ReadOnlyNotice> : <ReadOnlyNotice>Đang xác minh yêu cầu hỗ trợ…</ReadOnlyNotice> : null}
+      {activeMode === 'support-detail' ? detail ? <View style={{ backgroundColor: colors.surface, borderRadius: 12, paddingHorizontal: spacing.md }}><DetailRow label="Mã yêu cầu" value={detail.id} /><DetailRow label="Tình trạng" value={caseStatusLabel[detail.status] || 'Chưa xác định'} /><DetailRow label="Loại hỗ trợ" value={caseKindLabel(detail)} /><DetailRow label="Lý do" value={detail.reason} /><DetailRow label="Mô tả" value={detail.description} /><DetailRow label="Lý do xử lý" value={detail.resolutionReason} /><DetailRow label="Thời điểm xử lý" value={vnDateTimeString(detail.resolvedAt)} /></View> : supportState.detail.status === 'error' ? <ReadOnlyNotice>Không thể xác minh yêu cầu hỗ trợ này. Hãy mở từ danh sách và thử lại.</ReadOnlyNotice> : <ReadOnlyNotice>Đang xác minh yêu cầu hỗ trợ…</ReadOnlyNotice> : null}
       {bookingState.message || supportState.message ? <ReadOnlyNotice>{bookingState.message || supportState.message}</ReadOnlyNotice> : null}
     </>}
   </TaskScreenShell>;

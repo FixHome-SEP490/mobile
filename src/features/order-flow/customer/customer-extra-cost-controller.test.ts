@@ -1,4 +1,5 @@
 import {
+  COST_UNDER_REVIEW,
   createCustomerExtraCostDecisionController,
   type CustomerExtraCostDecisionControllerDeps,
   type CustomerExtraCostDecisionTransport,
@@ -228,6 +229,97 @@ describe('createCustomerExtraCostController', () => {
     });
   });
 
+  describe('submitDecision network rule', () => {
+    const pending = [{ id: 'cost-1', serviceOrderId: 'order-1', status: 'PENDING_APPROVAL', expiresAt: unexpiredDate } as any];
+
+    it('a clear 4xx refusal releases the lock and shows the server reason; the next try is sent', async () => {
+      (transport.approveCost as jest.Mock).mockRejectedValueOnce({ response: { status: 422, data: { success: false, error: { code: 'VALIDATION_FAILED', message: 'Số dư bảo đảm không đủ để duyệt thêm chi phí' } } } });
+      (transport.getAdditionalCosts as jest.Mock).mockResolvedValueOnce(pending);
+      const controller = createCustomerExtraCostDecisionController(deps);
+
+      await controller.submitDecision(key, 'cost-1', 'approve');
+
+      expect(controller.getState().phase).toBe('denied');
+      expect(controller.getState().error).toBe('Số dư bảo đảm không đủ để duyệt thêm chi phí');
+      expect(journal.hasUnresolved(key)).toBe(false);
+
+      await controller.submitDecision(key, 'cost-1', 'approve');
+      expect(transport.approveCost).toHaveBeenCalledTimes(2);
+      expect(controller.getState().phase).toBe('resolved');
+    });
+
+    it('a 4xx after the cost expired says it expired, not a code', async () => {
+      (transport.approveCost as jest.Mock).mockRejectedValueOnce({ response: { status: 409, data: { success: false, error: { code: 'CONFLICT', message: 'Additional cost is not pending' } } } });
+      (transport.getAdditionalCosts as jest.Mock).mockResolvedValueOnce([{ ...pending[0], status: 'EXPIRED' }]);
+      const controller = createCustomerExtraCostDecisionController(deps);
+
+      await controller.submitDecision(key, 'cost-1', 'approve');
+
+      expect(controller.getState().phase).toBe('denied');
+      expect(controller.getState().error).toBe('Đề xuất chi phí phát sinh đã hết hạn duyệt.');
+    });
+
+    it('a 409 for a decision that did apply (sent twice) reads as done', async () => {
+      (transport.approveCost as jest.Mock).mockRejectedValueOnce({ response: { status: 409 } });
+      const controller = createCustomerExtraCostDecisionController(deps);
+
+      await controller.submitDecision(key, 'cost-1', 'approve');
+
+      expect(controller.getState().phase).toBe('resolved');
+    });
+
+    it('no answer and a fresh read still waiting: nothing was decided, the customer may send again', async () => {
+      (transport.approveCost as jest.Mock).mockRejectedValueOnce(new Error('Network Error'));
+      (transport.getAdditionalCosts as jest.Mock).mockResolvedValueOnce(pending);
+      const controller = createCustomerExtraCostDecisionController(deps);
+
+      await controller.submitDecision(key, 'cost-1', 'approve');
+
+      expect(controller.getState().phase).toBe('denied');
+      expect(controller.getState().error).toBe('Quyết định chưa được ghi nhận. Bạn có thể thử lại.');
+      expect(journal.hasUnresolved(key)).toBe(false);
+    });
+
+    it('a timeout with the read-back also failing stays unknown for a later check', async () => {
+      (transport.approveCost as jest.Mock).mockRejectedValueOnce({ code: 'ECONNABORTED', message: 'timeout' });
+      (transport.getAdditionalCosts as jest.Mock).mockRejectedValueOnce(new Error('Network Error'));
+      const controller = createCustomerExtraCostDecisionController(deps);
+
+      await controller.submitDecision(key, 'cost-1', 'approve');
+
+      expect(controller.getState().phase).toBe('unknown');
+      expect(journal.hasUnresolved(key)).toBe(true);
+    });
+
+    it('an offline order read says the network, not "invalid order", and sends nothing', async () => {
+      snapshot.order = { status: 'error', requestSeq: 2, error: 'unavailable' } as any;
+      const controller = createCustomerExtraCostDecisionController(deps);
+      await controller.submitDecision(key, 'cost-1', 'approve');
+      expect(transport.approveCost).not.toHaveBeenCalled();
+      expect(controller.getState().error).toMatch(/Mạng chập chờn/);
+    });
+
+    it('two taps during the preflight read send one decision', async () => {
+      const controller = createCustomerExtraCostDecisionController(deps);
+
+      await Promise.all([controller.submitDecision(key, 'cost-1', 'approve'), controller.submitDecision(key, 'cost-1', 'approve')]);
+
+      expect(transport.approveCost).toHaveBeenCalledTimes(1);
+      expect(controller.getState().phase).toBe('resolved');
+    });
+
+    it('another unconfirmed command of the order blocks the send with a reason instead of a silent unknown', async () => {
+      await journal.begin(key, { intentId: 'other-op', operation: 'parts-usage', entityId: 'part-1' });
+      const controller = createCustomerExtraCostDecisionController(deps);
+
+      await controller.submitDecision(key, 'cost-1', 'approve');
+
+      expect(transport.approveCost).not.toHaveBeenCalled();
+      expect(controller.getState().phase).toBe('denied');
+      expect(controller.getState().error).toMatch(/chưa rõ kết quả/);
+    });
+  });
+
   describe('verify', () => {
     it('verifies pending approval decision matching desired outcome', async () => {
       const controller = createCustomerExtraCostDecisionController(deps);
@@ -254,7 +346,8 @@ describe('createCustomerExtraCostController', () => {
       expect(marker?.status).toBe('resolved');
     });
 
-    it('leaves marker unknown when readback status conflicts with desired decision outcome', async () => {
+    // 27/12 network rule: a cost decided another way can never take this decision, so the lock is released (was: unknown forever).
+    it('releases the marker with a reason when readback shows the cost closed another way', async () => {
       const controller = createCustomerExtraCostDecisionController(deps);
       await journal.begin(key, {
         intentId: 'intent-verify-conflict',
@@ -274,7 +367,33 @@ describe('createCustomerExtraCostController', () => {
 
       await controller.verify(key, 'intent-verify-conflict');
 
+      expect(controller.getState().phase).toBe('denied');
+      expect(controller.getState().error).toMatch(/không còn chờ duyệt/);
+      expect(journal.list(key.userId).find((m) => m.intentId === 'intent-verify-conflict')?.status).toBe('failed-known');
+    });
+
+    it('a restored decision whose cost still waits never applied: released so the customer can decide again', async () => {
+      const controller = createCustomerExtraCostDecisionController(deps);
+      await journal.begin(key, { intentId: 'intent-verify-pending', operation: 'extra-decision', entityId: 'cost-1', stableKey: 'decision:approve:cost-1' });
+      await journal.mark(key.userId, 'intent-verify-pending', 'unknown');
+      (transport.getAdditionalCosts as jest.Mock).mockResolvedValueOnce([{ id: 'cost-1', serviceOrderId: 'order-1', status: 'PENDING_APPROVAL' }]);
+
+      await controller.verify(key, 'intent-verify-pending');
+
+      expect(controller.getState().phase).toBe('denied');
+      expect(journal.hasUnresolved(key)).toBe(false);
+    });
+
+    it('stays unknown while the read-back itself fails', async () => {
+      const controller = createCustomerExtraCostDecisionController(deps);
+      await journal.begin(key, { intentId: 'intent-verify-offline', operation: 'extra-decision', entityId: 'cost-1', stableKey: 'decision:approve:cost-1' });
+      await journal.mark(key.userId, 'intent-verify-offline', 'unknown');
+      (transport.getAdditionalCosts as jest.Mock).mockRejectedValueOnce(new Error('Network Error'));
+
+      await controller.verify(key, 'intent-verify-offline');
+
       expect(controller.getState().phase).toBe('unknown');
+      expect(journal.hasUnresolved(key)).toBe(true);
     });
 
     it('ignores verification if marker role is not customer or session differs', async () => {
@@ -296,5 +415,15 @@ describe('createCustomerExtraCostController', () => {
       await controller.verify(key, 'intent-tech-decision');
       expect(controller.getState().phase).toBe('idle');
     });
+  });
+
+  it.each(['approve', 'reject'] as const)('SM-03: never sends %s for a cost the manager is looking at', async (action) => {
+    snapshot.resources.extras = readyResource([{ id: 'cost-1', serviceOrderId: 'order-1', status: 'PENDING_APPROVAL', expiresAt: '2020-01-01', items: [],
+      dispute: { supportCaseId: 'case-1', caseCode: null, status: 'OPEN', conclusionText: null, decidedAt: null } } as any], 1, 1);
+    const controller = createCustomerExtraCostDecisionController(deps);
+    await controller.submitDecision(key, 'cost-1', action);
+    expect(transport.approveCost).not.toHaveBeenCalled();
+    expect(transport.rejectCost).not.toHaveBeenCalled();
+    expect(controller.getState()).toMatchObject({ phase: 'denied', error: COST_UNDER_REVIEW });
   });
 });

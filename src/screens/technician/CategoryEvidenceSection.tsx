@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Check, FileText, UploadCloud } from 'lucide-react-native';
@@ -12,6 +12,7 @@ import { EvidencePhotoStage, EvidencePhotoThumb } from '../../components/technic
 import OnboardingSection from './OnboardingSection';
 import EvidenceDetailModal, { evidenceFactLines } from './EvidenceDetailModal';
 import SkillEvidenceFormFields from './SkillEvidenceFormFields';
+import { isPermanentlyDenied, showPermissionProblem } from '../../utils/permission-settings';
 import {
   EMPTY_SKILL_EVIDENCE_FORM,
   MAX_STAGED_SKILL_EVIDENCE,
@@ -72,9 +73,11 @@ export default function CategoryEvidenceSection({ staged, categories, onChange, 
   const [form, setForm] = useState<SkillEvidenceForm>(EMPTY_SKILL_EVIDENCE_FORM);
   const [sent, setSent] = useState<SentSkillEvidence[]>([]);
   const [reloadTick, setReloadTick] = useState(0);
+  // Night 27/12: a failed read of the papers already sent was shown as "Chưa có giấy tờ nào", with no retry.
+  const [sentError, setSentError] = useState(false);
   useEffect(() => {
     let live = true;
-    technicianProfileApi.getMySkillEvidence().then((list) => { if (live) setSent(list); }, () => undefined);
+    technicianProfileApi.getMySkillEvidence().then((list) => { if (live) { setSent(list); setSentError(false); } }, () => { if (live) setSentError(true); });
     return () => { live = false; };
   }, [refreshKey, reloadTick]);
   const [chosen, setChosen] = useState<string[]>([]);
@@ -85,9 +88,10 @@ export default function CategoryEvidenceSection({ staged, categories, onChange, 
 
   /** Asks for a photo; null when the technician cancels or the photo is refused (the reason goes to the notice). */
   const choosePhoto = async (): Promise<SkillEvidenceAsset | null> => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert('Cần quyền truy cập', 'Vui lòng cấp quyền thư viện ảnh trong Cài đặt để chọn ảnh giấy tờ.');
+    // Night 27/12: refused for good means the system prompt never comes back: offer "Mở Cài đặt" instead of a dead end.
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync().catch(() => null);
+    if (!permission?.granted) {
+      showPermissionProblem('Cần quyền truy cập', 'Cần quyền thư viện ảnh để chọn ảnh giấy tờ.', isPermanentlyDenied(permission));
       return null;
     }
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: 'images', quality: 0.85 });
@@ -132,8 +136,10 @@ export default function CategoryEvidenceSection({ staged, categories, onChange, 
     ],
   );
 
+  // Night 27/12: a ref, not `saving`, so a quick double tap uploads the paper once.
+  const sendingRef = useRef(false);
   const add = async () => {
-    if (!picked || saving) return;
+    if (!picked || saving || sendingRef.current) return;
     const categoryIds = categories.filter((c) => chosen.includes(c.id)).map((c) => c.id);
     const problem = skillEvidenceFormProblem(form) ?? skillEvidenceCategoriesProblem(categoryIds);
     const details = skillEvidenceDetails(form);
@@ -145,6 +151,7 @@ export default function CategoryEvidenceSection({ staged, categories, onChange, 
       return;
     }
     if (sendNow) {
+      sendingRef.current = true;
       setSaving(true);
       try {
         await sendCategoryEvidence(categoryIds, picked, details);
@@ -154,6 +161,7 @@ export default function CategoryEvidenceSection({ staged, categories, onChange, 
       } catch (err) {
         setNotice(extractApiErrorMessage(err, err instanceof Error && err.message ? err.message : SKILL_EVIDENCE_FAILED));
       } finally {
+        sendingRef.current = false;
         setSaving(false);
       }
       return;
@@ -231,7 +239,12 @@ export default function CategoryEvidenceSection({ staged, categories, onChange, 
         </View>
       )}
 
-      {staged.length === 0 && sent.length === 0 && !picked && (
+      {sentError && (
+        <Pressable testID="category-evidence-sent-retry" accessibilityRole="button" accessibilityLabel="Tải lại giấy tờ đã nộp" onPress={() => setReloadTick((n) => n + 1)}>
+          <Text style={styles.hint}>Chưa tải được giấy tờ đã nộp. Bấm để thử lại.</Text>
+        </Pressable>
+      )}
+      {staged.length === 0 && sent.length === 0 && !picked && !sentError && (
         <View style={styles.empty} accessible accessibilityLabel="Chưa có giấy tờ nào. Bạn có thể thêm sau.">
           <FileText size={24} strokeWidth={iconStroke} color={colors.textSecondary} />
           <Text style={styles.hint}>Chưa có giấy tờ nào. Bạn có thể thêm sau.</Text>

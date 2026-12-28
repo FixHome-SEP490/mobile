@@ -6,7 +6,7 @@ import {
   warrantyCoverageKindLabel,
   warrantyCoverageUiStatus,
 } from '../../../screens/customer/customer-warranty';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { CalendarClock, ChevronRight, Clock, Info, Package, Pencil, ShieldCheck, XCircle } from 'lucide-react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useCustomerAftercare } from '../customer/useCustomerAftercare';
@@ -14,7 +14,7 @@ import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { WarrantyPhotos } from './WarrantyPhotos';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/TaskScreenShell';
 import { iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
-import { formatReviewComment } from '../../../utils/review-tags';
+import { formatReviewComment, reviewCommentTooLongMessage } from '../../../utils/review-tags';
 import { ordersApi, type PartDeclarationView, type ServiceOrderItem, type WarrantyClaimView } from '../../../api/orders.api';
 import { partWarrantyValue } from '../shared/PartDeclarationEditor';
 import OrderReviewCard from '../../../components/customer/OrderReviewCard';
@@ -31,6 +31,8 @@ const coverageLabel: Record<string, string> = { active: 'Còn hiệu lực', exp
 const field = { minHeight: 52, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: spacing.md, color: colors.text, backgroundColor: colors.surface, textAlignVertical: 'top' as const };
 function Status({ children }: { children: React.ReactNode }) { return <ReadOnlyNotice>{children}</ReadOnlyNotice>; }
 function Loading({ children = 'Đang tải dữ liệu…' }: { children?: string }) { return <Status>{children}</Status>; }
+/** Phases from which a new prepare may start: nothing pending, or the last attempt is known not to have landed. */
+const RETRYABLE_PHASES: string[] = ['idle', 'failed-known'];
 
 export function CustomerReviewScreen() {
   const navigation = useNavigation<any>();
@@ -69,9 +71,13 @@ export function CustomerReviewScreen() {
 
   const primary = confirmed
     ? { label: busy ? 'Đang gửi…' : 'Xác nhận gửi đánh giá', disabled: busy || state.phase !== 'confirming', accessibilityHint: 'Gửi đánh giá sau khi xác nhận', onPress: () => void controller.submitConfirmation() }
+    : state.phase === 'unknown'
+    // An unclear send is read back on demand, not only when the screen regains focus.
+    ? { label: 'Kiểm tra lại', disabled: false, accessibilityHint: 'Đọc lại kết quả gửi đánh giá từ máy chủ', onPress: () => void controller.verify() }
     : {
         label: busy ? 'Đang kiểm tra…' : 'Chuẩn bị gửi đánh giá',
-        disabled: locked || state.phase !== 'idle' || !can || !Number.isInteger(rating) || formattedComment.length > 2000,
+        // A refused or not-sent attempt ("failed-known") leaves the form ready for another try.
+        disabled: locked || !RETRYABLE_PHASES.includes(state.phase) || !can || !Number.isInteger(rating) || formattedComment.length > 2000,
         accessibilityHint: !can ? 'Đánh giá hiện chưa được phép gửi' : 'Kiểm tra điều kiện và xem lại nội dung trước khi gửi',
         onPress: () => void controller.prepareReview({ rating, ...(formattedComment ? { comment: formattedComment } : {}) }),
       };
@@ -95,7 +101,13 @@ export function CustomerReviewScreen() {
   return (
     <TaskScreenShell title="Đánh giá dịch vụ" onBack={() => { controller.cancelConfirmation(); navigation.goBack(); }} primary={footer.primary} secondary={footer.secondary}>
       {state.review.status === 'error' ? (
-        <ReadOnlyNotice tone="error">Chưa tải được đánh giá. Hãy quay lại và mở lại màn hình này để thử lại.</ReadOnlyNotice>
+        <View style={{ gap: spacing.sm }}>
+          <ReadOnlyNotice tone="error">Chưa tải được đánh giá. Kiểm tra kết nối rồi thử lại.</ReadOnlyNotice>
+          <TouchableOpacity testID="review-load-retry" accessibilityRole="button" accessibilityLabel="Thử tải lại đánh giá"
+            onPress={() => void controller.loadReview()} style={{ minHeight: 44, justifyContent: 'center', alignItems: 'center' }}>
+            <Text style={{ color: colors.primaryStrong, fontSize: 15, fontWeight: '600' }}>Thử lại</Text>
+          </TouchableOpacity>
+        </View>
       ) : (
         <OrderReviewCard
           reviewState={reviewCardState}
@@ -109,6 +121,9 @@ export function CustomerReviewScreen() {
           onChangeComment={handleChangeComment}
         />
       )}
+      {!review && reviewCommentTooLongMessage(formattedComment) ? (
+        <ReadOnlyNotice tone="error">{reviewCommentTooLongMessage(formattedComment)}</ReadOnlyNotice>
+      ) : null}
       {!review && state.review.status === 'ready' && !can ? (
         <ReadOnlyNotice>Đánh giá chỉ khả dụng khi đơn đã hoàn thành và bạn chưa gửi đánh giá.</ReadOnlyNotice>
       ) : null}
@@ -488,6 +503,11 @@ export function WarrantyClaimCreateScreen() {
         label: busy ? 'Đang gửi…' : 'Xác nhận gửi yêu cầu',
         disabled: busy || state.phase !== 'confirming',
         onPress: () => void controller.submitConfirmation(),
+      } : state.phase === 'unknown' ? {
+        label: 'Kiểm tra lại',
+        disabled: false,
+        accessibilityHint: 'Đọc lại kết quả gửi yêu cầu bảo hành từ máy chủ',
+        onPress: () => void controller.verify(),
       } : stage === 0 ? {
         label: 'Tiếp tục',
         disabled: locked || !can || trimmedLen < 10 || !!descError,
@@ -498,7 +518,7 @@ export function WarrantyClaimCreateScreen() {
         onPress: () => setStage(2),
       } : {
         label: busy ? 'Đang kiểm tra…' : 'Kiểm tra yêu cầu',
-        disabled: locked || state.phase !== 'idle' || !can || !session || trimmedLen < 10 || !!descError,
+        disabled: locked || !RETRYABLE_PHASES.includes(state.phase) || !can || !session || trimmedLen < 10 || !!descError,
         accessibilityHint: !can ? 'Chưa xác minh phạm vi bảo hành hoặc không đủ điều kiện' : 'Kiểm tra điều kiện trước khi gửi',
         onPress: () => void controller.prepareClaim({
           description: description.trim(),
@@ -517,7 +537,19 @@ export function WarrantyClaimCreateScreen() {
       }}
     >
       {!covered.length ? (
-        <Loading>Đang xác minh phạm vi bảo hành…</Loading>
+        // Bug 412: a failed read used to spin here forever with nothing to press.
+        state.coverages.status === 'error' || state.claims.status === 'error' ? (
+          <>
+            <ReadOnlyNotice tone="error">Chưa tải được phạm vi bảo hành của đơn. Hãy thử lại.</ReadOnlyNotice>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Tải lại phạm vi bảo hành" disabled={state.phase === 'verifying'} onPress={() => void controller.loadWarranty()} style={wStyles.retryButton}>
+              <Text style={wStyles.retryText}>Thử lại</Text>
+            </TouchableOpacity>
+          </>
+        ) : state.coverages.status === 'ready' ? (
+          <ReadOnlyNotice>Đơn này chưa có thông tin phạm vi bảo hành.</ReadOnlyNotice>
+        ) : (
+          <Loading>Đang xác minh phạm vi bảo hành…</Loading>
+        )
       ) : (
         <>
           {stage === 0 ? <>
@@ -664,6 +696,8 @@ export function WarrantyClaimCreateScreen() {
 
 const linkText = { color: colors.primaryStrong, fontSize: 15, fontWeight: '600' as const };
 const wStyles = StyleSheet.create({
+  retryButton: { minHeight: 48, borderWidth: 1, borderColor: colors.border, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
+  retryText: { color: colors.primaryStrong, fontSize: 15, fontWeight: '600' },
   heroCard: {
     backgroundColor: colors.surface,
     borderRadius: 16,

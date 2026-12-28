@@ -150,6 +150,8 @@ describe('customer warranty helpers', () => {
     expect(customerNextStep({ ...claim({ status: 'in_progress' }), unfixableReview: true }).title).toBe('Đang tìm kỹ thuật viên khác cho bạn');
     expect(customerNextStep({ ...claim({ status: 'awaiting_customer' }), customerResponseDeadline: '2026-12-30T03:00:00Z' }).text).toContain('Hạn phản hồi');
     expect(customerNextStep({ ...claim({ status: 'accepted' }), unavailableReview: true })).toMatchObject({ title: 'Đang xem xét lịch của kỹ thuật viên' });
+    expect(customerNextStep({ ...claim({ status: 'rejected' }), resolutionNotes: 'Khách hàng đã hủy yêu cầu.' })).toMatchObject({ title: 'Bạn đã hủy yêu cầu', done: true });
+    expect(customerNextStep({ ...claim({ status: 'rejected' }), resolutionNotes: 'Lỗi do va đập' }).title).toBe('Không thuộc phạm vi bảo hành');
     expect(customerNextStep(claim({ status: 'resolved' }))).toMatchObject({
       done: true,
       tone: 'success',
@@ -171,4 +173,10 @@ describe('partWarrantyStanding', () => {
     expect(partWarrantyStanding(part(null), now).label).toBe('Thợ chưa ghi thời hạn bảo hành');
     expect(partWarrantyStanding(part(30, null), now).label).toBe('Thợ bảo hành 30 ngày');
   });
+});
+
+it('night 27/12: a claim the customer cancelled reads "Bạn đã hủy yêu cầu", not "Không được bảo hành"', () => {
+  const view = (resolutionNotes: string | null) => ({ status: 'rejected', resolutionNotes, customerResponse: null } as unknown as Parameters<typeof warrantyClaimDisplayMeta>[0]);
+  expect(warrantyClaimDisplayMeta(view('Khách hàng đã hủy yêu cầu.')).label).toBe('Bạn đã hủy yêu cầu');
+  expect(warrantyClaimDisplayMeta(view('Lỗi do người dùng.')).label).toBe('Không được bảo hành');
 });

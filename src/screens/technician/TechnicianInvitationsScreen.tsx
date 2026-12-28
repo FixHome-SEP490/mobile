@@ -36,6 +36,7 @@ import { invitationClosedLabel, invitationCountdown, invitationDistanceText, sor
 import { type StatusView } from './technician-status';
 import { bookingsApi, type InvitationItem } from '../../api/bookings.api';
 import { ordersApi } from '../../api/orders.api';
+import { clearApiCache } from '../../api/client';
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
 import { useReduceMotion } from '../../hooks/useReduceMotion';
 import { useScrollHideTabBar } from '../../hooks/useScrollHideTabBar';
@@ -48,6 +49,8 @@ import BackButton from '../../components/BackButton';
 import InvitationJobDetails from '../../components/technician/InvitationJobDetails';
 import CustomerRiskBadge from '../../components/technician/CustomerRiskBadge';
 import InvitationDecisionView from '../../features/order-flow/technician/InvitationDecisionView';
+import GuaranteeIndicator from '../../components/technician/GuaranteeIndicator';
+import PreAcceptSheet, { needsPreAccept, preAcceptPrint } from '../../components/technician/PreAcceptSheet';
 import PillText from '../../components/PillText';
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
@@ -85,13 +88,22 @@ export default function TechnicianInvitationsScreen() {
       getMyOrdersPage: ordersApi.getTechnicianJobsPage,
       getOrder: ordersApi.getTechnicianOrder,
     }, setState, (notice) => {
-      // A verified accept is announced by the 5 s banner below, not a modal.
-      if (!notice.orderId) Alert.alert(notice.title, notice.message);
+      if (!notice.orderId) { Alert.alert(notice.title, notice.message); return; }
+      // #383: an accepted job always says so and offers the way to it (the banner below stays as well).
+      const orderId = notice.orderId;
+      Alert.alert('Đã nhận việc', 'Đơn đã chuyển sang mục Công việc. Mở đơn để chuẩn bị di chuyển.', [
+        { text: 'Để sau', style: 'cancel' },
+        { text: 'Xem công việc', onPress: () => navigation.navigate('TechnicianOrderDetail', { serviceOrderId: orderId }) },
+      ]);
     }, {
       getUserId: () => {
         const session = useAuthStore.getState();
         return session.isAuthenticated && session.user?.role === UserRole.TECHNICIAN
           ? session.user.id : null;
+      },
+      getSessionKey: () => {
+        const session = useAuthStore.getState();
+        return session.isAuthenticated && session.user ? `${session.user.id}:${session.sessionGeneration}` : null;
       },
       subscribe: (listener) => useAuthStore.subscribe(listener),
     });
@@ -186,6 +198,27 @@ export default function TechnicianInvitationsScreen() {
     void controller.respond(inv.id, action);
   };
 
+  // One sheet before every accept: what is known about the guarantee, and a way to reach the customer. Once confirmed it is
+  // not repeated for the same facts; a change of risk, guarantee or invitation shows it again.
+  const [sheetInvitation, setSheetInvitation] = useState<InvitationItem | null>(null);
+  const confirmedPrints = useRef(new Set<string>());
+  // The sheet keeps the invitation it was opened for. A read that failed empties the list but says nothing about the
+  // invitation, so the sheet stays (with the last facts); a good read without it, or its deadline, closes it for good.
+  const listUnread = !!error || ((loading || state.refreshing) && invitations.length === 0);
+  const liveSheetInvitation = sheetInvitation ? sorted.find((inv) => inv.id === sheetInvitation.id) ?? null : null;
+  const shownInvitation = liveSheetInvitation ?? (listUnread ? sheetInvitation : null);
+  const preAccept = shownInvitation && isActionable(shownInvitation) ? shownInvitation : null;
+  if (preAccept !== sheetInvitation) setSheetInvitation(preAccept);
+  const requestAccept = (inv: InvitationItem) => {
+    if (needsPreAccept(inv) && !confirmedPrints.current.has(preAcceptPrint(inv))) {
+      setSheetInvitation(inv);
+      // Asked again from the server: the cached answer would only repeat "unknown".
+      if (inv.guaranteeStatus === 'UNKNOWN') { clearApiCache(); void controller.load(); }
+      return;
+    }
+    respond(inv, 'ACCEPT');
+  };
+
   // The service names the device; the stored label ("Máy 1") only repeats the number.
   const deviceName = (d: NonNullable<InvitationItem['visitDevices']>[number]) => d.booking.serviceName || d.deviceLabel || 'Thiết bị';
 
@@ -244,6 +277,7 @@ export default function TechnicianInvitationsScreen() {
               </Text>
             </View>
             {inv.customerHighRisk ? <CustomerRiskBadge context="invitation" testID={`invitation-risk-${inv.id}`} /> : null}
+            <GuaranteeIndicator value={inv} highRisk={inv.customerHighRisk === true} testID={`invitation-guarantee-${inv.id}`} />
             {devices ? (
               <View testID={`invitation-visit-${inv.id}`} style={[styles.visitNoteBox, { backgroundColor: colors.tone.info.bg }]}>
                 <Info size={16} color={colors.tone.info.fg} strokeWidth={1.75} style={styles.rowIcon} />
@@ -370,6 +404,7 @@ export default function TechnicianInvitationsScreen() {
           ) : (
             <>
               {inv.customerHighRisk ? <CustomerRiskBadge context="invitation" testID={`invitation-risk-${inv.id}`} /> : null}
+            <GuaranteeIndicator value={inv} highRisk={inv.customerHighRisk === true} testID={`invitation-guarantee-${inv.id}`} />
               <View style={styles.metaRow}>
                 <MapPin size={iconSize.sm} color={colors.textSecondary} strokeWidth={iconStroke} style={styles.rowIcon} />
                 <Text style={styles.metaText}>{[location || 'Khu vực chưa xác định', distance].filter(Boolean).join(' · ')}</Text>
@@ -428,7 +463,8 @@ export default function TechnicianInvitationsScreen() {
               countdownLabel={countdown?.label ?? null}
               countdownUrgent={countdown?.urgent ?? false}
               inFlight={inFlight ?? null}
-              onAccept={() => respond(inv, 'ACCEPT')}
+              onAccept={() => requestAccept(inv)}
+              onContact={inv.contactAvailable ? () => setSheetInvitation(inv) : undefined}
               onDecline={() => respond(inv, 'DECLINE')}
             />
           )}
@@ -459,6 +495,27 @@ export default function TechnicianInvitationsScreen() {
         </View>
       )}
 
+      <PreAcceptSheet
+        invitation={preAccept}
+        busy={!!preAccept && !!actionInFlight[preAccept.id]}
+        stale={!liveSheetInvitation}
+        onClose={() => setSheetInvitation(null)}
+        onAccept={() => {
+          if (!preAccept) return;
+          confirmedPrints.current.add(preAcceptPrint(preAccept));
+          setSheetInvitation(null);
+          respond(preAccept, 'ACCEPT');
+        }}
+        onDecline={() => {
+          if (!preAccept) return;
+          setSheetInvitation(null);
+          respond(preAccept, 'DECLINE');
+        }}
+        onOpenChat={(conversationId) => {
+          setSheetInvitation(null);
+          navigation.navigate('ChatThread', { conversationId, counterpartName: 'Khách hàng', serviceName: preAccept?.booking?.serviceName ?? undefined });
+        }}
+      />
       <PhoneVerifyNotice purpose="accept" inset />
       <FlatList
         data={loading || error ? [] : isFocused ? (focusedInvitation ? [focusedInvitation] : []) : sorted}

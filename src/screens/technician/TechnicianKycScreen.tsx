@@ -13,6 +13,7 @@ import {
 import { useRoute, type RouteProp } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
+import { isPermanentlyDenied, showPermissionProblem } from '../../utils/permission-settings';
 import * as Haptics from 'expo-haptics';
 import { AlertTriangle, Camera, Clock, ShieldCheck, XCircle, type LucideIcon } from 'lucide-react-native';
 import { fontSize, spacing, useAppTheme, type Tone } from '../../constants/theme';
@@ -171,12 +172,12 @@ export function TechnicianKycForm({ onChanged }: { onChanged?: () => void }) {
   };
 
   const pickFromLibrary = async (key: KycSlot['key']) => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert(
-        'Cần quyền truy cập',
-        'Vui lòng cấp quyền thư viện ảnh trong Cài đặt để chọn ảnh CCCD.',
-      );
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync().catch(() => null);
+    if (!permission?.granted) {
+      // T8: refused for good, only the phone's Cài đặt page can give it back.
+      showPermissionProblem('Cần quyền thư viện ảnh', isPermanentlyDenied(permission)
+        ? 'Bạn đã tắt quyền thư viện ảnh cho FixHome.'
+        : 'Hãy cho phép FixHome xem thư viện ảnh để chọn ảnh CCCD.', isPermanentlyDenied(permission));
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: 'images', quality: 0.85 });
@@ -184,9 +185,11 @@ export function TechnicianKycForm({ onChanged }: { onChanged?: () => void }) {
   };
 
   const pickFromCamera = async (key: KycSlot['key'], front: boolean) => {
-    const permission = await ImagePicker.requestCameraPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert('Cần quyền truy cập', 'Vui lòng cấp quyền camera trong Cài đặt để chụp ảnh.');
+    const permission = await ImagePicker.requestCameraPermissionsAsync().catch(() => null);
+    if (!permission?.granted) {
+      showPermissionProblem('Cần quyền camera', isPermanentlyDenied(permission)
+        ? 'Bạn đã tắt quyền camera cho FixHome.'
+        : 'Hãy cho phép FixHome dùng camera để chụp ảnh.', isPermanentlyDenied(permission));
       return;
     }
     const result = await ImagePicker.launchCameraAsync({
@@ -199,11 +202,20 @@ export function TechnicianKycForm({ onChanged }: { onChanged?: () => void }) {
 
   const handleSlotPress = (slot: KycSlot) => {
     const key = slot.key;
-    Alert.alert(key === 'face' ? 'Ảnh chân dung' : 'Ảnh CCCD/CMND', 'Chọn nguồn ảnh', [
+    // #417: the portrait is compared with the ID card face, so it is taken with the front camera now, never picked from the gallery.
+    if (key === 'face') {
+      Alert.alert('Ảnh chân dung', 'Chụp ảnh chân dung bằng camera trước.', [
+        { text: 'Hủy', style: 'cancel' },
+        { text: 'Chụp ảnh', onPress: () => pickFromCamera(key, true) },
+      ]);
+      return;
+    }
+    Alert.alert('Ảnh CCCD/CMND', 'Chọn nguồn ảnh', [
       { text: 'Hủy', style: 'cancel' },
       { text: 'Thư viện ảnh', onPress: () => pickFromLibrary(key) },
-      { text: 'Chụp ảnh', onPress: () => pickFromCamera(key, key === 'face') },
+      { text: 'Chụp ảnh', onPress: () => pickFromCamera(key, false) },
     ]);
+
   };
 
   const canSubmit = slots.every((slot) => slot.asset && slot.mimeType);
@@ -239,8 +251,11 @@ export function TechnicianKycForm({ onChanged }: { onChanged?: () => void }) {
     });
   };
 
+  // Night 27/12: a ref, not `submitting`, so a quick double tap uploads the photos and submits once.
+  const submittingRef = useRef(false);
   const handleSubmit = async () => {
-    if (!canSubmit || submitting) return;
+    if (!canSubmit || submitting || submittingRef.current) return;
+    submittingRef.current = true;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setPhase('uploading');
     setSubmitting(true);
@@ -258,6 +273,7 @@ export function TechnicianKycForm({ onChanged }: { onChanged?: () => void }) {
         extractApiErrorMessage(err, (err as Error)?.message || 'Đã xảy ra lỗi. Vui lòng thử lại.'),
       );
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

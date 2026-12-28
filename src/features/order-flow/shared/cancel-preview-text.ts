@@ -1,4 +1,5 @@
 import { cancelInspectionFeeNote } from '../../../api/inspection-fee.api';
+import { formatVnd } from '../../../utils/format';
 import type { CancelPreview } from '../../../api/cancel-preview.api';
 
 const BLOCKED: Record<string, string> = {
@@ -56,6 +57,10 @@ export function cancelPreviewLines(preview: CancelPreview | null, audience: 'cus
   }
   if (audience === 'customer') {
     if (preview.waivers.some((w) => w.available)) lines.push('Thợ đã báo trễ hẹn: bạn có thể trả lời thông báo đó để hủy mà không bị trừ điểm.');
+    if (preview.guarantee) {
+      const amount = formatVnd(preview.guarantee.amountVnd);
+      lines.push(preview.guarantee.outcome === 'RELEASE' ? `Khoản đảm bảo ${amount} được trả đủ về ví.` : `Khoản đảm bảo ${amount} sẽ chờ FixHome xem xét, chưa tự động bị thu.`);
+    }
     const fee = cancelInspectionFeeNote(preview);
     if (fee) lines.push(fee);
   }

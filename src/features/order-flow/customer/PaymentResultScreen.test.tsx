@@ -2,7 +2,8 @@ import React from 'react';
 import { act, create } from 'react-test-renderer';
 import type { OrderSessionSnapshot } from '../domain/order-session.types';
 import { createOrderSessionSnapshot, readyResource } from '../domain/order-session.types';
-import PaymentResultScreen from './PaymentResultScreen';
+import { DetailRow } from '../shared/TaskScreenShell';
+import PaymentResultScreen, { vnpayRemainingText } from './PaymentResultScreen';
 
 let mockSnapshot: OrderSessionSnapshot;
 let mockPaymentState: any;
@@ -141,4 +142,38 @@ it('when the open VNPay link expires the screen checks once by itself', async ()
   } finally {
     jest.useRealTimers();
   }
+});
+
+// The invoice's own amount (70.000) knows the guarantee but not the voucher.
+const withGuarantee = (snapshot: OrderSessionSnapshot) => {
+  const invoice = snapshot.resources.invoice as { data?: object };
+  Object.assign(invoice.data!, { guaranteeAppliedVnd: 50000, amountDueVnd: 70000 });
+  return snapshot;
+};
+const rows = (r: ReturnType<typeof create>, label: string) => r.root.findAllByType(DetailRow).filter((n) => n.props.label === label).map((n) => String(n.props.value).replace(/\s/g, ' '));
+
+it('guarantee and voucher together: "Còn phải trả" is what the server charges with both', async () => {
+  mockSnapshot = withGuarantee(snapshotWith('unpaid'));
+  mockPaymentState = { ...baseState, phase: 'pending', voucher: { reservationId: 'hold-1', claimId: 'claim-1', scopeId: 'order-1', expiresAt: new Date(Date.now() + 600_000).toISOString(), originalGrossVnd: 120000, discountVnd: 30000, customerDueVnd: 40000 } };
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<PaymentResultScreen />); });
+  expect(rows(renderer, 'Còn phải trả')).toEqual([expect.stringMatching(/^40\.000/)]);
+  await act(async () => renderer.unmount());
+});
+
+it('bug 390: an open VNPay link from before the app was closed shows how long it still runs', async () => {
+  mockSnapshot = snapshotWith('unpaid', true);
+  mockPaymentState = { ...baseState, phase: 'unknown', method: 'vnpay', urlReady: false, linkExpiresAt: Date.now() + 9 * 60_000 + 10_000 };
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<PaymentResultScreen />); });
+  const text = JSON.stringify(renderer.toJSON());
+  expect(text).toContain('còn khoảng 10 phút');
+  expect(text).toContain('không mở lại được');
+  await act(async () => renderer.unmount());
+});
+
+it('vnpayRemainingText rounds up and never says 0 minutes while open', () => {
+  expect(vnpayRemainingText(1_000_000 + 1, 1_000_000)).toBe('còn khoảng 1 phút');
+  expect(vnpayRemainingText(1_000_000 + 15 * 60_000, 1_000_000)).toBe('còn khoảng 15 phút');
+  expect(vnpayRemainingText(1_000_000, 1_000_000)).toBe('vừa hết hạn');
 });

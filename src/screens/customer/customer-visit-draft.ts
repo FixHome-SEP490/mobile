@@ -5,9 +5,22 @@ import { VISIT_DEVICE_LIMIT, type CreateVisitDto, type VisitDeviceInput } from '
 import type { BookingSchedule } from '../../utils/booking-session';
 import type { BookingDeviceAttributes, CatalogPricingPreview } from '../../api/catalog-pricing.api';
 import type { InspectionFeeConsent } from '../../api/inspection-fee.api';
+import type { GuaranteeConsent } from '../../api/booking-guarantee.api';
+import { validateDescriptionText } from '../../utils/input-validation';
 
 export const VISIT_DESCRIPTION_MAX = 5000;
 export const VISIT_PHOTOS_PER_DEVICE = 5;
+
+/**
+ * Bug 379: booking description and the note for the technician must carry a letter or digit, like every other free-text
+ * field. Empty text is left to the caller (the note is optional, a firm-price description may be skipped).
+ */
+export function bookingFreeTextError(value: string, label: 'Mô tả' | 'Ghi chú cho thợ'): string {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  const issue = validateDescriptionText(trimmed);
+  return issue ? issue.replace('Mô tả', label) : '';
+}
 
 export interface VisitPhotoDraft { uri: string; name: string; type: 'image/jpeg' | 'image/png' | 'image/webp'; uploadId?: string; assetId?: string; sizeBytes?: number }
 
@@ -42,6 +55,8 @@ export function addDevice(devices: VisitDeviceDraft[], device: VisitDeviceDraft,
 export function deviceProblem(device: Pick<VisitDeviceDraft, 'serviceId' | 'description'>): string | null {
   if (!device.serviceId) return 'Chọn dịch vụ cho thiết bị này.';
   if (!device.description.trim()) return 'Mô tả tình trạng của thiết bị này.';
+  const textIssue = bookingFreeTextError(device.description, 'Mô tả');
+  if (textIssue) return textIssue;
   if (device.description.length > VISIT_DESCRIPTION_MAX) return `Mô tả tối đa ${VISIT_DESCRIPTION_MAX} ký tự.`;
   return null;
 }
@@ -88,8 +103,10 @@ export function buildVisitDto(args: {
   aiSessionId?: string;
   /** Only when a device is quoted on site and the customer agreed to the current fee. */
   inspectionFeeConsent?: InspectionFeeConsent;
+  /** Only when the customer chose the optional guarantee. */
+  guaranteeConsent?: GuaranteeConsent;
 }): CreateVisitDto {
-  const { devices, addressId, schedule, note, idempotencyKey, aiSessionId, inspectionFeeConsent } = args;
+  const { devices, addressId, schedule, note, idempotencyKey, aiSessionId, inspectionFeeConsent, guaranteeConsent } = args;
   const items: VisitDeviceInput[] = devices.map((d, i) => ({
     serviceId: d.serviceId,
     deviceLabel: `Máy ${i + 1}`,
@@ -107,6 +124,7 @@ export function buildVisitDto(args: {
     idempotencyKey,
     ...(aiSessionId ? { aiSessionId } : {}),
     ...(inspectionFeeConsent ? { inspectionFeeConsent: { policyVersion: inspectionFeeConsent.policyVersion } } : {}),
+    ...(guaranteeConsent ? { guaranteeConsent: { policyVersion: guaranteeConsent.policyVersion } } : {}),
     items,
   };
 }

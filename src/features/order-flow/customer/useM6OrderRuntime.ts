@@ -12,7 +12,10 @@ export function useM6OrderRuntime() {
   useLayoutEffect(() => { ownership.active = active; return () => { ownership.active = false; }; }, [ownership, active]);
   useEffect(() => {
     const listener = AppState.addEventListener('change', value => { ownership.active = focused && value === 'active'; setForeground(value === 'active'); });
-    return () => { ownership.active = false; listener.remove(); };
+    // Only the listener goes here: this cleanup also runs when the screen comes back into focus, after the layout effect
+    // above has already marked it active again, so resetting the flag here left a returning screen inactive (bug 377:
+    // back from "Xác nhận gửi" the support list never reloaded and "Làm mới" did nothing). Unmount is covered above.
+    return () => { listener.remove(); };
   }, [ownership, focused]);
   const runtime = useMemo(() => ({ coordinator, journal, getKey: () => ownership.key, isActive: () => ownership.active }), [coordinator, journal, ownership]);
   return { runtime, active, snapshot };

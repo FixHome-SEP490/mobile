@@ -9,7 +9,7 @@ import { newCommandId } from '../../utils/command-id';
 import { lightTheme as colors, spacing } from '../../constants/theme';
 import { ReadOnlyNotice, Section, TaskScreenShell } from '../order-flow/shared/TaskScreenShell';
 import {
-  SUPPORT_MESSAGE_MAX, createFailure, generalCategoriesFor, generalCategoryLabel, supportMessageError,
+  SUPPORT_MESSAGE_MAX, createFailure, generalCategoriesFor, generalCategoryLabel, supportMessageError, supportMessageLength,
 } from './support-general';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -36,6 +36,8 @@ export default function SupportGeneralCreateScreen() {
   const [blocked, setBlocked] = useState<string | null>(null);
   const command = useRef<{ print: string; id: string } | null>(null);
   const done = useRef(false);
+  // Locks a send synchronously: a second tap before the re-render must not post again.
+  const sendingRef = useRef(false);
 
   const print = fingerprint(category, message);
   const messageError = supportMessageError(message);
@@ -55,7 +57,8 @@ export default function SupportGeneralCreateScreen() {
 
   const submit = async () => {
     setTouched(true);
-    if (sending || isBlocked || messageError || !category) return;
+    if (sendingRef.current || sending || isBlocked || messageError || !category) return;
+    sendingRef.current = true;
     if (!command.current || command.current.print !== print) command.current = { print, id: newCommandId() };
     setSending(true);
     setFailure(null);
@@ -70,6 +73,7 @@ export default function SupportGeneralCreateScreen() {
       // Only an unclear result keeps the same requestId; a definite refusal sends the next try as a new request.
       if (!outcome.safeRetry && !outcome.blockContent) command.current = null;
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
@@ -98,7 +102,7 @@ export default function SupportGeneralCreateScreen() {
         accessibilityLabel="Mô tả vấn đề cần hỗ trợ" />
       <View style={styles.counterRow}>
         <Text style={styles.hint}>Không ghi mật khẩu, mã OTP hay số thẻ.</Text>
-        <Text style={styles.hint}>{message.trim().length}/{SUPPORT_MESSAGE_MAX}</Text>
+        <Text style={styles.hint}>{supportMessageLength(message)}/{SUPPORT_MESSAGE_MAX}</Text>
       </View>
     </Section>
     {touched && messageError ? <Text style={styles.fieldError} accessibilityRole="alert">{messageError}</Text> : null}

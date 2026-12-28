@@ -16,6 +16,8 @@ export function notificationKind(type?: string | null): NotificationKind | null 
   if (t.includes('CANCEL')) return { tone: 'danger', icon: 'close' };
   if (t.endsWith('_REJECTED') && (t.startsWith('QUOTATION') || t.startsWith('ADDITIONAL_COST'))) return { tone: 'danger', icon: 'close' };
   if (t.endsWith('_APPROVED') && (t.startsWith('QUOTATION') || t.startsWith('ADDITIONAL_COST'))) return { tone: 'success', icon: 'check' };
+  if (t.startsWith('GUARANTEE')) return { tone: 'info', icon: 'shield' };
+  if (t.startsWith('QUOTE_DISPUTE') || (t.startsWith('QUOTATION') && (t.includes('REPORT') || t.includes('REVIEW') || t.includes('DISPUTE')))) return { tone: 'info', icon: 'clipboard' };
   switch (t) {
     case 'ORDER_COMPLETED':
     case 'COMPLETION_CONFIRMED':

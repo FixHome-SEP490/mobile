@@ -9,6 +9,7 @@ import { ordersApi, type ServiceOrderItem } from '../../api/orders.api';
 let mockJobs: ServiceOrderItem[] | Error = [];
 let mockJobsGate: { promise: Promise<void>; resolve: () => void } | null = null;
 let mockOnboarding: unknown = null;
+let mockWallet: unknown = { eligibleForJobs: true, minimumBalance: 200000 };
 let mockInvitationCount = 0;
 let mockChatUnread = 0;
 let mockNotificationUnread = 0;
@@ -60,6 +61,10 @@ jest.mock('../../api/orders.api', () => ({
       return mockJobs;
     }),
   },
+}));
+
+jest.mock('../../api/wallet.api', () => ({
+  walletApi: { getMyWallet: jest.fn(async () => { if (mockWallet instanceof Error) throw mockWallet; return mockWallet; }) },
 }));
 
 jest.mock('../../api/technician-onboarding.api', () => ({
@@ -195,6 +200,7 @@ beforeEach(() => {
   mockChatUnread = 0;
   mockNotificationUnread = 0;
   mockAvailability = { isAvailable: true, toggling: false, toggle: jest.fn() };
+  mockWallet = { eligibleForJobs: true, minimumBalance: 200000 };
   approvedOnboarding();
   (AccessibilityInfo.isReduceMotionEnabled as unknown as jest.Mock | undefined) ??
     ((AccessibilityInfo as unknown as Record<string, unknown>).isReduceMotionEnabled = jest.fn(
@@ -352,6 +358,8 @@ describe('TechnicianHome Codex fidelity T-NATIVE-01A (mocked layout)', () => {
     ).toBe(1);
     expect(text).toContain('Hôm nay');
     expect(text).toContain('Thu nhập');
+    // Night 27/12: the weekly figure is the bills before fees, so it is called revenue, not income.
+    expect(text).toContain('Doanh thu tuần này');
     expect(text).not.toMatch(/Ngày mẫu|Quận 3|SO-DEMO|Minh mẫu/i);
     await act(async () => renderer.unmount());
   });
@@ -380,5 +388,35 @@ describe('TechnicianHome Codex fidelity T-NATIVE-01A (mocked layout)', () => {
       }
     }
     await act(async () => renderer.unmount());
+  });
+});
+
+describe('M3 wallet below the minimum', () => {
+  it('says new jobs are paused because of the balance, with a link to Ví, even while the schedule says receiving', async () => {
+    mockAvailability = { isAvailable: true, toggling: false, toggle: jest.fn(), status: { title: 'Đang nhận việc', detail: 'Theo lịch tới 23:59', receiving: true } } as typeof mockAvailability;
+    mockWallet = { eligibleForJobs: false, minimumBalance: 200000 };
+    const r = await renderScreen();
+    const text = visibleText(r);
+    expect(text).toContain('Tạm dừng nhận việc mới'); expect(text).toMatch(/200\.000\s₫/); expect(text).not.toContain('Theo lịch tới 23:59');
+    await act(async () => { r.root.findByProps({ testID: 'home-wallet-short-link' }).props.onPress(); });
+    expect(mockNavigate).toHaveBeenCalledWith('TechnicianWallet');
+    await act(async () => r.unmount());
+  });
+  it('SM-07: someone who stopped cooperating is told so, with no top-up prompt', async () => {
+    mockAvailability = { isAvailable: true, toggling: false, toggle: jest.fn(), status: { title: 'Đang nhận việc', detail: 'Theo lịch tới 23:59', receiving: true } } as typeof mockAvailability;
+    mockWallet = { eligibleForJobs: false, minimumBalance: 200000, availableBalance: 0, withdrawableBalance: 0, cooperationState: 'EXITED', minimumReleased: false };
+    const r = await renderScreen();
+    const text = visibleText(r);
+    expect(text).toContain('Đã dừng hợp tác'); expect(text).not.toContain('dưới mức'); expect(text).not.toMatch(/Nạp/); expect(text).not.toContain('Đang nhận việc');
+    expect(r.root.findAllByProps({ testID: 'home-wallet-short-link' })).toHaveLength(0);
+    await act(async () => r.unmount());
+  });
+  it('keeps the schedule status when the wallet is fine or cannot be read', async () => {
+    mockAvailability = { isAvailable: true, toggling: false, toggle: jest.fn(), status: { title: 'Đang nhận việc', detail: 'Theo lịch tới 23:59', receiving: true } } as typeof mockAvailability;
+    mockWallet = new Error('offline');
+    const r = await renderScreen();
+    expect(visibleText(r)).toContain('Đang nhận việc');
+    expect(r.root.findAllByProps({ testID: 'home-wallet-short-link' })).toHaveLength(0);
+    await act(async () => r.unmount());
   });
 });

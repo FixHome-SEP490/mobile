@@ -98,6 +98,27 @@ it('arrival status after the quote is approved confirms the approval instead of 
   await act(async () => renderer.unmount());
 });
 
+it('arrival status says a new quote was asked for, until it arrives', async () => {
+  const sent = (over: object) => ({ id: 'q1', serviceOrderId: 'order-1', technicianId: 'tech-1', status: 'SUPERSEDED', version: 1, dispute: { supportCaseId: 'c', caseCode: 'HS-1', status: 'REVISION_REQUESTED', conclusionText: null, decidedAt: null }, ...over });
+  const show = async (quotations: unknown[]) => {
+    mockSnapshot = customerSnapshot('EN_ROUTE');
+    (mockSnapshot.order as any).data.arrivalVerified = true;
+    (mockSnapshot.resources as any).quotations = readyResource(quotations, 1, 1);
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<ArrivalStatusScreen />); });
+    const text = JSON.stringify(renderer.toJSON());
+    await act(async () => renderer.unmount());
+    return text;
+  };
+  const waiting = await show([sent({})]);
+  expect(waiting).toContain('SM đã yêu cầu kỹ thuật viên gửi báo giá mới');
+  expect(waiting).not.toContain('đang kiểm tra tại nhà bạn');
+  // A newer quote, or another technician who has not quoted yet: nothing is being asked again.
+  expect(await show([sent({}), sent({ id: 'q2', version: 2, status: 'REJECTED', dispute: null })])).not.toContain('gửi báo giá mới');
+  expect(await show([sent({ technicianId: 'tech-0' })])).not.toContain('gửi báo giá mới');
+  expect(await show([])).toContain('đang kiểm tra tại nhà bạn');
+});
+
 it('an assigned order offers a one-tap cancel entry; repair status does not', async () => {
   mockSnapshot = customerSnapshot('ACCEPTED');
   let renderer!: ReturnType<typeof create>;

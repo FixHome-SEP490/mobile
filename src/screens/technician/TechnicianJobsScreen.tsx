@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   RefreshControl,
   Alert,
+  Linking,
   StatusBar,
   TextInput,
 } from 'react-native';
@@ -30,6 +31,7 @@ import {
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
 import { ordersApi, type ServiceOrderItem } from '../../api/orders.api';
 import { createJobsLoader, getCachedJobsState, technicianJobsUserId } from './technician-jobs-loader';
+import { technicianOutcomeText } from '../../api/booking-guarantee.api';
 import { historicalCancelNote, historicalSummaryDates, isHistoricalOrder, resolveJobsView, techOrderDetailTarget } from './technician-order-detail';
 import { findChatForBooking } from './technician-chat-shortcut';
 import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
@@ -138,11 +140,16 @@ export default function TechnicianJobsScreen() {
           lat: position.coords.latitude,
           lng: position.coords.longitude,
           accuracy: position.coords.accuracy,
+          mocked: position.mocked,
         };
       },
       postCheckIn: (id, coords) => ordersApi.checkIn(id, coords),
       getOrderDetail: (id) => ordersApi.getOrder(id),
-      notify: (title, message) => Alert.alert(title, message),
+      notify: (title, message, action) => Alert.alert(title, message, action
+        ? [{ text: 'Để sau', style: 'cancel' }, { text: action.label, onPress: action.onPress }]
+        : undefined),
+      openSettings: () => { void Linking.openSettings(); },
+
       refreshJobs: () => loader.refresh(true),
       onAccessDenied: () => { void loader.refresh(true); },
       setBusy: (orderId) => setCheckInBusy(orderId),
@@ -595,6 +602,18 @@ export default function TechnicianJobsScreen() {
                         ? <Text style={styles.jobMeta}>Hủy lúc: {cancelledAt}</Text>
                         : !!dates.ended && <Text style={styles.jobMeta}>Kết thúc: {dates.ended}</Text>}
                       <Text style={styles.jobMeta}>{cancelNote ?? 'Bạn không còn phụ trách đơn này, chỉ xem được tóm tắt.'}</Text>
+                      {job.guaranteeOutcome ? <Text style={styles.jobMeta}>{technicianOutcomeText(job.guaranteeOutcome)}</Text> : null}
+                      {job.quoteDeclined && typeof job.id === 'string' && !!job.id ? (
+                        <TouchableOpacity testID={`quote-declined-${job.id}`} style={styles.appealLink} accessibilityRole="button" activeOpacity={0.7}
+                          onPress={() => navigation.navigate('TechnicianOrderDetail', { serviceOrderId: job.id })}>
+                          <Text style={styles.appealLinkText}>Khách đã từ chối báo giá · Xem đơn ›</Text>
+                        </TouchableOpacity>
+                      ) : (job.cancellation?.quoteDispute || job.guaranteeOutcome) && typeof job.id === 'string' && !!job.id ? (
+                        <TouchableOpacity testID={`cancelled-detail-${job.id}`} style={styles.appealLink} accessibilityRole="button" activeOpacity={0.7}
+                          onPress={() => navigation.navigate('TechnicianOrderDetail', { serviceOrderId: job.id })}>
+                          <Text style={styles.appealLinkText}>{job.cancellation?.quoteDispute ? 'Xem kết luận báo giá ›' : 'Xem kết luận khoản đảm bảo ›'}</Text>
+                        </TouchableOpacity>
+                      ) : null}
                       {/* L03: only a cancelled order offers an appeal; the server checks the technician took it and no longer handles it. */}
                       {job.status === 'CANCELLED' && typeof job.id === 'string' && !!job.id && (
                         <TouchableOpacity

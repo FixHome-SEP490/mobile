@@ -92,6 +92,25 @@ const COOLING_DESCRIPTION_SUGGESTIONS = [
   'Mùi hôi ẩm mốc', 'Không nhận điều khiển', 'Bám tuyết ống đồng',
 ] as const;
 
+const FRIDGE_DESCRIPTION_SUGGESTIONS = [
+  'Tủ không lạnh / kém lạnh', 'Ngăn đá đóng tuyết dày', 'Chảy nước trong tủ',
+  'Kêu to / rung khi chạy', 'Có mùi hôi trong tủ', 'Tủ không lên nguồn',
+] as const;
+const WASHER_DESCRIPTION_SUGGESTIONS = [
+  'Máy không vắt / vắt yếu', 'Không cấp nước / không xả nước', 'Rung lắc mạnh khi vắt',
+  'Rò nước dưới máy', 'Máy báo lỗi trên màn hình', 'Lồng giặt có mùi hôi',
+] as const;
+const WATER_HEATER_DESCRIPTION_SUGGESTIONS = ['Nước không nóng', 'Rò nước ở bình', 'Rò điện khi chạm', 'Lâu chưa vệ sinh'] as const;
+
+/** #445(1): the appliance of a service, from its code, so a fridge never gets air-conditioner symptoms. */
+function applianceOf(code: string): 'ac' | 'fridge' | 'washer' | 'heater' | null {
+  if (code.startsWith('AC-') || code.includes('DIEU_HOA')) return 'ac';
+  if (code.startsWith('FR-') || code.includes('TU_LANH')) return 'fridge';
+  if (code.startsWith('WM-') || code.includes('MAY_GIAT') || code.includes('MAY_SAY')) return 'washer';
+  if (code.startsWith('WH-') || code.includes('BINH_NONG_LANH')) return 'heater';
+  return null;
+}
+
 /** Local editable symptoms; service-specific context takes precedence over Web category fallbacks. */
 export function getBookingDescriptionSuggestions(serviceCode?: string, categoryName?: string): readonly string[] {
   const code = serviceCode?.trim().toLocaleUpperCase('en-US') ?? '';
@@ -99,6 +118,11 @@ export function getBookingDescriptionSuggestions(serviceCode?: string, categoryN
     return ['Bụi bám dàn lạnh', 'Mùi hôi ẩm mốc', 'Luồng gió yếu', 'Lâu chưa vệ sinh'];
   }
   if (code.startsWith('SUA_DIEU_HOA') || code === 'AC-01') return COOLING_DESCRIPTION_SUGGESTIONS;
+  const appliance = applianceOf(code);
+  if (appliance === 'fridge') return FRIDGE_DESCRIPTION_SUGGESTIONS;
+  if (appliance === 'washer') return WASHER_DESCRIPTION_SUGGESTIONS;
+  if (appliance === 'heater') return WATER_HEATER_DESCRIPTION_SUGGESTIONS;
+  if (appliance === 'ac') return COOLING_DESCRIPTION_SUGGESTIONS;
   if (code === 'SUA_RO_RI_NUOC' || code === 'PI-01') {
     return ['Rò rỉ lavabo / bồn rửa', 'Rò rỉ đường ống nước', 'Rò nước tại van / vòi', 'Tường / sàn bị thấm nước'];
   }
@@ -106,7 +130,11 @@ export function getBookingDescriptionSuggestions(serviceCode?: string, categoryN
     return ['Đã có giá treo TV', 'Lắp trên tường bê tông', 'Lắp trên tường gạch', 'Lắp trên tường thạch cao'];
   }
   const category = categoryName?.toLocaleLowerCase('vi') ?? '';
+  // A known appliance code was decided above; the category is only the Web fallback for an unknown service.
+  if (category.includes('tủ lạnh')) return FRIDGE_DESCRIPTION_SUGGESTIONS;
   if (category.includes('lạnh') || category.includes('điều hòa')) return COOLING_DESCRIPTION_SUGGESTIONS;
+
+
   if (category.includes('nước') || category.includes('điện')) {
     return ['Rò rỉ lavabo / bồn rửa', 'Nghẹt cống / thoát sàn chậm', 'Mất nước / áp lực nước yếu', 'Chập điện / nhảy aptomat', 'Hỏng van vòi xịt / vòi sen'];
   }

@@ -2,18 +2,21 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { Text } from 'react-native';
 import TechnicianCooperationScreen from './TechnicianCooperationScreen';
-import { technicianCooperationApi, type CooperationMine } from '../../api/technician-cooperation.api';
+import { technicianCooperationApi, type CooperationMine, type ObligationItem, type ObligationPage } from '../../api/technician-cooperation.api';
 
 jest.mock('../../api/technician-cooperation.api', () => ({
   ...jest.requireActual('../../api/technician-cooperation.api'),
-  technicianCooperationApi: { getMine: jest.fn(), preview: jest.fn(), confirm: jest.fn(), receipt: jest.fn(), requestReturn: jest.fn() },
+  technicianCooperationApi: { getMine: jest.fn(), preview: jest.fn(), confirm: jest.fn(), receipt: jest.fn(), requestReturn: jest.fn(), obligations: jest.fn() },
 }));
+const mockWallet = jest.fn();
+const mockNavigate = jest.fn();
+jest.mock('../../api/wallet.api', () => ({ walletApi: { getMyWallet: () => mockWallet() } }));
 let mockSeq = 0;
 jest.mock('../../utils/command-id', () => ({ newCommandId: () => `req-${++mockSeq}` }));
 jest.mock('@react-navigation/native', () => {
   const ReactActual = jest.requireActual('react');
   return {
-    useNavigation: () => ({ goBack: jest.fn(), canGoBack: () => true, navigate: jest.fn() }),
+    useNavigation: () => ({ goBack: jest.fn(), canGoBack: () => true, navigate: mockNavigate }),
     useFocusEffect: (fn: () => void) => ReactActual.useEffect(fn, [fn]),
   };
 });
@@ -26,7 +29,7 @@ const terms = { version: V, environmentLabel: 'Môi trường kiểm thử', tit
   sections: [{ title: 'Ngừng nhận đơn mới', body: 'Sau khi bạn xác nhận, FixHome sẽ dừng gửi đơn mới.' }, { title: 'Giữ các đơn đã nhận', body: 'Các đơn bạn đã nhận vẫn còn hiệu lực.' }],
   confirmStatement: 'Tôi đã đọc điều khoản và hiểu rằng tôi sẽ ngừng nhận đơn mới. Các đơn đã nhận vẫn cần hoàn thành.' };
 
-const api = technicianCooperationApi as unknown as Record<'getMine' | 'preview' | 'confirm' | 'receipt' | 'requestReturn', jest.Mock>;
+const api = technicianCooperationApi as unknown as Record<'getMine' | 'preview' | 'confirm' | 'receipt' | 'requestReturn' | 'obligations', jest.Mock>;
 const EP = '11111111-1111-4111-8111-111111111111';
 const active: CooperationMine = { state: 'ACTIVE', policyVersion: V, terms, exitEnabled: true, canStartExit: true, canRequestReturn: false,
   currentReceipt: null, currentObligations: null, returnRequest: null, pastReceipts: [], jobMinimumBalanceVnd: 200000, securityHold: null };
@@ -38,6 +41,11 @@ const exited: CooperationMine = { ...active, state: 'EXITED', canStartExit: fals
 const preview = { previewId: '22222222-2222-4222-8222-222222222222', expiresAt: '2026-12-21T03:45:00.000Z', policyVersion: V, terms,
   reasonCode: 'TEMPORARY_BREAK' as const, reasonText: null, obligations: { activeOrders: 2, activeWarranties: 5, openClaims: 1, observedAt: null },
   reserve: { status: 'NOT_APPLIED' as const, amountVnd: 0, live: false, sufficient: null, sandbox: false } };
+
+const row = (over: Partial<ObligationItem>): ObligationItem => ({ kind: 'ORDER', orderId: 'so-1', orderCode: 'FH-1', claimId: null, status: 'under_repair',
+  dueAt: '2026-12-28T02:00:00.000Z', coverages: [], canOpen: true, readOnly: false, blockedReason: null, ...over });
+const page = (over: Partial<ObligationPage> = {}): ObligationPage => ({ items: [row({})], total: 1, page: 1, totalPages: 1,
+  counts: { activeOrders: 1, activeWarranties: 0, openClaims: 0, observedAt: '2026-12-27T03:00:00.000Z' }, clearedAt: null, ...over });
 
 async function render() {
   let r!: ReactTestRenderer;
@@ -61,6 +69,7 @@ beforeEach(() => {
   jest.clearAllMocks(); mockSeq = 0;
   api.getMine.mockResolvedValue(active);
   api.preview.mockResolvedValue(preview);
+  api.obligations.mockResolvedValue(page());
 });
 
 it('hides "Dừng hợp tác" when the server does not allow it (flag off)', async () => {
@@ -77,7 +86,9 @@ it('stops in two steps: preview shows the consequences, confirm sends the previe
   await press(r, 'cooperation-preview');
   expect(api.preview).toHaveBeenCalledWith('TEMPORARY_BREAK', undefined);
   expect(texts(r)).toContain('Việc đang làm: 2 đơn');
-  expect(texts(r)).toContain('Khoản bảo đảm: Chưa áp dụng');
+  // PO 26/12/2026: no reserve any more; only the job minimum stays in the wallet until old work ends.
+  expect(texts(r)).not.toContain('Khoản bảo đảm');
+  expect(texts(r)).toContain('Số dư tối thiểu để nhận việc ở lại trong ví tới khi các việc trên kết thúc, phần trên mức vẫn rút được.');
   await press(r, 'cooperation-next');
   expect(r.root.findByProps({ testID: 'cooperation-confirm' }).props.disabled).toBe(true);
   await press(r, 'cooperation-accept-policy');
@@ -116,7 +127,7 @@ it('after stopping: shows the receipt, what is left now, and sends a return requ
   api.getMine.mockResolvedValue(exited);
   const r = await render();
   expect(texts(r)).toContain('Đã dừng hợp tác');
-  expect(texts(r)).toContain('Việc đang làm: 1 đơn');
+  expect(texts(r)).toContain('Đơn đang làm (1)');
   const input = r.root.findByProps({ accessibilityLabel: 'Lý do muốn quay lại' });
   await act(async () => { input.props.onChangeText('ngắn'); });
   expect(r.root.findByProps({ testID: 'cooperation-return-submit' }).props.disabled).toBe(true);
@@ -150,7 +161,7 @@ it('V4 C2: shows the receipt from the confirmation at once and never offers a se
   await press(r, 'cooperation-reload');
   expect(api.confirm).toHaveBeenCalledTimes(1);
   expect(has(r, 'cooperation-reload')).toBe(false);
-  expect(texts(r)).toContain('Việc còn lại hiện tại');
+  expect(texts(r)).toContain('Nghĩa vụ còn lại');
 });
 
 describe('V4b M4 / V5: terms and receipts', () => {
@@ -264,6 +275,19 @@ describe('V6 COOP-01: preview, reason and confirmation are one session', () => {
     expect(has(r, 'cooperation-preview-result')).toBe(false);
     expect(r.root.findByProps({ testID: 'cooperation-next' }).props.disabled).toBe(true);
   });
+
+  it('says why "Lý do khác" is refused when blank or emoji only (bug 434)', async () => {
+    const r = await render();
+    await press(r, 'cooperation-start-exit');
+    await press(r, 'cooperation-reason-OTHER');
+    expect(texts(r)).toContain('Nhập lý do ít nhất 5 ký tự.');
+    expect(r.root.findByProps({ testID: 'cooperation-preview' }).props.disabled).toBe(true);
+    await act(async () => { r.root.findByProps({ accessibilityLabel: 'Lý do khác' }).props.onChangeText('😀😀😀😀😀'); });
+    expect(texts(r)).toContain('Lý do cần có chữ hoặc số');
+    expect(r.root.findByProps({ testID: 'cooperation-preview' }).props.disabled).toBe(true);
+    await act(async () => { r.root.findByProps({ accessibilityLabel: 'Lý do khác' }).props.onChangeText('Về quê chăm con'); });
+    expect(r.root.findByProps({ testID: 'cooperation-preview' }).props.disabled).toBe(false);
+  });
 });
 
 it('FINAL F11: shows the job threshold and the security hold apart, with why it is still held and when it was checked', async () => {
@@ -272,9 +296,9 @@ it('FINAL F11: shows the job threshold and the security hold apart, with why it 
     lastCheckedAt: '2026-12-22T02:00:00.000Z', reviewRequired: true } });
   const r = await render();
   const threshold = [].concat(r.root.findByProps({ testID: 'cooperation-job-threshold' }).props.children).join('');
-  expect(threshold).toBe('Ngưỡng nhận việc: 200.000 đ trong ví');
+  expect(threshold).toBe('Ngưỡng nhận việc: 200.000\u00a0₫ trong ví');
   const hold = r.root.findByProps({ testID: 'cooperation-security-hold' }).findAllByType(Text).map((t) => [].concat(t.props.children).join(''));
-  expect(hold[0]).toBe('Khoản bảo đảm: 300.000 đ · Đang giữ (sổ thử nghiệm, ví không bị trừ)');
+  expect(hold[0]).toBe('Khoản bảo đảm: 300.000\u00a0₫ · Đang giữ (sổ thử nghiệm, ví không bị trừ)');
   expect(hold).toContain('Chưa trả vì còn yêu cầu bảo hành đang mở trên đơn cũ.');
   expect(hold.some((line) => line.startsWith('Kiểm tra gần nhất: '))).toBe(true);
   expect(hold).toContain('FixHome đang xem lại mức bảo đảm. Bạn không bị thu thêm.');
@@ -285,7 +309,7 @@ it('FINAL F11: no hold yet and an unread threshold are said plainly, never shown
   api.getMine.mockResolvedValue({ ...active, jobMinimumBalanceVnd: null, securityHold: null });
   const r = await render();
   expect(texts(r)).toContain('Ngưỡng nhận việc: chưa đọc được');
-  expect(texts(r)).toContain('Khoản bảo đảm: chưa giữ khoản nào');
+  expect(texts(r)).not.toContain('Khoản bảo đảm');
 });
 
 it('L06: answers a shown request with its id and version, keeps id and guards for a retry of the same text, and explains a version change', async () => {
@@ -309,4 +333,89 @@ it('L06: answers a shown request with its id and version, keeps id and guards fo
   api.requestReturn.mockResolvedValueOnce({ request: {}, replayed: false });
   await press(r, 'cooperation-return-submit');
   expect(api.requestReturn.mock.calls[2]).toEqual(['Tôi đã bổ sung giấy tờ theo yêu cầu', 'req-2', { episodeId: EP, returnRequestId: 'rr-1', expectedVersion: 3 }]);
+});
+
+describe('FH-13: a real hold', () => {
+  const hold = { id: '55555555-5555-4555-8555-555555555555', ledger: 'LIVE' as const, state: 'HELD' as const, amountVnd: 100000, heldAt: null, releasedAt: null,
+    pendingReason: 'ACTIVE_WARRANTIES' as const, lastCheckedAt: null, reviewRequired: false };
+  it('shows the amount, why it is still held and what can be withdrawn', async () => {
+    api.getMine.mockResolvedValue({ ...exited, securityHold: hold });
+    mockWallet.mockResolvedValue({ withdrawableBalance: 250000, securityHold: { heldVnd: 100000, withdrawableVnd: 250000 } });
+    const text = texts(await render());
+    expect(text).toMatch(/100[.,]000\s₫ · Đang giữ/);
+    expect(text).toContain('Chưa trả vì còn đơn trong thời hạn bảo hành.');
+    expect(text).toContain('Có thể rút: 250.000');
+    expect(text).not.toContain('sổ thử nghiệm');
+  });
+  it('a wallet that cannot be read hides only that line; the test ledger never asks the wallet', async () => {
+    api.getMine.mockResolvedValue({ ...exited, securityHold: hold });
+    mockWallet.mockRejectedValue(new Error('offline'));
+    const r = await render();
+    expect(texts(r)).toContain('Đang giữ');
+    expect(has(r, 'cooperation-withdrawable')).toBe(false);
+    mockWallet.mockClear();
+    api.getMine.mockResolvedValue({ ...exited, securityHold: { ...hold, ledger: 'SANDBOX' } });
+    expect(texts(await render())).toContain('sổ thử nghiệm, ví không bị trừ');
+    expect(mockWallet).not.toHaveBeenCalled();
+  });
+});
+
+describe('SM-07: the obligations still open after stopping', () => {
+  const kinds = page({ total: 3, counts: { activeOrders: 1, activeWarranties: 1, openClaims: 1, observedAt: '2026-12-27T03:00:00.000Z' }, items: [
+    row({}),
+    row({ kind: 'CLAIM', orderId: 'so-2', orderCode: 'FH-2', claimId: 'cl-2', status: 'submitted', dueAt: null, readOnly: true,
+      blockedReason: 'Yêu cầu này đã giao cho kỹ thuật viên khác. Bạn chỉ xem được, không cần xử lý.' }),
+    row({ kind: 'WARRANTY', orderId: 'so-3', orderCode: 'FH-3', status: 'active', dueAt: '2027-01-15T03:00:00.000Z', canOpen: false, blockedReason: 'Chưa mở được đơn này. Vui lòng liên hệ hỗ trợ.' }),
+  ] });
+  beforeEach(() => { api.getMine.mockResolvedValue(exited); });
+  const open = (r: ReactTestRenderer) => r.root.findAll((n) => n.props.testID === 'obligation-open' && typeof n.props.onPress === 'function' && !!n.props.accessibilityLabel);
+
+  it('lists each item with its code, status, date and its own way in', async () => {
+    api.obligations.mockResolvedValue(kinds);
+    const r = await render();
+    const text = texts(r);
+    for (const part of ['Tất cả (3)', 'Đơn đang làm (1)', 'Yêu cầu bảo hành (1)', 'Bảo hành còn hạn (1)', '#FH-1', 'Đang sửa chữa', 'Lịch hẹn', '#FH-3', 'Còn hạn', 'Bảo hành đến 15/1/2027']) expect(text).toContain(part);
+    // The claim with another technician stays in the list, told as not mine to act on.
+    expect(text).toContain('đã giao cho kỹ thuật viên khác'); expect(text).toContain('Đã gửi yêu cầu'); expect(text).not.toContain('Chờ bạn nhận');
+    const labels = [...new Set(open(r).map((n) => n.props.accessibilityLabel))];
+    expect(labels).toEqual(['Xem đơn #FH-1', 'Xem yêu cầu #FH-2', 'Liên hệ hỗ trợ #FH-3']);
+    for (const label of labels) await act(async () => { open(r).find((n) => n.props.accessibilityLabel === label)!.props.onPress(); });
+    expect(mockNavigate.mock.calls).toEqual([['TechnicianOrderDetail', { serviceOrderId: 'so-1' }], ['TechnicianWarrantyDetail', { claimId: 'cl-2' }], ['SupportGeneralCreate']]);
+  });
+
+  it('reads one group and the next page from the server', async () => {
+    api.obligations.mockResolvedValue({ ...kinds, total: 12, totalPages: 2 });
+    const r = await render();
+    expect(api.obligations).toHaveBeenLastCalledWith({ kind: null, page: 1, limit: 10 });
+    await press(r, 'obligations-next');
+    expect(api.obligations).toHaveBeenLastCalledWith({ kind: null, page: 2, limit: 10 });
+    await press(r, 'obligations-group-CLAIM');
+    expect(api.obligations).toHaveBeenLastCalledWith({ kind: 'CLAIM', page: 1, limit: 10 });
+  });
+
+  it('a failed read says so, never zero, and can be tried again', async () => {
+    api.obligations.mockRejectedValueOnce(new Error('offline'));
+    const r = await render();
+    expect(texts(r)).toContain('Chưa tải được nghĩa vụ');
+    expect(texts(r)).not.toContain('Không còn đơn'); expect(texts(r)).not.toContain('Đã thanh lý'); expect(texts(r)).not.toContain('(0)');
+    await press(r, 'obligations-retry');
+    expect(has(r, 'obligations-error')).toBe(false);
+    expect(texts(r)).toContain('#FH-1');
+  });
+
+  it('nothing left is only "Đã thanh lý" once the server confirms it', async () => {
+    const none = page({ items: [], total: 0, totalPages: 0, counts: { activeOrders: 0, activeWarranties: 0, openClaims: 0, observedAt: '2026-12-27T03:00:00.000Z' } });
+    api.obligations.mockResolvedValue(none);
+    const waiting = await render();
+    expect(texts(waiting)).toContain('FixHome sẽ xác nhận thanh lý tại đây'); expect(texts(waiting)).not.toContain('Đã thanh lý');
+    api.obligations.mockResolvedValue({ ...none, clearedAt: '2026-12-27T02:00:00.000Z' });
+    const cleared = await render();
+    expect(texts(cleared)).toContain('Đã thanh lý lúc'); expect(texts(cleared)).toContain('09:00');
+  });
+
+  it('is not read while cooperation is active', async () => {
+    api.getMine.mockResolvedValue(active);
+    const r = await render();
+    expect(has(r, 'obligations')).toBe(false); expect(api.obligations).not.toHaveBeenCalled();
+  });
 });

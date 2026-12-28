@@ -4,19 +4,20 @@ import React, { useState, useRef } from 'react';
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Keyboard, Platform, ActivityIndicator, StatusBar, Image, TextInputInstance } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { RootStackParamList, AuthStackParamList } from '../../types';
+import { UserRole, type RootStackParamList, type AuthStackParamList, type UserInfo } from '../../types';
 import { useAuthStore } from '../../store';
-import { UserRole } from '../../types';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { authApi } from '../../api/auth.api';
 import GoogleSignInButton from '../../components/GoogleSignInButton';
 import {
   GoogleSignInCancelled,
+  googleSignInErrorMessage,
   startGoogleSignIn,
 } from '../../services/google-auth.service';
-import { loginErrorMessage } from './login-error';
+import { isPendingVerificationError, loginErrorMessage } from './login-error';
+import { isEmailAddress } from '../../utils/input-validation';
 import { technicianLandingRoute } from '../technician/technician-onboarding';
 import { handoffAuthenticatedRoute } from '../../navigation/root-navigation';
 import { markCustomerFirstRunSeen } from '../../services/customer-first-run';
@@ -28,11 +29,16 @@ export default function LoginScreen() {
   const styles = getStyles(colors, spacing, fontSize);
   const navigation = useNavigation<NativeStackNavigationProp<AuthStackParamList & RootStackParamList>>();
   const { setAuth } = useAuthStore();
+  const intendedRole = useRoute<RouteProp<AuthStackParamList, 'Login'>>().params?.intendedRole;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Email của tài khoản chưa xác thực OTP, để mở lại màn nhập mã.
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+  // Chưa kích hoạt nhưng đăng nhập bằng SĐT: màn nhập mã cần email, nên chỉ đường cho họ (27/12).
+  const [pendingByPhone, setPendingByPhone] = useState(false);
 
   const passwordRef = useRef<TextInputInstance>(null);
   // Shared synchronous lock covers taps before React flushes loading state.
@@ -61,10 +67,11 @@ export default function LoginScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setLoading(true);
     setError(null);
+    setPendingEmail(null);
+    setPendingByPhone(false);
     try {
       const result = await authApi.login({ email, password });
-      setAuth(result.accessToken, result.user);
-      await goAfterLogin(result.user.role);
+      await enterSession(result);
     } catch (err: unknown) {
       // `data.message` không tồn tại trong phong bì lỗi của backend, nên nhánh
       // cũ luôn rơi xuống `err.message` của axios và hiện ra cho người dùng câu
@@ -72,6 +79,11 @@ export default function LoginScreen() {
       setError(
         loginErrorMessage(err),
       );
+      const identifier = email.trim();
+      if (isPendingVerificationError(err)) {
+        if (isEmailAddress(identifier)) setPendingEmail(identifier);
+        else setPendingByPhone(true);
+      }
     } finally {
       authAttemptInFlight.current = false;
       setLoading(false);
@@ -80,16 +92,23 @@ export default function LoginScreen() {
 
   const [googleLoading, setGoogleLoading] = useState(false);
 
-  /** Sau khi có phiên thì đi tiếp y hệt đăng nhập bằng mật khẩu. */
-  const goAfterLogin = async (role: UserRole) => {
-    if (role !== UserRole.CUSTOMER && role !== UserRole.TECHNICIAN) return;
-    const name =
-      role === UserRole.CUSTOMER ? 'CustomerMain' : await technicianLandingRoute();
-    const session = useAuthStore.getState();
-    if (session.user?.role !== role) return;
-    // Đã duyệt thì bật cờ trước khi chuyển, nếu không root bị ép vào màn đăng ký rồi mới nhảy về Main.
-    if (name === 'TechnicianMain') session.setTechnicianWorkspaceApproved(true, session.user.id, session.sessionGeneration);
-    handoffAuthenticatedRoute(name);
+  /**
+   * Sau khi có phiên thì đi tiếp y hệt nhau cho mật khẩu và Google. Kỹ thuật viên: hỏi trạng thái duyệt TRƯỚC khi
+   * lưu phiên vào store (token đã nằm trong SecureStore nên lời gọi vẫn có quyền), để root dựng thẳng đúng nhánh;
+   * trước đây setAuth chạy trước nên thợ đã duyệt thấy màn đăng ký hồ sơ chớp lên rồi mới nhảy về Main (28/12).
+   */
+  const enterSession = async (result: { accessToken: string; user: UserInfo }) => {
+    const role = result.user.role;
+    if (role === UserRole.TECHNICIAN) {
+      const name = await technicianLandingRoute();
+      setAuth(result.accessToken, result.user, { technicianWorkspaceApproved: name === 'TechnicianMain' });
+      if (useAuthStore.getState().user?.role !== role) return;
+      handoffAuthenticatedRoute(name);
+      return;
+    }
+    setAuth(result.accessToken, result.user);
+    if (role !== UserRole.CUSTOMER || useAuthStore.getState().user?.role !== role) return;
+    handoffAuthenticatedRoute('CustomerMain');
   };
 
   const handleGoogleSignIn = async () => {
@@ -101,21 +120,12 @@ export default function LoginScreen() {
     try {
       const code = await startGoogleSignIn();
       const result = await authApi.exchangeGoogleCode(code);
-      setAuth(result.accessToken, result.user);
-      await goAfterLogin(result.user.role);
+      await enterSession(result);
     } catch (err: unknown) {
       // Người dùng tự bấm quay lại thì không phải lỗi, đừng doạ họ bằng thông
       // báo đỏ.
       if (err instanceof GoogleSignInCancelled) return;
-      const envelope = (
-        err as { response?: { data?: { error?: { message?: string } } } }
-      )?.response?.data?.error?.message;
-      setError(
-        envelope ||
-          (err instanceof Error
-            ? err.message
-            : 'Đăng nhập bằng Google thất bại. Vui lòng thử lại.'),
-      );
+      setError(googleSignInErrorMessage(err));
     } finally {
       authAttemptInFlight.current = false;
       setGoogleLoading(false);
@@ -149,6 +159,21 @@ export default function LoginScreen() {
                 <Ionicons name="alert-circle" size={16} color={colors.error} />
                 <Text style={styles.errorText}>{error}</Text>
               </View>
+            )}
+            {pendingEmail && (
+              <TouchableOpacity
+                style={styles.forgotPasswordRow}
+                accessibilityRole="button"
+                accessibilityLabel="Nhập mã xác thực"
+                disabled={loading || googleLoading}
+                onPress={() => navigation.navigate('VerifyRegisterOtp', { email: pendingEmail })}
+              >
+                <Text style={styles.forgotPasswordText}>Nhập mã xác thực để kích hoạt tài khoản</Text>
+              </TouchableOpacity>
+            )}
+
+            {pendingByPhone && !pendingEmail && (
+              <Text style={styles.pendingHint}>Nhập email đã đăng ký vào ô bên dưới rồi đăng nhập lại để mở màn nhập mã xác thực.</Text>
             )}
 
             <View style={styles.inputGroup}>
@@ -249,7 +274,7 @@ export default function LoginScreen() {
 
             <View style={[styles.registerRow, { marginTop: 16 }]}>
               <Text style={styles.registerText}>Chưa có tài khoản? </Text>
-              <TouchableOpacity style={styles.linkButton} accessibilityRole="button" accessibilityLabel="Đăng ký tài khoản" disabled={loading || googleLoading} onPress={() => navigation.navigate('Register')}>
+              <TouchableOpacity style={styles.linkButton} accessibilityRole="button" accessibilityLabel="Đăng ký tài khoản" disabled={loading || googleLoading} onPress={() => navigation.navigate('Register', intendedRole ? { role: intendedRole } : undefined)}>
                 <Text style={styles.registerLink}>Đăng ký ngay</Text>
               </TouchableOpacity>
             </View>
@@ -262,6 +287,7 @@ export default function LoginScreen() {
 
 const getStyles = (colors: any, spacing: any, fontSize: any) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
+  pendingHint: { fontSize: 13, lineHeight: 19, color: colors.textSecondary, marginBottom: 12 },
   keyboardAvoiding: { flex: 1, backgroundColor: colors.background },
   scrollView: { flex: 1, backgroundColor: colors.background },
   scrollContent: { flexGrow: 1, padding: spacing.lg, paddingTop: spacing.md, paddingBottom: 40, width: '100%', maxWidth: 480, alignSelf: 'center' },

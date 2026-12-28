@@ -76,6 +76,29 @@ it('keeps visits still waiting for a technician out of this list, and lists only
   expect(mockGetMyPage).toHaveBeenCalledWith(1, 100, { status: 'matching', q: '' });
 });
 
+it('counts on the pills only what the list shows: a visit waiting for a technician is not "Đang xử lý" here (28/12)', async () => {
+  mockGetMyPage.mockResolvedValue({ data: [row('v1', 'no_technician', '2026-10-25T01:00:00.000Z'), row('v2', 'accepted', '2026-10-24T01:00:00.000Z'), row('v3', 'cancelled', '2026-10-23T01:00:00.000Z')], total: 3 });
+  const all = texts((await mount()).tree);
+  expect(all).toContain('Tất cả (2)');
+  expect(all).toContain('Đang xử lý (1)');
+  expect(all).toContain('Đã hủy (1)');
+});
+
+it('in the requests tab, a waiting visit follows the chosen chip and reports its count to the chips (28/12)', async () => {
+  mockGetMyPage.mockImplementation(async (_p: number, _s: number, f?: { status?: string }) => {
+    const data = [row('v1', 'submitted', '2026-10-25T01:00:00.000Z'), row('v2', 'no_technician', '2026-10-24T01:00:00.000Z')].filter((r) => !f?.status || r.status === f.status);
+    return { data, total: data.length };
+  });
+  const onPendingCounts = jest.fn();
+  const cards = (tree: ReactTestRenderer) => tree.root.findAllByType(TouchableOpacity).filter((b) => String(b.props.testID).startsWith('visit-group-')).map((b) => b.props.testID);
+  const all = await mount({ pendingOnly: true, onPendingCounts });
+  expect(cards(all.tree).sort()).toEqual(['visit-group-v1', 'visit-group-v2']);
+  expect(onPendingCounts).toHaveBeenLastCalledWith({ no_tech: 1, sent: 1 });
+  expect(cards((await mount({ pendingOnly: true, requestFilter: 'sent' })).tree)).toEqual(['visit-group-v1']);
+  expect(cards((await mount({ pendingOnly: true, requestFilter: 'no_tech' })).tree)).toEqual(['visit-group-v2']);
+  expect(cards((await mount({ pendingOnly: true, requestFilter: 'cancelled' })).tree)).toEqual([]);
+});
+
 it('says so when there is no visit, and when a search finds none', async () => {
   mockGetMyPage.mockResolvedValue({ data: [], total: 0 });
   expect(texts((await mount()).tree)).toContain('Chưa có lượt sửa nhiều thiết bị');

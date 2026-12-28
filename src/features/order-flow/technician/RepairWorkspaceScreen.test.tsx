@@ -126,3 +126,25 @@ it('revoked assignment disables detail links and refresh stays honest', async ()
   expect(mockRefresh).not.toHaveBeenCalled();
   await act(async () => renderer.unmount());
 });
+
+describe('SM-03: a cost reported to the manager', () => {
+  const cost = (status: string, conclusion: string) => ({ id: 'c1', serviceOrderId: 'order-1', technicianId: 'tech-1', status, expiresAt: '2020-01-01T00:00:00Z', reason: 'Thay van', items: [],
+    dispute: { supportCaseId: 'case-1', caseCode: 'HS-1', status: conclusion, conclusionText: null, decidedAt: null } });
+  const show = async (row: unknown) => {
+    mockSnapshot = workspaceSnapshot();
+    mockSnapshot.resources.extras = readyResource([row] as any, 1, 1);
+    let r!: ReturnType<typeof create>;
+    await act(async () => { r = create(<RepairWorkspaceScreen />); });
+    return r;
+  };
+  it('says the cost is under review, and asks to send it again after a revision conclusion only', async () => {
+    const open = await show(cost('pending_approval', 'OPEN'));
+    expect(JSON.stringify(open.toJSON())).toContain('Chi phí phát sinh đang được FixHome xem xét');
+    expect(JSON.stringify(open.toJSON())).not.toContain('đang chờ khách duyệt');
+    const resend = await show(cost('cancelled', 'REVISION_REQUESTED'));
+    await act(async () => { resend.root.findAll(n => n.props.testID === 'workspace-resend-extra' && n.props.onPress)[0].props.onPress(); });
+    expect(mockNavigate).toHaveBeenCalledWith('ExtraWaiting');
+    const closed = await show(cost('cancelled', 'UNREASONABLE'));
+    expect(closed.root.findAllByProps({ testID: 'workspace-resend-extra' })).toHaveLength(0);
+  });
+});

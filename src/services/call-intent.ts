@@ -12,6 +12,21 @@ export interface CallIntent {
   action: CallIntentAction;
   callId: string;
   conversationId: string | null;
+  /** The notification button brought the app up (cold start or from the background): "Từ chối" steps back out. */
+  leaveAfter?: boolean;
+}
+
+/** A link that arrives this soon after the app came to the front is what brought it there. */
+export const FOREGROUND_GRACE_MS = 1500;
+
+/**
+ * Whether the app should step back after a "Từ chối" from the notification: only when that tap opened
+ * the app. When the person was already using the app, it stays where it was.
+ */
+export function openedByNotification(cold: boolean, appState: string | null | undefined, activeSince: number | null, now = Date.now()): boolean {
+  if (cold) return true;
+  if (appState !== 'active' || activeSince === null) return true;
+  return now - activeSince <= FOREGROUND_GRACE_MS;
 }
 
 /** A choice older than the server's ringing timeout can no longer match a ringing call. */

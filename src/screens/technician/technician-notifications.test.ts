@@ -2,6 +2,7 @@ import {
   formatNotificationTime,
   groupNotificationsByDay,
   mergeNotificationPage,
+  technicianNotificationClaimId,
   technicianNotificationOrderId,
   technicianNotificationOpensInvitations,
   technicianNotificationSupportCaseId,
@@ -62,6 +63,9 @@ describe('technicianNotificationOrderId', () => {
   it('does not guess a destination for other or broken references', () => {
     expect(technicianNotificationOrderId({ referenceType: 'BOOKING', referenceId: ORDER })).toBeNull();
     expect(technicianNotificationOrderId({ referenceType: 'SERVICE_ORDER', referenceId: 'FH-123' })).toBeNull();
+    // Bug 448: a cash notice of one order opens that order; a visit-group cash notice is not guessed.
+    expect(technicianNotificationOrderId({ referenceType: 'SOLO', referenceId: ORDER })).toBe(ORDER);
+    expect(technicianNotificationOrderId({ referenceType: 'VISIT_GROUP', referenceId: ORDER })).toBeNull();
     expect(technicianNotificationOrderId({ referenceType: null, referenceId: ORDER })).toBeNull();
     expect(technicianNotificationOrderId({ referenceType: 'SERVICE_ORDER', referenceId: null })).toBeNull();
   });
@@ -105,5 +109,14 @@ describe('INT-02: missed calls and reviews', () => {
     expect(technicianNotificationConversationId({ referenceType: 'SERVICE_ORDER', referenceId: id })).toBeNull();
     expect(technicianNotificationOpensReviews({ referenceType: 'review' })).toBe(true);
     expect(technicianNotificationOpensReviews({ referenceType: null })).toBe(false);
+  });
+});
+
+describe('technicianNotificationClaimId (FH-07)', () => {
+  const id = '44444444-4444-4444-8444-444444444444';
+  it('opens the claim by its own id and never takes an order id for one', () => {
+    expect(technicianNotificationClaimId({ referenceType: 'warranty_claim', referenceId: id })).toBe(id);
+    expect(technicianNotificationClaimId({ referenceType: 'SERVICE_ORDER', referenceId: id })).toBeNull();
+    expect(technicianNotificationClaimId({ referenceType: 'WARRANTY_CLAIM', referenceId: 'x' })).toBeNull();
   });
 });

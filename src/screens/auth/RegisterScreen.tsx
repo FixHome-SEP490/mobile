@@ -5,7 +5,7 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Keyboa
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { AuthStackParamList, RootStackParamList, OtpChannel } from '../../types';
 import { authApi } from '../../api/auth.api';
@@ -15,17 +15,24 @@ import { handoffAuthenticatedRoute } from '../../navigation/root-navigation';
 import GoogleSignInButton from '../../components/GoogleSignInButton';
 import {
   GoogleSignInCancelled,
+  googleSignInErrorMessage,
   startGoogleSignIn,
 } from '../../services/google-auth.service';
 import {
-  extractApiErrorMessage,
+  normalizePhoneNumber,
+  otpCooldownSeconds,
   validateEmail,
   validateFullName,
+  validatePassword,
   validatePhoneNumber,
 } from '../../utils/input-validation';
 import BackButton from '../../components/BackButton';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
+import { isNoAnswer, retryableAuthErrorMessage, SMS_SEND_FAILED } from './auth-request-error';
 
+
+/** Seconds the server refuses a new registration code after sending one (auth.service generateAndSendOtp). */
+export const REGISTER_RESEND_COOLDOWN_SECONDS = 60;
 
 export default function RegisterScreen() {
   const { colors, spacing, fontSize, isDark } = useAppTheme();
@@ -33,7 +40,8 @@ export default function RegisterScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<AuthStackParamList & RootStackParamList>>();
   
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState<'customer' | 'technician'>('customer');
+  const initialRole = useRoute<RouteProp<AuthStackParamList, 'Register'>>().params?.role;
+  const [role, setRole] = useState<'customer' | 'technician'>(initialRole === 'technician' ? 'technician' : 'customer');
   const isTechnician = role === 'technician';
   // Kênh nhận mã OTP xác thực tài khoản. SMS cần số điện thoại.
   const [verifyChannel, setVerifyChannel] = useState<OtpChannel>('EMAIL');
@@ -80,7 +88,7 @@ export default function RegisterScreen() {
   // Kết quả gắn với giá trị đã kiểm tra, nên sửa lại ô nhập thì cờ trùng tự hết hiệu lực.
   const [checked, setChecked] = useState({ email: '', phone: '', emailTaken: false, emailPending: false, phoneTaken: false });
   const emailKey = isEmailValid ? email.trim() : '';
-  const phoneKey = isPhoneValid ? phone.trim() : '';
+  const phoneKey = isPhoneValid ? normalizePhoneNumber(phone) : '';
   useEffect(() => {
     if (!emailKey && !phoneKey) return;
     let stale = false;
@@ -122,13 +130,16 @@ export default function RegisterScreen() {
 
   const { setAuth } = useAuthStore();
   const [googleLoading, setGoogleLoading] = useState(false);
+  // Synchronous lock: a second tap before React re-renders must not register (and send a code) twice.
+  const submitInFlight = useRef(false);
 
   /**
    * Đăng ký bằng Google không đi qua bước OTP, vì Google đã xác minh email rồi.
    * Người dùng vào thẳng ứng dụng.
    */
   const handleGoogleSignIn = async () => {
-    if (isLoading || googleLoading) return;
+    if (submitInFlight.current || isLoading || googleLoading) return;
+    submitInFlight.current = true;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setGoogleLoading(true);
     try {
@@ -138,23 +149,15 @@ export default function RegisterScreen() {
       if (result.user.role === UserRole.CUSTOMER || result.user.role === UserRole.TECHNICIAN) handoffAuthenticatedRoute(result.user.role === UserRole.CUSTOMER ? 'CustomerMain' : 'TechnicianMain');
     } catch (err: unknown) {
       if (err instanceof GoogleSignInCancelled) return;
-      const envelope = (
-        err as { response?: { data?: { error?: { message?: string } } } }
-      )?.response?.data?.error?.message;
-      Alert.alert(
-        'Lỗi đăng ký',
-        envelope ||
-          (err instanceof Error
-            ? err.message
-            : 'Đăng ký bằng Google thất bại. Vui lòng thử lại.'),
-      );
+      Alert.alert('Lỗi đăng ký', googleSignInErrorMessage(err));
     } finally {
+      submitInFlight.current = false;
       setGoogleLoading(false);
     }
   };
 
   const handleRegister = async () => {
-    if (isLoading || googleLoading) return;
+    if (submitInFlight.current || isLoading || googleLoading) return;
     setTouchedEmail(true);
     setTouchedFullName(true);
     setTouchedPhone(true);
@@ -172,32 +175,53 @@ export default function RegisterScreen() {
       Alert.alert('Lỗi', 'Mật khẩu chưa đủ mạnh. Vui lòng kiểm tra lại các yêu cầu.');
       return;
     }
+    // Máy chủ chỉ nhận mật khẩu tối đa 72 byte (chữ có dấu tốn 2-3 byte mỗi ký tự).
+    const passwordIssue = validatePassword(password);
+    if (passwordIssue) {
+      Alert.alert('Lỗi', passwordIssue);
+      return;
+    }
 
+    submitInFlight.current = true;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setIsLoading(true);
+    const trimmedEmail = email.trim();
     try {
-      const trimmedEmail = email.trim();
       await authApi.register({
         fullName: fullName.trim(),
         email: trimmedEmail,
         password,
-        phoneNumber: phone.trim() || undefined,
+        phoneNumber: normalizePhoneNumber(phone) || undefined,
         role,
         verifyChannel,
       });
-      navigation.reset({ index: 0, routes: [{ name: 'VerifyRegisterOtp', params: { email: trimmedEmail, password, channel: verifyChannel } }] });
+      // The server just sent a code and refuses another for 60 seconds: "Gửi lại" counts down from the start.
+      navigation.reset({ index: 0, routes: [{ name: 'VerifyRegisterOtp', params: { email: trimmedEmail, channel: verifyChannel, resendCooldown: REGISTER_RESEND_COOLDOWN_SECONDS } }] });
     } catch (error: unknown) {
+      // Đăng ký lại một email chưa xác thực trong vòng 60 giây: máy chủ đã lưu
+      // thông tin mới nhưng chưa gửi mã mới. Mã vừa gửi trước đó vẫn dùng được,
+      // nên đưa người dùng sang màn nhập mã thay vì kẹt ở thông báo lỗi.
+      const waitSeconds = otpCooldownSeconds(error);
+      if (waitSeconds !== null) {
+        navigation.reset({ index: 0, routes: [{ name: 'VerifyRegisterOtp', params: { email: trimmedEmail, channel: verifyChannel, resendCooldown: waitSeconds } }] });
+        return;
+      }
       // Phong bì lỗi của backend là `{ error: { message, details } }`, không có
       // khoá `message` ở cấp ngoài, nên trước đây mọi lỗi validation đều rơi về
       // câu chung chung.
+      // No answer is a connection problem, not wrong details. A server fault while sending an SMS code
+      // (SMS not set up, provider down) leaves no code: say so and point at the email channel.
+      const status = (error as { response?: { status?: unknown } } | null)?.response?.status;
+      const smsFailed = verifyChannel === 'SMS' && !isNoAnswer(error) && typeof status === 'number' && status >= 500;
       Alert.alert(
         'Lỗi đăng ký',
-        extractApiErrorMessage(
+        smsFailed ? SMS_SEND_FAILED : retryableAuthErrorMessage(
           error,
           'Đăng ký thất bại. Vui lòng kiểm tra thông tin và thử lại.',
         ),
       );
     } finally {
+      submitInFlight.current = false;
       setIsLoading(false);
     }
   };

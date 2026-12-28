@@ -1,3 +1,4 @@
+import { validateDescriptionText } from '../../utils/input-validation';
 import type {
   MySupportCase,
   SupportCaseStatus,
@@ -30,6 +31,7 @@ export const complaintTypeLabels: Record<SupportCaseType, string> = {
   conduct: 'Thái độ hoặc hành vi của kỹ thuật viên',
   other: 'Vấn đề khác',
   technician_replacement: 'Cần thay đổi thợ (ngoài kỹ năng)',
+  quote_dispute: 'Tranh chấp báo giá',
 };
 
 const CUSTOMER_TYPES: Record<string, SupportCaseType[]> = {
@@ -60,6 +62,11 @@ export const ACTIVE_COMPLAINT_STATUSES = ['ACCEPTED', 'EN_ROUTE', 'UNDER_REPAIR'
 
 export function complaintTypeLabel(type: SupportCaseType): string {
   return complaintTypeLabels[type] ?? 'Vấn đề khác';
+}
+
+/** The type a case is shown with: a disputed additional cost is not a disputed quotation (SM-03). */
+export function complaintCaseLabel(item: Pick<MySupportCase, 'caseType' | 'target'>): string {
+  return item.target?.type === 'ADDITIONAL_COST' ? 'Chi phí phát sinh' : complaintTypeLabel(item.caseType);
 }
 
 export function isComplaintWindowOpen(
@@ -96,12 +103,15 @@ export function isOpenSupportCase(item: MySupportCase): boolean {
 
 export function validateSupportCaseReason(value: string): string | null {
   const trimmed = value.trim();
-  if (trimmed.length < SUPPORT_CASE_REASON_MIN_LENGTH) {
+  // Bug 418: count characters, not UTF-16 units (an emoji is two), and require words, not only emoji.
+  const length = [...trimmed].length;
+  if (length < SUPPORT_CASE_REASON_MIN_LENGTH) {
     return `Vui lòng mô tả vấn đề ít nhất ${SUPPORT_CASE_REASON_MIN_LENGTH} ký tự.`;
   }
-  if (trimmed.length > SUPPORT_CASE_REASON_MAX_LENGTH) {
+  if (length > SUPPORT_CASE_REASON_MAX_LENGTH) {
     return `Mô tả vấn đề tối đa ${SUPPORT_CASE_REASON_MAX_LENGTH} ký tự.`;
   }
+  if (validateDescriptionText(trimmed)) return 'Mô tả vấn đề cần có chữ hoặc số, không chỉ emoji hay ký hiệu.';
   return null;
 }
 

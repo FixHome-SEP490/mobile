@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { visitGrandTotal, visitInspectionFeeLine } from '../../../screens/customer/customer-visit';
+import { visitDue, visitGrandTotal, visitInspectionFeeLine } from '../../../screens/customer/customer-visit';
 import { Text, View } from 'react-native';
 import { Wallet, Wrench } from 'lucide-react-native';
 import { visitGroupsApi, type VisitCheckout, type VisitDeviceCharge, type VisitDeviceState, type VisitInspectionFee } from '../../../api/visit-groups.api';
@@ -70,6 +70,14 @@ export default function VisitDevicesSummary({ groupId, stateLabel }: {
               sub={waiting ? 'Tính khi mọi máy đã có kết quả' : checkout.paid ? 'Đã thanh toán' : 'Khách trả một lần'}
               value={waiting ? '—' : formatVnd(visitGrandTotal(checkout))}
             />
+          </View>
+        )}
+        {!!checkout?.guaranteeAppliedVnd && !waiting && (
+          <View testID="visit-summary-guarantee" style={styles.divider}>
+            <Text style={styles.note}>{[
+              `Đã trừ khoản đảm bảo: -${formatVnd(checkout.guaranteeAppliedVnd)}`,
+              checkout.paid ? '' : `Còn phải trả: ${formatVnd(visitDue(checkout))}`,
+            ].filter(Boolean).join('\n')}</Text>
           </View>
         )}
       </View>

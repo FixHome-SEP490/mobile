@@ -1,4 +1,4 @@
-import { createSupportController } from './support-controller';
+import { createSupportController, SUPPORT_CREATE_SETTLE_MS, SUPPORT_NOT_SENT_MESSAGE, SUPPORT_READ_FAILED } from './support-controller';
 import { createEntryAttemptJournal } from '../runtime/entry-attempt-journal';
 import { ids, m7Fixture, caseRow, deferred } from './m7-fixtures.test-utils';
 jest.mock('../../../api/client', () => ({ __esModule: true, default: {} }));
@@ -16,11 +16,39 @@ it.each(['order', 'booking'] as const)('support %s creates one exact case and pe
   expect(f.transport.create).toHaveBeenCalledWith({ caseType: 'other', reason: 'a', evidenceRefs: ['existing-ref'], [kind === 'order' ? 'serviceOrderId' : 'bookingId']: f.context.id });
   expect(f.c.getState().phase).toBe('resolved'); await f.c.prepare({ caseType: 'other', reason: 'b' }); await f.c.submitConfirmation(); expect(f.transport.create).toHaveBeenCalledTimes(2);
 });
-it('support lost case ID is never correlated from matching reason/another case; cold restart cannot replay', async () => {
+// PO 27/12 network rule: an unanswered send is settled by a read-back against the cases shown before it.
+it('K3: a timed-out send that landed is adopted by the read-back (one new case), no second POST', async () => {
   const f = setup(); f.transport.create.mockImplementation(async () => { f.cases.push(caseRow()); throw Error('timeout'); });
   await f.c.prepare({ caseType: 'other', reason: 'Lỗi thực tế' }); await f.c.submitConfirmation();
+  expect(f.c.getState().phase).toBe('resolved'); expect(f.entry.blocked(ids.customer, 'support-create', ids.order)).toBe(false);
+  expect(f.entry.list(ids.customer)[0].confirmedId).toBe(ids.case); expect(f.transport.create).toHaveBeenCalledTimes(1);
+});
+it('K3: after a restart the baseline is gone: unknown, never replayed, until the time limit releases it', async () => {
+  const f = setup(); f.transport.create.mockImplementation(async () => { throw Error('timeout'); });
+  await f.c.prepare({ caseType: 'other', reason: 'Lỗi thực tế' }); await f.c.submitConfirmation();
+  expect(f.c.getState().phase).toBe('unknown');
   const c = createSupportController({ ...f.deps, journal: createEntryAttemptJournal(f.storage) }); await c.verify(); await c.prepare({ caseType: 'other', reason: 'Lỗi thực tế' }); await c.submitConfirmation();
   expect(c.getState().phase).toBe('unknown'); expect(f.transport.getMine).not.toHaveBeenCalled(); expect(f.transport.create).toHaveBeenCalledTimes(1);
+  const later = createSupportController({ ...f.deps, journal: createEntryAttemptJournal(f.storage), now: () => Date.parse('2026-10-14T12:31:00Z') });
+  await later.verify(); expect(later.getState()).toMatchObject({ phase: 'failed-known', message: SUPPORT_NOT_SENT_MESSAGE });
+});
+it('K3: an empty read-back after the settle delay releases the marker so the person can send again', async () => {
+  let now = Date.parse('2026-10-14T12:00:00Z');
+  const f = setup(); const c = createSupportController({ ...f.deps, now: () => now }); f.transport.create.mockImplementationOnce(async () => { throw { isAxiosError: true, request: {}, code: 'ECONNABORTED' }; });
+  await c.prepare({ caseType: 'other', reason: 'Lỗi thực tế' }); await c.submitConfirmation();
+  expect(c.getState().phase).toBe('unknown');
+  now += SUPPORT_CREATE_SETTLE_MS; await c.verify();
+  expect(c.getState()).toMatchObject({ phase: 'failed-known', message: SUPPORT_NOT_SENT_MESSAGE });
+  await c.prepare({ caseType: 'other', reason: 'Lỗi thực tế' }); await c.submitConfirmation(); expect(f.transport.create).toHaveBeenCalledTimes(2);
+});
+it('K3: a 4xx refusal closes the marker at once and shows the server reason; 5xx stays unknown', async () => {
+  const f = setup(); f.transport.create.mockImplementationOnce(async () => { throw { response: { status: 422, data: { error: { message: 'Đơn này đã có 3 yêu cầu hỗ trợ đang mở.' } } } }; });
+  await f.c.prepare({ caseType: 'other', reason: 'a' }); await f.c.submitConfirmation();
+  expect(f.c.getState()).toMatchObject({ phase: 'failed-known', message: 'Đơn này đã có 3 yêu cầu hỗ trợ đang mở.' });
+  expect(f.entry.blocked(ids.customer, 'support-create', ids.order)).toBe(false);
+  const g = setup(); g.transport.create.mockImplementationOnce(async () => { throw { response: { status: 503 } }; });
+  await g.c.prepare({ caseType: 'other', reason: 'a' }); await g.c.submitConfirmation();
+  expect(g.c.getState().phase).toBe('unknown'); expect(g.entry.blocked(ids.customer, 'support-create', ids.order)).toBe(true);
 });
 it('known case ID verifies only authorized mine detail, never staff detail or another context', async () => {
   const f = setup(); f.transport.getMine.mockRejectedValueOnce(Error('offline')); await f.c.prepare({ caseType: 'other', reason: 'a' }); await f.c.submitConfirmation(); expect(f.c.getState().phase).toBe('unknown');
@@ -65,11 +93,32 @@ it('revoked context clears already-loaded support details even without an open c
   await c.loadDetail(ids.case); expect(c.getState().detail.status).toBe('ready'); f.context.phase = 'revoked'; c.revalidateConfirmation(); expect(c.getState().detail.status).toBe('unloaded');
 });
 
-it('the "no longer allowed" notice from leaving the screen is gone once the list reads fine again', async () => {
-  const f = setup(); f.c.invalidatePresentation();
-  expect(f.c.getState().message).toContain('không còn quyền');
+it('leaving the screen clears what was shown without saying access is lost (28/12, same rule as aftercare M-25)', async () => {
+  const f = setup(); f.cases.push(caseRow()); await f.c.loadDetail(ids.case);
+  f.c.invalidatePresentation();
+  expect(f.c.getState().detail.status).toBe('unloaded');
+  expect(f.c.getState().message).toBeNull(); expect(f.c.getState().phase).not.toBe('denied');
   await f.c.loadList();
   expect(f.c.getState().list.status).toBe('ready'); expect(f.c.getState().message).toBeNull(); expect(f.c.getState().phase).toBe('idle');
+});
+
+it('a case opened from a notification before its order is read still loads once the order is there (28/12)', async () => {
+  const f = setup(); f.cases.push(caseRow());
+  let orderRead = false;
+  const c = createSupportController({ ...f.deps, getContext: () => (orderRead ? f.context : null), isContextRevoked: () => !orderRead });
+  // The screen mounts first: the lifecycle revalidates and the inactive runtime invalidates, nothing is on screen yet.
+  c.revalidateConfirmation(); c.invalidatePresentation();
+  expect(c.getState().message ?? '').not.toContain('không còn quyền'); expect(c.getState().phase).not.toBe('denied');
+  await c.loadDetail(ids.case); expect(f.transport.getMine).not.toHaveBeenCalled();
+  orderRead = true;
+  await c.loadDetail(ids.case);
+  expect(c.getState().detail.status).toBe('ready');
+});
+
+it('a refused read still says access is lost', async () => {
+  const f = setup(); f.transport.getMine.mockRejectedValueOnce({ response: { status: 403 } });
+  await f.c.loadDetail(ids.case);
+  expect(f.c.getState().message).toContain('không còn quyền');
 });
 describe('V4b M3: the order list pages by the server total and merges by id', () => {
   it('reads page 1, then merges page 2 by id; nothing more once every page is shown', async () => {
@@ -99,4 +148,13 @@ describe('V4b M3: the order list pages by the server total and merges by id', ()
     expect(state.listMore).toBe('error');
     expect(state.listPage).toBe(1);
   });
+});
+
+it('night 2: a failed case list read while checking says so and leaves the form retryable, it is not a refusal', async () => {
+  const f = setup(); f.transport.listMine.mockRejectedValueOnce({ isAxiosError: true, request: {}, code: 'ERR_NETWORK' });
+  await f.c.prepare({ caseType: 'other', reason: 'Lỗi thực tế' });
+  expect(f.c.getState()).toMatchObject({ phase: 'failed-known', message: SUPPORT_READ_FAILED, confirmation: null });
+  await f.c.prepare({ caseType: 'other', reason: 'Lỗi thực tế' });
+  expect(f.c.getState().phase).toBe('confirming');
+  await f.c.submitConfirmation(); expect(f.transport.create).toHaveBeenCalledTimes(1); expect(f.c.getState().phase).toBe('resolved');
 });

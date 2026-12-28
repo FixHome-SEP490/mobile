@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { visitGrandTotal, visitInspectionFeeLine } from '../../../screens/customer/customer-visit';
+import { visitDue, visitGrandTotal, visitInspectionFeeLine } from '../../../screens/customer/customer-visit';
 import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { AlertTriangle, ArrowRight, CheckCircle2, ChevronDown, ChevronUp, Clock, HandCoins, Layers, LogOut, Wallet, Wrench } from 'lucide-react-native';
@@ -137,7 +137,7 @@ function VisitPanelBody({ section }: { section: 'devices' | 'cash' }) {
     // Ask the server whether the customer holds a voucher before anything is said about the amount. Only an explicit "none"
     // allows the full total; a failed lookup collects nothing.
     setBusy(true); setMessage('');
-    let due = checkout.total;
+    let due = visitDue(checkout);
     let reservationId: string | null = null;
     try {
       const held = await fundedCheckoutApi.cashReservation({ kind: 'VISIT_GROUP', id: groupId });
@@ -209,6 +209,7 @@ function VisitPanelBody({ section }: { section: 'devices' | 'cash' }) {
       : state === 'zero_due' ? { Icon: CheckCircle2, label: 'Không phát sinh khoản cần thanh toán', sub: undefined }
       : state === 'waiting' ? { Icon: Clock, label: 'Chờ các máy khác trong lượt', sub: 'Khách trả tiền một lần khi mọi thiết bị đã có kết quả.' }
       : feeInvoiceOnly && state === 'ready' ? { Icon: Clock, label: INSPECTION_FEE_INVOICE_ONLY, sub: 'Không nhận tiền mặt cho phí kiểm tra của lượt này.' }
+      : cashIntent.readFailed && state === 'ready' ? { Icon: Clock, label: 'Chưa kiểm tra được trạng thái tiền mặt', sub: 'Kiểm tra kết nối rồi bấm Kiểm tra lại.' }
       : cashIntent.capability === null && state === 'ready' ? { Icon: Clock, label: 'Đang kiểm tra trạng thái tiền mặt…', sub: 'Chưa khai báo khi chưa xác nhận được yêu cầu của khách.' }
       : cashIntent.cashFirst && state === 'ready' && cashIntent.intent?.status === 'pending' ? { Icon: HandCoins, label: `Khách cần trả ${formatVnd(cashIntent.intent.customerDueVnd)} tiền mặt`, sub: 'Chỉ xác nhận sau khi đã nhận đủ tiền.' }
       : cashIntent.cashFirst && state === 'ready' && cashIntent.intent?.status === 'received' ? { Icon: Clock, label: 'Đã báo nhận tiền mặt', sub: `Hệ thống ghi nhận ${formatVnd(cashIntent.intent.customerDueVnd)}. Đang chờ trạng thái thanh toán cập nhật.` }
@@ -221,6 +222,15 @@ function VisitPanelBody({ section }: { section: 'devices' | 'cash' }) {
           {checkout && (
             <PanelRow testID="visit-cash-total" Icon={Wallet} readOnly label="Tổng cả lượt"
               sub={state === 'waiting' ? 'Chờ kết quả các máy' : formatVnd(visitGrandTotal(checkout))} />
+          )}
+          {!!checkout?.guaranteeAppliedVnd && state !== 'waiting' && (
+            <View testID="visit-cash-guarantee" style={styles.divider}>
+              <Text style={styles.note}>{[
+                `Đã trừ khoản đảm bảo: -${formatVnd(checkout.guaranteeAppliedVnd)}`,
+                // A cash request already carries the server's amount to collect (a voucher may lower it further).
+                checkout.paid ? '' : `Còn phải thu: ${formatVnd(cashIntent.cashFirst && cashIntent.intent && cashIntent.intent.status !== 'cancelled' ? cashIntent.intent.customerDueVnd : visitDue(checkout))}`,
+              ].filter(Boolean).join('\n')}</Text>
+            </View>
           )}
           {!!feeLine && (
             <View style={styles.divider}>
@@ -240,7 +250,8 @@ function VisitPanelBody({ section }: { section: 'devices' | 'cash' }) {
               <PanelRow testID="visit-receive-cash" Icon={HandCoins} label="Xác nhận đã nhận tiền mặt" disabled={busy || cashIntent.busy} chevron onPress={receiveCash} />
             </View>
           )}
-          {checkout && cashIntent.cashFirst && cashIntent.intent?.status !== 'received' && (
+          {/* A failed read (the visit or the cash request) gets the same retry; the 30-second poll alone left no button. */}
+          {((checkout && cashIntent.cashFirst && cashIntent.intent?.status !== 'received') || (cashIntent.readFailed && state === 'ready') || (!checkout && !!error)) && (
             <View style={styles.divider}>
               <PanelRow testID="visit-cash-recheck" Icon={Clock} label="Kiểm tra lại" disabled={busy || cashIntent.busy} chevron onPress={() => { void cashIntent.refresh(); void load(); }} />
             </View>

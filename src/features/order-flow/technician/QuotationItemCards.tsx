@@ -172,7 +172,7 @@ export function LaborCard({ row, index, errors, disabled, onChange, onRemove }: 
           <Text style={styles.catalogMeta}>Giá niêm yết FixHome: {formatVnd(Number(row.unitPrice))} / lần</Text>
         </View>
         <Field label="Số lượng" error={errors?.quantity}>
-          <TextInput testID={id('quantity')} accessibilityLabel="Số lượng" editable={!disabled} value={row.quantity} keyboardType="number-pad" inputMode="numeric" maxLength={3}
+          <TextInput testID={id('quantity')} accessibilityLabel="Số lượng" editable={!disabled} value={row.quantity} keyboardType="number-pad" inputMode="numeric" maxLength={4}
             onChangeText={quantity => onChange({ ...row, quantity: quantity.replace(/\D/g, '') })} placeholderTextColor={colors.muted}
             style={[styles.input, styles.numInput, !!errors?.quantity && styles.inputError]} />
         </Field>
@@ -216,7 +216,7 @@ export function LaborCard({ row, index, errors, disabled, onChange, onRemove }: 
         </View>
         <View style={styles.col}>
           <Field label="Bảo hành (ngày)" error={errors?.laborWarrantyDays}>
-            <TextInput testID={id('warranty')} accessibilityLabel="Số ngày bảo hành tiền công" editable={!disabled} value={row.laborWarrantyDays} keyboardType="number-pad" inputMode="numeric" maxLength={4}
+            <TextInput testID={id('warranty')} accessibilityLabel="Số ngày bảo hành tiền công" editable={!disabled} value={row.laborWarrantyDays} keyboardType="number-pad" inputMode="numeric" maxLength={3}
               onChangeText={laborWarrantyDays => onChange({ ...row, laborWarrantyDays: laborWarrantyDays.replace(/\D/g, '') })} placeholder="Mặc định" placeholderTextColor={colors.muted}
               style={[styles.input, styles.numInput, !!errors?.laborWarrantyDays && styles.inputError]} />
           </Field>

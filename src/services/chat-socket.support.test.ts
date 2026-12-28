@@ -53,3 +53,15 @@ it('passes support-chat:read on', async () => {
   expect(onSupportChatRead).toHaveBeenCalledWith(payload);
   off();
 });
+
+it('passes support-chat:draft on and drops cached reads', async () => {
+  const onSupportChatDraft = jest.fn();
+  const off = chatSocketService.subscribe({ onSupportChatDraft });
+  await connected();
+  const payload = { caseId: 'c1', channel: 'customer', draft: { id: 'd1', status: 'ACCEPTED', version: 3 } };
+  (clearApiCache as jest.Mock).mockClear();
+  mockFakeSocket.listeners.get('support-chat:draft')?.(payload);
+  expect(onSupportChatDraft).toHaveBeenCalledWith(payload);
+  expect(clearApiCache).toHaveBeenCalled();
+  off();
+});

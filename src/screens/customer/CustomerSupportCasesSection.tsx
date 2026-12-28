@@ -15,10 +15,11 @@ import { useFocusEffect } from '@react-navigation/native';
 import { supportCasesApi, type MySupportCase, type SupportCaseType } from '../../api/support-cases.api';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { useAppTheme } from '../../constants/theme';
-import { extractApiErrorMessage } from '../../utils/input-validation';
+import { extractApiErrorMessage, isDefinitiveRefusal } from '../../utils/input-validation';
 import {
   allowedCustomerComplaintTypes,
   canMarkComplaintUrgent,
+  complaintCaseLabel,
   complaintTypeLabel,
   formatSupportCaseDateTime,
   isOpenSupportCase,
@@ -70,8 +71,10 @@ export default function CustomerSupportCasesSection({
   );
   const canCreate = allowedTypes.length > 0;
   const canUrgent = canMarkComplaintUrgent(orderStatus);
+  const listBusy = loading || refreshing;
 
-  const loadCases = useCallback(async (refresh = false) => {
+  /** True only when this read finished and its list is on screen (a newer read or an error gives false). */
+  const loadCases = useCallback(async (refresh = false): Promise<boolean> => {
     const generation = ++requestGeneration.current;
     if (refresh) setRefreshing(true);
     else setLoading(true);
@@ -82,15 +85,17 @@ export default function CustomerSupportCasesSection({
         limit: PAGE_LIMIT,
         serviceOrderId: orderId,
       });
-      if (generation !== requestGeneration.current) return;
+      if (generation !== requestGeneration.current) return false;
       setCases(result.data);
       setTotal(result.total);
+      return true;
     } catch (error) {
-      if (generation !== requestGeneration.current) return;
+      if (generation !== requestGeneration.current) return false;
       setLoadError(extractApiErrorMessage(
         error,
         'Không thể tải danh sách khiếu nại. Vui lòng thử lại.',
       ));
+      return false;
     } finally {
       if (generation === requestGeneration.current) {
         if (refresh) setRefreshing(false);
@@ -123,7 +128,7 @@ export default function CustomerSupportCasesSection({
   };
 
   const submit = async () => {
-    if (formBusy || needsVerify) return;
+    if (formBusy || needsVerify || listBusy) return;
     if (!caseType || !allowedTypes.includes(caseType)) {
       setFormError('Vui lòng chọn loại vấn đề phù hợp với trạng thái đơn.');
       return;
@@ -148,11 +153,14 @@ export default function CustomerSupportCasesSection({
       setNotice('Đã gửi khiếu nại. Quản lý dịch vụ sẽ phản hồi cho bạn sớm nhất.');
       await loadCases(true);
     } catch (error) {
-      setNeedsVerify(true);
-      setFormError(extractApiErrorMessage(
-        error,
-        'Chưa xác nhận được kết quả. Hãy kiểm tra danh sách khiếu nại trước khi gửi lại.',
-      ));
+      // Bug 414: a clear refusal from the server saved nothing, so keep the form editable with its reason;
+      // only an unknown outcome (no answer, timeout, server fault) asks to check the list before sending again.
+      if (isDefinitiveRefusal(error)) {
+        setFormError(extractApiErrorMessage(error, 'Chưa gửi được khiếu nại. Hãy kiểm tra nội dung rồi thử lại.'));
+      } else {
+        setNeedsVerify(true);
+        setFormError('Chưa xác nhận được kết quả. Hãy kiểm tra danh sách khiếu nại trước khi gửi lại.');
+      }
     } finally {
       setFormBusy(false);
     }
@@ -162,9 +170,13 @@ export default function CustomerSupportCasesSection({
     if (formBusy) return;
     setFormBusy(true);
     try {
-      await loadCases(true);
-      setNeedsVerify(false);
-      setFormError('Đã tải lại danh sách. Hãy kiểm tra bên dưới trước khi quyết định gửi lại.');
+      // The send stays locked until the list really reloaded; a failed or overtaken read keeps the check.
+      if (await loadCases(true)) {
+        setNeedsVerify(false);
+        setFormError('Đã tải lại danh sách. Hãy kiểm tra bên dưới trước khi quyết định gửi lại.');
+      } else {
+        setFormError('Chưa tải lại được danh sách. Hãy thử kiểm tra lại.');
+      }
     } finally {
       setFormBusy(false);
     }
@@ -257,7 +269,7 @@ export default function CustomerSupportCasesSection({
                 style={styles.caseRow}
                 onPress={() => void openDetail(item)}
                 accessibilityRole="button"
-                accessibilityLabel={`Xem chi tiết khiếu nại ${complaintTypeLabel(item.caseType)}`}
+                accessibilityLabel={`Xem chi tiết khiếu nại ${complaintCaseLabel(item)}`}
                 activeOpacity={0.8}
               >
                 <View style={styles.caseIcon}>
@@ -268,7 +280,7 @@ export default function CustomerSupportCasesSection({
                   />
                 </View>
                 <View style={styles.caseCopy}>
-                  <Text style={styles.caseTitle}>{complaintTypeLabel(item.caseType)}</Text>
+                  <Text style={styles.caseTitle}>{complaintCaseLabel(item)}</Text>
                   <Text style={styles.caseReason} numberOfLines={2}>{item.reason}</Text>
                   <Text style={styles.caseMeta}>
                     {formatSupportCaseDateTime(item.createdAt)}
@@ -401,8 +413,8 @@ export default function CustomerSupportCasesSection({
                     : <Text style={styles.primaryButtonText}>Kiểm tra danh sách</Text>}
                 </TouchableOpacity>
               ) : (
-                <TouchableOpacity style={styles.primaryButton} onPress={() => void submit()} disabled={formBusy} accessibilityRole="button" accessibilityLabel="Xác nhận gửi khiếu nại" accessibilityState={{ disabled: formBusy, busy: formBusy }}>
-                  {formBusy
+                <TouchableOpacity style={styles.primaryButton} onPress={() => void submit()} disabled={formBusy || listBusy} accessibilityRole="button" accessibilityLabel="Xác nhận gửi khiếu nại" accessibilityState={{ disabled: formBusy || listBusy, busy: formBusy || listBusy }}>
+                  {formBusy || listBusy
                     ? <ActivityIndicator size="small" color="#FFFFFF" />
                     : <Text style={styles.primaryButtonText}>Gửi khiếu nại</Text>}
                 </TouchableOpacity>
@@ -423,7 +435,7 @@ export default function CustomerSupportCasesSection({
             <View style={styles.modalHeader}>
               <View style={styles.headerCopy}>
                 <Text style={styles.modalTitle} accessibilityRole="header">Chi tiết khiếu nại</Text>
-                {!!detail && <Text style={styles.helper}>{complaintTypeLabel(detail.caseType)}</Text>}
+                {!!detail && <Text style={styles.helper}>{complaintCaseLabel(detail)}</Text>}
               </View>
               <TouchableOpacity
                 onPress={() => setDetailOpen(false)}

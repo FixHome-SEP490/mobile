@@ -317,3 +317,32 @@ export function summarizeSkillSelection(groups: readonly ServiceGroup[], selecte
 export function initialExpandedGroups(groups: readonly ServiceGroup[], selectedIds: readonly string[]): string[] {
   return groups.filter(([, list]) => list.some((s) => selectedIds.includes(s.id))).map(([name]) => name);
 }
+
+/** #417: the server keeps at most 500 characters of the technician's address. */
+export const TECHNICIAN_ADDRESS_MAX = 500;
+
+/**
+ * #409/#417: what stops step 4 (address) from being saved, or null. Typing over the address clears its coordinates, and an
+ * address without coordinates is not sent: matching would keep using the old location.
+ */
+export function addressStepError(address: string, coords: { lat: number; lng: number } | null): { title: string; message: string } | null {
+  const text = address.trim();
+  if (text.length < 5) return { title: 'Thiếu địa chỉ', message: 'Vui lòng nhập địa chỉ cụ thể của bạn.' };
+  if (text.length > TECHNICIAN_ADDRESS_MAX) return { title: 'Địa chỉ quá dài', message: `Địa chỉ tối đa ${TECHNICIAN_ADDRESS_MAX} ký tự.` };
+  if (!coords || !Number.isFinite(coords.lat) || !Number.isFinite(coords.lng)) {
+    return { title: 'Chưa xác định vị trí', message: 'Bạn vừa sửa địa chỉ. Hãy chọn một gợi ý hoặc chạm vào bản đồ để xác định lại vị trí của bạn.' };
+  }
+  return null;
+}
+
+/**
+ * #417: the service radius as it will be stored: 1 to 40 km, rounded to one decimal the same way every time ("2,55" is 2,6 km),
+ * so the confirmation can say exactly what was saved.
+ */
+export function readRadiusKm(text: string): { value: number; label: string } | { error: string } {
+  const raw = text.trim().replace(',', '.');
+  const parsed = /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : Number.NaN;
+  const value = Math.round(parsed * 10) / 10;
+  if (!Number.isFinite(value) || value < 1 || value > 40) return { error: 'Bán kính hoạt động từ 1 đến 40 km.' };
+  return { value, label: `${String(value).replace('.', ',')} km` };
+}

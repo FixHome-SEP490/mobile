@@ -40,6 +40,14 @@ describe.each(technicianReaders)('Technician $name history privacy', ({ list, re
     expect(await read()).toEqual([sanitizedHistory]);
   });
 });
+it('a withdrawn order keeps the visit that collects its inspection fee, only when the server names one', async () => {
+  api.get.mockResolvedValueOnce({ data: { data: { ...history, inspectionVisitGroupId: 'visit-1' } } });
+  expect(await ordersApi.getTechnicianOrder('history-1')).toEqual({ ...sanitizedHistory, inspectionVisitGroupId: 'visit-1' });
+  for (const bad of [null, '', 5]) {
+    api.get.mockResolvedValueOnce({ data: { data: { ...history, inspectionVisitGroupId: bad } } });
+    expect(await ordersApi.getTechnicianOrder('history-1')).toEqual(sanitizedHistory);
+  }
+});
 it('preserves mixed page rows and server total', async () => {
   api.get.mockResolvedValueOnce({ data: { data: [order, history], meta: { total: 42 } } });
   expect(await ordersApi.getTechnicianJobsPage(2, 20)).toEqual({

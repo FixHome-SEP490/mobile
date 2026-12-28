@@ -28,6 +28,7 @@ import {
 } from './ai-diagnosis-input';
 import BackButton from '../../components/BackButton';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
+import { showPermissionProblem } from '../../utils/permission-settings';
 
 type DiagnosisRoute = RouteProp<RootStackParamList, 'CustomerAIDiagnosis'>;
 
@@ -74,7 +75,7 @@ export default function CustomerAIDiagnosisScreen() {
   const pickImages = useCallback(async () => {
     Haptics.selectionAsync();
     const result = await pickImagesForAi(images.length);
-    if (result.problemVi) Alert.alert('Ảnh', result.problemVi);
+    if (result.problemVi) showPermissionProblem('Ảnh', result.problemVi, result.needsSettings === true);
     if (result.images.length > 0) {
       setImages((prev) =>
         [...prev, ...result.images.map((image) => image.dataUri)].slice(0, AI_MAX_IMAGES),

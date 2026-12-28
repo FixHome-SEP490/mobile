@@ -7,9 +7,9 @@ import {
 import { createOrderCommandAdapter, type CommandReadbackVerdict } from '../runtime/order-controller-adapters';
 import type { OrderCommandJournal, OrderCommandOperation } from '../runtime/order-command-journal';
 import type { OrderReadCoordinator } from '../runtime/order-read-coordinator';
-import {
-  isCostDecisionBlocked,
-} from '../../../screens/customer/customer-additional-cost-decision';
+import { isCostExpired, isCostUnderReview } from '../domain/extra-cost-dispute';
+import { extractApiErrorMessage } from '../../../utils/input-validation';
+import { isClearRejection } from '../technician/command-errors';
 
 export interface CustomerExtraCostDecisionTransport {
   approveCost: (costId: string) => Promise<unknown>;
@@ -45,6 +45,31 @@ function currentOrder(coordinator: OrderReadCoordinator, key: OrderSessionKey) {
   const s = coordinator.getSnapshot();
   if (!s || !sameOrderSession(s.key, key) || s.access !== 'current') return null;
   return s.order.status === 'ready' && !isHistoricalOrder(s.order.data) ? s.order.data : null;
+}
+
+const DECIDED_STATUSES = ['APPROVED', 'REJECTED', 'EXPIRED', 'CANCELLED', 'SUPERSEDED'];
+export const DECISION_NOT_RECORDED = 'Quyết định chưa được ghi nhận. Bạn có thể thử lại.';
+export const DECISION_ALREADY_CLOSED = 'Đề xuất này không còn chờ duyệt. Hãy xem lại trạng thái mới nhất.';
+export const DECISION_NETWORK_UNREAD = 'Mạng chập chờn nên chưa kiểm tra được đơn. Hãy thử lại khi có mạng.';
+export const COST_UNDER_REVIEW = 'FixHome đang xem xét khoản phát sinh này nên chưa thể duyệt hoặc từ chối.';
+export const DECISION_EXPIRED = 'Đề xuất chi phí phát sinh đã hết hạn duyệt.';
+
+/**
+ * What a fresh read of the cost says about one decision. The expected status proves it applied; any other closed status
+ * (expired, decided another way, replaced) proves it did not and never will. A cost still waiting proves nothing was
+ * written only when the send itself failed: a send answered with success is left to a later check.
+ */
+function decisionVerdict(matched: CostRequest | undefined, action: 'approve' | 'reject', sendFailed: boolean): CommandReadbackVerdict {
+  if (!matched) return 'unresolved';
+  const status = String(matched.status).toUpperCase();
+  if (status === (action === 'approve' ? 'APPROVED' : 'REJECTED')) return 'resolved';
+  if (DECIDED_STATUSES.includes(status)) return 'failed-known';
+  return status === 'PENDING_APPROVAL' && sendFailed ? 'failed-known' : 'unresolved';
+}
+
+function closedMessage(status: string | undefined): string {
+  if (status === 'EXPIRED') return DECISION_EXPIRED;
+  return status && DECIDED_STATUSES.includes(status) ? DECISION_ALREADY_CLOSED : DECISION_NOT_RECORDED;
 }
 
 function currentExtras(coordinator: OrderReadCoordinator, key: OrderSessionKey): CostRequest[] | null {
@@ -130,6 +155,9 @@ export function createCustomerExtraCostDecisionController(deps: CustomerExtraCos
     });
   }
 
+  // Set synchronously: a second tap during the preflight read never starts a second decision.
+  let inFlight = false;
+
   async function submitDecision(
     key: OrderSessionKey,
     costId: string,
@@ -137,7 +165,17 @@ export function createCustomerExtraCostDecisionController(deps: CustomerExtraCos
     reason?: string,
   ): Promise<void> {
     if (!deps.isCurrent(key) || key.role !== 'customer') return;
-    if (state.phase === 'submitting' || state.phase === 'verifying') return;
+    if (inFlight || state.phase === 'submitting' || state.phase === 'verifying') return;
+    inFlight = true;
+    try { await runDecision(key, costId, action, reason); } finally { inFlight = false; }
+  }
+
+  async function runDecision(
+    key: OrderSessionKey,
+    costId: string,
+    action: 'approve' | 'reject',
+    reason?: string,
+  ): Promise<void> {
 
     // Preflight refresh extras
     try {
@@ -155,6 +193,14 @@ export function createCustomerExtraCostDecisionController(deps: CustomerExtraCos
     }
 
     if (!deps.isCurrent(key)) return;
+
+    // A read that did not answer (offline, timeout) says nothing about the order: say the network, not "invalid order".
+    const read = deps.readCoordinator.getSnapshot();
+    if (read && sameOrderSession(read.key, key) && read.access === 'current'
+      && (read.order.status !== 'ready' || read.resources.extras.status === 'error' || read.resources.extras.status === 'loading')) {
+      publish({ phase: 'denied', operation: 'extra-decision', targetCostId: costId, action, error: DECISION_NETWORK_UNREAD, actionSuccess: null });
+      return;
+    }
 
     // Gate verification
     const order = currentOrder(deps.readCoordinator, key);
@@ -177,7 +223,11 @@ export function createCustomerExtraCostDecisionController(deps: CustomerExtraCos
       publish({ phase: 'denied', operation: 'extra-decision', targetCostId: costId, action, error: 'Đề xuất chi phí này không còn ở trạng thái chờ duyệt.', actionSuccess: null });
       return;
     }
-    if (isCostDecisionBlocked(targetCost.expiresAt)) {
+    if (isCostUnderReview(targetCost)) {
+      publish({ phase: 'denied', operation: 'extra-decision', targetCostId: costId, action, error: COST_UNDER_REVIEW, actionSuccess: null });
+      return;
+    }
+    if (isCostExpired(targetCost)) {
       publish({ phase: 'denied', operation: 'extra-decision', targetCostId: costId, action, error: 'Đề xuất chi phí phát sinh đã hết hạn duyệt.', actionSuccess: null });
       return;
     }
@@ -190,6 +240,9 @@ export function createCustomerExtraCostDecisionController(deps: CustomerExtraCos
 
     const intentId = `extra-decision-${Date.now()}`;
     const stableKey = `decision:${action}:${costId}`;
+    let sent = false;
+    let postError: unknown = null;
+    let readStatus: string | undefined;
     publish({ phase: 'submitting', operation: 'extra-decision', targetCostId: costId, action, error: null, actionSuccess: null });
 
     await adapter.dispatch(
@@ -217,29 +270,33 @@ export function createCustomerExtraCostDecisionController(deps: CustomerExtraCos
         if (
           !liveCost ||
           String(liveCost.status).toUpperCase() !== 'PENDING_APPROVAL' ||
-          isCostDecisionBlocked(liveCost.expiresAt)
+          isCostUnderReview(liveCost) ||
+          isCostExpired(liveCost)
         ) {
           throw new Error('Target proposal invalid, expired, or not pending approval before extra-decision dispatch.');
         }
 
-        if (action === 'approve') {
-          await transport.approveCost(costId);
-        } else {
-          await transport.rejectCost(costId, reason);
-        }
+        sent = true;
+        try {
+          if (action === 'approve') {
+            await transport.approveCost(costId);
+          } else {
+            await transport.rejectCost(costId, reason);
+          }
+        } catch (error) { postError = error; throw error; }
       },
       async (): Promise<CommandReadbackVerdict> => {
+        // Nothing left the device (the order or the cost changed first): nothing was decided.
+        if (!sent) return 'failed-known';
         try {
           const list = await transport.getAdditionalCosts(key.serviceOrderId);
           const matched = list.find((c) => c.id === costId && c.serviceOrderId === key.serviceOrderId);
-          if (!matched) return 'unresolved';
-
-          const status = String(matched.status).toUpperCase();
-          const expectedStatus = action === 'approve' ? 'APPROVED' : 'REJECTED';
-          if (status === expectedStatus) return 'resolved';
-          return 'unresolved';
+          readStatus = matched ? String(matched.status).toUpperCase() : undefined;
+          const verdict = decisionVerdict(matched, action, postError !== null);
+          // A clear refusal (4xx) with no decision on the server: nothing was written, whatever the read says.
+          return verdict === 'unresolved' && isClearRejection(postError) ? 'failed-known' : verdict;
         } catch {
-          return 'unresolved';
+          return isClearRejection(postError) ? 'failed-known' : 'unresolved';
         }
       },
     );
@@ -261,6 +318,16 @@ export function createCustomerExtraCostDecisionController(deps: CustomerExtraCos
         'Quyết định chi phí',
         action === 'approve' ? 'Đã duyệt chi phí phát sinh thành công.' : 'Đã từ chối chi phí phát sinh.',
       );
+    } else if (finalMarker?.status === 'failed-known' || !finalMarker) {
+      // Refused, closed or never sent: the lock is gone and the customer sees why. No marker at all means another
+      // command of this order was still unconfirmed, so this one was never sent.
+      const message = !finalMarker
+        ? 'Đơn còn một thao tác trước chưa rõ kết quả. Hãy làm mới rồi thử lại.'
+        : isClearRejection(postError) && !(readStatus && DECIDED_STATUSES.includes(readStatus))
+          ? extractApiErrorMessage(postError, DECISION_NOT_RECORDED)
+          : closedMessage(readStatus);
+      publish({ phase: 'denied', operation: 'extra-decision', targetCostId: costId, action, error: message, actionSuccess: null });
+      if (finalMarker) await refresh(key, ['extras']).catch(() => undefined);
     } else {
       publish({
         phase: 'unknown',
@@ -285,6 +352,7 @@ export function createCustomerExtraCostDecisionController(deps: CustomerExtraCos
     if (!marker) return;
 
     publish({ phase: 'verifying', operation: marker.operation as any, targetCostId: marker.entityId, error: null });
+    let readStatus: string | undefined;
 
     await adapter.verify(key, intentId, async () => {
       try {
@@ -295,11 +363,9 @@ export function createCustomerExtraCostDecisionController(deps: CustomerExtraCos
 
         const list = await transport.getAdditionalCosts(key.serviceOrderId);
         const matched = list.find((c) => c.id === costId && c.serviceOrderId === key.serviceOrderId);
-        if (!matched) return 'unresolved';
-
-        const status = String(matched.status).toUpperCase();
-        const expectedStatus = desiredAction === 'approve' ? 'APPROVED' : 'REJECTED';
-        return status === expectedStatus ? 'resolved' : 'unresolved';
+        readStatus = matched ? String(matched.status).toUpperCase() : undefined;
+        // A restored decision is no longer being sent: a cost still waiting proves it never applied.
+        return decisionVerdict(matched, desiredAction, true);
       } catch {
         return 'unresolved';
       }
@@ -309,6 +375,8 @@ export function createCustomerExtraCostDecisionController(deps: CustomerExtraCos
     const finalMarker = deps.journal.list(key.userId).find((m) => m.intentId === intentId);
     if (finalMarker?.status === 'resolved') {
       publish({ phase: 'resolved', operation: marker.operation as any, error: null, actionSuccess: 'Đã xác nhận thành công.' });
+    } else if (finalMarker?.status === 'failed-known') {
+      publish({ phase: 'denied', operation: marker.operation as any, error: closedMessage(readStatus), actionSuccess: null });
     } else {
       publish({ phase: 'unknown', operation: marker.operation as any, error: 'Chưa thể xác nhận. Vui lòng thử lại sau.' });
     }

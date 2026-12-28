@@ -30,6 +30,8 @@ import PillText from '../../components/PillText';
 
 const PAGE_SIZE = 20;
 
+const LOAD_MORE_FAILED = 'Không thể tải thêm lịch sử sửa chữa. Danh sách đã tải được vẫn được giữ lại.';
+
 export default function CustomerRepairHistoryScreen() {
   const { colors, isDark } = useAppTheme();
   const styles = useMemo(() => getStyles(colors), [colors]);
@@ -93,7 +95,7 @@ export default function CustomerRepairHistoryScreen() {
       setPage(nextPage);
     } catch {
       if (generation !== generationRef.current) return;
-      setError('Không thể tải thêm lịch sử sửa chữa. Danh sách đã tải được vẫn được giữ lại.');
+      setError(LOAD_MORE_FAILED);
     } finally {
       if (generation === generationRef.current) setLoadingMore(false);
     }
@@ -196,7 +198,8 @@ export default function CustomerRepairHistoryScreen() {
               <View style={styles.errorCopy}>
                 <Text style={styles.errorText}>{error}</Text>
                 <TouchableOpacity
-                  onPress={() => void loadFirstPage(true)}
+                  // A failed "Tải thêm" retries that page; reloading page 1 dropped every page already shown.
+                  onPress={() => void (error === LOAD_MORE_FAILED ? onLoadMore() : loadFirstPage(true))}
                   style={styles.retryButton}
                   accessibilityRole="button"
                   accessibilityLabel="Thử tải lại lịch sử sửa chữa"

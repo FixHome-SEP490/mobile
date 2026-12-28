@@ -5,6 +5,7 @@ import type { ServiceOrderItem } from '../../api/orders.api';
 import type { EarningsSummary } from './technician-earnings';
 import { fetchAllOrders, summarizeEarnings } from './technician-earnings';
 import TechnicianEarningsScreen from './TechnicianEarningsScreen';
+import { technicianEarningsApi } from '../../api/technician-earnings.api';
 
 jest.mock('@react-navigation/native', () => ({
   useFocusEffect: () => undefined, // live refresh needs the focus hook; the socket is not under test here
@@ -13,6 +14,10 @@ jest.mock('@react-navigation/native', () => ({
 
 jest.mock('../../api/orders.api', () => ({
   ordersApi: { getTechnicianJobsPage: jest.fn() },
+}));
+
+jest.mock('../../api/technician-earnings.api', () => ({
+  technicianEarningsApi: { getMyEarnings: jest.fn(async () => { throw new Error('offline'); }) },
 }));
 
 jest.mock('./technician-earnings', () => ({
@@ -148,4 +153,35 @@ describe('technician earnings presentation', () => {
     expect(mockFetchAllOrders).toHaveBeenCalledTimes(2);
   });
 
+  it('plots net income per week from the earnings API, not the order value (bug 435)', async () => {
+    const mockGet = technicianEarningsApi.getMyEarnings as jest.Mock;
+    mockGet.mockResolvedValueOnce({
+      totalCompletedOrders: 1, totalGross: 2_250_000, totalCommission: 212_250, totalNet: 2_037_750, paidOrders: 1,
+      pendingDueCount: 0, pendingDueAmount: 0, commissionRatePercent: 10, page: 1, pageSize: 100, total: 1,
+      payouts: [{ orderId: 'o1', orderCode: 'C1', date: '', completedAt: new Date().toISOString(), customer: null, serviceName: null,
+        gross: 2_250_000, platformFee: 212_250, net: 2_037_750, orderValue: 2_250_000, paid: true, status: 'COMPLETED' }],
+    });
+    mockSummarizeEarnings.mockReturnValue({ ...earningsSummary, weeks: [{ key: 'w', label: '21/12', amount: 2_250_000, count: 1 }] });
+    const renderer = await renderScreen();
+    const chart = renderer.root.findByProps({ testID: 'earnings-chart' });
+    expect(chart.props.accessibilityLabel).toContain('Biểu đồ thu nhập ròng');
+    expect(chart.props.accessibilityLabel.replace(/\u00a0/g, ' ')).toContain('2.037.750 ₫');
+    expect(chart.props.accessibilityLabel.replace(/\u00a0/g, ' ')).not.toContain('2.250.000');
+    const text = renderedText(renderer);
+    expect(text).toContain('Thu nhập ròng tuần này');
+    expect(text).toContain('2.037.750 ₫');
+    expect(text).toContain('Doanh thu (công + linh kiện) 2.250.000 ₫');
+    expect(text).toContain('Thu nhập ròng (đã trừ phí)');
+    expect(mockGet.mock.calls[0][0]).toMatchObject({ page: 1, pageSize: 100 });
+    await act(async () => renderer.unmount());
+  });
+
+  it('labels the chart as order value, not income, when net income cannot be loaded', async () => {
+    const renderer = await renderScreen();
+    const chart = renderer.root.findByProps({ testID: 'earnings-chart' });
+    expect(chart.props.accessibilityLabel).toContain('Biểu đồ giá trị đơn hoàn thành');
+    expect(chart.props.accessibilityLabel).not.toContain('thu nhập');
+    expect(renderedText(renderer)).toContain('Giá trị đơn hoàn thành (chưa trừ phí)');
+    await act(async () => renderer.unmount());
+  });
 });

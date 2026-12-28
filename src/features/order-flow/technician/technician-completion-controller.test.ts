@@ -32,7 +32,7 @@ it('AFTER upload confirms exact owned private GET asset and never chains complet
   expect(f.transport.requestCompletion).not.toHaveBeenCalled(); expect([...f.disk.values()].join('')).not.toContain('file:');
 });
 it('lost upload response never matches unrelated AFTER; cold recovery requires returned exact ID', async () => {
-  const f = setup(); f.transport.uploadAfter.mockImplementation(async () => { f.server.evidence.push(proof('concurrent')); throw Error('timeout'); });
+  const f = setup(); f.transport.uploadAfter.mockImplementation(async () => { f.server.evidence.push({ ...proof('concurrent'), createdAt: new Date(Date.now() + 1000).toISOString() }); throw Error('timeout'); });
   await f.c.uploadAfter(afterAsset); const c = createTechnicianCompletionController({ ...f.deps, journal: createOrderCommandJournal(f.storage) });
   await c.verify(); await c.uploadAfter(afterAsset); expect(c.getState().phase).toBe('unknown'); expect(f.transport.uploadAfter).toHaveBeenCalledTimes(1);
 });
@@ -66,8 +66,8 @@ it('public/foreign asset with a returned ID cannot count as an own confirmed pri
   await f.c.uploadAfter(afterAsset); expect(f.c.getState()).toMatchObject({ phase: 'unknown', confirmedUpload: null });
 });
 it('handover is bound to its owner across revoked readback and cannot release from a foreign invoice', async () => {
-  const f = setup(); f.transport.requestCompletion.mockRejectedValue(Error('timeout')); await f.c.requestCompletion('Bàn giao'); await f.c.submitConfirmation();
-  f.server.order.technician.id = 'other'; f.server.order.completionRequestedAt = '2026-10-14T01:00:00Z'; await f.c.verify();
+  const f = setup(); f.transport.requestCompletion.mockImplementation(async () => { f.server.failOrder = true; throw Error('timeout'); }); await f.c.requestCompletion('Bàn giao'); await f.c.submitConfirmation();
+  f.server.failOrder = false; f.server.order.technician.id = 'other'; f.server.order.completionRequestedAt = '2026-10-14T01:00:00Z'; await f.c.verify();
   expect(f.journal.list('tech')[0].status).toBe('unknown');
 });
 it('structured EVIDENCE_REQUIRED_AFTER rollback is known even if GET fails', async () => {
@@ -87,28 +87,61 @@ it.each([
   { response: { status: 409, data: { success: false, statusCode: 409, message: 'Lỗi.' } } },
   { response: { status: 409, data: { success: true, statusCode: 409, message: 'Lỗi.', error: { code: 'EVIDENCE_REQUIRED_AFTER' } } } },
   { response: { status: 401 } }, { response: { status: 500 } },
-])('non-rollback completion failure remains unknown %p', async error => {
-  const f = setup(); f.transport.requestCompletion.mockRejectedValue(error);
+])('non-rollback completion failure stays unknown while the read-back fails %p', async error => {
+  const f = setup(); f.transport.requestCompletion.mockImplementation(async () => { f.server.failOrder = true; throw error; });
   await f.c.requestCompletion(''); await f.c.submitConfirmation();
   expect(f.journal.list('tech')[0].status).toBe('unknown'); expect(f.c.getState().phase).toBe('unknown');
+});
+it.each([{ response: { status: 500 } }, Error('timeout')])('a lost handover %p is released when the fresh order has no completion request', async error => {
+  const f = setup(); f.transport.requestCompletion.mockRejectedValueOnce(error);
+  await f.c.requestCompletion(''); await f.c.submitConfirmation();
+  expect(f.journal.list('tech')[0].status).toBe('failed-known'); expect(f.c.getState().phase).toBe('failed-known');
+  expect(f.c.getState().message).toContain('Chưa gửi được bàn giao');
+  await f.c.requestCompletion(''); await f.c.submitConfirmation();
+  expect(f.transport.requestCompletion).toHaveBeenCalledTimes(2); expect(f.c.getState().phase).toBe('resolved');
+});
+it('a handover that landed but lost its answer resolves from the read-back without a second send', async () => {
+  const f = setup(); f.transport.requestCompletion.mockImplementationOnce(async () => { f.server.order.completionRequestedAt = '2026-10-14T01:00:00Z'; throw Error('timeout'); });
+  await f.c.requestCompletion(''); await f.c.submitConfirmation();
+  expect(f.c.getState().phase).toBe('resolved'); expect(f.transport.requestCompletion).toHaveBeenCalledTimes(1);
 });
 it.each([409, 422, 400])('a coded %p refusal of the handover is a rollback and shows the server reason', async status => {
   const f = setup(); f.transport.requestCompletion.mockRejectedValue({ response: { status, data: { success: false, statusCode: status, message: 'Lỗi.', error: { code: 'OTHER_CODE', message: 'Hồ sơ linh kiện chưa hoàn tất.' } } } });
   await f.c.requestCompletion(''); await f.c.submitConfirmation();
   expect(f.journal.list('tech')[0].status).toBe('failed-known'); expect(f.c.getState().phase).toBe('failed-known');
 });
-it('completion rollback proof never releases upload or delete locks', async () => {
-  const coded = { response: { status: 409, data: { success: false, statusCode: 409, message: 'Lỗi.', error: { code: 'EVIDENCE_REQUIRED_AFTER', message: 'AFTER evidence required.' } } } };
-  const f = setup(); f.transport.uploadAfter.mockRejectedValue(coded);
-  await f.c.uploadAfter(afterAsset); expect(f.journal.list('tech')[0].status).toBe('unknown');
-  const g = setup(); g.transport.deleteEvidence.mockRejectedValue(coded);
+it('a clear 4xx on an AFTER upload or delete is a refusal: released with the server reason', async () => {
+  const coded = { response: { status: 422, data: { success: false, statusCode: 422, message: 'Lỗi.', error: { code: 'VALIDATION_FAILED', message: 'File too large' } } } };
+  const f = setup(); f.transport.uploadAfter.mockRejectedValueOnce(coded);
+  await f.c.uploadAfter(afterAsset); expect(f.journal.list('tech')[0].status).toBe('failed-known');
+  expect(f.c.getState().message).toBe('Ảnh vượt quá dung lượng tối đa 10 MB.');
+  await f.c.uploadAfter(afterAsset); expect(f.transport.uploadAfter).toHaveBeenCalledTimes(2); expect(f.c.getState().phase).toBe('resolved');
+  const g = setup(); g.transport.deleteEvidence.mockRejectedValueOnce({ response: { status: 409, data: { success: false, error: { code: 'CONFLICT', message: 'Cannot delete evidence after completion requested' } } } });
   await g.c.requestDeleteAfter('after'); await g.c.submitConfirmation();
-  expect(g.journal.list('tech')[0].status).toBe('unknown');
+  expect(g.journal.list('tech')[0].status).toBe('failed-known'); expect(g.c.getState().message).toBe('Không thể xóa ảnh sau khi đã gửi yêu cầu hoàn thành.');
+});
+it('AFTER upload timeout: released when the fresh list has no new photo, kept when the read-back fails', async () => {
+  const f = setup(); f.transport.uploadAfter.mockRejectedValueOnce(Error('timeout'));
+  await f.c.uploadAfter(afterAsset);
+  expect(f.c.getState().phase).toBe('failed-known'); expect(f.c.getState().message).toContain('chụp lại');
+  await f.c.uploadAfter(afterAsset); expect(f.transport.uploadAfter).toHaveBeenCalledTimes(2);
+  const g = setup(); g.transport.uploadAfter.mockImplementationOnce(async () => { g.server.failResource = 'evidence'; throw Error('timeout'); });
+  await g.c.uploadAfter(afterAsset); expect(g.c.getState().phase).toBe('unknown');
+  // A later tap settles the old send from the server first instead of locking the button.
+  g.server.failResource = ''; await g.c.uploadAfter(afterAsset);
+  expect(g.transport.uploadAfter).toHaveBeenCalledTimes(2); expect(g.c.getState().phase).toBe('resolved');
+});
+it('a delete that never applied (photo still listed after a fresh read) is released and can be retried', async () => {
+  const f = setup(); f.transport.deleteEvidence.mockRejectedValueOnce(Error('timeout'));
+  await f.c.requestDeleteAfter('after'); await f.c.submitConfirmation();
+  expect(f.c.getState().phase).toBe('failed-known'); expect(f.c.getState().message).toContain('Ảnh vẫn còn');
+  await f.c.requestDeleteAfter('after'); await f.c.submitConfirmation();
+  expect(f.transport.deleteEvidence).toHaveBeenCalledTimes(2); expect(f.c.getState().phase).toBe('resolved');
 });
 it('a refused completion (no completionRequestedAt after a fresh read) unlocks on verify instead of staying unknown', async () => {
-  const f = setup(); f.transport.requestCompletion.mockRejectedValue(Error('500')); await f.c.requestCompletion('Bàn giao'); await f.c.submitConfirmation();
+  const f = setup(); f.transport.requestCompletion.mockImplementation(async () => { f.server.failOrder = true; throw Error('500'); }); await f.c.requestCompletion('Bàn giao'); await f.c.submitConfirmation();
   expect(f.journal.list('tech')[0].status).toBe('unknown');
-  await f.c.verify();
+  f.server.failOrder = false; await f.c.verify();
   expect(f.journal.list('tech')[0].status).toBe('failed-known');
   expect(f.c.getState().phase).toBe('failed-known');
 });

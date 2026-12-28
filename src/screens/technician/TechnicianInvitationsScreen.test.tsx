@@ -357,7 +357,8 @@ it('isolates account locks and suppresses old-account GET, POST and notification
   await Promise.all([response, refresh]);
   expect(first.write).not.toHaveBeenCalled();
   expect(first.notify).not.toHaveBeenCalled();
-  expect(second.state().actionInFlight[invitation.id]).toBe('DECLINE');
+  // T9: the second account's lost DECLINE was settled by its own fresh list (still PENDING = never applied), not by the old account.
+  expect(second.state().actionInFlight[invitation.id]).toBeUndefined();
   first.auth.change(user);
   const third = setup(true, first.auth);
   third.orders.getOrder.mockRejectedValue(new Error('offline'));
@@ -435,16 +436,18 @@ it('clears the uncertainty banner after PENDING readback and a confirmed DECLINE
   expect(h.state().actionInFlight[invitation.id]).toBeUndefined();
 });
 
-it('keeps an absent invitation locked across timeout and restart because absence has no terminal status', async () => {
+it('keeps an absent invitation locked across timeout and restart while the Jobs list cannot be read in full', async () => {
   const first = setup();
   await first.controller.focus();
   first.api.respondInvitation.mockRejectedValue(new Error('timeout'));
   first.api.getMyInvitations.mockResolvedValueOnce([invitation]).mockResolvedValue([]);
+  first.orders.getMyOrdersPage.mockRejectedValue(new Error('offline'));
   await first.controller.respond(invitation.id, 'ACCEPT');
   first.controller.blur();
 
   const restarted = setup(true, first.auth);
   restarted.api.getMyInvitations.mockResolvedValue([]);
+  restarted.orders.getMyOrdersPage.mockRejectedValue(new Error('offline'));
   await restarted.controller.focus();
 
   expect(restarted.state().recoveryPending).toBe(true);
@@ -494,7 +497,7 @@ it('does not treat disappearing inbox item or incomplete Jobs scan as proof of A
   await h.controller.focus();
   h.api.respondInvitation.mockRejectedValue(new Error('timeout'));
   h.api.getMyInvitations.mockResolvedValueOnce([invitation]).mockResolvedValue([]);
-  h.orders.getMyOrdersPage.mockResolvedValue({ data: [], total: 0 });
+  h.orders.getMyOrdersPage.mockRejectedValue(new Error('offline'));
 
   await h.controller.respond(invitation.id, 'ACCEPT');
 
@@ -502,6 +505,56 @@ it('does not treat disappearing inbox item or incomplete Jobs scan as proof of A
   expect(h.state().recoveryPending).toBe(true);
   await h.controller.respond(invitation.id, 'DECLINE');
   expect(h.api.respondInvitation).toHaveBeenCalledTimes(1);
+});
+it('T9: a lost ACCEPT for an invitation that is gone, with no order in the full Jobs list, stops spinning and says why', async () => {
+  const h = setup();
+  await h.controller.focus();
+  h.api.respondInvitation.mockRejectedValue(new Error('timeout'));
+  h.api.getMyInvitations.mockResolvedValueOnce([invitation]).mockResolvedValue([]);
+  await h.controller.respond(invitation.id, 'ACCEPT');
+  expect(h.state().recoveryPending).toBe(false);
+  expect(h.state().actionInFlight).toEqual({});
+  expect(h.notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'Chưa nhận được việc' }), expect.any(Function));
+});
+it('T9: a lost DECLINE is released when the fresh list still shows the invitation PENDING, so it can be sent again', async () => {
+  const h = setup();
+  await h.controller.focus();
+  h.api.respondInvitation.mockRejectedValueOnce(new Error('timeout'));
+  await h.controller.respond(invitation.id, 'DECLINE');
+  expect(h.state().actionInFlight).toEqual({});
+  h.api.respondInvitation.mockResolvedValueOnce({ invitation: { id: invitation.id, bookingId: BOOKING_ID, status: 'DECLINED' } });
+  await h.controller.respond(invitation.id, 'DECLINE');
+  expect(h.api.respondInvitation).toHaveBeenCalledTimes(2);
+  expect(h.state().invitations).toEqual([]);
+});
+it('T9: a lost DECLINE while the list cannot be read stays waiting (no second POST) until a later list read', async () => {
+  const h = setup();
+  await h.controller.focus();
+  h.api.respondInvitation.mockRejectedValueOnce(new Error('timeout'));
+  h.api.getMyInvitations.mockResolvedValueOnce([invitation]).mockRejectedValueOnce(new Error('offline'));
+  await h.controller.respond(invitation.id, 'DECLINE');
+  await h.controller.respond(invitation.id, 'DECLINE');
+  expect(h.api.respondInvitation).toHaveBeenCalledTimes(1);
+  await h.controller.load();
+  expect(h.state().actionInFlight).toEqual({});
+});
+it.each([
+  [{ response: { status: 409, data: { success: false, error: { code: 'TECHNICIAN_NOT_ELIGIBLE', message: 'Minimum wallet balance is required to accept new jobs' } } } }, 'Số dư ví chưa đạt mức tối thiểu'],
+  [{ response: { status: 409, data: { success: false, error: { code: 'TECHNICIAN_NOT_ELIGIBLE', message: 'Outside working schedule' } } } }, 'ngoài lịch làm việc'],
+  [{ response: { status: 403, data: { success: false, error: { code: 'WORK_SUSPENDED', message: 'Technician is unavailable or suspended' } } } }, 'tạm ngưng nhận việc'],
+  [{ response: { status: 403, data: { success: false, error: { code: 'PHONE_NOT_VERIFIED', message: 'Vui lòng xác thực số điện thoại' } } } }, 'xác thực số điện thoại'],
+  [{ response: { status: 409, data: { success: false, error: { code: 'INVITATION_ALREADY_TAKEN', message: 'Invitation is no longer active' } } } }, 'không còn hiệu lực'],
+])('T7: a refused ACCEPT shows the real reason and unlocks the invitation (%#)', async (error, text) => {
+  const h = setup();
+  await h.controller.focus();
+  h.api.respondInvitation.mockRejectedValueOnce(error);
+  await h.controller.respond(invitation.id, 'ACCEPT');
+  const notice = h.notify.mock.calls.at(-1)![0];
+  expect(notice.title).toBe('Chưa nhận được việc'); expect(notice.message).toContain(text);
+  expect(notice.message).not.toMatch(/\b(403|409)\b|[A-Z_]{6,}/);
+  expect(h.state().actionInFlight).toEqual({}); expect(h.state().recoveryPending).toBe(false);
+  await h.controller.respond(invitation.id, 'ACCEPT');
+  expect(h.api.respondInvitation).toHaveBeenCalledTimes(2);
 });
 
 it('rejects wrong-booking, historical, or other-technician detail as accepted CTA proof', async () => {
@@ -576,4 +629,45 @@ it('clears old-account previews when account changes while the controller is blu
   expect(h.state()).toMatchObject({ invitations: [], actionInFlight: {}, loading: true });
   pending.resolve([]);
   await focus;
+});
+
+// #383 / #445(4): a successful accept must always end in the accepted notice with the order to open.
+it('#383 a token renewal during the accept does not fence the inbox; a real sign-in change still does', async () => {
+  const owner = `technician-${++accountSequence}`;
+  let generation = 1;
+  const listeners = new Set<() => void>();
+  let id: string | null = owner;
+  const auth = {
+    getUserId: () => id,
+    getSessionKey: () => (id ? `${id}:${generation}` : null),
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+  };
+  const h = setup(true, auth as unknown as ReturnType<typeof session>);
+  await h.controller.focus();
+  const readback = deferred<TechnicianOrderItem>();
+  h.api.respondInvitation.mockResolvedValue({ serviceOrder: { id: ORDER_ID } });
+  h.orders.getOrder.mockReturnValueOnce(readback.promise);
+  const request = h.controller.respond(invitation.id, 'ACCEPT');
+  await drain();
+  listeners.forEach((listener) => listener()); // token renewed: same user, same generation
+  readback.resolve(makeOrder(ORDER_ID, owner));
+  await request;
+  expect(h.state().acceptedOrderId).toBe(ORDER_ID);
+  expect(h.notify).toHaveBeenCalledWith(expect.objectContaining({ orderId: ORDER_ID }), expect.any(Function));
+
+  generation += 1; // logout-login of the same user is a new sign-in
+  listeners.forEach((listener) => listener());
+  expect(h.state().invitations).toEqual([]);
+});
+
+it('#383 a 2xx accept with an order id is announced even when the readback cannot finish, and never re-posted', async () => {
+  const h = setup();
+  await h.controller.focus();
+  h.api.respondInvitation.mockResolvedValue({ serviceOrder: { id: ORDER_ID } });
+  h.orders.getOrder.mockRejectedValue(new Error('offline'));
+  await h.controller.respond(invitation.id, 'ACCEPT');
+  expect(h.state().acceptedOrderId).toBe(ORDER_ID);
+  expect(h.notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'Đã nhận việc', orderId: ORDER_ID }), expect.any(Function));
+  await h.controller.respond(invitation.id, 'ACCEPT');
+  expect(h.api.respondInvitation).toHaveBeenCalledTimes(1);
 });

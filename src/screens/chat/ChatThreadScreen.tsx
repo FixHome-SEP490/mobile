@@ -34,9 +34,13 @@ import {
 import { chatSocketService } from '../../services/chat-socket.service';
 import { setOpenConversation } from '../../services/push-state';
 import TypingDots from './TypingDots';
+import { callLogRow } from './call-log-row';
 import { useAppTheme } from '../../constants/theme';
 import { vnTimeString } from '../../utils/vn-time';
 import BackButton from '../../components/BackButton';
+import { showPermissionProblem } from '../../utils/permission-settings';
+import { extractApiErrorMessage } from '../../utils/input-validation';
+import { isServerRefusal } from '../customer/customer-request-outcome';
 
 type ThreadRoute = RouteProp<RootStackParamList, 'ChatThread'>;
 
@@ -51,6 +55,15 @@ function clockOf(iso: string): string {
 
 function newClientMessageId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * The id for a text about to be sent (bug 401). Re-sending the same text after a failed send keeps the
+ * failed attempt's id: on a timeout the first attempt may already be saved, and the server only
+ * recognises the retry as the same message when the id is the same, so no duplicate appears.
+ */
+export function clientIdForSend(content: string, lastFailed: { content: string; clientMessageId: string } | null): string {
+  return lastFailed && lastFailed.content === content ? lastFailed.clientMessageId : newClientMessageId();
 }
 
 
@@ -87,12 +100,18 @@ export default function ChatThreadScreen() {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  // Night 27/12: older history that failed to load said nothing; it now offers a retry under the oldest message.
+  const [olderFailed, setOlderFailed] = useState(false);
+  const loadingOlderRef = useRef(false);
   const [sending, setSending] = useState(false);
   const [nextBefore, setNextBefore] = useState<string | null>(null);
   const [peerTyping, setPeerTyping] = useState(false);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
 
+  // Synchronous send lock: two quick taps before React re-renders must not send the text twice (27/12).
+  const sendingRef = useRef(false);
   const typingSentAt = useRef(0);
+  const lastFailedSend = useRef<{ content: string; clientMessageId: string } | null>(null);
   const typingStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const peerTypingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -131,6 +150,24 @@ export default function ChatThreadScreen() {
 
   const [reloadKey, setReloadKey] = useState(0);
 
+  // The same screen shown for another conversation (a push for chat B while chat A is open) starts clean:
+  // no messages, draft, edit or send state of the previous thread may leak into it (27/12).
+  const shownConversation = useRef(conversationId);
+  useEffect(() => {
+    if (shownConversation.current === conversationId) return;
+    shownConversation.current = conversationId;
+    setMessages([]);
+    setConversation(null);
+    setNextBefore(null);
+    setEditing(null);
+    setDraft('');
+    setPeerTyping(false);
+    setLoadFailed(false);
+    setOlderFailed(false);
+    setLoading(true);
+    lastFailedSend.current = null;
+  }, [conversationId]);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -143,7 +180,8 @@ export default function ChatThreadScreen() {
         setConversation(meta);
         setMessages([...page.data].reverse());
         setNextBefore(page.nextBefore);
-        await messagingApi.markRead(conversationId);
+        // Marking as read is a side effect: when it fails the messages are still shown (bug 416).
+        void messagingApi.markRead(conversationId).catch(() => undefined);
       } catch {
         if (!cancelled) setLoadFailed(true);
       } finally {
@@ -190,6 +228,9 @@ export default function ChatThreadScreen() {
           .listMessages(conversationId, { limit: PAGE_SIZE })
           .then((page) => page.data.forEach(upsert))
           .catch(() => undefined);
+        // Whether this person may still write can change while offline (order finished, invitation
+        // lapsed, warranty reopened), so the send state is read again too (bug 416).
+        void messagingApi.getConversation(conversationId).then(setConversation).catch(() => undefined);
       },
     });
 
@@ -204,20 +245,29 @@ export default function ChatThreadScreen() {
   // ----------------------------------------------------------- older history
 
   const loadOlder = useCallback(async () => {
-    if (!nextBefore || loadingOlder) return;
+    if (!nextBefore || loadingOlderRef.current) return;
+    loadingOlderRef.current = true;
     setLoadingOlder(true);
+    setOlderFailed(false);
     try {
       const page = await messagingApi.listMessages(conversationId, {
         limit: PAGE_SIZE,
         before: nextBefore,
       });
-      setMessages((prev) => [...prev, ...[...page.data].reverse()]);
+      // The screen moved to another conversation meanwhile: this page belongs to the previous one.
+      if (shownConversation.current !== conversationId) return;
+      setMessages((prev) => {
+        const seen = new Set(prev.map((m) => m.id));
+        return [...prev, ...[...page.data].reverse().filter((m) => !seen.has(m.id))];
+      });
       setNextBefore(page.nextBefore);
     } catch {
+      if (shownConversation.current === conversationId) setOlderFailed(true);
     } finally {
+      loadingOlderRef.current = false;
       setLoadingOlder(false);
     }
-  }, [conversationId, nextBefore, loadingOlder]);
+  }, [conversationId, nextBefore]);
 
   // ------------------------------------------------------------------ typing
 
@@ -244,7 +294,8 @@ export default function ChatThreadScreen() {
 
   const handleSend = useCallback(async () => {
     const content = draft.trim();
-    if (!content || sending || !canSend) return;
+    if (!content || sendingRef.current || sending || !canSend) return;
+    sendingRef.current = true;
 
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
@@ -258,12 +309,13 @@ export default function ChatThreadScreen() {
       } catch {
         Alert.alert('Không sửa được tin nhắn', 'Vui lòng thử lại.');
       } finally {
+        sendingRef.current = false;
         setSending(false);
       }
       return;
     }
 
-    const clientMessageId = newClientMessageId();
+    const clientMessageId = clientIdForSend(content, lastFailedSend.current);
     const optimistic: ChatMessage = {
       id: `local-${clientMessageId}`,
       conversationId,
@@ -285,17 +337,28 @@ export default function ChatThreadScreen() {
         content,
         clientMessageId,
       );
+      lastFailedSend.current = null;
       upsert(saved);
     } catch (error) {
+      lastFailedSend.current = { content, clientMessageId };
       setMessages((prev) => prev.filter((m) => m.clientMessageId !== clientMessageId));
       if (isConversationClosedError(error)) {
         Alert.alert('Cuộc trò chuyện đã khoá', 'Đơn đã hoàn tất nên không nhắn thêm được.');
         void messagingApi.getConversation(conversationId).then(setConversation).catch(() => undefined);
+      } else if ((error as { response?: { status?: number } } | null)?.response?.status === 409) {
+        // A chat opened from an invitation that has lapsed: only the history is left.
+        Alert.alert('Không nhắn thêm được', 'Cuộc trò chuyện này chỉ còn xem lại được.');
+        void messagingApi.getConversation(conversationId).then(setConversation).catch(() => undefined);
+      } else if (isServerRefusal(error)) {
+        // The server refused this text (too long, not allowed...): its reason, not a connection hint.
+        Alert.alert('Không gửi được tin nhắn', extractApiErrorMessage(error, 'Vui lòng kiểm tra nội dung rồi thử lại.'));
       } else {
         Alert.alert('Không gửi được tin nhắn', 'Vui lòng kiểm tra kết nối và thử lại.');
       }
-      setDraft(content);
+      // Give the unsent text back without wiping what was typed meanwhile.
+      setDraft((typed) => (typed.trim() && typed !== content ? `${content}\n${typed}` : content));
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   }, [draft, sending, canSend, editing, conversationId, myId, upsert]);
@@ -371,8 +434,8 @@ export default function ChatThreadScreen() {
 
   const choosePick = useCallback(async (source: PickSource) => {
     try {
-      const { picked, problem } = await pickChatAttachment(source);
-      if (problem) Alert.alert('Chưa gửi được', problem);
+      const { picked, problem, needsSettings } = await pickChatAttachment(source);
+      if (problem) showPermissionProblem('Chưa gửi được', problem, needsSettings === true);
       else if (picked) startAttachment(picked);
     } catch {
       Alert.alert('Chưa gửi được', 'Không mở được thư viện hoặc camera. Vui lòng thử lại.');
@@ -396,6 +459,22 @@ export default function ChatThreadScreen() {
   const renderItem = useCallback(
     ({ item }: { item: ChatMessage }) => {
       const mine = item.senderId === myId;
+      const call = callLogRow(item, myId);
+      if (call) {
+        return (
+          <View style={styles.callRowWrap} testID="chat-call-log">
+            <View style={styles.callRow} accessible accessibilityLabel={`${call.label}, ${clockOf(item.createdAt)}`}>
+              <Ionicons
+                name={call.outgoing ? 'call-outline' : 'call'}
+                size={15}
+                color={call.missed ? colors.error : colors.textSecondary}
+              />
+              <Text style={[styles.callRowText, call.missed && { color: colors.error }]}>{call.label}</Text>
+              <Text style={styles.callRowTime}>{clockOf(item.createdAt)}</Text>
+            </View>
+          </View>
+        );
+      }
       const content = (
         <View
           style={[
@@ -497,7 +576,7 @@ export default function ChatThreadScreen() {
         </View>
       );
     },
-    [myId, styles, colors.text, runAttachment, discardAttachment],
+    [myId, styles, colors.text, colors.error, colors.textSecondary, runAttachment, discardAttachment],
   );
 
   const headerSubtitle = useMemo(
@@ -595,6 +674,16 @@ export default function ChatThreadScreen() {
             ListFooterComponent={
               loadingOlder ? (
                 <ActivityIndicator style={styles.olderSpinner} color={colors.muted} />
+              ) : olderFailed ? (
+                <TouchableOpacity
+                  testID="chat-older-retry"
+                  style={styles.olderSpinner}
+                  onPress={() => void loadOlder()}
+                  accessibilityRole="button"
+                  accessibilityLabel="Tải lại tin nhắn cũ hơn"
+                >
+                  <Text style={styles.loadErrorText}>Chưa tải được tin nhắn cũ hơn. Chạm để thử lại.</Text>
+                </TouchableOpacity>
               ) : undefined
             }
             ListEmptyComponent={
@@ -770,6 +859,10 @@ const getStyles = (colors: any) => StyleSheet.create({
   olderSpinner: { marginVertical: 12 },
 
   msgRow: { paddingHorizontal: 12, marginVertical: 4 },
+  callRowWrap: { alignItems: 'center', marginVertical: 6, paddingHorizontal: 12 },
+  callRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, backgroundColor: colors.tone.neutral.bg },
+  callRowText: { fontSize: 13, color: colors.text, fontWeight: '500' },
+  callRowTime: { fontSize: 12, color: colors.textSecondary },
   msgRowMine: { alignItems: 'flex-end' },
   msgRowTheirs: { alignItems: 'flex-start' },
   bubble: {

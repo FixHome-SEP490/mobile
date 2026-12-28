@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import type { InvitationItem } from '../../../api/bookings.api';
 import { useAppTheme } from '../../../constants/theme';
+import { visitServiceTitle } from '../../../utils/visit-label';
 
 export interface InvitationDecisionViewProps {
   invitation: InvitationItem;
@@ -13,6 +14,8 @@ export interface InvitationDecisionViewProps {
   countdownUrgent: boolean;
   inFlight: 'ACCEPT' | 'DECLINE' | null;
   onAccept: () => void;
+  /** Set only when the server lets the technician reach the customer before accepting. */
+  onContact?: () => void;
   /** Called only after the separate explicit decline confirm below. */
   onDecline: () => void;
   /** GET-only inbox reload. */
@@ -32,6 +35,7 @@ export default function InvitationDecisionView({
   countdownUrgent,
   inFlight,
   onAccept,
+  onContact,
   onDecline,
 }: InvitationDecisionViewProps) {
   const { colors } = useAppTheme();
@@ -39,6 +43,11 @@ export default function InvitationDecisionView({
   const booking = invitation.booking;
   const disabled = !actionable || inFlight !== null;
   const busy = inFlight !== null;
+  // #445(2): accepting a visit takes every device, so the button names them all.
+  const devices = invitation.visitDevices;
+  const jobName = devices && devices.length > 1
+    ? visitServiceTitle(devices.map((d) => d.booking?.serviceName || d.deviceLabel))
+    : booking?.serviceName ?? '';
 
   return (
     <View
@@ -53,8 +62,14 @@ export default function InvitationDecisionView({
     >
       <Text style={{ fontSize: 15, lineHeight: 21, fontWeight: '700', color: colors.text }}>Trước khi nhận việc</Text>
       <Text style={{ fontSize: 14, lineHeight: 20, color: colors.textSecondary }}>
-        Địa chỉ chi tiết và thông tin liên hệ của khách chỉ mở sau khi bạn nhận việc.
+        {onContact ? 'Bạn có thể gọi hoặc nhắn khách để xác nhận lịch. Địa chỉ chi tiết chỉ mở sau khi bạn nhận việc.' : 'Địa chỉ chi tiết và thông tin liên hệ của khách chỉ mở sau khi bạn nhận việc.'}
       </Text>
+      {actionable && onContact ? (
+        <TouchableOpacity testID="invitation-contact" accessibilityRole="button" disabled={disabled} onPress={onContact}
+          style={{ minHeight: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 12, backgroundColor: colors.primarySoft, opacity: disabled ? 0.5 : 1 }}>
+          <Text style={{ color: colors.primaryStrong, fontWeight: '700', fontSize: 14, lineHeight: 20 }}>Liên hệ khách trước khi nhận</Text>
+        </TouchableOpacity>
+      ) : null}
       {!actionable && (
         <Text testID="invitation-closed" style={{ fontSize: 12, lineHeight: 18, color: colors.textSecondary }}>
           {closedLabel}. Bạn không thể phản hồi lời mời này.
@@ -70,7 +85,7 @@ export default function InvitationDecisionView({
           <TouchableOpacity
             testID="invitation-accept"
             accessibilityRole="button"
-            accessibilityLabel={`Nhận việc ${booking?.serviceName ?? ''}`}
+            accessibilityLabel={`Nhận việc ${jobName}`.trim()}
             accessibilityState={{ disabled, busy: inFlight === 'ACCEPT' }}
             disabled={disabled}
             onPress={() => {
@@ -87,7 +102,8 @@ export default function InvitationDecisionView({
             }}
           >
             <Text style={{ color: colors.surface, fontWeight: '700', fontSize: 16, lineHeight: 24 }}>
-              {inFlight === 'ACCEPT' ? 'Đang xác minh…' : 'Nhận việc'}
+              {inFlight === 'ACCEPT' ? 'Đang xác minh…' : devices && devices.length > 1 ? `Nhận việc cả ${devices.length} thiết bị` : 'Nhận việc'}
+
             </Text>
           </TouchableOpacity>
           {confirmingDecline ? (

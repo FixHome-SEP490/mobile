@@ -22,6 +22,10 @@ jest.mock('../../api/orders.api', () => ({
   ordersApi: { getTechnicianJobsPage: jest.fn() },
 }));
 
+jest.mock('../../api/technician-earnings.api', () => ({
+  technicianEarningsApi: { getMyEarnings: jest.fn(async () => { throw new Error('offline'); }) },
+}));
+
 jest.mock('./technician-earnings', () => ({
   fetchAllOrders: jest.fn(),
   summarizeEarnings: jest.fn(),

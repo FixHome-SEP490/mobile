@@ -5,6 +5,7 @@ import { technicianProfileApi } from '../../api/technician-profile.api';
 import TechnicianAddressPicker from './TechnicianAddressPicker';
 import { useAppTheme } from '../../constants/theme';
 import { extractApiErrorMessage } from '../../utils/input-validation';
+import { addressStepError, readRadiusKm } from './technician-onboarding';
 
 export default function TechnicianLocationEditor() {
   const { colors } = useAppTheme();
@@ -60,18 +61,21 @@ export default function TechnicianLocationEditor() {
 
   const handleSaveLocation = async () => {
     if (saveLock.current || loading || loadError) return;
-    if (!locationLine1.trim() || locationLat == null || locationLng == null) {
-      Alert.alert('Lỗi', 'Vui lòng tìm hoặc chọn vị trí trên bản đồ trước khi lưu.');
+    const addressError = addressStepError(locationLine1, locationLat == null || locationLng == null ? null : { lat: locationLat, lng: locationLng });
+    if (addressError) {
+      Alert.alert(addressError.title, addressError.message);
       return;
     }
-    const radiusText = locationRadiusKm.trim().replace(',', '.');
-    const radiusKm = Number(radiusText);
-    if (!radiusText || !Number.isFinite(radiusKm) || radiusKm < 1 || radiusKm > 40) {
-      Alert.alert('Lỗi', 'Bán kính hoạt động từ 1 đến 40 km.');
+    // #417: one rounding for what is sent and what is said: "2,55" is saved and shown as 2,6 km.
+    const radius = readRadiusKm(locationRadiusKm);
+    if ('error' in radius) {
+      Alert.alert('Lỗi', radius.error);
       return;
     }
+    const radiusKm = radius.value;
     saveLock.current = true;
     setSavingLocation(true);
+    let addressSaved = false;
     try {
       const addressDto = {
         label: 'Vị trí làm việc',
@@ -86,13 +90,20 @@ export default function TechnicianLocationEditor() {
       await (technicianAddress
         ? usersApi.updateAddress(technicianAddress.id, addressDto)
         : usersApi.createAddress(addressDto));
+      addressSaved = true;
       await technicianProfileApi.updateMyProfile({
         serviceRadiusKm: radiusKm,
       });
       await loadTechnicianProfile();
-      Alert.alert('Đã lưu', 'Vị trí và bán kính hoạt động đã được cập nhật.');
+      Alert.alert('Đã lưu', `Đã lưu vị trí làm việc và bán kính ${radius.label}.`);
     } catch (err: unknown) {
-      Alert.alert('Lỗi', extractApiErrorMessage(err, 'Không thể lưu vị trí.'));
+      // #417: two requests: if only the first went through, say so instead of a bare failure.
+      if (addressSaved) {
+        void loadTechnicianProfile();
+        Alert.alert('Mới lưu được vị trí', extractApiErrorMessage(err, 'Đã lưu vị trí làm việc nhưng chưa lưu được bán kính. Vui lòng bấm lưu lại.'));
+      } else {
+        Alert.alert('Lỗi', extractApiErrorMessage(err, 'Không thể lưu vị trí.'));
+      }
     } finally {
       saveLock.current = false;
       if (alive.current) setSavingLocation(false);
@@ -110,7 +121,13 @@ export default function TechnicianLocationEditor() {
             lng={locationLng}
             ward={locationWard}
             province={locationProvince}
-            onTextChange={setLocationLine1}
+            onTextChange={(text) => {
+              // #409: typed text no longer matches the old pin: it must be picked again before saving.
+              setLocationLine1(text);
+              setLocationLat(undefined);
+              setLocationLng(undefined);
+            }}
+
             onPlace={applyLocationPlace}
           />
 

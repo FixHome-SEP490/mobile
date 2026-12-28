@@ -7,6 +7,7 @@ import { useTechnicianCashDeclaration } from './useTechnicianCashDeclaration';
 import { hasCompletionRequest, invoiceFact, cashFact } from '../customer/payment-facts';
 import { sameOrderSession } from '../domain/order-session.types';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/TaskScreenShell';
+import { GuaranteeInvoiceRows } from '../shared/GuaranteeCard';
 import { quoteMoneyText } from '../shared/DecisionSummary';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
@@ -16,6 +17,8 @@ import { CASH_VOUCHER_UNCHECKED, createInspectionFeeCashController, INSPECTION_F
 import { rememberedVisitGroup } from '../navigation/visit-device-tabs';
 import { backFromFlow } from '../navigation/resume-order';
 import { useCashIntent } from '../customer/useCashIntent';
+
+export const CASH_STATE_UNREAD = 'Chưa kiểm tra được trạng thái tiền mặt. Kiểm tra kết nối rồi bấm Thử lại.';
 
 function parseAmount(text: string): number | null {
   return parseWholeVndInput(text, { min: 0, max: 999999999999 });
@@ -77,6 +80,8 @@ export default function CashDeclarationScreen() {
   const legacy = !checkingCash && !cashIntent.cashFirst;
   const intent = cashIntent.intent;
   const pendingIntent = cashIntent.cashFirst && intent?.status === 'pending';
+  // What the customer really owes once a cash request or a held voucher fixed it; the invoice's own amount does not know a voucher.
+  const cashDue = cashIntent.cashFirst && intent && intent.status !== 'cancelled' ? intent.customerDueVnd : voucher.status === 'held' ? voucher.dueVnd : undefined;
   useEffect(() => { if (current && eligible && !frozen && legacy) void checkVoucher(); }, [current, eligible, frozen, legacy, checkVoucher]);
 
   const openConfirm = () => {
@@ -110,7 +115,7 @@ export default function CashDeclarationScreen() {
   const submitConfirm = () => {
     if (!sheetValid || busy) return;
     setConfirming(false);
-    void controller.submitConfirmation().then(() => navigation.navigate('OrderTask'));
+    void controller.submitConfirmation().then(() => { if (controller.getState().phase === 'resolved') navigation.navigate('OrderTask'); });
   };
 
   if (!current || !order) {
@@ -137,7 +142,9 @@ export default function CashDeclarationScreen() {
       }}
       primary={
         checkingCash
-          ? { label: 'Đang kiểm tra…', testID: 'cash-intent-checking', disabled: true, onPress: () => {} }
+          ? cashIntent.readFailed
+            ? { label: 'Thử lại', testID: 'cash-intent-retry', onPress: () => { void cashIntent.refresh(); } }
+            : { label: 'Đang kiểm tra…', testID: 'cash-intent-checking', disabled: true, onPress: () => {} }
           : cashIntent.cashFirst
             ? pendingIntent
               ? confirmingReceipt
@@ -158,11 +165,12 @@ export default function CashDeclarationScreen() {
       <View style={{ backgroundColor: colors.surface, borderRadius: 14, paddingHorizontal: spacing.md }}>
         <DetailRow label="Mã hóa đơn" value={invoice ? `#${invoice.id.slice(0, 8).toUpperCase()}` : undefined} />
         <DetailRow label="Tổng hóa đơn (tham khảo)" value={invoice ? quoteMoneyText(invoice.grandTotal) : 'Chưa có dữ liệu'} />
+        <GuaranteeInvoiceRows invoice={invoice} dueVnd={cashDue} />
         {existingCash ? (
           <DetailRow label="Khai báo hiện có" value={cash ? `${quoteMoneyText(cash.declaredAmount)} · ${cash.status === 'disputed' ? 'Đang chênh lệch' : cash.status === 'confirmed' ? 'Đã xác nhận' : 'Chờ khách xác nhận'}` : undefined} />
         ) : null}
       </View>
-      {checkingCash ? <ReadOnlyNotice>Đang kiểm tra trạng thái tiền mặt. Chưa khai báo khi chưa xác nhận được yêu cầu của khách.</ReadOnlyNotice> : null}
+      {checkingCash ? <ReadOnlyNotice>{cashIntent.readFailed ? CASH_STATE_UNREAD : 'Đang kiểm tra trạng thái tiền mặt. Chưa khai báo khi chưa xác nhận được yêu cầu của khách.'}</ReadOnlyNotice> : null}
       {cashIntent.cashFirst ? (
         <View style={{ backgroundColor: colors.surface, borderRadius: 14, paddingHorizontal: spacing.md }} testID="cash-intent-card">
           <DetailRow label="Yêu cầu tiền mặt" value={intent?.status === 'pending' ? 'Khách đã yêu cầu, chờ bạn xác nhận' : intent?.status === 'received' ? 'Đã báo nhận tiền mặt' : intent?.status === 'cancelled' ? 'Khách đã hủy yêu cầu' : 'Chờ khách tạo yêu cầu'} />

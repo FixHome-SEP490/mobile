@@ -38,6 +38,8 @@ jest.mock('../../store/auth.store', () => ({
   useAuthStore: { getState: () => ({ isAuthenticated: true, user: { id: 'tech-t03', role: 'technician' } }), subscribe: () => () => undefined },
 }));
 jest.mock('../../api/bookings.api', () => ({ bookingsApi: { getMyInvitations: jest.fn(), respondInvitation: jest.fn() } }));
+const mockClearCache = jest.fn();
+jest.mock('../../api/client', () => ({ clearApiCache: () => mockClearCache() }));
 jest.mock('../../api/orders.api', () => ({ ordersApi: { getMyOrdersPage: jest.fn(), getOrder: jest.fn() } }));
 jest.mock('../../components/customer/CustomerSkeleton', () => ({ __esModule: true, default: () => null }));
 jest.mock('expo-haptics', () => ({ impactAsync: jest.fn(), ImpactFeedbackStyle: { Medium: 'medium', Heavy: 'heavy' } }));
@@ -285,5 +287,70 @@ describe('Technician T03 focused invitation scene (FH-TECH-02 UX01A)', () => {
     expect(buttons('Quay lại danh sách lời mời')).toHaveLength(1);
     await act(async () => { buttons('Thử tải lại danh sách lời mời')[0].props.onPress(); });
     expect(mockLoad).toHaveBeenCalled();
+  });
+});
+
+describe('before accepting', () => {
+  const accept = async (over: Partial<InvitationItem>) => {
+    await render([{ ...invitation('g', 'Máy lọc nước', 30), ...over }]);
+    review('Máy lọc nước');
+    await act(async () => { buttons('Nhận việc Máy lọc nước')[0].props.onPress(); });
+  };
+  const sheet = (id: string) => renderer.root.findAll((n) => n.props?.testID === id);
+
+  it('older server: accepts directly as before', async () => {
+    await accept({ customerHighRisk: true });
+    expect(sheet('pre-accept-sheet')).toHaveLength(0);
+    expect(mockRespond).toHaveBeenCalledWith('g', 'ACCEPT');
+  });
+  it('without a guarantee: one sheet first, then one accept; the inbox itself never shows a phone', async () => {
+    // Real private data in the invitation, so the check below can fail.
+    await accept({ guaranteeStatus: 'NONE', contactAvailable: true, customerPhone: '0901234567',
+      booking: { ...invitation('g', 'Máy lọc nước', 30).booking!, customerPhone: '0901234567', customerName: 'PRIVATE_NAME_SENTINEL', addressSummary: 'PRIVATE_ADDRESS_SENTINEL_123' } } as never);
+    expect(mockRespond).not.toHaveBeenCalled();
+    expect(visibleText()).toContain('Khách thanh toán sau • Chưa có khoản đảm bảo');
+    expectNoPrivateSentinels();
+    await act(async () => { sheet('pre-accept-confirm')[0].props.onPress(); });
+    expect(mockRespond).toHaveBeenCalledTimes(1);
+    // The same facts are not asked twice.
+    await act(async () => { buttons('Nhận việc Máy lọc nước')[0].props.onPress(); });
+    expect(mockRespond).toHaveBeenCalledTimes(2);
+  });
+  it('unknown guarantee: reads the inbox again and never says it is held', async () => {
+    await accept({ guaranteeStatus: 'UNKNOWN' });
+    // From the server, not from the cached answer that said "unknown".
+    expect(mockClearCache).toHaveBeenCalledTimes(1);
+    expect(mockLoad).toHaveBeenCalledTimes(1);
+    expect(mockClearCache.mock.invocationCallOrder[0]).toBeLessThan(mockLoad.mock.invocationCallOrder[0]);
+    expect(visibleText()).toContain('Chưa xác nhận khoản đảm bảo');
+    expect(visibleText()).not.toMatch(/đã giữ/i);
+  });
+  it('a refresh that fails keeps the sheet and its facts; nothing is answered until the inbox is read again', async () => {
+    await accept({ guaranteeStatus: 'NONE', contactAvailable: true });
+    // What the inbox really publishes: the list is emptied together with the error, then again while it retries.
+    await act(async () => { mockWrite({ ...mockState, invitations: [], error: 'Không thể tải danh sách lời mời. Vui lòng thử lại.' }); });
+    expect(sheet('pre-accept-sheet').length).toBeGreaterThan(0);
+    expect(visibleText()).toContain('Chưa tải lại được lời mời.');
+    expect(sheet('pre-accept-confirm')[0].props.disabled).toBe(true);
+    await act(async () => { mockWrite({ ...mockState, invitations: [], refreshing: true, error: null }); });
+    expect(sheet('pre-accept-sheet').length).toBeGreaterThan(0);
+    await act(async () => { mockWrite(mockState); });
+    expect(sheet('pre-accept-stale')).toHaveLength(0);
+    expect(sheet('pre-accept-confirm')[0].props.disabled).toBe(false);
+    expect(mockRespond).not.toHaveBeenCalled();
+  });
+  it('a good read without the invitation closes the sheet for good', async () => {
+    await accept({ guaranteeStatus: 'NONE' });
+    await act(async () => { mockWrite({ ...mockState, invitations: [] }); });
+    expect(sheet('pre-accept-sheet')).toHaveLength(0);
+    await act(async () => { mockWrite(mockState); });
+    expect(sheet('pre-accept-sheet')).toHaveLength(0);
+  });
+  it('declining from the sheet needs the second tap, then answers once', async () => {
+    await accept({ guaranteeStatus: 'NONE' });
+    await act(async () => { sheet('pre-accept-decline')[0].props.onPress(); });
+    expect(mockRespond).not.toHaveBeenCalled();
+    await act(async () => { sheet('pre-accept-decline-confirm')[0].props.onPress(); });
+    expect(mockRespond.mock.calls).toEqual([['g', 'DECLINE']]);
   });
 });

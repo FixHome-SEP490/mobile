@@ -3,10 +3,16 @@ import type { EntryAttempt, EntryAttemptJournal } from '../runtime/entry-attempt
 import type { AftercareOwner, SupportContext } from '../aftercare/support-controller';
 import { boundedText, deniedRead, record, uuid4 } from '../aftercare/aftercare-contracts';
 import { FINANCIAL_UNKNOWN, type M6Phase } from './payment-facts';
+import { extractApiErrorMessage } from '../../../utils/input-validation';
+import { isServerRefusal } from '../../../screens/customer/customer-request-outcome';
+/** Just after a timeout the server may still be cancelling; an unchanged booking proves nothing before this. */
+export const BOOKING_CANCEL_SETTLE_MS = 45 * 1000;
+export const BOOKING_CANCEL_NOT_APPLIED = 'Yêu cầu chưa được hủy. Bạn có thể thử hủy lại.';
+const BOOKING_CANCEL_REFUSED_FALLBACK = 'Chưa hủy được yêu cầu. Hãy làm mới rồi thử lại.';
 export interface BookingRecoverySummary { id: string; customerId: string; status: string; serviceOrderId: string | null; mediaUrls: string[] }
 export type BookingRecovery = { kind: 'unverified' | 'cancelled' } | { kind: 'order'; serviceOrderId: string } | { kind: 'reselect' | 'matching' | 'booking'; bookingId: string };
 export interface BookingExceptionDependencies {
-  journal: EntryAttemptJournal; getOwner: () => AftercareOwner | null; isActive: () => boolean; newIntentId: () => string;
+  journal: EntryAttemptJournal; getOwner: () => AftercareOwner | null; isActive: () => boolean; newIntentId: () => string; now?: () => number;
   transport: { read: (id: string) => Promise<unknown>; cancel: (id: string, reason: string) => Promise<unknown> };
 }
 export interface BookingCancellationConfirmation { owner: AftercareOwner; bookingId: string; reason: string; signature: string }
@@ -37,10 +43,21 @@ export function createBookingExceptionController(deps: BookingExceptionDependenc
       loadedOwner = { ...o }; publish({ booking: { status: 'ready', data: b, requestSeq, fetchedAt: Date.now() } });
     } catch (e) { if (!same(o, id) || generation !== epoch) return; if (deniedRead(e)) purge(); else publish({ booking: { status: 'error', requestSeq, error: 'unavailable' } }); }
   }
-  async function reconcile(o: AftercareOwner, id: string, markers: Marker[]) {
+  /**
+   * Reads the booking back. Cancelled: done. Not cancelled while the server refused (refusal given), or no
+   * longer cancellable, or still unchanged after the settle delay: the cancel did not apply, the marker is
+   * released and the reason shown. Otherwise still unknown.
+   */
+  async function reconcile(o: AftercareOwner, id: string, markers: Marker[], refusal?: string) {
     await read(o, id); if (!same(o, id)) return;
-    if (current()?.status === 'CANCELLED') for (const m of markers) { if (!same(o, id)) return; await deps.journal.resolve(o.userId, m.intentId); }
-    if (!same(o, id)) return; const done = markers.every(m => deps.journal.list(o.userId).find(r => r.intentId === m.intentId)?.resolved);
+    const b = current();
+    const now = (deps.now ?? Date.now)();
+    const cancelled = b?.status === 'CANCELLED';
+    const notApplied = !!b && !cancelled && (refusal !== undefined || !eligible(b) || markers.every(m => now - m.createdAt >= BOOKING_CANCEL_SETTLE_MS));
+    if (cancelled || notApplied) for (const m of markers) { if (!same(o, id)) return; await deps.journal.resolve(o.userId, m.intentId); }
+    if (!same(o, id)) return;
+    if (notApplied) { publish({ phase: 'failed-known', confirmation: null, message: refusal ?? BOOKING_CANCEL_NOT_APPLIED }); return; }
+    const done = markers.every(m => deps.journal.list(o.userId).find(r => r.intentId === m.intentId)?.resolved);
     publish({ phase: done ? 'resolved' : 'unknown', confirmation: null, message: done ? null : FINANCIAL_UNKNOWN });
   }
   return {
@@ -68,10 +85,13 @@ export function createBookingExceptionController(deps: BookingExceptionDependenc
       const t = state.confirmation; if (!t || busy || state.phase !== 'confirming' || !matches(t)) return; busy = true; let intentId: string | null = null; publish({ phase: 'submitting' });
       try {
         intentId = deps.newIntentId();
-        if (!await deps.journal.begin({ kind: 'booking-cancel', bookingId: t.bookingId, ownerUserId: t.owner.userId, intentId, createdAt: Date.now() })) { publish({ phase: 'unknown', confirmation: null, message: FINANCIAL_UNKNOWN }); return; }
+        if (!await deps.journal.begin({ kind: 'booking-cancel', bookingId: t.bookingId, ownerUserId: t.owner.userId, intentId, createdAt: (deps.now ?? Date.now)() })) { publish({ phase: 'unknown', confirmation: null, message: FINANCIAL_UNKNOWN }); return; }
         if (state.confirmation !== t || !matches(t)) { await deps.journal.resolve(t.owner.userId, intentId); if (same(t.owner, t.bookingId)) publish({ phase: 'failed-known', confirmation: null, message: null }); return; }
-        publish({ confirmation: null }); try { await deps.transport.cancel(t.bookingId, t.reason); } catch { /* GET decides; timeout/409 can follow a write. */ }
-        if (same(t.owner, t.bookingId)) await reconcile(t.owner, t.bookingId, pending(t.owner, t.bookingId));
+        publish({ confirmation: null });
+        // The GET still decides (a 409 can follow an earlier cancel that did land), but a clear refusal carries its reason.
+        let refusal: string | undefined;
+        try { await deps.transport.cancel(t.bookingId, t.reason); } catch (error) { if (isServerRefusal(error)) refusal = extractApiErrorMessage(error, BOOKING_CANCEL_REFUSED_FALLBACK); }
+        if (same(t.owner, t.bookingId)) await reconcile(t.owner, t.bookingId, pending(t.owner, t.bookingId), refusal);
       } catch { if (same(t.owner, t.bookingId)) publish({ phase: intentId ? 'unknown' : 'failed-known', confirmation: null, message: intentId ? FINANCIAL_UNKNOWN : 'Chưa gửi được thao tác. Hãy xác nhận lại.' }); }
       finally { busy = false; }
     },

@@ -310,8 +310,11 @@ describe('Customer Matching presentation and privacy', () => {
   // This first mount includes cold module loading on CI; keep the budget local to this test.
   it('shows the radar only for an eligible live invite while focused and foregrounded', async () => {
     mockReduceMotionPreference = true;
+    // Every AppState listener gets the change: the chat socket also listens for the app coming back (bug 395).
+    const appStateListeners: ((state: 'active' | 'background' | 'inactive') => void)[] = [];
     const appStateSpy = jest.spyOn(AppState, 'addEventListener').mockImplementation(((_event, listener) => {
-      mockAppStateListener = listener as (state: 'active' | 'background' | 'inactive') => void;
+      appStateListeners.push(listener as (state: 'active' | 'background' | 'inactive') => void);
+      mockAppStateListener = (state) => appStateListeners.forEach((fn) => fn(state));
       return { remove: jest.fn() };
     }) as typeof AppState.addEventListener);
     const matching = makeBooking({

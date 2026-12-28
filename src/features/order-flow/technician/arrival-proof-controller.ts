@@ -6,12 +6,19 @@ import { sameOrderSession, type OrderSessionKey, type OrderResourceKind } from '
 import { createOrderCommandAdapter, type CommandReadbackVerdict } from '../runtime/order-controller-adapters';
 import type { OrderCommandJournal, OrderCommandMarker, OrderCommandOperation } from '../runtime/order-command-journal';
 import type { OrderReadCoordinator } from '../runtime/order-read-coordinator';
+import { isClearRejection, STALE_SUBMIT_MS } from './command-errors';
 
 export interface FreshOrderPosition {
   source: 'os'; permission: 'granted' | 'denied' | 'unavailable';
   lat: number; lng: number; accuracyMeters: number; timestamp: number;
   deviceInfo?: Record<string, unknown>;
+  /** #411: Android says the fix came from a mock-location app; such a sample is never arrival proof. */
+  mocked?: boolean;
+  /** #396: false when the OS will not ask again (refused for good): only the system settings can grant it. */
+  canAskAgain?: boolean;
 }
+/** #411: the one wording for a mocked position, on every check-in path. */
+export const MOCKED_LOCATION_MESSAGE = 'Thiết bị đang dùng vị trí giả lập. Hãy tắt ứng dụng giả lập vị trí rồi lấy lại vị trí.';
 export interface CameraOrderAsset extends EvidenceUploadImage { source: 'camera'; sizeBytes: number }
 export interface ArrivalProofState {
   phase: 'idle' | 'submitting' | 'verifying' | 'unknown' | 'denied' | 'resolved';
@@ -33,9 +40,23 @@ export interface ArrivalProofDependencies {
 }
 /** Freshness is a device-sample rule, not the server's accuracy/geofence policy. */
 export function isFreshOrderPosition(p: FreshOrderPosition, now: number): boolean {
-  return p.source === 'os' && p.permission === 'granted' && [p.lat, p.lng, p.accuracyMeters, p.timestamp].every(Number.isFinite)
+  return p.source === 'os' && p.permission === 'granted' && p.mocked !== true && [p.lat, p.lng, p.accuracyMeters, p.timestamp].every(Number.isFinite)
     && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180 && p.accuracyMeters >= 0
     && now - p.timestamp <= 30000 && p.timestamp <= now + 1000;
+}
+/**
+ * T8: why a position sample cannot be used, in separate words for the three causes (no permission, a mock-location app,
+ * a stale or unreadable fix). `settings`: refused for good, only the phone's Cài đặt page can give it back.
+ */
+export function positionProblem(p: FreshOrderPosition, now: number): { message: string; settings: boolean } | null {
+  if (p.permission !== 'granted') {
+    return p.canAskAgain === false
+      ? { message: 'Bạn đã tắt quyền vị trí cho FixHome. Hãy bật lại trong Cài đặt của máy rồi thử lại.', settings: true }
+      : { message: 'Cần quyền vị trí để xác nhận đã tới nơi. Hãy bấm lại và chọn Cho phép.', settings: false };
+  }
+  if (p.mocked === true) return { message: MOCKED_LOCATION_MESSAGE, settings: false };
+  if (!isFreshOrderPosition(p, now)) return { message: 'Vị trí GPS chưa cập nhật hoặc chưa đủ tin cậy. Hãy ra chỗ thoáng, chờ vài giây rồi thử lại.', settings: false };
+  return null;
 }
 function responseRecord(response: unknown): Record<string, unknown> | null {
   if (!response || typeof response !== 'object' || Array.isArray(response)) return null;
@@ -47,7 +68,23 @@ function isDeparturePrecommitRejection(error: unknown): boolean {
   const body = responseRecord(response?.data);
   return body?.success === false && responseRecord(body.error)?.code === 'ORDER_INVALID_TRANSITION';
 }
-const unknownMessage = 'Kết quả chưa xác định. Không gửi lại; hãy kiểm tra từ hệ thống hoặc liên hệ hỗ trợ.';
+const unknownMessage = 'Chưa xác nhận được kết quả do mạng chập chờn. Hãy bấm Kiểm tra lại khi có mạng; ứng dụng cũng tự kiểm tra khi bạn quay lại.';
+const OWN_OPERATIONS: OrderCommandOperation[] = ['en-route', 'check-in', 'face-upload', 'before-upload', 'evidence-delete', 'repair-recovery'];
+const PHOTO_NOT_STORED = 'Chưa gửi được ảnh. Ảnh chưa được lưu; hãy chụp lại và gửi lại.';
+/** What to say when the server refused the command or a fresh read proved it never applied: it may be sent again. */
+export function releasedMessage(operation: OrderCommandOperation | undefined, error: unknown, answered = false): string {
+  const photo = operation === 'face-upload' || operation === 'before-upload';
+  if (isClearRejection(error)) return extractApiErrorMessage(error, photo ? PHOTO_NOT_STORED : 'Hệ thống chưa chấp nhận thao tác này. Hãy làm mới đơn rồi thử lại.');
+  // The server answered but a fresh read shows nothing changed: no network wording.
+  if (answered && !photo) return 'Hệ thống chưa ghi nhận thao tác này. Hãy làm mới đơn rồi thử lại.';
+  switch (operation) {
+    case 'en-route': return 'Chưa xác nhận xuất phát được do mạng chập chờn. Hệ thống chưa ghi nhận; hãy thử lại.';
+    case 'check-in': return 'Chưa gửi được vị trí do mạng chập chờn. Hệ thống chưa ghi nhận; hãy lấy vị trí mới rồi thử lại.';
+    case 'evidence-delete': return 'Chưa xóa được ảnh do mạng chập chờn. Ảnh vẫn còn; hãy thử lại.';
+    case 'repair-recovery': return 'Chưa bắt đầu sửa chữa được do mạng chập chờn. Hãy thử lại.';
+    default: return PHOTO_NOT_STORED;
+  }
+}
 /** One command owner, one frozen session reader. No native assets or GPS are retained. */
 export function createArrivalProofController(deps: ArrivalProofDependencies) {
   let state: ArrivalProofState = { phase: 'idle', message: null }, busy = false;
@@ -122,12 +159,44 @@ export function createArrivalProofController(deps: ArrivalProofDependencies) {
     const own = ownedEvidence(key);
     return !!type && !marker.resultEntityId && own !== null && !own.some(e => e.type === type && !(Date.parse(e.createdAt) < marker.dispatchedAt));
   }
+  /**
+   * A fresh read that still shows the order before the command proves it never applied. Every command here is a
+   * server-guarded change (a second depart/check-in/delete/start is refused or harmless), so releasing it is safe.
+   */
+  function neverApplied(key: OrderSessionKey, marker: OrderCommandMarker): boolean {
+    const order = currentOrder(key); if (!order) return false;
+    if (marker.operation === 'en-route') return order.status === 'ACCEPTED';
+    if (marker.operation === 'check-in') return order.status === 'EN_ROUTE' && order.arrivalVerified !== true;
+    if (marker.operation === 'repair-recovery') return order.status === 'EN_ROUTE';
+    if (marker.operation === 'evidence-delete') {
+      const list = deps.coordinator.getSnapshot()?.resources.evidence;
+      return list?.status === 'ready' && list.data.some(e => e.id === marker.entityId);
+    }
+    return neverStored(key, marker);
+  }
+  const readbackVerdict = (key: OrderSessionKey, marker: OrderCommandMarker): CommandReadbackVerdict => {
+    const v = verdict(key, marker);
+    return v === 'unresolved' && neverApplied(key, marker) ? 'failed-known' : v;
+  };
+  /** Settle this order's open arrival markers with one fresh read each; returns the ones proved never applied. */
+  async function settleOwn(key: OrderSessionKey): Promise<OrderCommandMarker[]> {
+    const open = deps.journal.list(key.userId).filter(m => m.serviceOrderId === key.serviceOrderId && OWN_OPERATIONS.includes(m.operation)
+      && !(m.operation === 'evidence-delete' && m.stableKey === 'm6-after-delete')
+      && (m.status === 'verifying' || m.status === 'unknown' || (m.status === 'submitting' && now() - m.dispatchedAt > STALE_SUBMIT_MS)));
+    if (!open.length) return [];
+    const adapter = createOrderCommandAdapter(deps.journal, { isCurrent: sameKey, refresh: k => refresh(k, ['evidence']) });
+    for (const marker of open) await adapter.verify(key, marker.intentId, () => readbackVerdict(key, marker));
+    return open.filter(m => deps.journal.list(key.userId).find(x => x.intentId === m.intentId)?.status === 'failed-known');
+  }
   async function run(operation: OrderCommandOperation, command: (key: OrderSessionKey, intentId: string) => Promise<unknown>, resources: OrderResourceKind[] = [], entityId?: string, knownFailure: () => boolean = () => false, inputCurrent: () => boolean = () => true, precommitNoEffect: () => boolean = () => false) {
     const key = deps.getKey(); if (busy || !key || !sameKey(key)) return;
     busy = true; publish({ phase: 'verifying', operation, message: null });
     let sent = false;
+    let lastError: unknown;
     try {
       await deps.journal.restore(); if (!sameKey(key)) return;
+      // An earlier send that never got an answer is checked against the server first instead of locking the button.
+      if (deps.journal.hasUnresolved(key)) { await settleOwn(key); if (!sameKey(key)) return; }
       if (deps.journal.hasUnresolved(key)) { publish({ phase: 'unknown', operation, message: unknownMessage }); return; }
       await refresh(key, resources);
       if (!allowed(key, operation, entityId)) {
@@ -141,15 +210,18 @@ export function createArrivalProofController(deps: ArrivalProofDependencies) {
       await adapter.dispatch(key, { intentId, entityId: entityId ?? key.serviceOrderId, operation }, async () => {
         // Storage and resource awaits can cross a reassignment or phase change.
         if (!allowed(key, operation, entityId) || !inputCurrent()) { why(key, operation); return; }
-        sent = true; return command(key, intentId);
+        sent = true;
+        try { return await command(key, intentId); } catch (error) { lastError = error; throw error; }
       }, () => {
         if (!sent) return 'failed-known';
-        const proof = verdict(key, deps.journal.list(key.userId).find(m => m.intentId === intentId)!);
-        return proof === 'resolved' ? proof : currentOrder(key) && knownFailure() ? 'failed-known' : proof;
+        const marker = deps.journal.list(key.userId).find(m => m.intentId === intentId)!;
+        const proof = verdict(key, marker);
+        if (proof === 'resolved') return proof;
+        return currentOrder(key) && (knownFailure() || neverApplied(key, marker)) ? 'failed-known' : proof;
       });
-      // Endpoint-specific error proof survives a failed GET or lost UI ownership.
+      // Endpoint-specific error proof (or any clear 4xx refusal) survives a failed GET or lost UI ownership.
       // Release only this captured attempt; future commands still run fresh preflight.
-      if (sent && precommitNoEffect()) {
+      if (sent && (precommitNoEffect() || isClearRejection(lastError))) {
         const ownMarker = deps.journal.list(key.userId).find(m => m.intentId === intentId);
         if (ownMarker && ownMarker.status !== 'resolved') await deps.journal.mark(key.userId, intentId, 'failed-known');
       }
@@ -157,7 +229,9 @@ export function createArrivalProofController(deps: ArrivalProofDependencies) {
       const marker = deps.journal.list(key.userId).find(m => m.intentId === intentId);
       if (__DEV__) console.warn('[arrival-proof] result', operation, JSON.stringify({ sent, marker: marker?.status }));
       publish({ phase: marker?.status === 'resolved' ? 'resolved' : marker?.status === 'failed-known' ? 'denied' : 'unknown', operation,
-        message: marker?.status === 'unknown' ? unknownMessage : !sent && marker?.status === 'failed-known' ? 'Chưa gửi được: điều kiện hiện tại chưa cho phép. Hãy làm mới đơn rồi thử lại.' : null });
+        message: marker?.status === 'unknown' ? unknownMessage
+          : !sent && marker?.status === 'failed-known' ? 'Chưa gửi được: điều kiện hiện tại chưa cho phép. Hãy làm mới đơn rồi thử lại.'
+          : sent && marker?.status === 'failed-known' && (lastError !== undefined || !knownFailure()) ? releasedMessage(operation, lastError, lastError === undefined) : null });
     } catch { if (sameKey(key)) publish({ phase: 'unknown', operation, message: unknownMessage }); }
     finally { busy = false; }
   }
@@ -185,7 +259,7 @@ export function createArrivalProofController(deps: ArrivalProofDependencies) {
       const id = responseRecord(result)?.id;
       if (typeof id === 'string') await deps.journal.recordEntity(key.userId, intentId, id);
     }, ['evidence'], undefined, () => rejected, undefined, () => rejected);
-    if (state.phase === 'denied' && !state.message) publish({ phase: 'denied', operation, message: serverReason || 'Chưa gửi được ảnh. Ảnh chưa được lưu; hãy chụp lại và gửi lại.' });
+    if (state.phase === 'denied' && (!state.message || serverReason)) publish({ phase: 'denied', operation, message: serverReason || PHOTO_NOT_STORED });
   }
   return {
     getState: () => state,
@@ -209,8 +283,11 @@ export function createArrivalProofController(deps: ArrivalProofDependencies) {
         message: 'Hệ thống chưa cho phép xuất phát. Hãy làm mới giờ được phép và phân công trước khi thử lại.' });
     },
     async checkIn(position: FreshOrderPosition) {
+      if (position.mocked === true) {
+        publish({ phase: 'denied', operation: 'check-in', message: MOCKED_LOCATION_MESSAGE }); return;
+      }
       if (!isFreshOrderPosition(position, now()) || position.timestamp === lastRejectedSample) {
-        publish({ phase: 'denied', operation: 'check-in', message: 'Cần quyền vị trí và một mẫu GPS mới từ thiết bị. Hãy lấy lại vị trí hoặc mở cài đặt.' }); return;
+        publish({ phase: 'denied', operation: 'check-in', message: 'Vị trí vừa lấy đã cũ hoặc đã dùng rồi. Bấm “Lấy vị trí mới” rồi xác nhận lại.' }); return;
       }
       let rejected = false;
       let rejection: string | null = null;
@@ -239,14 +316,12 @@ export function createArrivalProofController(deps: ArrivalProofDependencies) {
       busy = true; publish({ phase: 'verifying', message: null });
       try {
         await deps.journal.restore(); if (!sameKey(key)) return;
-        const markers = deps.journal.list(key.userId).filter(m => m.serviceOrderId === key.serviceOrderId && ['submitting', 'verifying', 'unknown'].includes(m.status));
+        const markers = deps.journal.list(key.userId).filter(m => m.serviceOrderId === key.serviceOrderId && OWN_OPERATIONS.includes(m.operation)
+          && !(m.operation === 'evidence-delete' && m.stableKey === 'm6-after-delete') && ['submitting', 'verifying', 'unknown'].includes(m.status));
         const adapter = createOrderCommandAdapter(deps.journal, { isCurrent: sameKey, refresh: k => refresh(k, ['evidence']) });
-        for (const marker of markers) await adapter.verify(key, marker.intentId, () => {
-          const v = verdict(key, marker);
-          return v === 'unresolved' && neverStored(key, marker) ? 'failed-known' : v;
-        });
-        const released = markers.some(m => deps.journal.list(key.userId).find(x => x.intentId === m.intentId)?.status === 'failed-known');
-        if (sameKey(key) && released && !deps.journal.hasUnresolved(key)) { publish({ phase: 'denied', message: 'Chưa gửi được ảnh. Ảnh chưa được lưu; hãy chụp lại và gửi lại.' }); return; }
+        for (const marker of markers) await adapter.verify(key, marker.intentId, () => readbackVerdict(key, marker));
+        const released = markers.find(m => deps.journal.list(key.userId).find(x => x.intentId === m.intentId)?.status === 'failed-known');
+        if (sameKey(key) && released && !deps.journal.hasUnresolved(key)) { publish({ phase: 'denied', operation: released.operation, message: releasedMessage(released.operation, undefined) }); return; }
         if (sameKey(key)) publish({ phase: markers.length && !deps.journal.hasUnresolved(key) ? 'resolved' : deps.journal.hasUnresolved(key) ? 'unknown' : 'idle', message: deps.journal.hasUnresolved(key) ? unknownMessage : null });
       } catch { if (sameKey(key)) publish({ phase: 'unknown', message: unknownMessage }); }
       finally { busy = false; }

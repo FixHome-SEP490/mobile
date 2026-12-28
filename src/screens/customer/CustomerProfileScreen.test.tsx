@@ -619,6 +619,20 @@ describe('CustomerProfileScreen C16 account presentation', () => {
     expect(findButton(tree, 'Xoá địa chỉ Nhà')).toBeDefined();
     expect(findButton(tree, 'Sửa địa chỉ Quê')).toBeDefined();
     expect(findButton(tree, 'Xoá địa chỉ Quê')).toBeDefined();
+    // Bug 437: Sửa/Xoá are full 44pt targets.
+    expect(StyleSheet.flatten(findButton(tree, 'Xoá địa chỉ Quê')!.props.style).width).toBeGreaterThanOrEqual(44);
+    expect(StyleSheet.flatten(findButton(tree, 'Sửa địa chỉ Quê')!.props.style).height).toBeGreaterThanOrEqual(44);
+  });
+
+  it('bug 437: opening the address sheet again starts at the top, with the first address visible', async () => {
+    const tree = await mountScreen();
+    await act(async () => { await flushPromises(); });
+    const scroll = tree.root.findAll((node) => node.props.testID === 'address-sheet-scroll' && !!node.instance?.scrollTo)[0];
+    const scrollTo = jest.spyOn(scroll.instance, 'scrollTo').mockImplementation(() => {});
+    const addressMenu = tree.root.findAllByType(TouchableOpacity).find((node) =>
+      node.findAllByType(Text).some((text) => text.props.children === 'Địa chỉ sửa chữa'));
+    act(() => addressMenu?.props.onPress());
+    expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: false });
   });
 });
 
@@ -760,6 +774,40 @@ describe('Customer profile and address validation messages', () => {
     alert.mockRestore();
   });
 
+  it('says the saved phone cannot be removed instead of reporting a false success (bug 416)', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const withPhone = { ...mockCustomer, phoneNumber: '0901234567', isPhoneVerified: true };
+    mockAuthState = { ...mockAuthState, user: withPhone };
+    mockGetProfile.mockResolvedValue(withPhone);
+    const tree = await mountScreen();
+    await act(async () => { findButton(tree, 'Chỉnh sửa hồ sơ')!.props.onPress(); });
+    await act(async () => { findTextInput(tree, 'Số điện thoại')!.props.onChangeText(''); });
+    const save = tree.root.findAllByType(TouchableOpacity).find((node) =>
+      node.findAllByType(Text).some((text) => text.props.children === 'Lưu thay đổi'));
+    await act(async () => { save!.props.onPress(); await flushPromises(); });
+    expect(mockUpdateProfile).not.toHaveBeenCalled();
+    expect(alert).toHaveBeenCalledWith('Lỗi', 'Chưa thể xoá số điện thoại đã lưu. Bạn có thể nhập số mới để thay.');
+    alert.mockRestore();
+  });
+
+  it('sends a +84 number in the server form and drops the old verified badge (bugs 406, 416)', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const withPhone = { ...mockCustomer, phoneNumber: '0901234567', isPhoneVerified: true };
+    mockAuthState = { ...mockAuthState, user: withPhone };
+    mockGetProfile.mockResolvedValue(withPhone);
+    mockUpdateProfile.mockResolvedValueOnce({ ...mockCustomer, phoneNumber: '0912345678' });
+    const tree = await mountScreen();
+    await act(async () => { findButton(tree, 'Chỉnh sửa hồ sơ')!.props.onPress(); });
+    await act(async () => { findTextInput(tree, 'Số điện thoại')!.props.onChangeText('+84912345678'); });
+    const save = tree.root.findAllByType(TouchableOpacity).find((node) =>
+      node.findAllByType(Text).some((text) => text.props.children === 'Lưu thay đổi'));
+    mockSetAuth.mockClear();
+    await act(async () => { save!.props.onPress(); await flushPromises(); });
+    expect(mockUpdateProfile).toHaveBeenCalledWith(expect.objectContaining({ phoneNumber: '0912345678' }));
+    expect(mockSetAuth).toHaveBeenLastCalledWith('test-token', expect.objectContaining({ phoneNumber: '0912345678', isPhoneVerified: false }));
+    alert.mockRestore();
+  });
+
   it('stops a name with digits before the request, as the backend would reject it', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     const tree = await mountScreen();
@@ -770,6 +818,20 @@ describe('Customer profile and address validation messages', () => {
     await act(async () => { save!.props.onPress(); await flushPromises(); });
     expect(mockUpdateProfile).not.toHaveBeenCalled();
     expect(alert).toHaveBeenCalledWith('Lỗi', 'Họ tên chỉ gồm chữ cái, khoảng trắng, dấu nháy, gạch nối và dấu chấm');
+    alert.mockRestore();
+  });
+
+  it('explains a blank (spaces only) name instead of silently disabling save (bug 439)', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const tree = await mountScreen();
+    await act(async () => { findButton(tree, 'Chỉnh sửa hồ sơ')!.props.onPress(); });
+    await act(async () => { findTextInput(tree, 'Họ và tên')!.props.onChangeText('   '); });
+    const save = tree.root.findAllByType(TouchableOpacity).find((node) =>
+      node.findAllByType(Text).some((text) => text.props.children === 'Lưu thay đổi'));
+    expect(save!.props.disabled).toBe(false);
+    await act(async () => { save!.props.onPress(); await flushPromises(); });
+    expect(mockUpdateProfile).not.toHaveBeenCalled();
+    expect(alert).toHaveBeenCalledWith('Lỗi', 'Họ tên không được bỏ trống');
     alert.mockRestore();
   });
 
@@ -790,5 +852,65 @@ describe('Customer profile and address validation messages', () => {
     expect(mockUpdateAddress).not.toHaveBeenCalled();
     expect(alert).toHaveBeenCalledWith('Chưa thể cập nhật địa chỉ', 'Vui lòng nhập tên gợi nhớ (ví dụ: Nhà riêng).');
     alert.mockRestore();
+  });
+});
+
+describe('K1 first address in Profile', () => {
+  async function addFirstAddress(tree: ReactTestRenderer, label: string) {
+    const addressMenu = tree.root.findAllByType(TouchableOpacity).find((node) =>
+      node.findAllByType(Text).some((text) => text.props.children === 'Địa chỉ sửa chữa'),
+    );
+    act(() => addressMenu?.props.onPress());
+    act(() => findTextInput(tree, 'Tên gợi nhớ')?.props.onChangeText(label));
+    act(() => findTextInput(tree, 'Địa chỉ chi tiết')?.props.onChangeText('Đường Ứng Viên'));
+    const map = tree.root.findByProps({ testID: 'address-map' });
+    await act(async () => {
+      map.props.onPress({ nativeEvent: { coordinate: { latitude: 10.78, longitude: 106.69 } } });
+      await flushPromises();
+    });
+    act(() => findButton(tree, 'Xác nhận ghim đã chọn')?.props.onPress());
+    await act(async () => {
+      findButton(tree, 'Thêm địa chỉ')?.props.onPress();
+      await flushPromises();
+    });
+  }
+  const serverRow = {
+    id: 'new-address', userId: mockCustomer.id, label: 'Nhà riêng', line1: '123 Đường Mới, Phường An Bình',
+    ward: 'Phường Bến Thành', district: 'Phường Bến Thành', province: 'Thành phố Hồ Chí Minh',
+    provinceCode: '79', districtCode: '26743', lat: 10.78, lng: 106.69, isDefault: true,
+  };
+
+  it('accepts the saved first address even though the server made it default and collapsed the double space', async () => {
+    mockCreateAddress.mockResolvedValueOnce(serverRow);
+    mockGetAddresses.mockResolvedValue([]);
+    const tree = await mountScreen();
+    mockGetAddresses.mockResolvedValue([serverRow]);
+    await addFirstAddress(tree, 'Nhà  riêng');
+    expect(mockCreateAddress).toHaveBeenCalledWith(expect.objectContaining({ label: 'Nhà riêng', isDefault: false }));
+    expect(customerProfileAddressWrites.size).toBe(0);
+    expect(findButton(tree, 'Kiểm tra địa chỉ đã lưu')).toBeUndefined();
+  });
+
+  it('a timed-out save whose read-back finds nothing releases the lock instead of blocking Save', async () => {
+    mockCreateAddress.mockRejectedValueOnce({ isAxiosError: true, request: {}, code: 'ECONNABORTED' });
+    const tree = await mountScreen();
+    await addFirstAddress(tree, 'Nhà riêng');
+    expect(findButton(tree, 'Kiểm tra địa chỉ đã lưu')).toBeDefined();
+    mockGetAddresses.mockResolvedValue([]);
+    await act(async () => { findButton(tree, 'Kiểm tra địa chỉ đã lưu')?.props.onPress(); await flushPromises(); });
+    expect(customerProfileAddressWrites.size).toBe(0);
+    expect(findButton(tree, 'Kiểm tra địa chỉ đã lưu')).toBeUndefined();
+    expect(findButton(tree, 'Thêm địa chỉ')?.props.accessibilityState.disabled).toBe(false);
+    expect(mockCreateAddress).toHaveBeenCalledTimes(1);
+  });
+
+  it('a timed-out save that did land is found by the read-back and shown in the list', async () => {
+    mockCreateAddress.mockRejectedValueOnce({ response: { status: 503 } });
+    const tree = await mountScreen();
+    await addFirstAddress(tree, 'Nhà  riêng');
+    mockGetAddresses.mockResolvedValue([serverRow]);
+    await act(async () => { findButton(tree, 'Kiểm tra địa chỉ đã lưu')?.props.onPress(); await flushPromises(); });
+    expect(customerProfileAddressWrites.size).toBe(0);
+    expect(mockCreateAddress).toHaveBeenCalledTimes(1);
   });
 });

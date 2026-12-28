@@ -7,6 +7,8 @@ import { SupportCaseDetailScreen } from './SupportCaseScreens';
 const mockPanel = jest.fn((_: Record<string, unknown>) => null);
 jest.mock('./SupportCaseProgressPanel', () => ({ __esModule: true, default: (p: Record<string, unknown>) => mockPanel(p) }));
 jest.mock('./SupportChatButton', () => ({ __esModule: true, default: () => null }));
+const mockDraftCard = jest.fn((_: Record<string, unknown>) => null);
+jest.mock('../../support/AssistedDraftCard', () => ({ __esModule: true, default: (p: Record<string, unknown>) => mockDraftCard(p) }));
 jest.mock('./useSupportCaseLive', () => ({ useSupportCaseLive: jest.fn() }));
 jest.mock('../../../store/auth.store', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { role: 'customer' } }) }));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ goBack: jest.fn(), navigate: jest.fn() }), useRoute: () => ({ params: { caseId: 'case-1' } }) }));
@@ -58,5 +60,19 @@ it('V6 MOB-01: an official denial drops the kept copy, the panel and the chat en
   expect(mockPanel).not.toHaveBeenCalled();
   expect(r.root.findAllByProps({ testID: 'support-detail-denied-list' }).length).toBeGreaterThan(0);
   expect(mockController.loadDetail).not.toHaveBeenCalled();
+  act(() => r.unmount());
+});
+
+it('an order case shows the draft card, read again with each fresh copy of the case', async () => {
+  mockDraftCard.mockClear();
+  mockState = { phase: 'idle', detail: { status: 'ready', data: item } };
+  let r!: ReactTestRenderer;
+  await act(async () => { r = create(<SupportCaseDetailScreen />); });
+  const tick = () => mockDraftCard.mock.calls[mockDraftCard.mock.calls.length - 1][0];
+  expect(tick()).toMatchObject({ caseId: 'case-1' });
+  const first = Number(tick().refreshKey);
+  mockState = { phase: 'idle', detail: { status: 'ready', data: { ...item } } };
+  await act(async () => { r.update(<SupportCaseDetailScreen />); });
+  expect(Number(tick().refreshKey)).toBe(first + 1);
   act(() => r.unmount());
 });

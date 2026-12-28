@@ -41,6 +41,7 @@ import { partSourceLabel, partWarrantyValue } from '../shared/PartDeclarationEdi
 import { ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import { captureCameraPhoto } from './camera-capture';
+import { isClearRejection } from './command-errors';
 import SentEvidenceGallery from './SentEvidenceGallery';
 
 const MISSING_LABEL: Record<PartMissingCode, string> = {
@@ -130,7 +131,7 @@ export function PartMetaBox({ decl, includeNote, extra }: { decl: PartDeclaratio
     ...(decl.brandModel ? [{ label: 'Hãng / model', value: decl.brandModel }] : []),
     { label: 'Số lượng', value: String(decl.quantity) },
     { label: 'Nguồn linh kiện', value: partSourceLabel(decl.source) },
-    ...(bought ? [{ label: 'Giá linh kiện', value: formatVnd(decl.referencePriceVnd), bold: true }] : []),
+    ...(bought ? [{ label: 'Thành tiền', value: formatVnd(decl.referencePriceVnd), bold: true }] : []),
     ...(partWarrantyValue(decl) ? [{ label: 'Bảo hành của thợ', value: partWarrantyValue(decl)! }] : []),
     ...(extra ?? []),
     ...(includeNote && decl.note?.trim() ? [{ label: 'Ghi chú', value: decl.note.trim() }] : []),
@@ -308,6 +309,20 @@ export function PartRecordDetailScreen() {
   const [notUsedTarget, setNotUsedTarget] = useState<PartDeclarationView | null>(null);
   const [notUsedReason, setNotUsedReason] = useState('');
   const [notUsedError, setNotUsedError] = useState<string | null>(null);
+  // The last field save that failed: the banner offers to send it again instead of asking the technician to retype it.
+  const [failedPatch, setFailedPatch] = useState<{ decl: PartDeclarationView; body: PartDeclarationPatch } | null>(null);
+  // One action at a time, held synchronously: two quick taps never send install, delete or upload twice.
+  const actionLock = useRef(false);
+  const takeLock = () => { if (actionLock.current) return false; actionLock.current = true; return true; };
+  /**
+   * After an unclear failure (no answer, timeout, 5xx) the server may still have applied the change: read the record back
+   * before telling the technician it failed. A clear 4xx is the server's "no" and is shown as is.
+   */
+  const appliedOnServer = async (err: unknown, declId: string, status: PartDeclarationView['status']) => {
+    if (!order || isClearRejection(err)) return false;
+    try { return (await ordersApi.getPartDeclarations(order.id)).some((p) => p.id === declId && p.status === status); }
+    catch { return false; }
+  };
 
   const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   useEffect(() => {
@@ -338,6 +353,7 @@ export function PartRecordDetailScreen() {
   const sendPatch = async (decl: PartDeclarationView, body: PartDeclarationPatch) => {
     if (!order || isLocked || decl.status !== 'approved') return;
     setErrorMsg(null);
+    setFailedPatch(null);
     setBusyKey(`patch:${decl.id}`);
     try {
       // The local draft stays: overwriting it with the reply would drop what was typed while this request ran.
@@ -345,6 +361,8 @@ export function PartRecordDetailScreen() {
       await loadResource('parts');
     } catch (err) {
       setErrorMsg(extractApiErrorMessage(err, 'Không thể lưu thông tin linh kiện. Vui lòng thử lại.'));
+      // A field save sets values only, so sending the same body again is safe.
+      setFailedPatch({ decl, body });
     } finally {
       setBusyKey(null);
     }
@@ -360,27 +378,30 @@ export function PartRecordDetailScreen() {
   };
 
   const captureAndUpload = async (decl: PartDeclarationView, kind: PartEvidenceKind) => {
-    if (!order || isLocked || decl.status !== 'approved' || busyKey) return;
+    if (!order || isLocked || decl.status !== 'approved' || busyKey || !takeLock()) return;
     setErrorMsg(null);
-    const shot = await captureCameraPhoto();
-    if (!shot.ok) {
-      if (shot.reason !== 'cancelled') setErrorMsg(shot.message);
-      return;
-    }
-    setBusyKey(`upload:${decl.id}:${kind}`);
+    setFailedPatch(null);
     try {
+      const shot = await captureCameraPhoto();
+      if (!shot.ok) {
+        if (shot.reason !== 'cancelled') setErrorMsg(shot.message);
+        return;
+      }
+      setBusyKey(`upload:${decl.id}:${kind}`);
       await ordersApi.uploadPartPhoto(order.id, decl.id, kind, shot.asset);
       await loadResource('parts');
     } catch (err) {
       setErrorMsg(extractApiErrorMessage(err, 'Chưa tải được ảnh linh kiện lên máy chủ. Vui lòng chụp lại.'));
     } finally {
+      actionLock.current = false;
       setBusyKey(null);
     }
   };
 
   const confirmDeletePhoto = async (decl: PartDeclarationView, evidenceId: string) => {
-    if (!order || isLocked || decl.status !== 'approved' || busyKey) return;
+    if (!order || isLocked || decl.status !== 'approved' || busyKey || !takeLock()) return;
     setErrorMsg(null);
+    setFailedPatch(null);
     setBusyKey(`delete:${evidenceId}`);
     try {
       await ordersApi.deleteEvidence(order.id, evidenceId);
@@ -389,36 +410,43 @@ export function PartRecordDetailScreen() {
     } catch (err) {
       setErrorMsg(extractApiErrorMessage(err, 'Không thể xóa ảnh này. Vui lòng thử lại.'));
     } finally {
+      actionLock.current = false;
       setBusyKey(null);
     }
   };
 
   const handleInstall = async (decl: PartDeclarationView) => {
-    if (!order || isLocked || decl.status !== 'approved' || decl.missing.length > 0 || busyKey) return;
+    if (!order || isLocked || decl.status !== 'approved' || decl.missing.length > 0 || busyKey || !takeLock()) return;
     setErrorMsg(null);
+    setFailedPatch(null);
     setBusyKey(`install:${decl.id}`);
     try {
       await ordersApi.installPartDeclaration(order.id, decl.id);
       await loadResource('parts');
       goBackToList();
     } catch (err) {
-      setErrorMsg(extractApiErrorMessage(err, 'Chưa thể xác nhận đã lắp linh kiện.'));
+      if (await appliedOnServer(err, decl.id, 'installed')) { await loadResource('parts'); goBackToList(); return; }
+      setErrorMsg(extractApiErrorMessage(err, 'Chưa thể xác nhận đã lắp linh kiện. Kiểm tra kết nối rồi thử lại.'));
     } finally {
+      actionLock.current = false;
       setBusyKey(null);
     }
   };
 
   const handleReopen = async (decl: PartDeclarationView) => {
-    if (!order || isLocked || decl.status === 'approved' || busyKey) return;
+    if (!order || isLocked || decl.status === 'approved' || busyKey || !takeLock()) return;
     setErrorMsg(null);
+    setFailedPatch(null);
     setBusyKey(`reopen:${decl.id}`);
     try {
       const updated = await ordersApi.reopenPartDeclaration(order.id, decl.id);
       setDrafts((prev) => ({ ...prev, [decl.id]: draftFromView(updated) }));
       await loadResource('parts');
     } catch (err) {
+      if (await appliedOnServer(err, decl.id, 'approved')) { await loadResource('parts'); return; }
       setErrorMsg(extractApiErrorMessage(err, 'Không thể mở lại hồ sơ linh kiện này.'));
     } finally {
+      actionLock.current = false;
       setBusyKey(null);
     }
   };
@@ -437,17 +465,25 @@ export function PartRecordDetailScreen() {
       setNotUsedError('Vui lòng nhập lý do không dùng linh kiện này.');
       return;
     }
+    if (!takeLock()) return;
+    const target = notUsedTarget;
     setNotUsedError(null);
-    setBusyKey(`not-used:${notUsedTarget.id}`);
-    try {
-      await ordersApi.markPartNotUsed(order.id, notUsedTarget.id, trimmed);
+    setBusyKey(`not-used:${target.id}`);
+    const done = async () => {
       setNotUsedTarget(null);
       setNotUsedReason('');
       await loadResource('parts');
       goBackToList();
+    };
+    try {
+      await ordersApi.markPartNotUsed(order.id, target.id, trimmed);
+      await done();
     } catch (err) {
-      setNotUsedError(extractApiErrorMessage(err, 'Không thể cập nhật trạng thái linh kiện.'));
+      // The typed reason stays in the sheet so a retry does not need it again.
+      if (await appliedOnServer(err, target.id, 'not_used')) { await done(); return; }
+      setNotUsedError(extractApiErrorMessage(err, 'Không thể cập nhật trạng thái linh kiện. Kiểm tra kết nối rồi thử lại.'));
     } finally {
+      actionLock.current = false;
       setBusyKey(null);
     }
   };
@@ -600,6 +636,12 @@ export function PartRecordDetailScreen() {
       {errorMsg ? (
         <View testID="part-records-error" accessibilityRole="alert" style={styles.errorBanner}>
           <Text style={styles.errorBannerText}>{errorMsg}</Text>
+          {failedPatch && !isLocked ? (
+            <Pressable testID="part-records-patch-retry" accessibilityRole="button" disabled={!!busyKey}
+              onPress={() => { if (!busyKey) void sendPatch(failedPatch.decl, failedPatch.body); }} style={styles.bannerRetry}>
+              <Text style={styles.bannerRetryText}>Thử lại</Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
 
@@ -1222,6 +1264,8 @@ const styles = StyleSheet.create({
     padding: spacing.md,
   },
   errorBannerText: { color: colors.tone.danger.text, fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  bannerRetry: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  bannerRetryText: { color: colors.primaryStrong, fontSize: 15, fontWeight: '600' },
   errorText: { color: colors.error, fontSize: 13, lineHeight: 18 },
   modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(15, 23, 42, 0.45)' },
   modalSheet: {

@@ -81,4 +81,27 @@ describe('SupportGeneralCreateScreen (N01)', () => {
     expect(ids[2]).not.toBe(ids[1]);
     expect(mockReplace).toHaveBeenCalledWith('SupportCaseStandalone', { caseId: 'case-2', notice: 'created' });
   });
+
+  it('night 2: two fast taps send one request (ref lock), then the button works again', async () => {
+    const r = render();
+    fill(r, 'app_issue', 'Ứng dụng bị thoát khi mở ví');
+    let finish!: (v: unknown) => void;
+    api.createGeneral.mockReturnValueOnce(new Promise((res) => { finish = res; }));
+    const press = mockPrimary?.onPress;
+    let first!: Promise<unknown>;
+    await act(async () => { first = Promise.resolve(press?.()); void press?.(); });
+    expect(api.createGeneral).toHaveBeenCalledTimes(1);
+    await act(async () => { finish({ item: { id: 'case-3' }, replayed: false, reused: false }); await first; });
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+  });
+
+  it('night 2: after a failed send the lock is released (unhappy 5xx), the next tap sends', async () => {
+    const r = render();
+    fill(r, 'app_issue', 'Ứng dụng bị thoát khi mở ví');
+    api.createGeneral.mockRejectedValueOnce({ response: { status: 503 } });
+    await submit();
+    api.createGeneral.mockResolvedValueOnce({ item: { id: 'case-4' }, replayed: true, reused: false });
+    await submit();
+    expect(api.createGeneral).toHaveBeenCalledTimes(2);
+  });
 });

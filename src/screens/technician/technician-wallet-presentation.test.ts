@@ -3,7 +3,7 @@ import { Text, TouchableOpacity } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { walletApi } from '../../api/wallet.api';
 import type { WalletSummary, WithdrawalRequest } from '../../types/wallet.types';
-import { getWalletSummaryDisplayRows } from './technician-wallet-presentation';
+import { earningBreakdownLines, getWalletSummaryDisplayRows } from './technician-wallet-presentation';
 import TechnicianWalletScreen from './TechnicianWalletScreen';
 
 jest.mock('../../components/customer/CustomerSkeleton', () => ({ __esModule: true, default: () => null }));
@@ -214,5 +214,37 @@ describe('V3 C03 security reserve row', () => {
   it('hides it when nothing is held or the server is older', () => {
     expect(getWalletSummaryDisplayRows({ ...base, securityReserveHeld: 0 }).some((r) => r.key === 'securityReserveHeld')).toBe(false);
     expect(getWalletSummaryDisplayRows(base).some((r) => r.key === 'securityReserveHeld')).toBe(false);
+  });
+});
+
+describe('earning breakdown lines (bug 429)', () => {
+  const invoice = {
+    laborTotal: 1500000, partsTotal: 750000, grandTotal: 2250000, commissionAmount: 150000, commissionRateSnapshot: 0.1,
+    partsWarrantyOpsFee: 62250, partsWarrantyOpsRateSnapshot: 0.083, fixHomePartsTotal: 0, shippingFee: 0,
+  };
+
+  it('shows the service fee with its labour rate and the server parts fee with its parts rate', () => {
+    const lines = earningBreakdownLines(invoice, 2037750);
+    expect(lines.map((l) => [l.key, l.label, l.value])).toEqual([
+      ['labor', 'Tiền công', 1500000],
+      ['parts', 'Linh kiện', 750000],
+      ['grand', 'Khách thanh toán', 2250000],
+      ['serviceFee', 'Phí dịch vụ (10% tiền công)', 150000],
+      ['partsFee', 'Phí linh kiện (8,3% tiền linh kiện)', 62250],
+      ['credited', 'Thực nhận vào ví', 2037750],
+    ]);
+    expect(lines.some((l) => /Phí nền tảng/.test(l.label))).toBe(false);
+  });
+
+  it('uses the server parts fee instead of the remainder when they differ', () => {
+    // A shipping share withheld elsewhere would inflate a subtraction; the server number wins.
+    const lines = earningBreakdownLines(invoice, 2000000);
+    expect(lines.find((l) => l.key === 'partsFee')?.value).toBe(62250);
+  });
+
+  it('falls back to the remainder only for an invoice without the parts fee field', () => {
+    const { partsWarrantyOpsFee: _fee, partsWarrantyOpsRateSnapshot: _rate, ...older } = invoice;
+    const lines = earningBreakdownLines(older, 2037750);
+    expect(lines.find((l) => l.key === 'partsFee')).toMatchObject({ label: 'Phí linh kiện (8,3% tiền linh kiện)', value: 62250 });
   });
 });

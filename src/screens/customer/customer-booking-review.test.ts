@@ -181,3 +181,24 @@ describe('Catalog V2 device facts in the booking request', () => {
     expect(plain.request).not.toHaveProperty('selectedVariantCode');
   });
 });
+
+describe('address line on the review (bugs 381, 445)', () => {
+  it('does not repeat the ward already in line1, nor "Việt Nam"', () => {
+    const snapshot = buildBookingReviewSnapshot({
+      ownerUserId: 'customer-a', service, description: 'Máy không mát',
+      address: { ...address, line1: 'Hầm gửi xe Nhà Văn hóa Sinh viên, Phường Đông Hòa, Việt Nam', ward: 'Phường Đông Hòa', district: 'Phường Đông Hoà', province: 'Thành phố Hồ Chí Minh' },
+      schedule: { mode: 'scheduled', date: '2026-10-16', slot: 'morning' }, now: new Date('2026-10-15T03:00:00Z'),
+    });
+    expect(snapshot.addressDescription).toBe('Hầm gửi xe Nhà Văn hóa Sinh viên, Phường Đông Hòa, Thành phố Hồ Chí Minh');
+  });
+});
+
+describe('fixed-price booking without a description (bug 418)', () => {
+  it('goes through with no description in the request', () => {
+    const snapshot = buildBookingReviewSnapshot({
+      ownerUserId: 'customer-a', service, address, description: '   ',
+      schedule: { mode: 'scheduled', date: '2026-10-16', slot: 'morning' }, now: new Date('2026-10-15T03:00:00Z'),
+    });
+    expect(snapshot.request).not.toHaveProperty('description');
+  });
+});

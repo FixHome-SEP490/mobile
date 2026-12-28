@@ -263,3 +263,44 @@ describe('CategoryEvidenceSection: a paper already sent can be changed or remove
     act(() => tree.unmount());
   });
 });
+
+describe('night 27/12: sending a paper right away', () => {
+  it('a double tap uploads it once', async () => {
+    let release!: () => void;
+    (sendCategoryEvidence as jest.Mock).mockClear();
+    (sendCategoryEvidence as jest.Mock).mockImplementationOnce(() => new Promise((r) => { release = () => r(1); }));
+    const { tree } = await openForm({ sendNow: true });
+    act(() => byId(tree, 'category-evidence-group-c-ac').props.onPress());
+    const confirm = byId(tree, 'category-evidence-confirm');
+    await act(async () => { confirm.props.onPress(); confirm.props.onPress(); });
+    await act(async () => { release(); });
+    expect(sendCategoryEvidence).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it('after a failed upload the next tap is sent', async () => {
+    (sendCategoryEvidence as jest.Mock).mockClear();
+    (sendCategoryEvidence as jest.Mock).mockRejectedValueOnce(new Error('Network Error'));
+    const { tree } = await openForm({ sendNow: true });
+    act(() => byId(tree, 'category-evidence-group-c-ac').props.onPress());
+    await act(async () => { await byId(tree, 'category-evidence-confirm').props.onPress(); });
+    await act(async () => { await byId(tree, 'category-evidence-confirm').props.onPress(); });
+    expect(sendCategoryEvidence).toHaveBeenCalledTimes(2);
+    act(() => tree.unmount());
+  });
+});
+
+describe('night 27/12: the papers already sent cannot be read', () => {
+  it('says so with a retry instead of "Chưa có giấy tờ nào", and the retry lists them', async () => {
+    const { technicianProfileApi } = jest.requireMock('../../api/technician-profile.api');
+    technicianProfileApi.getMySkillEvidence.mockRejectedValueOnce(new Error('Network Error'));
+    let tree!: ReactTestRenderer;
+    await act(async () => { tree = create(<CategoryEvidenceSection staged={[]} categories={categories} onChange={jest.fn()} />); });
+    expect(texts(tree)).toContain('Chưa tải được giấy tờ đã nộp. Bấm để thử lại.');
+    expect(texts(tree)).not.toContain('Chưa có giấy tờ nào. Bạn có thể thêm sau.');
+    technicianProfileApi.getMySkillEvidence.mockResolvedValueOnce([]);
+    await act(async () => { byId(tree, 'category-evidence-sent-retry').props.onPress(); });
+    expect(texts(tree)).toContain('Chưa có giấy tờ nào. Bạn có thể thêm sau.');
+    act(() => tree.unmount());
+  });
+});

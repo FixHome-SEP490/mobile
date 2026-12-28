@@ -286,9 +286,12 @@ describe('api client auth-session retry safety', () => {
     });
   });
 
-  it('refreshes the session but never automatically replays a 401 mutation', async () => {
+  it('replays a 401 mutation exactly once after a successful refresh (bug 393)', async () => {
+    let calls = 0;
     const adapter = jest.fn(async (config: InternalAxiosRequestConfig) => {
-      throw axiosStatusError(config, 401);
+      calls += 1;
+      if (calls === 1) throw axiosStatusError(config, 401);
+      return axiosResponse(config, 201, { id: 'booking-1' });
     });
     apiClient.defaults.adapter = adapter as AxiosAdapter;
 
@@ -301,14 +304,79 @@ describe('api client auth-session retry safety', () => {
       },
     } as AxiosResponse);
 
-    await expect(
-      apiClient.post('/bookings', { serviceId: 'service-1' }),
-    ).rejects.toMatchObject({ response: { status: 401 } });
+    const response = await apiClient.post('/bookings', { serviceId: 'service-1' });
 
-    expect(adapter).toHaveBeenCalledTimes(1);
+    expect(response.data).toEqual({ id: 'booking-1' });
+    expect(adapter).toHaveBeenCalledTimes(2);
     expect(refresh).toHaveBeenCalledTimes(1);
+    const replayed = adapter.mock.calls[1][0];
+    expect(replayed.headers.Authorization).toBe('Bearer access-a-refreshed');
+    expect(JSON.parse(replayed.data as string)).toEqual({ serviceId: 'service-1' });
     expect(storedAccessToken).toBe('access-a-refreshed');
     expect(useAuthStore.getState().token).toBe('access-a-refreshed');
+  });
+
+  it('does not resend a mutation when the refresh itself failed (bug 393)', async () => {
+    const adapter = jest.fn(async (config: InternalAxiosRequestConfig) => {
+      throw axiosStatusError(config, 401);
+    });
+    apiClient.defaults.adapter = adapter as AxiosAdapter;
+    jest.spyOn(axios, 'post').mockRejectedValue(
+      new AxiosError('Network Error', 'ERR_NETWORK', undefined, {}),
+    );
+
+    await expect(apiClient.post('/bookings', { serviceId: 'service-1' })).rejects.toBeTruthy();
+    expect(adapter).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs out when a replayed mutation still gets 401', async () => {
+    const adapter = jest.fn(async (config: InternalAxiosRequestConfig) => {
+      throw axiosStatusError(config, 401);
+    });
+    apiClient.defaults.adapter = adapter as AxiosAdapter;
+    jest.spyOn(axios, 'post').mockResolvedValue({
+      data: { data: { accessToken: 'access-a-refreshed', refreshToken: 'refresh-a-refreshed' } },
+    } as AxiosResponse);
+
+    await expect(apiClient.post('/bookings', {})).rejects.toMatchObject({ response: { status: 401 } });
+    expect(adapter).toHaveBeenCalledTimes(2);
+    expect(mockedStorage.clearAll).toHaveBeenCalledTimes(1);
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+  });
+
+  it.each([
+    ['offline', () => new AxiosError('Network Error', 'ERR_NETWORK', undefined, {})],
+    ['timeout', () => new AxiosError('timeout', 'ECONNABORTED', undefined, {})],
+    ['5xx', () => axiosStatusError({ headers: new AxiosHeaders() } as InternalAxiosRequestConfig, 503)],
+    ['429', () => axiosStatusError({ headers: new AxiosHeaders() } as InternalAxiosRequestConfig, 429)],
+  ])('keeps the session when the refresh fails transiently (%s, bug 392)', async (_label, makeError) => {
+    const adapter = jest.fn(async (config: InternalAxiosRequestConfig) => {
+      throw axiosStatusError(config, 401);
+    });
+    apiClient.defaults.adapter = adapter as AxiosAdapter;
+    jest.spyOn(axios, 'post').mockRejectedValue(makeError());
+
+    await expect(apiClient.get('/protected')).rejects.toBeTruthy();
+
+    expect(mockedStorage.clearAll).not.toHaveBeenCalled();
+    expect(storedAccessToken).toBe('access-a');
+    expect(storedRefreshToken).toBe('refresh-a');
+    expect(useAuthStore.getState()).toMatchObject({ user: userA, isAuthenticated: true });
+  });
+
+  it('logs out when the refresh token is refused with 401 (bug 392)', async () => {
+    const adapter = jest.fn(async (config: InternalAxiosRequestConfig) => {
+      throw axiosStatusError(config, 401);
+    });
+    apiClient.defaults.adapter = adapter as AxiosAdapter;
+    jest.spyOn(axios, 'post').mockRejectedValue(
+      axiosStatusError({ headers: new AxiosHeaders() } as InternalAxiosRequestConfig, 401),
+    );
+
+    await expect(apiClient.get('/protected')).rejects.toBeTruthy();
+
+    expect(mockedStorage.clearAll).toHaveBeenCalledTimes(1);
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
   });
 
   it('does not trigger refresh or mutation replay for 403 or timeout failures', async () => {

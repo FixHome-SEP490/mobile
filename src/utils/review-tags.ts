@@ -74,18 +74,28 @@ export function parseReviewComment(raw?: string | null): { tags: string[]; text:
   };
 }
 
-/** Format selected chips and free comment into the canonical Web/Mobile string within 2000 chars. */
+/**
+ * Format selected chips and free comment into the canonical Web/Mobile string. Never cut silently (C19): a text over
+ * REVIEW_COMMENT_MAX_LENGTH is reported by `reviewCommentTooLongMessage` and not sent.
+ */
 export function formatReviewComment(tags: readonly string[], comment: string): string {
   const cleanTags = tags.map((t) => t.trim()).filter(Boolean);
   const trimmedComment = comment.trim();
   if (cleanTags.length === 0) {
-    return trimmedComment.slice(0, REVIEW_COMMENT_MAX_LENGTH);
+    return trimmedComment;
   }
   const prefix = `[${cleanTags.join(', ')}]`;
   if (!trimmedComment) {
-    return prefix.slice(0, REVIEW_COMMENT_MAX_LENGTH);
+    return prefix;
   }
-  return `${prefix} ${trimmedComment}`.slice(0, REVIEW_COMMENT_MAX_LENGTH);
+  return `${prefix} ${trimmedComment}`;
+}
+
+export const REVIEW_COMMENT_TOO_LONG = `Nhận xét kèm các nhãn đã chọn vượt ${REVIEW_COMMENT_MAX_LENGTH} ký tự. Hãy rút gọn hoặc bỏ bớt nhãn.`;
+
+/** The sentence to show when the combined text is too long, or null when it fits. */
+export function reviewCommentTooLongMessage(formatted: string): string | null {
+  return formatted.length > REVIEW_COMMENT_MAX_LENGTH ? REVIEW_COMMENT_TOO_LONG : null;
 }
 
 /** Extract up to 2 uppercase initials from technician name for avatar fallback. */

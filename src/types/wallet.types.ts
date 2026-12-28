@@ -12,8 +12,17 @@ export interface WalletSummary {
   availableBalance: number;
   /** V3 C03: security reserve held after the technician stopped cooperating; lowers withdrawable only. Absent on older servers. */
   securityReserveHeld?: number;
+  /** The live hold and what is left to withdraw; null or absent when nothing is held. */
+  securityHold?: { heldVnd: number; withdrawableVnd: number } | null;
   withdrawableBalance: number;
   eligibleForJobs: boolean;
+  /** SM-07: cooperation is separate from the job minimum. These four are absent on older servers. */
+  cooperationState?: 'ACTIVE' | 'EXITED';
+  /** The server confirmed every old job is over: the job minimum no longer stays behind. */
+  minimumReleased?: boolean;
+  /** What stays in the wallet out of the available balance. */
+  retainedBalance?: number;
+  obligationsClearedAt?: string | null;
 }
 
 export type WalletTxType =
@@ -22,7 +31,8 @@ export type WalletTxType =
   | 'WITHDRAW_REFUND'
   | 'ONLINE_EARNING'
   | 'PLATFORM_FEE'
-  | 'ADJUSTMENT';
+  | 'ADJUSTMENT'
+  | 'GUARANTEE_COMPENSATION';
 
 export interface WalletTransaction {
   id: string;
@@ -35,6 +45,8 @@ export interface WalletTransaction {
   referenceId?: string | null;
   description?: string | null;
   createdAt: string;
+  /** What the line belongs to, resolved by the server; absent on older servers. */
+  link?: { serviceOrderId?: string | null; serviceOrderCode?: string | null; guaranteeReason?: string | null } | null;
 }
 
 export type WithdrawalReqStatus =

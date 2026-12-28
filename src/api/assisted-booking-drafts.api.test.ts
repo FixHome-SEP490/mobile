@@ -1,5 +1,5 @@
 import apiClient from './client';
-import { assistedBookingDraftsApi, normalizeAssistedDraft, quoteChangedDetails } from './assisted-booking-drafts.api';
+import { assistedBookingDraftsApi, normalizeAssistedDraft, quoteChangedDetails, quoteNeedsInspectionFee } from './assisted-booking-drafts.api';
 import { assistedBlockText, assistedLineText, assistedScheduleText, changedQuoteLines } from '../features/support/assisted-draft-copy';
 
 jest.mock('./client', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
@@ -39,6 +39,12 @@ it('offers actions only on a waiting draft the server allows, whatever the flags
   expect(normalizeAssistedDraft({ ...row(), version: 0 })).toBeNull();
 });
 
+it('SM-01: "Tới ngay" has no date or session; a server that sends no mode means a schedule', () => {
+  expect(normalizeAssistedDraft(row({ schedule: { mode: 'urgent', date: null, slot: null } }))?.schedule).toEqual({ mode: 'urgent', date: null, slot: null });
+  expect(normalizeAssistedDraft(row({ schedule: { date: '2026-12-26', slot: 'morning' } }))?.schedule).toEqual({ mode: 'scheduled', date: '2026-12-26', slot: 'morning' });
+  expect(assistedScheduleText({ mode: 'urgent', date: null, slot: null })).toBe('Tới ngay');
+});
+
 it('accept sends key, version and fingerprint and returns the created booking; decline trims and omits an empty note', async () => {
   api.post.mockResolvedValueOnce({ data: { data: { receipt: { bookingId: 'b-1', visitGroupId: null }, draft: row({ status: 'ACCEPTED' }) }, meta: { replayed: true } } });
   const decision = await assistedBookingDraftsApi.accept('d-1', { operationKey: 'k', expectedVersion: 2, quoteFingerprint: 'fp-1' });
@@ -70,4 +76,33 @@ it('copy: schedule, line price, changed lines and the first blocking reason', ()
     .toBeTruthy();
   expect(assistedBlockText({ availability: { slotValid: true, areaPaused: false, pendingVisitQuotaOk: true, customerSuspended: false }, quoteChanged: false, currentQuote: null }))
     .toBeNull();
+});
+
+it('preview posts the edited request and reads the price; accept carries `request` only when given', async () => {
+  const request = { kind: 'booking' as const, data: { serviceId: 's-1', addressId: 'a-2', mode: 'scheduled', date: '2026-12-30', slot: 'evening' } };
+  api.post.mockResolvedValueOnce({ data: { data: { quote: quote(300000, 'fp-9'), availability: { slotValid: true, areaPaused: true, pendingVisitQuotaOk: true, customerSuspended: false } } } });
+  const preview = await assistedBookingDraftsApi.preview('d-1', request);
+  expect(api.post).toHaveBeenCalledWith('/assisted-booking-drafts/mine/d-1/preview', { request });
+  expect(preview.quote.fingerprint).toBe('fp-9');
+  expect(preview.availability?.areaPaused).toBe(true);
+  api.post.mockResolvedValueOnce({ data: { data: {} } });
+  await expect(assistedBookingDraftsApi.preview('d-1', request)).rejects.toThrow();
+});
+
+it('keeps the stored request for editing, only when it matches the kind of the draft', () => {
+  const data = { serviceId: 's-1', quantity: 2 };
+  expect(normalizeAssistedDraft(row({ request: { kind: 'booking', data } }))?.request).toEqual({ kind: 'booking', data });
+  expect(normalizeAssistedDraft(row({ request: { kind: 'visit_group', data } }))?.request).toBeNull();
+  expect(normalizeAssistedDraft(row())?.request).toBeNull();
+});
+
+it('the inspection fee concerns a quote with a device priced after the inspection only; its consent is a field of accept', async () => {
+  const lines = (...modes: (string | null)[]) => ({ computedAt: null, fingerprint: 'fp', lines: modes.map((pricingMode) => ({ serviceId: 's-1', serviceName: 'x', pricingMode, unitPriceVnd: null, quantity: 1, variantCode: null, scope: null })) });
+  expect(quoteNeedsInspectionFee(lines('fixed_price', 'inspection_required'))).toBe(true);
+  expect(quoteNeedsInspectionFee(lines('fixed_price', null))).toBe(false);
+  expect(quoteNeedsInspectionFee(null)).toBe(false);
+  api.post.mockResolvedValueOnce({ data: { data: { receipt: { bookingId: 'b-1' } } } });
+  const body = { operationKey: 'k', expectedVersion: 2, quoteFingerprint: 'fp-1', inspectionFeeConsent: { policyVersion: 'IF1-50000' } };
+  await assistedBookingDraftsApi.accept('d-1', body);
+  expect(api.post).toHaveBeenLastCalledWith('/assisted-booking-drafts/mine/d-1/accept', body);
 });

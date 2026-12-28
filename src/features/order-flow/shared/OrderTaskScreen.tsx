@@ -45,6 +45,10 @@ import CompletionRequestScreen from '../technician/CompletionRequestScreen';
 import CashDeclarationScreen, { InspectionFeeCashCard } from '../technician/CashDeclarationScreen';
 import { getRestoredExtraRecovery } from '../domain/extra-and-parts-recovery';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from './TaskScreenShell';
+import GuaranteeCard from './GuaranteeCard';
+import OrderCancellationCard from './OrderCancellationCard';
+import TechnicianGuaranteeCard from '../technician/TechnicianGuaranteeCard';
+import QuoteDeclinedCard from '../technician/QuoteDeclinedCard';
 import { serviceOrderDisplayView } from '../../../screens/technician/technician-status';
 import { isOrderWorkStopped, STOPPED_WORK_TITLE } from '../../../api/order-work-stopped';
 import { vnDateTimeString } from '../../../utils/vn-time';
@@ -117,8 +121,10 @@ export default function OrderTaskScreen({ role }: { role: 'customer' | 'technici
   // A camera upload writes its pending marker, which resolves to TR; the capture screen owns that
   // command and already renders the pending/verify state, so it must not be unmounted underneath it.
   // Likewise C09 owns the VNPay link its own submit just created, and C10 its cash confirm (its marker flips the task to C11 before the POST is sent); the marker must not swap the screen away.
+  // T08 holds the revision form ("Sửa báo giá"): its quote-create marker resolves to TR, whose fallback is a new, empty quote form, and
+  // swapping to it killed the revision before its POST.
   const hold = refreshing || (snapshot?.pendingIntent === true && (
-    (liveResolution?.taskId === 'TR' && (lastTask?.taskId === 'T02' || lastTask?.taskId === 'T05' || lastTask?.taskId === 'T06'))
+    (liveResolution?.taskId === 'TR' && (lastTask?.taskId === 'T02' || lastTask?.taskId === 'T05' || lastTask?.taskId === 'T06' || lastTask?.taskId === 'T08'))
     || ((liveResolution?.taskId === 'C11' || liveResolution?.taskId === 'CX') && (lastTask?.taskId === 'C09' || lastTask?.taskId === 'C10'))));
   if (liveResolution && !hold && lastTask?.taskId !== liveResolution.taskId) setLastTask(liveResolution);
   const resolution = hold && lastTask ? lastTask : liveResolution;
@@ -167,6 +173,9 @@ export default function OrderTaskScreen({ role }: { role: 'customer' | 'technici
             : stopped ? `Bạn đã dừng công việc đơn #${gone.code}, phân công đã được nhả. Tiền cũ do FixHome đối soát riêng.`
               : `Đơn #${gone.code} không còn do bạn phụ trách.`}
         </ReadOnlyNotice>
+        {cancelled ? <OrderCancellationCard value={gone.cancellation} reader="technician" /> : null}
+        {cancelled ? <TechnicianGuaranteeCard outcome={gone.guaranteeOutcome} /> : null}
+        {gone.quoteDeclined ? <QuoteDeclinedCard orderCode={gone.code} declined={gone.quoteDeclined} onChanged={() => void refresh('manual')} /> : null}
         <VisitTechnicianPanel section="devices" />
         {/* A refused quote may still owe its inspection fee: one collection block only. The visit's cash panel when the server
             names the visit, otherwise (a single order) the order's own card. */}
@@ -269,6 +278,7 @@ export default function OrderTaskScreen({ role }: { role: 'customer' | 'technici
   if (role === 'technician' && resolution.taskId === 'TR') return <RepairRecoveryScreen />;
 
   // A cancelled order (including one cancelled by rejecting its quotation) is not a dead end: say so and give the way out.
+  const currentOrder = snapshot.order.status === 'ready' && !isHistoricalOrder(snapshot.order.data) ? snapshot.order.data : null;
   const cancelled = role === 'customer' && snapshot.order.status === 'ready' && !isHistoricalOrder(snapshot.order.data) && snapshot.order.data.status === 'CANCELLED';
   // The refused quote's inspection fee, already paid: the order stays cancelled, no warranty or review.
   const inspectionFeePaid = cancelled && inspectionFeeSession(snapshot) && snapshot.resources.invoice.status === 'ready'
@@ -290,6 +300,9 @@ export default function OrderTaskScreen({ role }: { role: 'customer' | 'technici
             : 'Đơn đang được cập nhật.'}
       </ReadOnlyNotice>
       {inspectionFeePaid && <ReadOnlyNotice tone="success">Đã thanh toán phí kiểm tra</ReadOnlyNotice>}
+      {cancelled || technicianCancelled ? <OrderCancellationCard value={currentOrder?.cancellation} reader={cancelled ? 'customer' : 'technician'} /> : null}
+      {technicianCancelled && currentOrder?.quoteDeclined ? <QuoteDeclinedCard orderCode={currentOrder.code} declined={currentOrder.quoteDeclined} onChanged={() => void refresh('manual')} /> : null}
+      {cancelled ? <GuaranteeCard value={currentOrder?.guarantee} /> : null}
       {role === 'technician' && <VisitTechnicianPanel section="devices" />}
     </TaskScreenShell>
   );

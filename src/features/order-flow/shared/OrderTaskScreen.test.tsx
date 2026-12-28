@@ -28,8 +28,9 @@ jest.mock('../runtime/OrderSessionProvider', () => ({
     journal: mockJournal ?? { list: () => [] },
   }),
 }));
+const mockNavigate = jest.fn();
 jest.mock('@react-navigation/native', () => ({
-  useNavigation: () => ({ navigate: jest.fn(), goBack: jest.fn(), setParams: (...args: unknown[]) => mockSetParams(...args) }),
+  useNavigation: () => ({ navigate: (...args: unknown[]) => mockNavigate(...args), goBack: jest.fn(), setParams: (...args: unknown[]) => mockSetParams(...args) }),
   useRoute: () => ({ name: mockRouteName, params: mockParams }),
   useIsFocused: () => true,
   useFocusEffect: () => undefined,
@@ -216,6 +217,18 @@ describe('an order that is no longer the technician\'s', () => {
     // A cancelled order may still owe the refused quote's inspection fee: the cash card checks it.
     expect(mockFeeCardOrders).toContain('order-1');
     await act(async () => renderer.unmount());
+  });
+
+  it('tells the released technician why the order was cancelled and opens the case they may read', async () => {
+    mockRole = 'technician';
+    mockSnapshot = historical('CANCELLED', { cancellation: { by: 'service_manager', reason: null, at: null,
+      quoteDispute: { decision: 'UNREASONABLE', decidedAt: '2026-10-31T07:45:00.000Z', caseId: 'case-1' } } });
+    let r!: ReturnType<typeof create>;
+    await act(async () => { r = create(<OrderTaskScreen role={mockRole} />); });
+    expect(JSON.stringify(r.toJSON())).toContain('Quản lý dịch vụ kết luận báo giá không hợp lý.');
+    await act(async () => { r.root.findAllByProps({ testID: 'order-cancellation-case' })[0].props.onPress(); });
+    expect(mockNavigate).toHaveBeenCalledWith('SupportCaseStandalone', { caseId: 'case-1' });
+    await act(async () => r.unmount());
   });
 
   it('collects the fee of a visit device through the visit named by the server, never through the single-order card', async () => {
@@ -447,5 +460,41 @@ it('keeps the current task mounted while a refresh drops the order to loading', 
   await act(async () => { renderer.update(<OrderTaskScreen role={mockRole} />); });
   // Same instance: unmounting here destroys the controller that is mid-command.
   expect(renderer.root.findByProps({ testID: 'dispatched-T05' })).toBe(mounted);
+  await act(async () => renderer.unmount());
+});
+
+it('T6: sending a revised quote keeps the waiting screen (and its edit form) mounted while the quote-create marker is pending', async () => {
+  mockRole = 'technician';
+  const techOrder = () => baseOrder('EN_ROUTE', { arrivalVerified: true, pricingMode: 'INSPECTION_REQUIRED', technician: { id: 'user-1', fullName: 'Thợ', phoneNumber: '0900', averageRating: null } });
+  mockSnapshot = snapshotFor('technician', techOrder());
+  mockSnapshot.resources.evidence = readyResource([
+    { id: 'e-face', serviceOrderId: 'order-1', type: 'CHECKIN_FACE', uploaderId: 'user-1', mediaUrl: 'http://x/face.jpg', createdAt: '2026-10-13T00:00:00Z' },
+    { id: 'e-before', serviceOrderId: 'order-1', type: 'BEFORE', uploaderId: 'user-1', mediaUrl: 'http://x/before.jpg', createdAt: '2026-10-13T00:00:00Z' },
+  ] as any, 1, 1);
+  mockSnapshot.resources.quotations = readyResource([{ id: 'q-1', serviceOrderId: 'order-1', technicianId: 'user-1', status: 'SENT', version: 1 }] as any, 1, 1);
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<OrderTaskScreen role={mockRole} />); });
+  const mounted = renderer.root.findByProps({ testID: 'dispatched-T08' });
+
+  // journal.begin() writes the marker before the POST: the resolver now says TR, whose fallback is a new quote form.
+  mockSnapshot = { ...mockSnapshot, pendingIntent: true };
+  mockJournal = {
+    list: () => [{
+      userId: 'user-1', role: 'technician', serviceOrderId: 'order-1', intentId: 'intent-rev',
+      entityId: 'order-1', operation: 'quote-create', dispatchedAt: Date.now(), status: 'submitting',
+    }],
+  };
+  await act(async () => { renderer.update(<OrderTaskScreen role={mockRole} />); });
+  expect(renderer.root.findByProps({ testID: 'dispatched-T08' })).toBe(mounted);
+  expect(renderer.root.findAllByProps({ testID: 'dispatched-T07' })).toHaveLength(0);
+
+  // Resolved: the new version is SENT and the marker is gone.
+  mockJournal = null;
+  mockSnapshot = { ...mockSnapshot, pendingIntent: false, resources: { ...mockSnapshot.resources, quotations: readyResource([
+    { id: 'q-1', serviceOrderId: 'order-1', technicianId: 'user-1', status: 'SUPERSEDED', version: 1 },
+    { id: 'q-2', serviceOrderId: 'order-1', technicianId: 'user-1', status: 'SENT', version: 2 },
+  ] as any, 2, 2) } };
+  await act(async () => { renderer.update(<OrderTaskScreen role={mockRole} />); });
+  expect(renderer.root.findByProps({ testID: 'dispatched-T08' })).toBe(mounted);
   await act(async () => renderer.unmount());
 });

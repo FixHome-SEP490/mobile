@@ -33,6 +33,8 @@ export function FixedActionFooter({ primary, secondary, summary, bottomInset, ke
         <Text style={styles.secondaryText}>{secondary.label}</Text>
       </TouchableOpacity>}
       {primary && <TouchableOpacity testID={primary.testID} activeOpacity={0.82} accessibilityRole="button" accessibilityHint={primary.accessibilityHint}
+        // Android only rewrites the spoken description when it is not empty: without a label a stale "busy" stays after loading ends.
+        accessibilityLabel={primary.label}
         accessibilityState={{ disabled: !!primary.disabled, busy: !!primary.loading }}
         disabled={primary.disabled} onPress={primary.onPress} style={[styles.primaryButton, !primary.disabled && !primary.destructive && styles.primaryShadow, primary.destructive && styles.destructiveButton, secondary && styles.primarySlot, primary.disabled && styles.disabled]}>
         {primary.loading ? (

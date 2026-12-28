@@ -1,4 +1,5 @@
 // src/types/navigation.types.ts
+import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { OtpChannel } from './auth.types';
 /** The description, assistant session and uploaded chat media a manual service pick keeps (AI unavailable: booking must not lose them). */
 export type BookingCarry = {
@@ -8,7 +9,7 @@ export type BookingCarry = {
 };
 
 export type RootStackParamList = {
-  Auth: undefined;
+  Auth: NavigatorScreenParams<AuthStackParamList> | undefined;
   CustomerRoleChoice: undefined;
   CustomerOnboarding: undefined;
   CustomerGuestHome: undefined;
@@ -51,6 +52,8 @@ export type RootStackParamList = {
     | {
         /** Open with the saved draft filled in (the draft banner's "Tiếp tục đặt"). */
         resumeDraft?: boolean;
+        /** Id of a draft FixHome prepared: the form is filled from the server and confirming only accepts that draft. */
+        assistedDraft?: string;
         prefill?: {
           serviceId?: string | null;
           serviceCode?: string;
@@ -91,7 +94,7 @@ export type RootStackParamList = {
   CustomerWarrantyClaimDetail: { claimId: string };
   CustomerSecurity: undefined;
   /** Customer-only FixHome wallet (overview + top-up). No Technician equivalent at this route. */
-  CustomerWallet: undefined;
+  CustomerWallet: { topUpAmount?: number } | undefined;
   CustomerVouchers: undefined;
   /** Customer-only identity verification; never exposed to guests or Technicians. */
   CustomerKyc: undefined;
@@ -148,11 +151,14 @@ export type RootStackParamList = {
 };
 
 export type AuthStackParamList = {
-  Login: undefined;
-  Register: undefined;
-  VerifyRegisterOtp: { email: string; password: string; channel?: OtpChannel };
+  /** intendedRole: came from "Tôi là kỹ thuật viên", so "Đăng ký" opens with that role picked. */
+  Login: { intendedRole?: 'customer' | 'technician' } | undefined;
+  Register: { role?: 'customer' | 'technician' } | undefined;
+  /** resendCooldown: số giây máy chủ còn chặn gửi mã mới (đã gửi mã trong 60 giây trước). */
+  VerifyRegisterOtp: { email: string; channel?: OtpChannel; resendCooldown?: number };
   ForgotPassword: undefined;
-  ResetPassword: { email: string };
+  /** resendCooldown: số giây còn phải chờ trước khi gửi lại mã (mặc định 60). */
+  ResetPassword: { email: string; resendCooldown?: number };
 };
 
 export type CustomerTabParamList = {

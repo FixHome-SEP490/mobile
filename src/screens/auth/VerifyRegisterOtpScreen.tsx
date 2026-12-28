@@ -5,22 +5,29 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Keyboa
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { useRoute } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { AuthStackParamList } from '../../types';
 import { authApi } from '../../api/auth.api';
 import { useAuthStore } from '../../store';
 import { UserRole } from '../../types';
 import { handoffAuthenticatedRoute } from '../../navigation/root-navigation';
-import { extractApiErrorMessage } from '../../utils/input-validation';
+import { otpCooldownSeconds } from '../../utils/input-validation';
 import BackButton from '../../components/BackButton';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
+import { retryableAuthErrorMessage, uncertainAuthErrorMessage, VERIFY_OUTCOME_UNKNOWN } from './auth-request-error';
+
+/** The server says the account is already active (an earlier confirm got through): only signing in is left. */
+const ALREADY_ACTIVE = /đã được kích hoạt/i;
 
 export default function VerifyRegisterOtpScreen() {
   const { colors, spacing, fontSize } = useAppTheme();
   const styles = getStyles(colors, spacing, fontSize);
   const route = useRoute<RouteProp<AuthStackParamList, 'VerifyRegisterOtp'>>();
-  const { email, password, channel } = route.params;
+  const navigation = useNavigation<NativeStackNavigationProp<AuthStackParamList>>();
+  // Không nhận mật khẩu qua tham số điều hướng: mã OTP đúng đã trả về phiên đăng nhập.
+  const { email, channel, resendCooldown } = route.params;
   const isSms = channel === 'SMS';
   const { setAuth } = useAuthStore();
 
@@ -28,8 +35,12 @@ export default function VerifyRegisterOtpScreen() {
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [cooldown, setCooldown] = useState(0);
+  // Vào lại màn này trong lúc máy chủ còn chặn gửi mã mới thì đếm ngược tiếp.
+  const [cooldown, setCooldown] = useState(() => Math.max(0, Math.ceil(resendCooldown ?? 0)));
+  const [alreadyActive, setAlreadyActive] = useState(false);
   const inputRef = useRef<TextInputInstance>(null);
+  // Synchronous lock: two quick taps (or the auto-submit plus a tap) must not send twice.
+  const busyRef = useRef(false);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -45,7 +56,7 @@ export default function VerifyRegisterOtpScreen() {
   };
 
   const handleVerify = async (otpOverride?: string) => {
-    if (loading || resending) return;
+    if (busyRef.current || loading || resending) return;
     const finalOtp = (typeof otpOverride === 'string' ? otpOverride : otp).trim();
     setError(null);
     if (!/^[0-9]{6}$/.test(finalOtp)) {
@@ -54,37 +65,32 @@ export default function VerifyRegisterOtpScreen() {
     }
 
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    busyRef.current = true;
     setLoading(true);
     try {
       const result = await authApi.verifyRegisterOtp(email, finalOtp, channel);
       setAuth(result.accessToken, result.user);
       // The root handoff waits until the authenticated role routes are mounted.
       enterApp(result.user.role);
-    } catch (err: any) {
-      // A slow/dropped connection can mean the OTP was actually verified and
-      // the account activated on the Backend, but the response never made it
-      // back (client timeout) or this is a retry against an already-used
-      // code. Either way the account may already be active with the
-      // password just set at registration — fall back to a normal login so
-      // the user still lands in the app instead of being stuck on an error.
-      try {
-        const loginResult = await authApi.login({ email, password });
-        setAuth(loginResult.accessToken, loginResult.user);
-        enterApp(loginResult.user.role);
-        return;
-      } catch {
-        // Fall through to surfacing the original OTP error below.
-      }
-      setError(extractApiErrorMessage(err, 'Xác thực OTP thất bại. Vui lòng thử lại.'));
+    } catch (err: unknown) {
+      // Mã sai thì chỉ báo lỗi, không tự đăng nhập lại bằng mật khẩu. Nếu lần
+      // trước mạng rớt sau khi máy chủ đã kích hoạt tài khoản, máy chủ trả câu
+      // "đã được kích hoạt" và màn hình đưa người dùng về trang đăng nhập.
+      // No answer: the account may already be active, so do not call the code wrong; confirming again tells.
+      const message = uncertainAuthErrorMessage(err, 'Xác thực OTP thất bại. Vui lòng thử lại.', VERIFY_OUTCOME_UNKNOWN);
+      setAlreadyActive(ALREADY_ACTIVE.test(message));
+      setError(message);
     } finally {
+      busyRef.current = false;
       setLoading(false);
     }
   };
 
   const handleResend = async () => {
-    if (loading || resending || cooldown > 0) return;
+    if (busyRef.current || loading || resending || cooldown > 0) return;
     Haptics.selectionAsync();
     setError(null);
+    busyRef.current = true;
     setResending(true);
     try {
       const result = await authApi.resendRegisterOtp(email, channel);
@@ -92,8 +98,15 @@ export default function VerifyRegisterOtpScreen() {
       const seconds = Math.max(0, Math.ceil((resendAt - Date.now()) / 1000));
       setCooldown(seconds || 60);
     } catch (err: unknown) {
-      setError(extractApiErrorMessage(err, 'Không thể gửi lại mã OTP. Vui lòng thử lại sau.'));
+      // The server still refuses a new code: count down what it said instead of leaving the button live.
+      const waitSeconds = otpCooldownSeconds(err);
+      if (waitSeconds !== null) setCooldown(waitSeconds);
+      const message = retryableAuthErrorMessage(err, 'Không thể gửi lại mã OTP. Vui lòng thử lại sau.');
+      // Activated already (the confirm got through before the connection dropped): offer the sign-in screen here too.
+      setAlreadyActive(ALREADY_ACTIVE.test(message));
+      setError(message);
     } finally {
+      busyRef.current = false;
       setResending(false);
     }
   };
@@ -122,6 +135,11 @@ export default function VerifyRegisterOtpScreen() {
                 <Ionicons name="alert-circle" size={16} color={colors.error} />
                 <Text style={styles.errorText}>{error}</Text>
               </View>
+            )}
+            {alreadyActive && (
+              <TouchableOpacity style={styles.linkButton} accessibilityRole="button" accessibilityLabel="Về trang đăng nhập" onPress={() => navigation.reset({ index: 0, routes: [{ name: 'Login' }] })}>
+                <Text style={styles.resendText}>Về trang đăng nhập</Text>
+              </TouchableOpacity>
             )}
 
             <Text style={styles.inputLabel}>Mã OTP gồm 6 số</Text>

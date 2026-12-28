@@ -29,6 +29,9 @@ describe('toApplied', () => {
       reservationId: 'h', claimId: 'c', scopeId: 's', expiresAt: '2026-11-01T00:15:00Z', originalGrossVnd: 120000, discountVnd: 50000, customerDueVnd: 70000,
     });
   });
+  it('the discount is the voucher\'s own, never the guarantee taken off the same bill', () => {
+    expect(toApplied(hold(), preview({ fixHomeDiscountSubsidyVnd: 30000, customerDueVnd: 40000 }))).toMatchObject({ discountVnd: 30000, customerDueVnd: 40000 });
+  });
   it('refuses a hold and a preview that are not about the same payment, or a preview that does not allow payment', () => {
     expect(toApplied(hold({ claimId: 'other' }), preview())).toBeNull();
     expect(toApplied(hold({ scopeId: 'other' }), preview())).toBeNull();

@@ -29,3 +29,10 @@ describe('warranty stepper (same chain as the technician web page)', () => {
     expect(rejectedSteps.every(s => s.state === 'done')).toBe(true);
   });
 });
+
+it('night 27/12: a claim the customer cancelled ends on "Khách đã hủy", with no manager conclusion step', () => {
+  const cancelled = { status: 'rejected', visit: null, resolutionNotes: 'Khách hàng đã hủy yêu cầu.' } as unknown as TechnicianWarrantyClaim;
+  expect(warrantyStepperSteps(cancelled).map(s => s.label)).toEqual(['Đã nhận yêu cầu', 'Khách đã hủy']);
+  const concluded = { status: 'rejected', visit: null, resolutionNotes: 'Hư hỏng do va đập.' } as unknown as TechnicianWarrantyClaim;
+  expect(warrantyStepperSteps(concluded).map(s => s.label)).toEqual(['Đã nhận yêu cầu', 'Quản lý dịch vụ kết luận', 'Không được bảo hành']);
+});

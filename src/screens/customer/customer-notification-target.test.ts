@@ -28,6 +28,12 @@ function supportCase(
 }
 
 describe('resolveCustomerNotificationTarget', () => {
+  it('opens the order for a guarantee or quote notice', async () => {
+    for (const type of ['GUARANTEE_RELEASED', 'QUOTE_DISPUTE_DECIDED']) {
+      await expect(resolveCustomerNotificationTarget({ referenceId: ORDER_ID, referenceType: 'SERVICE_ORDER', type }, { getSupportCase: jest.fn() }))
+        .resolves.toMatchObject({ name: 'CustomerOrderDetail', params: { serviceOrderId: ORDER_ID } });
+    }
+  });
   it('opens the warranty page for a warranty notice on a ServiceOrder', async () => {
     await expect(resolveCustomerNotificationTarget({ referenceId: ORDER_ID, referenceType: 'SERVICE_ORDER', type: 'WARRANTY_CUSTOMER_RESPONSE_NEEDED' }, { getSupportCase: jest.fn() })).resolves.toEqual({ name: 'CustomerWarranties', params: { orderId: ORDER_ID } });
   });
@@ -178,5 +184,24 @@ describe('resolveCustomerNotificationTarget', () => {
       { type: 'VISIT_CASH_DECLARED', referenceType: 'VISIT_GROUP', referenceId: BOOKING_ID },
       { getSupportCase: jest.fn() },
     )).resolves.toEqual({ name: 'CustomerVisit', params: { visitGroupId: BOOKING_ID } });
+  });
+});
+
+describe('night 3: wallet and identity notices', () => {
+  const deps = { getSupportCase: jest.fn() };
+  it('a refused identity check opens the identity check screen', async () => {
+    await expect(resolveCustomerNotificationTarget({ referenceId: CASE_ID, referenceType: 'customer_verification', type: 'CUSTOMER_KYC_REJECTED' }, deps))
+      .resolves.toEqual({ name: 'CustomerKyc' });
+  });
+  it('a wallet adjustment opens the wallet, a withdrawal notice the withdrawal screen', async () => {
+    await expect(resolveCustomerNotificationTarget({ referenceId: CASE_ID, referenceType: 'CUSTOMER_WALLET_TRANSACTION', type: 'WALLET_ADJUSTED' }, deps))
+      .resolves.toEqual({ name: 'CustomerWallet' });
+    await expect(resolveCustomerNotificationTarget({ referenceId: CASE_ID, referenceType: 'CUSTOMER_WITHDRAWAL', type: 'withdrawal_paid' }, deps))
+      .resolves.toEqual({ name: 'CustomerWithdraw' });
+  });
+  it('still opens nothing for a malformed id or an unknown type', async () => {
+    await expect(resolveCustomerNotificationTarget({ referenceId: 'not-a-uuid', referenceType: 'CUSTOMER_WALLET_TRANSACTION' }, deps)).resolves.toBeNull();
+    await expect(resolveCustomerNotificationTarget({ referenceId: CASE_ID, referenceType: 'TECHNICIAN_PROFILE' }, deps)).resolves.toBeNull();
+    expect(deps.getSupportCase).not.toHaveBeenCalled();
   });
 });

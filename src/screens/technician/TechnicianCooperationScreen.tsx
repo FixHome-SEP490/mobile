@@ -13,11 +13,15 @@ import {
   COOPERATION_ERROR_TEXT, EXIT_REASONS, cooperationErrorCode, returnGuardsOf, technicianCooperationApi,
   type CooperationMine, type ReturnGuards, type CooperationTerms, type ExitPreview, type ExitReasonCode, type ExitReceipt,
 } from '../../api/technician-cooperation.api';
+import { walletApi } from '../../api/wallet.api';
+import { formatVnd } from '../../utils/format';
 import { newCommandId } from '../../utils/command-id';
+import { validateDescriptionText } from '../../utils/input-validation';
 import {
-  EXIT_REASON_LABEL, formatCooperationTime, jobThresholdText, obligationLines, obligationsDone, previewReserveText, receiptReserveText,
+  EXIT_REASON_LABEL, MINIMUM_KEPT_LINE, MINIMUM_NOTE, formatCooperationTime, hasPreviewReserve, hasReserveRecord, jobThresholdText, obligationLines, previewReserveText, receiptReserveText,
   returnStatusText, securityHoldLines, termsFor,
 } from './cooperation-view';
+import TechnicianObligations from './TechnicianObligations';
 
 type Step = 'overview' | 'reason' | 'confirm';
 const UNKNOWN_TEXT = 'Chưa xác nhận được kết quả. Vui lòng kiểm tra trạng thái trước khi thực hiện lại.';
@@ -31,6 +35,10 @@ export default function TechnicianCooperationScreen() {
   // The return reason and "Lý do khác" fields sit low on the page: keep them above the keyboard (edge to edge Android).
   const keyboardInset = useKeyboardInset();
   const [mine, setMine] = useState<CooperationMine | null>(null);
+  /** What the wallet still lets out while a real hold is on; null = not read, then nothing is said about it. */
+  const [withdrawable, setWithdrawable] = useState<number | null>(null);
+  /** Each good read of the state (focus, confirm, retry) also refreshes the list of obligations. */
+  const [reads, setReads] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [step, setStep] = useState<Step>('overview');
   const [reason, setReason] = useState<ExitReasonCode | null>(null);
@@ -70,7 +78,13 @@ export default function TechnicianCooperationScreen() {
     try {
       const next = await technicianCooperationApi.getMine();
       if (run !== generation.current) return null;
-      setMine(next); setLoadError(null);
+      setMine(next); setReads((n) => n + 1); setLoadError(null); setWithdrawable(null);
+      if (next.securityHold?.ledger === 'LIVE' && next.securityHold.state === 'HELD') {
+        walletApi.getMyWallet().then((wallet) => {
+          const left = Number(wallet?.securityHold?.withdrawableVnd ?? wallet?.withdrawableBalance ?? NaN);
+          if (run === generation.current && Number.isFinite(left)) setWithdrawable(left);
+        }).catch(() => undefined);
+      }
       return next;
     } catch {
       if (run === generation.current) setLoadError('Không tải được trạng thái hợp tác. Vui lòng thử lại.');
@@ -86,7 +100,11 @@ export default function TechnicianCooperationScreen() {
   const resetExit = () => { setStep('overview'); setReason(null); setReasonText(''); dropPreview(); };
   const samePreview = (p: ExitPreview | null): p is ExitPreview => !!p && p.reasonCode === reason
     && (reason !== 'OTHER' || (p.reasonText ?? '') === reasonText.trim());
-  const otherValid = reason !== 'OTHER' || reasonText.trim().length >= 5;
+  // Bug 434: blank or emoji-only "Lý do khác" used to fail silently or go through.
+  const otherError = reason !== 'OTHER' ? ''
+    : [...reasonText.trim()].length < 5 ? 'Nhập lý do ít nhất 5 ký tự.'
+    : validateDescriptionText(reasonText.trim()).replace('Mô tả', 'Lý do');
+  const otherValid = !otherError;
 
   const loadPreview = async () => {
     if (!reason || !otherValid || busy) return;
@@ -183,14 +201,8 @@ export default function TechnicianCooperationScreen() {
       <Text testID="cooperation-receipt-intake" style={s.text}>
         Nhận đơn mới: {r.endedAt ? 'đã mở lại sau khi được duyệt quay lại' : 'đã dừng từ lúc xác nhận'}
       </Text>
-      <Text style={s.text}>Khoản bảo đảm: {receiptReserveText(r.reserve)}</Text>
+      {hasReserveRecord(r.reserve) ? <Text style={s.text}>Khoản bảo đảm: {receiptReserveText(r.reserve)}</Text> : null}
       {r.obligationsAtConfirm ? <Text style={s.muted}>Lúc xác nhận: {r.obligationsAtConfirm.activeOrders} đơn đang làm, {r.obligationsAtConfirm.activeWarranties} bảo hành, {r.obligationsAtConfirm.openClaims} yêu cầu bảo hành</Text> : null}
-      {current ? <>
-        <Text style={s.strong}>Việc còn lại hiện tại</Text>
-        {obligationsDone(mine?.currentObligations ?? null)
-          ? <Text style={s.text}>Đã xong các việc cũ.</Text>
-          : obligationLines(mine?.currentObligations ?? null).map((line) => <Text key={line} style={s.text}>• {line}</Text>)}
-      </> : null}
       {r.endedAt ? <Text style={s.muted}>Đã quay lại hợp tác lúc {formatCooperationTime(r.endedAt)}</Text> : null}
       {current ? <>
         <CoopButton s={s} testID="cooperation-receipt-orders" label="Xem đơn đã nhận" onPress={() => navigation.navigate('TechnicianMain', { screen: 'Jobs' })} />
@@ -211,12 +223,15 @@ export default function TechnicianCooperationScreen() {
       <View testID="cooperation-amounts" style={s.card}>
         <Text style={s.title} accessibilityRole="header">Số tiền liên quan</Text>
         <Text testID="cooperation-job-threshold" style={s.text}>{jobThresholdText(m.jobMinimumBalanceVnd)}</Text>
-        <Text style={s.muted}>Số dư cần có để nhận đơn mới. Không phải khoản bảo đảm và không bị giữ lại.</Text>
+        <Text style={s.muted}>{MINIMUM_NOTE}</Text>
         <View testID="cooperation-security-hold" style={s.stack}>
-          {securityHoldLines(m.securityHold).map((line, i) => <Text key={line} style={i === 0 ? s.text : s.muted}>{line}</Text>)}
+          {m.securityHold && securityHoldLines(m.securityHold).map((line, i) => <Text key={line} style={i === 0 ? s.text : s.muted}>{line}</Text>)}
+          {withdrawable !== null ? <Text testID="cooperation-withdrawable" style={s.text}>Có thể rút: {formatVnd(withdrawable)}</Text> : null}
         </View>
       </View>
       {m.state === 'EXITED' && m.currentReceipt ? receiptCard(m.currentReceipt, !stale) : null}
+      {/* Until a fresh read after confirming lands, the list would describe the state before it. */}
+      {m.state === 'EXITED' && !stale ? <TechnicianObligations refreshKey={reads} /> : null}
       {m.state === 'EXITED' ? (
         <View testID="cooperation-return" style={s.card}>
           <Text style={s.title} accessibilityRole="header">Xin quay lại</Text>
@@ -281,6 +296,7 @@ export default function TechnicianCooperationScreen() {
         </View>
         {reason === 'OTHER' ? <TextInput accessibilityLabel="Lý do khác" placeholder="Lý do (ít nhất 5 ký tự)" value={reasonText}
           onChangeText={(t) => { setReasonText(t); if (preview || busy) dropPreview(); }} maxLength={500} multiline style={s.input} /> : null}
+        {reason === 'OTHER' && otherError ? <Text accessibilityLiveRegion="polite" style={{ color: colors.error }}>{otherError}</Text> : null}
         {!preview ? <CoopButton s={s} testID="cooperation-preview" primary label={busy ? 'Đang kiểm tra…' : 'Xem trước'} disabled={busy || !reason || !otherValid} onPress={() => void loadPreview()} /> : null}
       </View>
       {preview ? (
@@ -288,7 +304,8 @@ export default function TechnicianCooperationScreen() {
           <Text style={s.strong}>Sau khi xác nhận:</Text>
           <Text style={s.text}>• Bạn không nhận đơn hoặc lời mời mới.</Text>
           {obligationLines(preview.obligations).map((line) => <Text key={line} style={s.text}>• {line}</Text>)}
-          <Text testID="cooperation-preview-reserve" style={s.text}>• {previewReserveText(preview.reserve)}</Text>
+          {hasPreviewReserve(preview.reserve) ? <Text testID="cooperation-preview-reserve" style={s.text}>• {previewReserveText(preview.reserve)}</Text> : null}
+          <Text testID="cooperation-preview-minimum" style={s.text}>• {MINIMUM_KEPT_LINE}.</Text>
           <Text style={s.text}>• Không mất phí, không tự trừ tiền.</Text>
         </View>
       ) : null}

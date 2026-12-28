@@ -67,9 +67,10 @@ import { backFromFlow } from '../navigation/resume-order';
 import { goHome } from '../../../components/BackButton';
 import { useLiveRefresh } from '../../../hooks/useLiveRefresh';
 import { useReduceMotion } from '../../../hooks/useReduceMotion';
-import { technicianClaimLabel } from '../../../screens/technician/warranty/technician-warranty-groups';
+import { isCustomerCancelledClaim, technicianClaimLabel } from '../../../screens/technician/warranty/technician-warranty-groups';
 import { captureFreshOrderPosition } from './arrival-proof-production';
-import { isFreshOrderPosition } from './arrival-proof-controller';
+import { isFreshOrderPosition, positionProblem } from './arrival-proof-controller';
+import { showPermissionProblem } from '../../../utils/permission-settings';
 import { captureCameraPhoto } from './camera-capture';
 import { normalizeShot } from './evidence-image';
 import { WarrantyPartReplacementList } from './WarrantyPartReplacement';
@@ -146,7 +147,7 @@ function waitingText(claim: TechnicianWarrantyClaim): string {
       return claim.awaitingPrompt === 'conclusion' ? 'Quản lý đã chốt kết luận. Đang chờ khách phản hồi.' : 'Đã báo hoàn tất. Đang chờ khách xác nhận.';
     case 'disputed': return 'Khách phản đối kết quả. Quản lý dịch vụ đang xem xét.';
     case 'resolved': return claim.outcomeCode === 'unfixed' ? 'Không khắc phục được. Khách đã được hoàn tiền.' : 'Yêu cầu bảo hành đã hoàn tất.';
-    case 'rejected': return 'Yêu cầu không thuộc phạm vi bảo hành.';
+    case 'rejected': return isCustomerCancelledClaim(claim) ? 'Khách hàng đã hủy yêu cầu này. Buổi hẹn đã được nhả.' : 'Yêu cầu không thuộc phạm vi bảo hành.';
     default: return 'Đang chờ phản hồi.';
   }
 }
@@ -364,8 +365,10 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
     setProofBusy(true); setProofError(null);
     try {
       const pos = await captureFreshOrderPosition();
-      if (pos.permission !== 'granted' || !isFreshOrderPosition(pos, nowMs())) {
-        setProofError('Chưa lấy được tọa độ GPS hợp lệ. Vui lòng bật định vị chính xác cao và thử lại.');
+      const problem = positionProblem(pos, nowMs());
+      if (problem) {
+        setProofError(problem.message);
+        if (problem.settings) showPermissionProblem('Cần quyền vị trí', 'Bạn đã tắt quyền vị trí cho FixHome.', true);
         return;
       }
       await controller.prepare('check-in', {
@@ -1286,7 +1289,7 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
         </View>
       </Card> : null}
 
-      {claim.resolutionNotes ? <Card title="Phản hồi của quản lý dịch vụ">
+      {claim.resolutionNotes && !isCustomerCancelledClaim(claim) ? <Card title="Phản hồi của quản lý dịch vụ">
         <View style={ui.quoteStripe}><Text style={ui.bodyText}>{claim.resolutionNotes}</Text></View>
       </Card> : null}
 
@@ -1343,7 +1346,7 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
 
       {claim.visit?.checkedInAt || claim.outcomeCode ? <CollapsibleCard title="Thông tin" defaultOpen={task === 'TW06'}>
         {claim.visit?.checkedInAt ? <DetailRow label="Đã có mặt lúc" value={vnDateTimeString(claim.visit.checkedInAt)} /> : null}
-        {claim.outcomeCode ? <DetailRow label="Kết quả xử lý" value={outcomeLabel[claim.outcomeCode]} /> : null}
+        {claim.outcomeCode ? <DetailRow label="Kết quả xử lý" value={isCustomerCancelledClaim(claim) ? 'Khách đã hủy' : outcomeLabel[claim.outcomeCode]} /> : null}
         {claim.outcomeCode === 'unfixed' && claim.refundAmount ? <DetailRow label="Đã hoàn cho khách" value={formatVnd(claim.refundAmount)} /> : null}
       </CollapsibleCard> : null}
       </> : null}

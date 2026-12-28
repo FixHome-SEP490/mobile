@@ -1,7 +1,7 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { NOT_OPENABLE, UNKNOWN_RESULT } from '../shared/notice-copy';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { ChevronRight, Clock, FileText } from 'lucide-react-native';
+import { ChevronRight, Clock, FileText, PencilLine } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
@@ -17,6 +17,8 @@ import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
 import { iconStroke, lightTheme as colors, spacing } from '../../../constants/theme';
 import { backFromFlow } from '../navigation/resume-order';
+import QuoteDeclinedCard from './QuoteDeclinedCard';
+import QuotationFormScreen from './QuotationFormScreen';
 import PillText from '../../../components/PillText';
 
 function latestOwnQuote(quotations: OrderQuotation[] | undefined, serviceOrderId: string, technicianId: string): OrderQuotation | null {
@@ -52,6 +54,19 @@ export default function QuotationWaitingScreen() {
     : null;
   const sentQuote = latest && String(latest.status).toUpperCase() === 'SENT' ? latest : null;
   const quoteTotal = sentQuote ? quotationGrandTotal(sentQuote) ?? undefined : undefined;
+  // T6: while the customer has not decided and no report is under review, the technician may send a corrected version (it replaces this one).
+  const underReview = !!sentQuote?.dispute && sentQuote.dispute.status !== 'REASONABLE';
+  const canRevise = !!sentQuote && (!underReview || sentQuote.dispute?.status === 'REVISION_REQUESTED') && order?.status === 'EN_ROUTE' && order.arrivalVerified === true
+    && String(order.pricingMode ?? '').toUpperCase() === 'INSPECTION_REQUIRED';
+  // T6: the edit keeps its own copy of the quote. Sending re-reads the quotes (briefly "loading") and then shows the new
+  // version; neither may unmount the form mid-send, or its controller loses ownership and the revision is never sent.
+  const [editFromQuote, setEditFromQuote] = useState<typeof sentQuote>(null);
+  const orderReady = snapshot?.order.status === 'ready';
+  const editTargetGone = !!editFromQuote && orderReady && quotationsReady && (
+    !current
+    || order?.status !== 'EN_ROUTE'
+    || (!!latest && latest.id === editFromQuote.id && String(latest.status).toUpperCase() !== 'SENT')
+  );
 
   const recovery = useMemo(
     () => (key && snapshot ? getRestoredQuotationRecovery(journal, key, snapshot) : { hasRecovery: false as const, isUnresolved: false as const }),
@@ -60,6 +75,7 @@ export default function QuotationWaitingScreen() {
   const showRecovery = recovery.hasRecovery && recovery.operation === 'quote-create';
 
   const busy = state.phase === 'submitting' || state.phase === 'verifying';
+  const editing = !!editFromQuote && !editTargetGone;
   const refreshing = snapshot?.order.status === 'loading' || snapshot?.resources.quotations.status === 'loading';
 
   const approved = latest && String(latest.status).toUpperCase() === 'APPROVED';
@@ -80,14 +96,21 @@ export default function QuotationWaitingScreen() {
     navigation.navigate('OrderTask');
   };
 
+  // The refusal stays readable, with its two actions, after the order left the technician.
+  const declined = (snapshot?.access === 'current' || snapshot?.access === 'historical') && orderValue?.id === key?.serviceOrderId ? orderValue?.quoteDeclined : null;
+
+  if (editing && editFromQuote) {
+    return <QuotationFormScreen key={editFromQuote.id} editFrom={editFromQuote} onExitEdit={() => setEditFromQuote(null)} />;
+  }
+
   if (!current || !order) {
     return (
       <TaskScreenShell title="Chờ duyệt báo giá" onBack={() => backFromFlow(navigation)}>
-        <ReadOnlyNotice>
+        {declined ? <QuoteDeclinedCard orderCode={orderValue!.code} declined={declined} onChanged={() => void refresh('manual')} /> : <ReadOnlyNotice>
           {snapshot?.access === 'historical'
             ? 'Báo giá không được tải cho đơn lịch sử.'
             : NOT_OPENABLE}
-        </ReadOnlyNotice>
+        </ReadOnlyNotice>}
       </TaskScreenShell>
     );
   }
@@ -138,8 +161,8 @@ export default function QuotationWaitingScreen() {
                 <Clock size={18} strokeWidth={iconStroke} color={colors.tone.info.fg} />
               </View>
               <View style={styles.bannerText}>
-                <Text style={[styles.bannerTitle, { color: colors.tone.info.text }]}>Đang chờ khách hàng duyệt</Text>
-                <Text style={styles.meta}>Sau khi khách duyệt, bạn có thể bắt đầu sửa chữa.</Text>
+                <Text style={[styles.bannerTitle, { color: colors.tone.info.text }]}>{underReview ? 'Báo giá đang được bộ phận hỗ trợ FixHome xem xét' : 'Đang chờ khách hàng duyệt'}</Text>
+                <Text style={styles.meta}>{underReview ? 'Bạn sẽ nhận thông báo khi bộ phận hỗ trợ FixHome kết luận.' : 'Sau khi khách duyệt, bạn có thể bắt đầu sửa chữa.'}</Text>
               </View>
             </View>
 
@@ -173,6 +196,22 @@ export default function QuotationWaitingScreen() {
             <Text style={styles.detailLabel}>Xem chi tiết báo giá</Text>
             <ChevronRight size={20} strokeWidth={iconStroke} color={colors.muted} />
           </Pressable>
+          {canRevise ? (
+            <Pressable
+              testID="quote-revise"
+              accessibilityRole="button"
+              accessibilityHint="Gửi bản báo giá đã sửa thay cho bản đang chờ khách duyệt"
+              disabled={busy}
+              onPress={() => { if (!busy) setEditFromQuote(sentQuote); }}
+              style={({ pressed }) => [styles.detailRow, pressed && styles.pressedRow]}
+            >
+              <View style={styles.detailTile} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <PencilLine size={18} strokeWidth={iconStroke} color={colors.primaryStrong} />
+              </View>
+              <Text style={styles.detailLabel}>Sửa báo giá</Text>
+              <ChevronRight size={20} strokeWidth={iconStroke} color={colors.muted} />
+            </Pressable>
+          ) : null}
         </View>
       )}
 
@@ -183,6 +222,7 @@ export default function QuotationWaitingScreen() {
         <ReadOnlyNotice>Chưa có báo giá nào đang chờ duyệt cho đơn này.</ReadOnlyNotice>
       )}
 
+      {declined ? <QuoteDeclinedCard orderCode={order.code} declined={declined} onChanged={() => void refresh('manual')} /> : null}
       {serverNext && <ReadOnlyNotice>{serverNext}</ReadOnlyNotice>}
       {state.phase === 'unknown' && <ReadOnlyNotice>{state.message ?? UNKNOWN_RESULT}</ReadOnlyNotice>}
 

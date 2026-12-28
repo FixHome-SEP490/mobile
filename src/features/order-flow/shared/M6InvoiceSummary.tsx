@@ -1,6 +1,7 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import { DetailRow, LineRow, Section } from './TaskScreenShell';
+import { GuaranteeInvoiceRows } from './GuaranteeCard';
 import { quoteMoneyText } from './DecisionSummary';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 
@@ -8,6 +9,8 @@ export interface M6InvoiceLike {
   id: string;
   grandTotal: number | string;
   paymentStatus: string;
+  guaranteeAppliedVnd?: number;
+  amountDueVnd?: number;
   items?: { id: string; description: string; quantity: number; lineTotal: number | string; type?: string }[];
 }
 
@@ -33,6 +36,7 @@ export function M6InvoiceSummary({ invoice, compact = false }: { invoice: M6Invo
           <Text style={{ color: colors.textSecondary, fontSize: 13 }}>Tổng thanh toán</Text>
           <Text style={{ color: colors.primaryStrong, fontSize: 26, lineHeight: 34, fontWeight: '700' }}>{quoteMoneyText(invoice.grandTotal)}</Text>
         </View>
+        <GuaranteeInvoiceRows invoice={invoice} />
         <DetailRow label="Mã hóa đơn" value={`#${String(invoice.id).slice(0, 8).toUpperCase()}`} />
         <DetailRow label="Trạng thái" value={status === 'PAID' ? 'Đã thanh toán' : status === 'REFUNDED' ? 'Đã hoàn tiền' : 'Chưa thanh toán'} />
         {compact && items && items.length > 0 ? (

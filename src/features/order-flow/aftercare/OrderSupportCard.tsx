@@ -2,7 +2,7 @@ import React, { useCallback, useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { StackActions, useNavigation } from '@react-navigation/native';
 import { useOrderSupport } from './useOrderSupport';
-import { caseStatusLabel, caseTypeLabel, pickCardCase, supportCaseWaitingText } from './support-case-copy';
+import { caseKindLabel, caseStatusLabel, pickCardCase, supportCaseWaitingText } from './support-case-copy';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import SupportChatButton from './SupportChatButton';
 import { useSupportCasesLive } from './useSupportCaseLive';
@@ -47,7 +47,7 @@ export default function OrderSupportCard({ rebook }: { rebook?: OrderSupportCard
     {state.list.status === 'ready' && !item ? <Text style={styles.muted}>Đơn này chưa có yêu cầu hỗ trợ.</Text> : null}
     {item ? <View style={{ gap: 2 }}>
       <Text testID="order-support-card-title" style={styles.title}>
-        {caseTypeLabel[item.caseType] || 'Yêu cầu hỗ trợ'} · {caseStatusLabel[item.status] || 'Chưa xác định'}
+        {caseKindLabel(item)} · {caseStatusLabel[item.status] || 'Chưa xác định'}
       </Text>
       <Text testID="order-support-card-waiting" style={styles.muted}>{supportCaseWaitingText(item)}</Text>
     </View> : null}

@@ -13,7 +13,8 @@ interface AuthState {
 
   // Actions
   beginSessionTransition: () => void;
-  setAuth: (token: string, user: UserInfo) => void;
+  /** `technicianWorkspaceApproved`: already known at sign-in/restore, so the onboarding screen never mounts first. */
+  setAuth: (token: string, user: UserInfo, options?: { technicianWorkspaceApproved?: boolean }) => void;
   logout: () => void;
   setLoading: (loading: boolean) => void;
 }
@@ -32,9 +33,11 @@ export const useAuthStore = create<AuthState>((set) => ({
   beginSessionTransition: () =>
     set((state) => ({ sessionGeneration: state.sessionGeneration + 1 })),
 
-  setAuth: (token: string, user: UserInfo) =>
+  setAuth: (token: string, user: UserInfo, options?: { technicianWorkspaceApproved?: boolean }) =>
     set((state) => ({
-      technicianWorkspaceApproved: state.isAuthenticated && state.user?.id === user.id ? state.technicianWorkspaceApproved : false,
+      technicianWorkspaceApproved: options?.technicianWorkspaceApproved !== undefined
+        ? options.technicianWorkspaceApproved
+        : state.isAuthenticated && state.user?.id === user.id ? state.technicianWorkspaceApproved : false,
       token,
       user,
       isAuthenticated: true,

@@ -23,8 +23,13 @@ describe('DefaultWarrantyCard', () => {
     expect(find(r, 'default-warranty-save')).toHaveLength(0);
     type(r, '366');
     expect(find(r, 'default-warranty-save')[0].props.disabled).toBe(true);
+    // Bug 440: the reason is written under the field, not only a greyed-out button.
+    expect(find(r, 'default-warranty-error')[0].props.children).toBe('Bảo hành công tối đa 365 ngày.');
+    type(r, '');
+    expect(find(r, 'default-warranty-error')[0].props.children).toBe('Nhập số ngày bảo hành, từ 0 đến 365.');
     type(r, '90');
     expect(find(r, 'default-warranty-save')[0].props.disabled).toBe(false);
+    expect(find(r, 'default-warranty-error')).toHaveLength(0);
   });
 
   it('saves the days with the apply-to-all flag', async () => {

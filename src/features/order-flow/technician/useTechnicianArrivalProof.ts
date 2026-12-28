@@ -39,9 +39,11 @@ export function useTechnicianArrivalProof({ trackLocation = false }: { trackLoca
       ownership.active = focused && value === 'active';
       if (!ownership.active) tracker.stop();
       setForeground(value === 'active');
+      // Back from the background (network often returns with it): settle a "result not known" by itself.
+      if (ownership.active && controller.getState().phase === 'unknown') void controller.verify();
     });
     return () => { listener.remove(); tracker.stop(); };
-  }, [focused, tracker, ownership]);
+  }, [focused, tracker, ownership, controller]);
   const enRoute = snapshot?.access === 'current' && snapshot.order.status === 'ready' && snapshot.order.data.status === 'EN_ROUTE';
   const order = snapshot?.access === 'current' && snapshot.order.status === 'ready' ? snapshot.order.data : null;
   // The OS keeps the position coming while the technician is in another app, so it also replaces the foreground tracker.

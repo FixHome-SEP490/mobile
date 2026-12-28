@@ -31,7 +31,7 @@ import PillText from '../../components/PillText';
 const numberFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 const priceFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 
-function displayName(candidate: TechnicianCandidate): string {
+function displayName(candidate: Pick<TechnicianCandidate, 'fullName'>): string {
   const name = candidate.fullName?.trim();
   return name || 'Kỹ thuật viên';
 }
@@ -65,7 +65,7 @@ function displayWarranty(candidate: TechnicianCandidate): string | null {
   return `${candidate.typicalWarrantyDays} ngày`;
 }
 
-function TechnicianAvatar({ candidate, size = 52 }: { candidate: TechnicianCandidate; size?: number }) {
+export function TechnicianAvatar({ candidate, size = 52 }: { candidate: { fullName: string; avatarUrl?: string | null }; size?: number }) {
   const [failed, setFailed] = useState(false);
   const avatarUrl = typeof candidate.avatarUrl === 'string' && candidate.avatarUrl.startsWith('https://')
     ? candidate.avatarUrl

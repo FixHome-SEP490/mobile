@@ -86,4 +86,10 @@ describe('customer support-case helpers', () => {
     expect(validateSupportCaseReason('0123456789')).toBeNull();
     expect(validateSupportCaseReason('a'.repeat(2001))).toMatch(/2000/);
   });
+
+  it('bug 418: five emoji do not pass the 10-character minimum, and words are required', () => {
+    expect(validateSupportCaseReason('😀😀😀😀😀')).toMatch(/10/);
+    expect(validateSupportCaseReason('😀😀😀😀😀😀😀😀😀😀')).toMatch(/chữ hoặc số/);
+    expect(validateSupportCaseReason('Máy kêu to 😀')).toBeNull();
+  });
 });

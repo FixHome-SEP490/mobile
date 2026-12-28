@@ -1,4 +1,4 @@
-import { createBookingExceptionController } from './booking-exception-controller';
+import { BOOKING_CANCEL_NOT_APPLIED, BOOKING_CANCEL_SETTLE_MS, createBookingExceptionController } from './booking-exception-controller';
 import { deferred, ids, m7Fixture } from '../aftercare/m7-fixtures.test-utils';
 import { createEntryAttemptJournal } from '../runtime/entry-attempt-journal';
 function setup() {
@@ -28,4 +28,27 @@ it('late foreign-owner/403 reads purge media and linked routes', async () => {
 it('session/target change during storage await prevents POST; allocator failure unlocks busy', async () => {
   const f = setup(); await f.c.prepareCancellation('X'); const gate = deferred<void>(); f.storageGate(() => gate.promise); const pending = f.c.submitConfirmation(); await Promise.resolve(); await Promise.resolve(); f.renew(); gate.resolve(); await pending; expect(f.cancel).not.toHaveBeenCalled();
   const g = setup(); let fail = true; const c = createBookingExceptionController({ ...g.deps, newIntentId: () => { if (fail) throw Error('allocation'); return 'retry'; } }); c.selectBooking(ids.booking); await c.prepareCancellation('X'); await c.submitConfirmation(); expect(c.getState().phase).toBe('failed-known'); fail = false; await c.prepareCancellation('X'); await c.submitConfirmation(); expect(g.cancel).toHaveBeenCalledTimes(1);
+});
+describe('K3 network rule for the no-order Booking cancel', () => {
+  it('a 4xx refusal releases the marker at once and shows the server reason', async () => {
+    const f = setup(); f.cancel.mockRejectedValueOnce({ response: { status: 409, data: { error: { message: 'Yêu cầu đã có kỹ thuật viên nhận.' } } } });
+    await f.c.prepareCancellation('X'); await f.c.submitConfirmation();
+    expect(f.c.getState()).toMatchObject({ phase: 'failed-known', message: 'Yêu cầu đã có kỹ thuật viên nhận.' });
+    expect(f.entry.blocked(ids.customer, 'booking-cancel', ids.booking)).toBe(false);
+  });
+  it('a 409 after an earlier cancel that landed reads back as cancelled', async () => {
+    const f = setup(); f.cancel.mockImplementationOnce(async () => { f.booking.status = 'CANCELLED'; throw { response: { status: 409 } }; });
+    await f.c.prepareCancellation('X'); await f.c.submitConfirmation();
+    expect(f.c.getState().phase).toBe('resolved');
+  });
+  it('a timeout with an unchanged booking stays unknown, then is released after the settle delay', async () => {
+    let now = 1_000_000;
+    const f = setup(); const c = createBookingExceptionController({ ...f.deps, now: () => now }); c.selectBooking(ids.booking);
+    f.cancel.mockRejectedValueOnce({ isAxiosError: true, request: {}, code: 'ECONNABORTED' });
+    await c.prepareCancellation('X'); await c.submitConfirmation();
+    expect(c.getState().phase).toBe('unknown');
+    now += BOOKING_CANCEL_SETTLE_MS; await c.verify();
+    expect(c.getState()).toMatchObject({ phase: 'failed-known', message: BOOKING_CANCEL_NOT_APPLIED });
+    await c.prepareCancellation('X'); await c.submitConfirmation(); expect(f.cancel).toHaveBeenCalledTimes(2); expect(c.getState().phase).toBe('resolved');
+  });
 });

@@ -86,10 +86,14 @@ it('a durable marker from a never-sent attempt recovers after restart when GET p
   await recovered.respond('invite', 'ACCEPT');
   expect(f.api.respondInvitation).toHaveBeenCalledTimes(1);
 });
-it('dispatched DECLINE timeout stays locked after refresh and never uses unsent cleanup', async () => {
+it('dispatched DECLINE timeout stays locked while the list read fails, and is released by a later PENDING list read', async () => {
   const f = fixture(), c = f.controller(); f.api.respondInvitation.mockRejectedValueOnce(Error('response lost'));
-  await c.focus(); await c.respond('invite', 'DECLINE'); await c.load(); await c.respond('invite', 'DECLINE');
+  const live = f.api.getMyInvitations; let fail = false;
+  f.api.getMyInvitations = async () => { if (fail) throw Error('offline'); return live(); };
+  await c.focus();
+  const send = c.respond('invite', 'DECLINE'); fail = false; await send;
   expect(f.api.respondInvitation).toHaveBeenCalledTimes(1);
   const restored = createEntryAttemptJournal(f.storage); await restored.restore();
-  expect(restored.blocked(f.auth.getUserId()!, 'invitation', 'invite')).toBe(true);
+  expect(restored.blocked(f.auth.getUserId()!, 'invitation', 'invite')).toBe(false);
+  await c.respond('invite', 'DECLINE'); expect(f.api.respondInvitation).toHaveBeenCalledTimes(2);
 });

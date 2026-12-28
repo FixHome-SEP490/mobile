@@ -64,3 +64,11 @@ it('recognises only 409 CANCEL_PREVIEW_STALE', () => {
   expect(isCancelPreviewStale(error(409, 'CONFLICT'))).toBe(false);
   expect(isCancelPreviewStale(new Error('timeout'))).toBe(false);
 });
+
+it('tells the customer, and only the customer, what happens to the guarantee when cancelling', () => {
+  const lines = (outcome: string) => cancelPreviewLines(readCancelPreview(raw({ guarantee: { amountVnd: 50000, outcome } })), 'customer').join('\n');
+  expect(lines('RELEASE')).toMatch(/50\.000.*về ví/);
+  expect(lines('REVIEW')).toMatch(/xem xét/);
+  expect(cancelPreviewLines(readCancelPreview(raw({ guarantee: { amountVnd: 50000, outcome: 'REVIEW' } })), 'technician').join('\n')).not.toMatch(/50\.000/);
+  expect(cancelPreviewLines(readCancelPreview(raw()), 'customer').join('\n')).not.toMatch(/đảm bảo/);
+});

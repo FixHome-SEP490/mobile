@@ -89,6 +89,9 @@ jest.mock('../../api/users.api', () => ({ usersApi: {
 jest.mock('../../api/orders.api', () => ({
   ordersApi: { getTechnicianJobs: jest.fn() }, isHistoricalOrder: () => false,
 }));
+jest.mock('../../api/technician-earnings.api', () => ({
+  technicianEarningsApi: { getMyEarnings: jest.fn(async () => { throw new Error('offline'); }) },
+}));
 jest.mock('../../api/technician-profile.api', () => ({ technicianProfileApi: {
   getMyProfile: jest.fn(), getMyServices: jest.fn(), getMyTimeOff: jest.fn(),
   updateMyProfile: jest.fn(), updateMySchedule: jest.fn(), createTimeOff: jest.fn(),

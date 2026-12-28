@@ -28,12 +28,14 @@ import {
 } from './customer-booking-detail';
 import { vnDateTimeString, vnTimeString } from '../../utils/vn-time';
 import BackButton from '../../components/BackButton';
+import InvitedTechnicians from './InvitedTechnicians';
 import RebookSheet from '../../components/RebookSheet';
 import { useRebookAction } from '../../hooks/useRebookAction';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
 import { sessionLabel } from '../../utils/booking-session';
 import PillText from '../../components/PillText';
 import { canCancelBookingConservative, cancelBookingConservative } from './customer-booking-manage';
+import GuaranteeCard from '../../features/order-flow/shared/GuaranteeCard';
 import ScopedSupportCasesCard from '../../features/order-flow/aftercare/ScopedSupportCasesCard';
 
 const MATCH_POLL_MS = 5000;
@@ -155,7 +157,7 @@ export default function CustomerBookingDetailScreen() {
             if (result.kind !== 'cancelled') {
               Alert.alert('Chưa hủy được', result.kind === 'linked'
                 ? 'Kỹ thuật viên vừa nhận việc. Bạn xem đơn sửa chữa để hủy nếu cần.'
-                : 'Bạn kéo xuống để tải lại rồi thử lại.');
+                : ('refusal' in result && result.refusal) || 'Bạn kéo xuống để tải lại rồi thử lại.');
             }
             void loader.refresh(true);
           } finally {
@@ -286,6 +288,11 @@ export default function CustomerBookingDetailScreen() {
               </View>
             </View>
           </View>
+
+          {/* Once there is an order, the order says who comes. */}
+          {!booking.serviceOrderId && booking.status !== 'CANCELLED' && <InvitedTechnicians invitations={booking.invitations} />}
+
+          <GuaranteeCard value={booking.guarantee} />
 
           <ScopedSupportCasesCard
             scope={{ bookingId: booking.id }}

@@ -4,7 +4,7 @@ import { useAppTheme } from '../constants/theme';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 
 /** Visible only while preference/session bootstrap is actually pending. */
-export default function BootstrapSplash() {
+export default function BootstrapSplash({ message }: { message?: string } = {}) {
   const { colors } = useAppTheme();
   const reduceMotion = useReduceMotion();
   const [pulse] = useState(() => new Animated.Value(1));
@@ -22,6 +22,7 @@ export default function BootstrapSplash() {
       <Image source={require('../../assets/icon.png')} style={styles.logo} accessible={false} />
       <Text style={[styles.name, { color: colors.primaryStrong }]}>FixHome</Text>
     </Animated.View>
+    {message ? <Text style={[styles.message, { color: colors.textSecondary }]} accessibilityLiveRegion="polite">{message}</Text> : null}
   </View>;
 }
-const styles = StyleSheet.create({ container: { flex: 1, justifyContent: 'center', alignItems: 'center' }, logo: { width: 88, height: 88, borderRadius: 20 }, name: { fontSize: 32, fontWeight: '700' } });
+const styles = StyleSheet.create({ container: { flex: 1, justifyContent: 'center', alignItems: 'center' }, logo: { width: 88, height: 88, borderRadius: 20 }, name: { fontSize: 32, fontWeight: '700' }, message: { marginTop: 24, paddingHorizontal: 32, fontSize: 14, textAlign: 'center' } });

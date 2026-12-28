@@ -19,6 +19,10 @@ import {
 } from '../../api/customer-verification.api';
 import {
   inferCustomerKycMimeType,
+  isKycValidationRefusal,
+  kycDateOfBirthDisplay,
+  kycDateOfBirthIso,
+  normalizeCitizenIdInput,
   validateCustomerKycDocuments,
   validateCustomerKycForm,
   vnCalendarDate,
@@ -27,6 +31,10 @@ import {
   type UploadedCustomerKycDocument,
 } from './customer-kyc.validation';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
+import { extractApiErrorMessage } from '../../utils/input-validation';
+import { isServerRefusal } from '../../screens/customer/customer-request-outcome';
+
+const KYC_NOT_SENT_MESSAGE = 'Hồ sơ chưa được gửi tới hệ thống. Kiểm tra lại thông tin rồi bấm gửi lại.';
 
 type Side = 'front' | 'back';
 type SideAsset = { uri: string; mimeType: CustomerKycMimeType; fileName: string; fileSize: number };
@@ -108,12 +116,13 @@ export default function CustomerKycScreen() {
     setMessage(background ? 'Thông tin và ảnh nháp đã được xóa khi ứng dụng chạy nền.' : '');
   }, [resetPrivateDraft]);
 
-  const applyServerState = useCallback((state: CustomerVerificationState) => {
+  const applyServerState = useCallback((state: CustomerVerificationState, options: { keepDraft?: boolean } = {}) => {
     setVerification(state);
-    if (state.status === 'none' || state.status === 'rejected') {
+    // A read-back after a lost submission keeps what the person typed instead of the saved profile.
+    if ((state.status === 'none' || state.status === 'rejected') && !options.keepDraft) {
       setForm({
         fullName: state.profile.fullName,
-        dateOfBirth: state.profile.dateOfBirth ?? '',
+        dateOfBirth: kycDateOfBirthDisplay(state.profile.dateOfBirth),
         gender: state.profile.gender ?? '',
         citizenIdNumber: state.profile.citizenIdNumber ?? '',
         address: state.profile.address ?? '',
@@ -219,19 +228,20 @@ export default function CustomerKycScreen() {
     try {
       const result = await customerVerificationApi.getMine();
       if (operationRef.current !== operation || ownerKeyRef.current !== ownerKey) return;
-      applyServerState(result);
+      applyServerState(result, { keepDraft: true });
       if (result.status === 'pending' || result.status === 'verified') {
         setUnknownAck(false);
         setMessage(result.status === 'pending' ? 'Hồ sơ đang chờ duyệt.' : 'Danh tính đã được xác minh.');
         resetPrivateDraft();
       } else {
-        setUnknownAck(true);
-        setMessage('Chưa xác định được kết quả gửi. Không gửi lại tự động; hãy kiểm tra lại trạng thái sau.');
+        // No pending file on the server: the lost submission did not land. Keep the draft, allow sending again.
+        setUnknownAck(false);
+        setMessage(KYC_NOT_SENT_MESSAGE);
       }
     } catch {
       if (operationRef.current !== operation || ownerKeyRef.current !== ownerKey) return;
       setUnknownAck(true);
-      setMessage('Chưa tải được trạng thái. Không gửi lại hồ sơ; hãy kiểm tra lại sau.');
+      setMessage('Chưa tải được trạng thái. Kiểm tra kết nối rồi bấm kiểm tra lại.');
     } finally {
       if (operationRef.current === operation && ownerKeyRef.current === ownerKey) setCheckingAck(false);
     }
@@ -281,9 +291,9 @@ export default function CustomerKycScreen() {
       if (documentError) throw new Error(documentError);
       const payload: CustomerKycSubmitPayload = {
         fullName: form.fullName.trim(),
-        dateOfBirth: form.dateOfBirth,
+        dateOfBirth: kycDateOfBirthIso(form.dateOfBirth) ?? form.dateOfBirth,
         gender: form.gender as CustomerKycGender,
-        citizenIdNumber: form.citizenIdNumber,
+        citizenIdNumber: normalizeCitizenIdInput(form.citizenIdNumber),
         address: form.address.trim(),
         documents,
       };
@@ -297,8 +307,14 @@ export default function CustomerKycScreen() {
       setUnknownAck(false);
       resetPrivateDraft();
       setMessage('Đã gửi hồ sơ xác minh.');
-    } catch {
+    } catch (err) {
       if (!isCurrent()) return;
+      if (postStarted && (isKycValidationRefusal(err) || isServerRefusal(err))) {
+        // The server refused a field (e.g. a digit in the name): nothing was saved, so the form stays
+        // editable and the uploaded photos are kept for the next try.
+        setMessage(extractApiErrorMessage(err, 'Thông tin chưa hợp lệ. Kiểm tra lại họ tên, địa chỉ và số CCCD rồi gửi lại.'));
+        return;
+      }
       if (!postStarted) {
         setMessage(signalController.signal.aborted ? 'Tác vụ đã dừng; ảnh và thông tin cần được chọn lại.' : 'Chưa tải đủ ảnh CCCD. Kiểm tra ảnh lỗi rồi thử lại.');
         return;
@@ -308,14 +324,18 @@ export default function CustomerKycScreen() {
       try {
         const result = await customerVerificationApi.getMine();
         if (!isCurrent()) return;
-        applyServerState(result);
+        applyServerState(result, { keepDraft: true });
         if (result.status === 'pending' || result.status === 'verified') {
           setUnknownAck(false);
           resetPrivateDraft();
           setMessage(result.status === 'pending' ? 'Hồ sơ đang chờ duyệt.' : 'Danh tính đã được xác minh.');
+        } else {
+          setUnknownAck(false);
+          setMessage(KYC_NOT_SENT_MESSAGE);
         }
       } catch {
-        // Keep the submit locked until the server status can be checked.
+        // The read-back failed too: keep the lock, the "Kiểm tra trạng thái" button settles it later.
+        setMessage('Chưa xác định được kết quả gửi hồ sơ. Kiểm tra kết nối rồi bấm kiểm tra lại.');
       }
     } finally {
       submittingRequestRef.current = false;
@@ -401,9 +421,9 @@ export default function CustomerKycScreen() {
                     })}
                     {renderField('Ngày sinh', form.dateOfBirth, value => setField('dateOfBirth', value), {
                       testID: 'customer-kyc-dateOfBirth', error: fieldErrors.dateOfBirth, inputRef: dobRef,
-                      placeholder: 'YYYY-MM-DD', keyboardType: 'numbers-and-punctuation', returnKeyType: 'next',
+                      placeholder: 'Ngày/tháng/năm, ví dụ 25/08/1990', keyboardType: 'numbers-and-punctuation', returnKeyType: 'next',
                       onSubmitEditing: () => citizenIdRef.current?.focus(),
-                      helper: 'Từ năm 1900 và đủ 18 tuổi theo ngày Việt Nam.',
+                      helper: 'Nhập như trên CCCD, ví dụ 25/08/1990. Cần đủ 18 tuổi theo ngày Việt Nam.',
                     })}
                     <View style={styles.field}>
                       <Text style={styles.label}>Giới tính</Text>
@@ -424,9 +444,10 @@ export default function CustomerKycScreen() {
                       </View>
                       {fieldErrors.gender ? <Text style={styles.fieldError} accessibilityRole="alert">{fieldErrors.gender}</Text> : null}
                     </View>
-                    {renderField('Số CCCD', form.citizenIdNumber, value => setField('citizenIdNumber', value), {
+                    {renderField('Số CCCD', form.citizenIdNumber, value => setField('citizenIdNumber', normalizeCitizenIdInput(value)), {
                       testID: 'customer-kyc-citizenIdNumber', error: fieldErrors.citizenIdNumber, inputRef: citizenIdRef,
-                      keyboardType: 'number-pad', maxLength: 12, returnKeyType: 'next',
+                      // Room for a pasted number with spaces; the spaces are dropped as it is typed.
+                      keyboardType: 'number-pad', maxLength: 16, returnKeyType: 'next',
                       onSubmitEditing: () => addressRef.current?.focus(),
                     })}
                     {renderField('Địa chỉ', form.address, value => setField('address', value), {
@@ -489,7 +510,7 @@ export default function CustomerKycScreen() {
                   >
                     {submitting ? <ActivityIndicator color={colors.surface} /> : <Text style={styles.submitText}>Gửi hồ sơ</Text>}
                   </Pressable>
-                  <Text style={styles.privacyNote}>Chỉ Backend xác minh được quyền xử lý hồ sơ. Không lưu ảnh CCCD trong lịch sử ứng dụng.</Text>
+                  <Text style={styles.privacyNote}>Hồ sơ chỉ được FixHome dùng để xác minh tài khoản của bạn. Ảnh CCCD không được lưu trong lịch sử ứng dụng.</Text>
                 </View>
               ) : null}
             </>

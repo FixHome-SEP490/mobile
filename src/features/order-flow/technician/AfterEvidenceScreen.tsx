@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { UNKNOWN_RESULT } from '../shared/notice-copy';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AlertCircle, ArrowLeft, Camera, CheckCircle2, FileText, RotateCcw, X } from 'lucide-react-native';
@@ -20,6 +20,7 @@ import PillText from '../../../components/PillText';
 
 /** Photos taken and not yet sent in one go. */
 const MAX_AFTER_DRAFTS = 5;
+const UNREADABLE_RETRY_MS = 8000;
 
 interface AfterDraft {
   owner: string | null;
@@ -65,7 +66,10 @@ export default function AfterEvidenceScreen() {
   const underRepair = order?.status === 'UNDER_REPAIR' && !order?.completionRequestedAt;
   // A foreground refresh drops the order to 'loading' for a moment; that is not a revocation, so keep the draft.
   const orderLoading = snapshot?.order.status === 'loading';
-  const revoked = !snapshot || snapshot.access !== 'current' || !key || (!orderLoading && (!order || !assignmentValid || !underRepair));
+  // A failed read (offline, timeout) is not a revocation either: the order is still this technician's, so keep the draft,
+  // say the network is the problem and read again until it answers.
+  const orderUnreadable = snapshot?.order.status === 'error';
+  const revoked = !snapshot || snapshot.access !== 'current' || !key || (!orderLoading && !orderUnreadable && (!order || !assignmentValid || !underRepair));
   const owner = key ? `${key.userId}/${key.sessionGeneration}/${key.serviceOrderId}` : null;
   const evidenceReady = snapshot?.resources.evidence.status === 'ready';
   const evidenceLoading = snapshot?.resources.evidence.status === 'loading';
@@ -87,13 +91,22 @@ export default function AfterEvidenceScreen() {
   const hasPendingIntent = snapshot?.pendingIntent === true;
   const isUnresolved = state.phase === 'unknown' || hasPendingIntent;
   const canVerify = !revoked && !busy && isUnresolved;
-  const canCapture = focused && !revoked && !busy && !isUnresolved && !!evidenceReady;
+  const canCapture = focused && !revoked && !orderUnreadable && !orderLoading && !busy && !isUnresolved && !!evidenceReady;
   const canSend = canCapture && assets.length > 0 && !sending;
 
   // Live session view for async continuations: stale owner, blur, revoke or
   // reassignment observed after an await must drop the draft, never send.
   const live = useRef({ key, focused, owner, revoked });
   useLayoutEffect(() => { live.current = { key, focused, owner, revoked }; });
+
+  // No network listener in this app: while the order or the photo list cannot be read, try again quietly every few seconds,
+  // so the screen recovers by itself once the network is back.
+  const evidenceUnreadable = snapshot?.resources.evidence.status === 'error';
+  useEffect(() => {
+    if (!focused || !key || snapshot?.access !== 'current' || (!orderUnreadable && !evidenceUnreadable)) return;
+    const timer = setInterval(() => { void refresh('focus'); }, UNREADABLE_RETRY_MS);
+    return () => clearInterval(timer);
+  }, [focused, key, snapshot?.access, orderUnreadable, evidenceUnreadable, refresh]);
 
   // The exact owned GET-confirmed upload removes that photo from the draft (see `send`); photos still queued stay.
 
@@ -303,7 +316,7 @@ export default function AfterEvidenceScreen() {
             <View style={styles.inlineWarnRow}>
               <AlertCircle size={14} strokeWidth={iconStroke} color={colors.tone.warning.fg} style={styles.inlineWarnIcon} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
               <Text style={styles.inlineWarnText}>
-                Số ảnh chưa đạt yêu cầu đã biết ({ownAfter.length}/{knownMinimum}). Chụp thêm để sang bàn giao.
+                {`Cần ít nhất ${knownMinimum} ảnh, hiện có ${ownAfter.length}. Chụp thêm để sang bàn giao.`}
               </Text>
             </View>
           ) : null}
@@ -311,6 +324,8 @@ export default function AfterEvidenceScreen() {
       </View>
       {revoked ? (
         <ReadOnlyNotice>Đơn đã qua bước sửa chữa hoặc không còn thuộc về bạn.</ReadOnlyNotice>
+      ) : orderUnreadable ? (
+        <ReadOnlyNotice tone="error">Mạng chập chờn nên chưa tải được đơn. Ảnh vừa chụp vẫn được giữ, ứng dụng sẽ tự tải lại khi có mạng.</ReadOnlyNotice>
       ) : snapshot?.resources.evidence.status === 'error' ? (
         <ReadOnlyNotice tone="error">Chưa tải được danh sách ảnh từ máy chủ. Kiểm tra kết nối, ứng dụng sẽ tự tải lại.</ReadOnlyNotice>
       ) : !evidenceShown ? (

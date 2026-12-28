@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NOT_OPENABLE } from '../shared/notice-copy';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -8,10 +8,18 @@ import { useCustomerOrderPayment } from './useCustomerOrderPayment';
 import { financialResult, inspectionFeeSession, invoiceFact, paymentStageOpen } from './payment-facts';
 import { sameOrderSession } from '../domain/order-session.types';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
+import { GuaranteeInvoiceRows } from '../shared/GuaranteeCard';
 import { quoteMoneyText } from '../shared/DecisionSummary';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
 import { useLoadUnloadedResources } from '../shared/useLoadUnloadedResources';
 import { vnTimeString } from '../../../utils/vn-time';
+
+/** Bug 390: how long the open VNPay link still takes payment, in whole minutes (never "0 phút" while open). */
+export function vnpayRemainingText(expiresAt: number, now: number): string {
+  const left = expiresAt - now;
+  if (left <= 0) return 'vừa hết hạn';
+  return `còn khoảng ${Math.max(1, Math.ceil(left / 60000))} phút`;
+}
 
 /**
  * C11 — honest payment outcome. Known failed, pending browser return, or
@@ -41,6 +49,13 @@ export default function PaymentResultScreen() {
   // customer is sent back to choose a method instead of waiting on this screen.
   const vnpayOpen = state.method === 'vnpay' && state.linkExpiresAt !== null && (pending || state.phase === 'unknown');
   const expiresAt = state.linkExpiresAt;
+  // The remaining time is shown and kept current while the link is open.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!vnpayOpen) return;
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [vnpayOpen]);
   useEffect(() => {
     if (!vnpayOpen || expiresAt === null) return;
     const timer = setTimeout(() => { void controller.verify(); }, Math.max(0, expiresAt - Date.now()) + 2000);
@@ -83,6 +98,7 @@ export default function PaymentResultScreen() {
       <View style={{ backgroundColor: colors.surface, borderRadius: 14, paddingHorizontal: spacing.md }}>
         <DetailRow label="Mã hóa đơn" value={invoice ? `#${invoice.id.slice(0, 8).toUpperCase()}` : undefined} />
         <DetailRow label="Tổng tiền" value={invoice ? quoteMoneyText(invoice.grandTotal) : 'Chưa có dữ liệu'} />
+        <GuaranteeInvoiceRows invoice={invoice} dueVnd={state.voucher?.customerDueVnd} />
         <DetailRow
           label="Trạng thái hóa đơn"
           value={!invoice ? 'Chưa có dữ liệu' : invoice.status === 'paid' ? 'Đã thanh toán' : invoice.status === 'refunded' ? 'Đã hoàn tiền' : 'Chưa thanh toán'}
@@ -101,8 +117,8 @@ export default function PaymentResultScreen() {
         <View testID="payment-result-vnpay-open">
           <ReadOnlyNotice>
             {state.urlReady
-              ? `Lượt thanh toán VNPay này còn hiệu lực đến ${vnTimeString(expiresAt, { hour: '2-digit', minute: '2-digit' })}. Bấm "Mở lại cổng thanh toán" để trả tiếp; việc mở lại không tạo thanh toán mới. Nếu không trả, sau giờ này bạn có thể chọn lại cách thanh toán.`
-              : `Lượt thanh toán VNPay trước còn hiệu lực đến ${vnTimeString(expiresAt, { hour: '2-digit', minute: '2-digit' })}. Nếu bạn đã trả, bấm "Kiểm tra kết quả". Nếu chưa trả, sau giờ này bạn có thể chọn lại cách thanh toán.`}
+              ? `Lượt thanh toán VNPay này còn hiệu lực đến ${vnTimeString(expiresAt, { hour: '2-digit', minute: '2-digit' })} (${vnpayRemainingText(expiresAt, now)}). Bấm "Mở lại cổng thanh toán" để trả tiếp; việc mở lại không tạo thanh toán mới. Nếu không trả, sau giờ này bạn có thể chọn lại cách thanh toán.`
+              : `Lượt thanh toán VNPay trước còn hiệu lực đến ${vnTimeString(expiresAt, { hour: '2-digit', minute: '2-digit' })} (${vnpayRemainingText(expiresAt, now)}).${state.phase === 'unknown' ? ' Liên kết cũ không mở lại được sau khi ứng dụng bị đóng.' : ''} Nếu bạn đã trả, bấm "Kiểm tra kết quả". Nếu chưa trả, sau giờ này bạn có thể chọn lại cách thanh toán.`}
           </ReadOnlyNotice>
         </View>
       ) : pending ? (

@@ -66,12 +66,22 @@ const withZone = (options?: Intl.DateTimeFormatOptions): Intl.DateTimeFormatOpti
   timeZone: VN_TIME_ZONE,
 });
 
-export function vnDateString(input: DateInput, options?: Intl.DateTimeFormatOptions): string {
-  return new Date(input).toLocaleDateString('vi-VN', withZone(options));
+/**
+ * A missing or unreadable date is shown as nothing, never as 01/01/1970 (`new Date(null)` is the epoch)
+ * or "Invalid Date".
+ */
+function readableDate(input: DateInput | null | undefined): Date | null {
+  if (input === null || input === undefined || input === '') return null;
+  const date = new Date(input);
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
-export function vnTimeString(input: DateInput, options?: Intl.DateTimeFormatOptions): string {
-  return new Date(input).toLocaleTimeString('vi-VN', withZone(options));
+export function vnDateString(input: DateInput | null | undefined, options?: Intl.DateTimeFormatOptions): string {
+  return readableDate(input)?.toLocaleDateString('vi-VN', withZone(options)) ?? '';
+}
+
+export function vnTimeString(input: DateInput | null | undefined, options?: Intl.DateTimeFormatOptions): string {
+  return readableDate(input)?.toLocaleTimeString('vi-VN', withZone(options)) ?? '';
 }
 
 /** Without options: "09:05 30/09/2026", the same as web. Seconds never help a reader. */
@@ -83,6 +93,14 @@ const VN_DATETIME_DEFAULT: Intl.DateTimeFormatOptions = {
   year: 'numeric',
 };
 
-export function vnDateTimeString(input: DateInput, options?: Intl.DateTimeFormatOptions): string {
-  return new Date(input).toLocaleString('vi-VN', withZone(options ?? VN_DATETIME_DEFAULT));
+export function vnDateTimeString(input: DateInput | null | undefined, options?: Intl.DateTimeFormatOptions): string {
+  return readableDate(input)?.toLocaleString('vi-VN', withZone(options ?? VN_DATETIME_DEFAULT)) ?? '';
+}
+
+/** Home greeting by the hour in Vietnam, whatever time zone the phone is set to. */
+export function vnGreeting(fullName: string | null | undefined, now: DateInput = new Date()): string {
+  const hour = vnParts(now).hour;
+  const name = fullName?.trim().split(/\s+/).pop() ?? '';
+  const part = hour < 12 ? 'Chào buổi sáng' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
+  return name ? `${part}, ${name}` : part;
 }

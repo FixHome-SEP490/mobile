@@ -28,6 +28,12 @@ describe('notificationKind', () => {
     expect(notificationKind('CHECKIN_REMINDER')).toEqual({ tone: 'warning', icon: 'clipboard' });
   });
 
+  it('covers the guarantee and the quote review', () => {
+    expect(notificationKind('GUARANTEE_RELEASED')).toEqual({ tone: 'info', icon: 'shield' });
+    expect(notificationKind('QUOTE_DISPUTE_OPENED')).toEqual({ tone: 'info', icon: 'clipboard' });
+    expect(notificationKind('QUOTATION_REJECTED')?.tone).toBe('danger');
+  });
+
   it('leaves unknown or empty types to the caller default', () => {
     expect(notificationKind('SOMETHING_NEW')).toBeNull();
     expect(notificationKind(undefined)).toBeNull();

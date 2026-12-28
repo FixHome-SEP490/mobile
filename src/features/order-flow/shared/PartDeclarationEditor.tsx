@@ -89,7 +89,7 @@ export function validatePartDeclarationRows(rows: PartDeclarationRow[]): Record<
     const pStr = row.referencePriceVnd.trim();
     const p = DIGITS.test(pStr) ? Number(pStr) : NaN;
     if (row.source !== 'customer_supplied' && (!Number.isSafeInteger(p) || p < 0 || p > PART_PRICE_MAX)) {
-      e.referencePriceVnd = 'Nhập giá linh kiện (đ) từ 0 trở lên.';
+      e.referencePriceVnd = 'Nhập thành tiền linh kiện (đ) từ 0 trở lên.';
     }
 
     const wStr = row.warrantyDays.trim();
@@ -124,13 +124,16 @@ export const partRowsTotal = (rows: PartDeclarationRow[]): number =>
   rows.reduce((sum, row) => sum + (row.source === 'customer_supplied' ? 0 : Number(row.referencePriceVnd.trim()) || 0), 0);
 
 /** What a technician needs to know before declaring parts: one place, so both forms say the same short thing. */
-/** Same as the backend default of `parts.warranty_ops_fee_bps` (1,5%); used only until the order carries the live rate. */
-const DEFAULT_OPS_FEE_BPS = 150;
-
-/** One clear sentence: how much is withheld, with a worked example. */
+/**
+ * One clear sentence: how much is withheld, with a worked example. The rate is the order's live `parts.warranty_ops_fee_bps`
+ * (admin can change it); night 27/12: no rate is assumed when the order does not carry one, so a changed rate is never
+ * shown as the old default, and the line is called "Phí linh kiện" like the wallet and earnings screens.
+ */
 export const partFeeNote = (feeBps?: number | null): string => {
-  const bps = typeof feeBps === 'number' ? feeBps : DEFAULT_OPS_FEE_BPS;
-  return `Phí vận hành bảo hành: trừ ${String(bps / 100).replace('.', ',')}% tiền linh kiện khỏi tiền bạn nhận (ví dụ linh kiện ${formatVnd(200000)} thì trừ ${formatVnd(Math.round(200000 * bps / 10000))}).`;
+  if (typeof feeBps !== 'number' || !Number.isFinite(feeBps) || feeBps < 0) {
+    return 'Phí linh kiện: FixHome trừ một phần tiền linh kiện khỏi tiền bạn nhận, theo mức đang áp dụng.';
+  }
+  return `Phí linh kiện: trừ ${String(feeBps / 100).replace('.', ',')}% tiền linh kiện khỏi tiền bạn nhận (ví dụ linh kiện ${formatVnd(200000)} thì trừ ${formatVnd(Math.round(200000 * feeBps / 10000))}).`;
 };
 
 export const partPolicyHint = (feeBps?: number | null): string =>
@@ -273,11 +276,11 @@ export default function PartDeclarationEditor({
               {row.source !== 'customer_supplied' && <View style={styles.col}>
                 <View style={styles.field}>
                   <Text style={styles.fieldLabel}>
-                    Giá linh kiện (đ) <Text style={styles.required}>*</Text>
+                    Thành tiền linh kiện (đ) <Text style={styles.required}>*</Text>
                   </Text>
                   <TextInput
                     testID={id('price')}
-                    accessibilityLabel={`Giá linh kiện ${index + 1}`}
+                    accessibilityLabel={`Thành tiền linh kiện ${index + 1}, tổng tiền cho số lượng bên cạnh`}
                     editable={!disabled}
                     value={row.referencePriceVnd}
                     keyboardType="number-pad"
@@ -290,6 +293,8 @@ export default function PartDeclarationEditor({
                     placeholderTextColor={colors.muted}
                     style={[styles.input, !!rowErr?.referencePriceVnd && styles.inputError]}
                   />
+                  {/* Bugs 389/424/443: the server takes this number as the line total, not a unit price. */}
+                  <Text testID={id('price-help')} style={styles.fieldHelp}>Tổng tiền cho số lượng bên cạnh</Text>
                   {rowErr?.referencePriceVnd ? (
                     <Text accessibilityRole="alert" style={styles.error}>{rowErr.referencePriceVnd}</Text>
                   ) : null}

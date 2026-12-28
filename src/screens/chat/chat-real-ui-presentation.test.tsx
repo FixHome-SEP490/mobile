@@ -4,7 +4,9 @@ import { act, create } from 'react-test-renderer';
 import ChatListScreen, { chatReadOnlyTag, initialsOf } from './ChatListScreen';
 import ChatThreadScreen from './ChatThreadScreen';
 import { messagingApi } from '../../api/messaging.api';
+import { useAuthStore } from '../../store/auth.store';
 
+const mockNavigate = jest.fn();
 jest.mock('../../components/customer/CustomerSkeleton', () => ({ __esModule: true, default: () => null }));
 jest.mock('expo-haptics', () => ({
   selectionAsync: jest.fn(),
@@ -20,7 +22,7 @@ jest.mock('@expo/vector-icons', () => {
 });
 
 jest.mock('@react-navigation/native', () => ({
-  useNavigation: () => ({ navigate: jest.fn(), goBack: jest.fn() }),
+  useNavigation: () => ({ navigate: mockNavigate, goBack: jest.fn() }),
   useFocusEffect: (callback: () => void) => callback(),
   useRoute: () => ({
     params: { conversationId: 'conv-1', counterpartName: 'Đối phương' },
@@ -115,6 +117,23 @@ describe('ChatListScreen real-UI presentation', () => {
     expect(text).not.toMatch(/\b(?:số nhà|đường|phường|quận)\b/i);
   });
 
+  it.each([['customer', 1], ['technician', 0]] as const)('offers "Liên hệ hỗ trợ" above the conversations to a %s: %i', async (role, count) => {
+    mockedApi.listConversations.mockResolvedValue([]);
+    useAuthStore.setState({ user: { id: 'u1', role } as never, isAuthenticated: true });
+    let renderer!: ReturnType<typeof create>;
+    try {
+      await act(async () => { renderer = create(<ChatListScreen />); });
+      await flushMicrotasks();
+      const buttons = renderer.root.findAllByType(TouchableOpacity).filter((node) => node.props.testID === 'chat-contact-support');
+      expect(buttons).toHaveLength(count);
+      buttons.forEach((button) => act(() => button.props.onPress()));
+      if (count) expect(mockNavigate).toHaveBeenLastCalledWith('SupportGeneralCreate');
+    } finally {
+      act(() => renderer.unmount());
+      useAuthStore.setState({ user: null, isAuthenticated: false });
+    }
+  });
+
   it('renders backend-provided rows and retries after a load failure', async () => {
     mockedApi.listConversations.mockRejectedValue(new Error('offline'));
     let renderer!: ReturnType<typeof create>;
@@ -196,6 +215,27 @@ describe('ChatThreadScreen real-UI presentation', () => {
     ).toHaveLength(1);
     expect(text).not.toMatch(/đã gửi thành công|gửi thành công|đã đọc|đã nhận|đã xem/i);
     expect(text).not.toMatch(/\b(?:số nhà|đường|phường|quận)\b/i);
+  });
+
+  it('shows a call log line as a call history entry, not as an automated chat bubble', async () => {
+    mockThreadLoaded(true);
+    mockedApi.listMessages.mockResolvedValue({
+      data: [{
+        id: 'm-call', conversationId: 'conv-1', senderId: 'user-2', content: 'Cuộc gọi nhỡ',
+        isAutomated: true, isDeleted: false, editedAt: null, createdAt: '2026-12-26T03:00:00.000Z',
+      }],
+      nextBefore: null,
+    });
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => {
+      renderer = create(<ChatThreadScreen />);
+    });
+    await flushMicrotasks();
+
+    expect(renderer.root.findAll((node) => node.props.testID === 'chat-call-log').length).toBeGreaterThan(0);
+    const text = visibleText(renderer);
+    expect(text).toContain('Cuộc gọi nhỡ');
+    expect(text).not.toContain('Tin nhắn tự động');
   });
 
   it('shows a retryable error instead of a misleading empty state when loading fails', async () => {

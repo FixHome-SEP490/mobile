@@ -3,6 +3,7 @@ import {
   AI_MAX_VIDEOS,
   BOOKING_MAX_VIDEOS,
   bookingMediaIds,
+  chatMediaLeftOut,
   chatAttachmentSummary,
   nextPinnedService,
   photosByAppliance,
@@ -155,7 +156,7 @@ describe('photo labels, price breakdown and disagreement', () => {
   });
   it('explains a price made of labour and parts, and stays silent without parts', () => {
     expect(priceBreakdown({ priceEstimate: { min: 1, currency: 'VND', requiresAssessment: false, labourMin: 150000, labourMax: 250000, partsMax: 400000 } }))
-      .toBe('Gồm tiền công dịch vụ 150.000đ – 250.000đ. Linh kiện/vật tư (nếu có) thợ khai trong báo giá và tính vào tổng thanh toán.');
+      .toBe('Gồm tiền công dịch vụ 150.000\u00a0₫ – 250.000\u00a0₫. Linh kiện/vật tư (nếu có) thợ khai trong báo giá và tính vào tổng thanh toán.');
     expect(priceBreakdown({ priceEstimate: { min: 1, currency: 'VND', requiresAssessment: false, labourMin: 150000, partsMax: 0 } })).toBeNull();
     expect(priceBreakdown({})).toBeNull();
   });
@@ -198,5 +199,16 @@ describe('manualBookingCarry (M-19)', () => {
   it('carries nothing it does not have', () => {
     expect(manualBookingCarry('', null, [])).toEqual({});
     expect(manualBookingCarry(undefined, undefined, undefined)).toEqual({});
+  });
+});
+
+describe('chatMediaLeftOut (bug 418)', () => {
+  const img = (id: string) => ({ uploadId: id, kind: 'image' as const });
+  it('counts the chat photos that do not fit beside the booking photos, matching what is sent', () => {
+    const chat = [img('a'), img('b'), img('c'), img('d'), img('e'), img('f')];
+    expect(chatMediaLeftOut(0, chat, 5)).toEqual({ photos: 1, videos: 0 });
+    expect(chatMediaLeftOut(3, chat, 5)).toEqual({ photos: 4, videos: 0 });
+    expect(chatMediaLeftOut(0, [img('a'), img('a')], 5)).toEqual({ photos: 0, videos: 0 });
+    expect(chatMediaLeftOut(0, [{ uploadId: 'v1', kind: 'video' }, { uploadId: 'v2', kind: 'video' }, { uploadId: 'v3', kind: 'video' }], 5)).toEqual({ photos: 0, videos: 1 });
   });
 });

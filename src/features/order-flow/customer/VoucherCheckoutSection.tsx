@@ -113,16 +113,26 @@ export default function VoucherCheckoutSection({
     setSaving(true);
     setError('');
     try {
-      const claim = await vouchersApi.claim(value);
-      const wallet = await vouchersApi.wallet();
-      if (!live.current) return;
-      setClaims(usableClaims(wallet));
-      setGeneral((current) => unsavedGeneral(current, wallet));
+      let claim: VoucherClaim;
+      try {
+        claim = await vouchersApi.claim(value);
+      } catch (err) {
+        if (live.current) setError(extractApiErrorMessage(err, 'Chưa lưu được mã ưu đãi. Hãy kiểm tra mã rồi thử lại.'));
+        return;
+      }
+      // The code is saved. A failed wallet refresh must not say otherwise (C21): keep the saved claim in the list.
+      try {
+        const wallet = await vouchersApi.wallet();
+        if (!live.current) return;
+        setClaims(usableClaims(wallet));
+        setGeneral((current) => unsavedGeneral(current, wallet));
+      } catch {
+        if (!live.current) return;
+        setClaims((current) => (current.some((item) => item.id === claim.id) ? current : [...current, claim]));
+      }
       setCode('');
       setTab('mine');
       void choose(claim);
-    } catch (err) {
-      if (live.current) setError(extractApiErrorMessage(err, 'Chưa lưu được mã ưu đãi. Hãy kiểm tra mã rồi thử lại.'));
     } finally {
       if (live.current) setSaving(false);
     }
@@ -317,7 +327,7 @@ export default function VoucherCheckoutSection({
                 <View style={styles.card} testID="voucher-preview">
                   <Text style={styles.cardTitle}>Giá với voucher này</Text>
                   <DetailRow label="Tổng gốc" value={formatVnd(preview.originalGrossVnd)} />
-                  <DetailRow label="Voucher giảm" value={`- ${formatVnd(preview.originalGrossVnd - preview.customerDueVnd)}`} />
+                  <DetailRow label="Voucher giảm" value={`- ${formatVnd(preview.fixHomeDiscountSubsidyVnd)}`} />
                   <DetailRow label="Bạn trả" value={formatVnd(preview.customerDueVnd)} />
                   {block ? <Text style={styles.error} accessibilityRole="alert">{block}</Text> : null}
                   <TouchableOpacity

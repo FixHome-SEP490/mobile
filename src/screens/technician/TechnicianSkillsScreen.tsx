@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -17,7 +17,14 @@ import { extractApiErrorMessage } from '../../utils/input-validation';
 import SkillEvidenceRow from './SkillEvidenceRow';
 import StagedSkillPapers from './StagedSkillPapers';
 import { SKILL_STATUS_LABEL, sendStagedSkillPapers, type StagedSkillPaper } from './skill-evidence';
-import { readSkillPricing, skillDigitsOnly } from './skill-pricing-input';
+import {
+  SKILL_PRICE_MAX_DIGITS,
+  SKILL_WARRANTY_DAYS_MAX_DIGITS,
+  listedPriceConfirmMessage,
+  readSkillPricing,
+  skillDigitsOnly,
+} from './skill-pricing-input';
+import { confirmAction } from '../../utils/confirm-action';
 import {
   SKILL_FILTERS,
   buildSkillDrafts,
@@ -101,7 +108,7 @@ export default function TechnicianSkillsScreen() {
       .catch(() => undefined);
   }, []);
 
-  const save = async (service: ServiceItem) => {
+  const save = (service: ServiceItem) => {
     const draft = drafts[service.id];
     if (!draft) return;
     const isFixedPrice = isFixedPriceService(service);
@@ -110,12 +117,36 @@ export default function TechnicianSkillsScreen() {
       Alert.alert('Chưa lưu được', pricing.error);
       return;
     }
+    // #446: a new listed labour price is shown to customers: confirm the formatted amount first.
+    const price = isFixedPrice ? null : pricing.values.listedLaborPrice;
+    if (draft.enabled && price !== null && price !== (offerings[service.id]?.listedLaborPrice ?? null)) {
+      confirmAction({
+        title: 'Lưu giá công',
+        message: listedPriceConfirmMessage(price),
+        confirmLabel: 'Lưu giá',
+        onConfirm: () => { void persist(service, draft, isFixedPrice, pricing.values); },
+      });
+      return;
+    }
+    void persist(service, draft, isFixedPrice, pricing.values);
+  };
+
+  // Night 27/12: a ref, not the `saving` state, so a quick double tap cannot save twice and send the staged papers twice.
+  const savingRef = useRef(new Set<string>());
+  const persist = async (
+    service: ServiceItem,
+    draft: (typeof drafts)[string],
+    isFixedPrice: boolean,
+    values: { listedLaborPrice: number | null; typicalWarrantyDays: number | null },
+  ) => {
+    if (savingRef.current.has(service.id)) return;
+    savingRef.current.add(service.id);
     setSavingId(service.id);
     try {
       const offering = await technicianProfileApi.setSkillPricing(service.id, {
         isActive: draft.enabled,
-        typicalWarrantyDays: pricing.values.typicalWarrantyDays,
-        listedLaborPrice: isFixedPrice ? null : pricing.values.listedLaborPrice,
+        typicalWarrantyDays: values.typicalWarrantyDays,
+        listedLaborPrice: isFixedPrice ? null : values.listedLaborPrice,
       });
       setOfferings((prev) => ({ ...prev, [service.id]: offering }));
       const waiting = draft.enabled ? (staged[service.id] ?? []) : [];
@@ -128,6 +159,7 @@ export default function TechnicianSkillsScreen() {
     } catch (err: unknown) {
       Alert.alert('Lỗi', extractApiErrorMessage(err, 'Không thể lưu kỹ năng này.'));
     } finally {
+      savingRef.current.delete(service.id);
       setSavingId(null);
     }
   };
@@ -245,7 +277,8 @@ export default function TechnicianSkillsScreen() {
                       }}
                       staged={staged[service.id] ?? []}
                       onStaged={(items) => setStaged((prev) => ({ ...prev, [service.id]: items }))}
-                      onSave={() => void save(service)}
+                      onSave={() => save(service)}
+
                       resending={resendingId === service.id}
                       onResubmit={() => void resubmit(service)}
                       onPapersChanged={refreshOfferings}
@@ -325,7 +358,7 @@ function SkillRow({ service, offering, draft, saving, resending, onDraft, staged
                 value={draft.listedLaborPrice}
                 onChangeText={(v) => onDraft({ listedLaborPrice: skillDigitsOnly(v) })}
                 keyboardType="number-pad"
-                maxLength={10}
+                maxLength={SKILL_PRICE_MAX_DIGITS}
                 placeholder="Nhập giá công"
                 placeholderTextColor={colors.textSecondary}
                 accessibilityLabel={`Giá công ${service.name}`}
@@ -339,7 +372,8 @@ function SkillRow({ service, offering, draft, saving, resending, onDraft, staged
               value={draft.typicalWarrantyDays}
               onChangeText={(v) => onDraft({ typicalWarrantyDays: skillDigitsOnly(v) })}
               keyboardType="number-pad"
-              maxLength={4}
+              maxLength={SKILL_WARRANTY_DAYS_MAX_DIGITS}
+
               placeholder="Số ngày"
               placeholderTextColor={colors.textSecondary}
               accessibilityLabel={`Bảo hành ${service.name}`}

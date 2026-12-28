@@ -350,4 +350,29 @@ describe('CustomerWarrantyClaimDetailScreen UI polish', () => {
       act(() => tree.unmount());
     }
   });
+
+  it('does not show the booked visit of a claim the customer cancelled, but keeps it for an open claim', async () => {
+    const base = {
+      id: CLAIM_ID, serviceOrderId: ORDER_ID, warrantyCoverageId: null, coveredCoverageIds: [], description: 'Điều hòa báo lỗi lại.',
+      evidenceRefs: null, submittedAfterExpiry: false, customerResponse: null, awaitingPrompt: null,
+      submittedAt: '2026-12-07T13:03:00.000Z', order: { id: ORDER_ID, code: 'FH-9999', serviceName: 'Sửa điều hòa' },
+      technician: { id: 'tech-1', fullName: 'Nguyễn Văn A' }, preferredDate: '2026-12-28', preferredSlot: 'morning',
+      inspection: null, partChecks: [], proof: null,
+    };
+    mockGetWarrantyClaim.mockResolvedValue({ ...base, status: 'rejected', resolutionNotes: 'Khách hàng đã hủy yêu cầu.', resolvedAt: '2026-12-07T14:30:00.000Z', outcomeCode: 'rejected' });
+    let tree!: ReactTestRenderer;
+    await act(async () => { tree = create(renderScreen('step')); });
+    await act(async () => {});
+    expect(tree.root.findAllByProps({ testID: 'warranty-schedule' })).toHaveLength(0);
+    act(() => tree.unmount());
+
+    mockGetWarrantyClaim.mockResolvedValue({ ...base, status: 'accepted', resolutionNotes: null, resolvedAt: null, outcomeCode: null });
+    await act(async () => { tree = create(renderScreen('step')); });
+    await act(async () => {});
+    try {
+      expect(tree.root.findAllByProps({ testID: 'warranty-schedule' }).length).toBeGreaterThan(0);
+    } finally {
+      act(() => tree.unmount());
+    }
+  });
 });

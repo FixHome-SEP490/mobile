@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder } from '../../../api/orders.api';
@@ -6,6 +6,7 @@ import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useTechnicianCompletion } from './useTechnicianCompletion';
 import { getOrderCapabilities } from '../domain/order-capabilities';
 import { isExpiredCost } from '../domain/order-task-resolver';
+import { isCostUnderReview } from '../domain/extra-cost-dispute';
 import { sameOrderSession } from '../domain/order-session.types';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { lightTheme as colors, spacing } from '../../../constants/theme';
@@ -18,6 +19,8 @@ import { formatVnd } from '../../../utils/format';
  * prevent sending; missing effective minimum may still ask the server with
  * own AFTER. Never claims enough images and never auto-completes.
  */
+const UNREADABLE_RETRY_MS = 8000;
+
 export default function CompletionRequestScreen() {
   const { key, snapshot, refresh, loadResource } = useOrderSession();
   const { controller, state } = useTechnicianCompletion();
@@ -40,6 +43,14 @@ export default function CompletionRequestScreen() {
     && key.role === 'technician' && assignmentValid && order.status === 'UNDER_REPAIR' && !order.completionRequestedAt;
   const refreshing = snapshot?.order.status === 'loading';
   const canRefresh = snapshot?.access === 'current' && !!key && !refreshing;
+  // A failed or running read (offline, timeout) says nothing about the order: it is not "no longer yours". Say so, keep the
+  // note, and read again every few seconds (this app has no network listener) until the order answers.
+  const orderUnreadable = snapshot?.access === 'current' && snapshot.order.status === 'error';
+  useEffect(() => {
+    if (!orderUnreadable || !key) return;
+    const timer = setInterval(() => { void refresh('focus'); }, UNREADABLE_RETRY_MS);
+    return () => clearInterval(timer);
+  }, [orderUnreadable, key, refresh]);
 
   const busy = state.phase === 'submitting' || state.phase === 'verifying';
   const unknown = state.phase === 'unknown' || (!!key && !!snapshot?.pendingIntent);
@@ -63,12 +74,51 @@ export default function CompletionRequestScreen() {
     : [];
   const partPrice = (p: (typeof billedParts)[number]) => (p.source === 'customer_supplied' || !Number.isFinite(p.referencePriceVnd) ? 0 : p.referencePriceVnd);
   const partsSum = billedParts.reduce((sum, p) => sum + partPrice(p), 0);
-  const laborSum = Number.isFinite(Number(order?.laborTotal)) ? Number(order?.laborTotal) : 0;
+  // #421: the payout estimate comes with the order read, the parts list with its own read. When the parts change the
+  // estimate is stale until the order is read again, so it is hidden ("Đang cập nhật") and the order is reloaded once.
+  const rawPreview = order?.technicianNetPreview ?? null;
+  // A fixed-price order has no labour total until its invoice: the package price is its labour (server's own estimate first,
+  // else price × quantity). An older server sent an estimate built on 0 labour for such an order: it is not shown.
+  const orderLabor = Number(order?.laborTotal);
+  const fixedLabor = String(order?.pricingMode ?? '').toUpperCase() === 'FIXED_PRICE' && Number.isFinite(Number(order?.fixedUnitPrice)) && Number(order?.fixedUnitPrice) > 0
+    ? Number(order?.fixedUnitPrice) * Math.max(1, Number(order?.quantity) || 1) : 0;
+  const previewLabor = typeof rawPreview?.laborTotal === 'number' && Number.isFinite(rawPreview.laborTotal) ? rawPreview.laborTotal : null;
+  const laborSum = Number.isFinite(orderLabor) && orderLabor > 0 ? orderLabor
+    : fixedLabor > 0 ? (previewLabor !== null && previewLabor > 0 ? previewLabor : fixedLabor)
+      : Number.isFinite(orderLabor) ? orderLabor : 0;
+  const preview = rawPreview && !(fixedLabor > 0 && previewLabor === 0) ? rawPreview : null;
+  const partsSignature = snapshot?.resources.parts.status === 'ready' ? billedParts.map(p => `${p.id}:${partPrice(p)}`).join('|') : null;
+  const previewStale = !!preview && (
+    (typeof preview.partsTotal === 'number' && preview.partsTotal !== partsSum)
+    || (typeof preview.laborTotal === 'number' && preview.laborTotal !== laborSum)
+  );
+  const seenPartsSignature = useRef<string | null>(null);
+  // The order read the parts change happened after; a newer read clears it (derived, no effect).
+  const orderReadVersion = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
+  const [partsChangedAtRead, setPartsChangedAtRead] = useState<{ read: typeof orderReadVersion } | null>(null);
+  const partsChangedSinceRead = partsChangedAtRead !== null && partsChangedAtRead.read === orderReadVersion;
+  useEffect(() => {
+    if (partsSignature === null) return;
+    const previous = seenPartsSignature.current;
+    seenPartsSignature.current = partsSignature;
+    if (previous === null || previous === partsSignature) return;
+    setPartsChangedAtRead({ read: orderReadVersion });
+    void refresh('parts-changed');
+  }, [partsSignature, refresh, orderReadVersion]);
+  const staleRefreshFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!previewStale || partsSignature === null || staleRefreshFor.current === partsSignature) return;
+    staleRefreshFor.current = partsSignature;
+    void refresh('parts-changed');
+  }, [previewStale, partsSignature, refresh]);
+  const netUnsure = previewStale || partsChangedSinceRead;
   const afterMinimum = snapshot?.proofPolicy?.afterMinimum;
   const afterTooFew = evidence !== null && typeof afterMinimum === 'number' && Number.isInteger(afterMinimum) && afterMinimum > 0 && evidence.length < afterMinimum;
   const knownBlockers: string[] = [];
   if (sentQuotes && sentQuotes.length) knownBlockers.push(`${sentQuotes.length} báo giá đang chờ khách duyệt.`);
-  if (pendingExtras && pendingExtras.length) knownBlockers.push(`${pendingExtras.length} chi phí phát sinh đang chờ khách duyệt.`);
+  const reviewedExtras = pendingExtras?.filter(isCostUnderReview).length ?? 0;
+  if (pendingExtras && pendingExtras.length > reviewedExtras) knownBlockers.push(`${pendingExtras.length - reviewedExtras} chi phí phát sinh đang chờ khách duyệt.`);
+  if (reviewedExtras) knownBlockers.push(`${reviewedExtras} chi phí phát sinh đang được FixHome xem xét.`);
   for (const part of openParts) {
     knownBlockers.push(`Linh kiện ${part.name} chưa hoàn tất hồ sơ.`);
   }
@@ -96,8 +146,22 @@ export default function CompletionRequestScreen() {
   const submitConfirm = () => {
     if (!sheetValid || busy) return;
     setConfirming(false);
-    void controller.submitConfirmation().then(() => navigation.navigate('OrderTask'));
+    void controller.submitConfirmation().then(() => { if (controller.getState().phase === 'resolved') navigation.navigate('OrderTask'); });
   };
+
+  if (orderUnreadable || (refreshing && !order && snapshot?.access === 'current')) {
+    return (
+      <TaskScreenShell
+        title="Bàn giao và yêu cầu thanh toán"
+        onBack={() => backFromFlow(navigation)}
+        primary={orderUnreadable ? { label: 'Thử lại', testID: 'completion-retry-read', disabled: !canRefresh, onPress: () => { if (canRefresh) void refresh('manual'); } } : undefined}
+      >
+        {orderUnreadable
+          ? <ReadOnlyNotice tone="error">Mạng chập chờn nên chưa tải được đơn. Ứng dụng sẽ tự tải lại khi có mạng, nội dung bạn đã nhập vẫn được giữ.</ReadOnlyNotice>
+          : <ReadOnlyNotice>Đang tải đơn…</ReadOnlyNotice>}
+      </TaskScreenShell>
+    );
+  }
 
   if (!current || !order) {
     return (
@@ -145,10 +209,10 @@ export default function CompletionRequestScreen() {
           <DetailRow key={p.id} label={`${p.name} × ${p.quantity}`} value={p.source === 'customer_supplied' ? 'Khách có sẵn' : formatVnd(partPrice(p))} />
         ))}
         <DetailRow label="Khách thanh toán" value={formatVnd(laborSum + partsSum)} />
-        {order.technicianNetPreview ? <>
-          <DetailRow label="Hoa hồng (trên tiền công)" value={`- ${formatVnd(order.technicianNetPreview.commissionAmount)}`} />
-          {order.technicianNetPreview.partsWarrantyOpsFee > 0 ? <DetailRow label="Phí vận hành bảo hành (trên linh kiện)" value={`- ${formatVnd(order.technicianNetPreview.partsWarrantyOpsFee)}`} /> : null}
-          <DetailRow label="Bạn nhận (ước tính)" value={formatVnd(order.technicianNetPreview.net)} />
+        {preview ? <>
+          <DetailRow label="Phí dịch vụ (trên tiền công)" value={`- ${formatVnd(preview.commissionAmount)}`} />
+          {preview.partsWarrantyOpsFee > 0 ? <DetailRow label="Phí linh kiện (trên tiền linh kiện)" value={`- ${formatVnd(preview.partsWarrantyOpsFee)}`} /> : null}
+          <DetailRow label="Bạn nhận (ước tính)" value={netUnsure ? 'Đang cập nhật…' : formatVnd(preview.net)} />
         </> : null}
       </View>
       <ReadOnlyNotice>

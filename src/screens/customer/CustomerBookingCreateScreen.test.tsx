@@ -7,6 +7,7 @@ import type { ServiceItem } from '../../api/services.api';
 import type { AddressData } from '../../api/users.api';
 import { vnWallClockToDate } from '../../utils/vn-time';
 import { createEntryAttemptJournal, type EntryAttemptJournal } from '../../features/order-flow/runtime/entry-attempt-journal';
+import * as visitSendModule from './customer-visit-send';
 let mockEntryJournal: EntryAttemptJournal;
 const mockGetBooking = jest.fn();
 jest.mock('../../features/order-flow/runtime/entry-attempt-production', () => {
@@ -16,6 +17,8 @@ jest.mock('../../features/order-flow/runtime/entry-attempt-production', () => {
     entryAttemptJournal: {
       restore: () => mockEntryJournal.restore(), blocked: (...args: Parameters<EntryAttemptJournal['blocked']>) => mockEntryJournal.blocked(...args),
       list: (owner: string) => mockEntryJournal.list(owner), subscribe: (fn: () => void) => mockEntryJournal.subscribe(fn),
+      resolve: (owner: string, intentId: string) => mockEntryJournal.resolve(owner, intentId),
+      recordId: (owner: string, intentId: string, id: string) => mockEntryJournal.recordId(owner, intentId, id),
     },
     createProductionBookingAttempt: (isCurrent: (owner: string) => boolean) => createBookingAttemptController({ journal: mockEntryJournal,
       api: { createBooking: (...args: unknown[]) => mockCreateBooking(...args), getBooking: (...args: unknown[]) => mockGetBooking(...args) }, isCurrent, newIntentId: () => `test-intent-${++sequence}` }),
@@ -113,6 +116,10 @@ jest.mock('../../api/inspection-fee.api', () => ({
   inspectionFeePolicyFromError: () => null,
 }));
 
+// The optional guarantee: null = not offered, as on an older server.
+let mockGuaranteePolicy: unknown = null;
+let mockInvitedContact = false;
+jest.mock('../../api/booking-guarantee.api', () => ({ ...jest.requireActual('../../api/booking-guarantee.api'), bookingGuaranteeApi: { policy: async () => ({ policy: mockGuaranteePolicy, invitedContact: mockInvitedContact }) } }));
 jest.mock('../../api/media.api', () => ({
   mediaApi: {
     uploadBookingPhoto: (...args: unknown[]) => mockUploadBookingPhoto(...args),
@@ -421,6 +428,8 @@ afterEach(() => {
 });
 
 it('shows and focuses the required description error when review is requested blank', async () => {
+  // Bug 418 (rule changed): only a service quoted on site needs a description; a fixed price does not.
+  mockGetServices.mockResolvedValue({ data: [{ ...service, pricingMode: 'inspection_required' }], total: 1 });
   const renderer = await renderScreen();
   const continueActions = findActions(renderer, 'Tiếp tục: Chọn địa chỉ');
   expect(continueActions).toHaveLength(1);
@@ -434,6 +443,18 @@ it('shows and focuses the required description error when review is requested bl
   );
   expect(mockGetMyBookingsPage).not.toHaveBeenCalled();
   expect(mockCreateBooking).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});
+
+it('bug 418: a fixed-price service goes on to the address step without a description', async () => {
+  const renderer = await renderScreen();
+  const continueActions = findActions(renderer, 'Tiếp tục: Chọn địa chỉ');
+  await act(async () => {
+    (continueActions[0].props.onPress as () => void)();
+    await flushPromises();
+  });
+  expect(textContent(renderer.root)).not.toContain('Vui lòng mô tả sự cố để tiếp tục.');
+  expect(textContent(renderer.root)).toContain('Địa chỉ & thời gian');
   await act(async () => renderer.unmount());
 });
 
@@ -697,7 +718,7 @@ it('keeps new-address save outside the scroll body and Back returns to the saved
   }
 });
 
-it('keeps a rejected POST locked after remount until explicit authoritative readback', async () => {
+it('keeps an unanswered POST locked after remount until explicit authoritative readback', async () => {
   const pending = deferred<Partial<BookingItem>>();
   mockCreateBooking.mockReturnValueOnce(pending.promise);
   let renderer = await renderScreen();
@@ -709,7 +730,7 @@ it('keeps a rejected POST locked after remount until explicit authoritative read
     await act(async () => renderer.unmount());
     renderer = await renderScreen();
     await act(async () => {
-      pending.reject({ response: { status: 400 } });
+      pending.reject({ response: { status: 504 } });
       await flushPromises();
     });
     expect(findActions(renderer, 'Chờ xác minh yêu cầu')[0]?.props.disabled).toBe(true);
@@ -780,9 +801,11 @@ it('merges the owner uncertain URI lock into a cached photo when editing after s
   }
 });
 
+// PO 27/12 network rule: a clear 4xx means nothing was saved, so it no longer locks (see the K2 tests below).
 it.each([
-  ['definitive', { response: { status: 400 } }],
   ['uncertain', new Error('Network request failed')],
+  ['timed-out', { isAxiosError: true, request: {}, code: 'ECONNABORTED' }],
+  ['5xx', { response: { status: 503 } }],
 ])('keeps %s POST errors locked without resending', async (_kind, error) => {
   mockCreateBooking.mockRejectedValueOnce(error);
   const renderer = await renderScreen();
@@ -1705,6 +1728,62 @@ describe('changing the service of a device of a multi-device visit (pencil on it
   });
 });
 
+describe('night 27/12: a multi-device send with no answer is never a dead end', () => {
+  const washer: ServiceItem = { ...service, id: 'cccccccc-3333-4333-8333-cccccccccccc', name: 'Sửa máy giặt', sortOrder: 2 };
+  async function toReview() {
+    mockVisitContact.mockResolvedValue({ enabled: true, deviceLimit: 3, hotline: null });
+    mockGetServices.mockResolvedValue({ data: [service, washer], total: 2 });
+    const prefill = mockRoute.params.prefill as Record<string, unknown>;
+    Object.assign(prefill, { description: 'Máy lạnh chảy nước', devices: [
+      { serviceId: SERVICE_ID, description: 'Máy lạnh chảy nước' }, { serviceId: washer.id, description: 'Máy giặt không vắt' },
+    ] });
+    const renderer = await renderScreen();
+    await act(async () => { (findActions(renderer, 'Tiếp tục: Chọn địa chỉ')[0].props.onPress as () => void)(); await flushPromises(); });
+    const slot = renderer.root.findAll((node) => node.props.testID === 'session-slot-afternoon' && typeof node.props.onPress === 'function')[0];
+    await act(async () => { (slot.props.onPress as () => void)(); await flushPromises(); });
+    await act(async () => { (findActions(renderer, 'Xem lại 2 thiết bị')[0].props.onPress as () => void)(); await flushPromises(); });
+    return renderer;
+  }
+  const cleanup = () => { const prefill = mockRoute.params.prefill as Record<string, unknown>; delete prefill.description; delete prefill.devices; };
+
+  it('offline: shows the notice and "Kiểm tra lại"; online again, the same key is sent and the visit opens', async () => {
+    const send = jest.spyOn(visitSendModule, 'sendVisit')
+      .mockRejectedValueOnce(Object.assign(new Error('Network Error'), { code: 'ERR_NETWORK' }))
+      .mockResolvedValueOnce({ id: 'vg-1', leadBookingId: 'b-1' });
+    let renderer: TestRenderer | undefined;
+    try {
+      renderer = await toReview();
+      await act(async () => { (findActions(renderer!, 'Xác nhận đặt lịch')[0].props.onPress as () => void)(); await flushPromises(); });
+      expect(textContent(renderer.root)).toContain('Chưa xác nhận được kết quả gửi yêu cầu');
+      const retry = findActions(renderer, 'Kiểm tra lại')[0];
+      expect(retry).toBeDefined();
+      expect(retry.props.disabled).toBeFalsy();
+      await act(async () => { (retry.props.onPress as () => void)(); await flushPromises(); });
+      expect(send).toHaveBeenCalledTimes(2);
+      const [first, second] = send.mock.calls.map((c) => (c[0] as { idempotencyKey: string }).idempotencyKey);
+      expect(second).toBe(first);
+      expect(mockNavigation.reset).toHaveBeenCalledWith(expect.objectContaining({ routes: expect.arrayContaining([
+        expect.objectContaining({ name: 'CustomerMatching', params: { bookingId: 'b-1', visitGroupId: 'vg-1' } })]) }));
+    } finally { send.mockRestore(); if (renderer) await act(async () => renderer!.unmount()); cleanup(); }
+  });
+
+  it('a refusal after an unanswered send shows the server reason and gives the normal button back', async () => {
+    const send = jest.spyOn(visitSendModule, 'sendVisit')
+      .mockRejectedValueOnce(Object.assign(new Error('timeout'), { code: 'ECONNABORTED' }))
+      .mockRejectedValueOnce({ response: { status: 400, data: { message: 'Khung giờ này đã qua, vui lòng chọn khung giờ khác.' } } });
+    let renderer: TestRenderer | undefined;
+    try {
+      renderer = await toReview();
+      await act(async () => { (findActions(renderer!, 'Xác nhận đặt lịch')[0].props.onPress as () => void)(); await flushPromises(); });
+      await act(async () => { (findActions(renderer!, 'Kiểm tra lại')[0].props.onPress as () => void)(); await flushPromises(); });
+      expect(textContent(renderer.root)).toContain('Khung giờ này đã qua, vui lòng chọn khung giờ khác.');
+      expect(findActions(renderer, 'Kiểm tra lại')).toHaveLength(0);
+      expect(findActions(renderer, 'Xác nhận đặt lịch')[0].props.disabled).toBeFalsy();
+      expect(mockNavigation.reset).not.toHaveBeenCalled();
+    } finally { send.mockRestore(); if (renderer) await act(async () => renderer!.unmount()); cleanup(); }
+  });
+});
+
 describe('inspection fee consent (single booking)', () => {
   async function reviewWith(pricingMode: 'fixed_price' | 'inspection_required') {
     mockGetServices.mockResolvedValue({ data: [{ ...service, pricingMode }], total: 1 });
@@ -1780,3 +1859,112 @@ it('FINAL F05: a paused service area shows the reason, opens the address sheet, 
   }
 });
 
+
+it('single booking: the guarantee is optional, and choosing it sends its policy version', async () => {
+  mockGuaranteePolicy = { offered: true, amountVnd: 50000, policyVersion: 'BG1-50000', availableBalanceVnd: 80000, shortfallVnd: 0, minTopUpVnd: 10000 };
+  const renderer = await renderScreen();
+  await act(async () => { (findDescriptionInput(renderer)!.props.onChangeText as (value: string) => void)('Máy lạnh chảy nước'); });
+  await advanceToSchedule(renderer);
+  await act(async () => { (findActions(renderer, 'Xem lại yêu cầu')[0].props.onPress as () => void)(); await flushPromises(); });
+  expect(textContent(renderer.root)).toContain('Đặt lịch không cần đảm bảo');
+  // The server does not say an invited technician may call: nothing is announced.
+  expect(textContent(renderer.root)).not.toContain('Kỹ thuật viên được mời có thể gọi hoặc nhắn tin');
+  await act(async () => { (renderer.root.findByProps({ testID: 'guarantee-hold' }).props.onPress as () => void)(); });
+  await act(async () => { (findActions(renderer, 'Xác nhận đặt lịch')[0].props.onPress as () => void)(); await flushPromises(); });
+  expect(mockCreateBooking).toHaveBeenCalledTimes(1);
+  expect(mockCreateBooking.mock.calls[0][0]).toMatchObject({ guaranteeConsent: { policyVersion: 'BG1-50000' } });
+  mockGuaranteePolicy = null;
+  await act(async () => renderer.unmount());
+});
+
+it('says an invited technician may call when the server allows it, also without a guarantee on offer', async () => {
+  mockInvitedContact = true;
+  const renderer = await renderScreen();
+  await act(async () => { (findDescriptionInput(renderer)!.props.onChangeText as (value: string) => void)('Máy lạnh chảy nước'); });
+  await advanceToSchedule(renderer);
+  await act(async () => { (findActions(renderer, 'Xem lại yêu cầu')[0].props.onPress as () => void)(); await flushPromises(); });
+  expect(textContent(renderer.root)).toContain('Kỹ thuật viên được mời có thể gọi hoặc nhắn tin');
+  expect(textContent(renderer.root)).not.toContain('Đặt lịch không cần đảm bảo');
+  mockInvitedContact = false;
+  await act(async () => renderer.unmount());
+});
+
+it('K2: an unlisted 4xx refusal shows the server reason and does not lock new bookings', async () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { Alert } = require('react-native') as typeof import('react-native');
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  mockCreateBooking.mockRejectedValueOnce({ response: { status: 403, data: { error: { code: 'PHONE_NOT_VERIFIED',
+    message: 'Vui lòng xác minh số điện thoại trước khi đặt lịch.' } } } });
+  const renderer = await renderScreen();
+  try {
+    await act(async () => {
+      (findDescriptionInput(renderer)!.props.onChangeText as (value: string) => void)('Máy lạnh chảy nước K2');
+    });
+    await openAndConfirmReview(renderer);
+    expect(mockCreateBooking).toHaveBeenCalledTimes(1);
+    expect(alert).toHaveBeenCalledWith('Chưa tạo được yêu cầu', 'Vui lòng xác minh số điện thoại trước khi đặt lịch.');
+    expect(findActions(renderer, 'Kiểm tra lịch sử')).toHaveLength(0);
+    expect(mockEntryJournal.blocked('customer-a', 'booking-create')).toBe(false);
+    expect(textContent(renderer.root)).not.toContain('Chưa xác minh được lần gửi trước');
+  } finally {
+    alert.mockRestore();
+    await act(async () => renderer.unmount());
+  }
+});
+
+it('K2: an unanswered create whose read-back finds no new booking is released by "Kiểm tra lịch sử"', async () => {
+  mockCreateBooking.mockRejectedValueOnce({ isAxiosError: true, request: {}, code: 'ECONNABORTED' });
+  const renderer = await renderScreen();
+  try {
+    await act(async () => {
+      (findDescriptionInput(renderer)!.props.onChangeText as (value: string) => void)('Máy lạnh chảy nước K2b');
+    });
+    await openAndConfirmReview(renderer);
+    expect(findActions(renderer, 'Kiểm tra lịch sử')).toHaveLength(1);
+    jest.setSystemTime(Date.now() + 60_000);
+    await act(async () => {
+      (findActions(renderer, 'Kiểm tra lịch sử')[0].props.onPress as () => void)();
+      for (let i = 0; i < 6; i += 1) await flushPromises();
+    });
+    expect(findActions(renderer, 'Kiểm tra lịch sử')).toHaveLength(0);
+    expect(mockEntryJournal.blocked('customer-a', 'booking-create')).toBe(false);
+    expect(mockCreateBooking).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => renderer.unmount());
+  }
+});
+
+describe('bug 379: booking description and note need a letter or digit', () => {
+  it('stops on the description step when it is only emoji or symbols', async () => {
+    const tree = await renderScreen();
+    await act(async () => {
+      (findDescriptionInput(tree)!.props.onChangeText as (value: string) => void)('😀😀😀 !!! ???');
+    });
+    if (findActions(tree, 'Tiếp tục: Chọn địa chỉ').length) {
+      await act(async () => { (findActions(tree, 'Tiếp tục: Chọn địa chỉ')[0].props.onPress as () => void)(); await flushPromises(); });
+    }
+    expect(textContent(tree.root)).toContain('Mô tả cần có chữ hoặc số, không chỉ emoji hay ký hiệu.');
+    expect(findActions(tree, 'Xem lại yêu cầu')).toHaveLength(0);
+    expect(mockCreateBooking).not.toHaveBeenCalled();
+    await act(async () => tree.unmount());
+  });
+
+  it('blocks an emoji-only note before review, then lets a real note through', async () => {
+    mockCreateBooking.mockResolvedValue({ id: 'new-booking', customerId: 'customer-a' } as BookingItem);
+    const tree = await renderScreen();
+    await act(async () => {
+      (findDescriptionInput(tree)!.props.onChangeText as (value: string) => void)('Máy lạnh chảy nước');
+    });
+    await advanceToSchedule(tree);
+    const note = () => tree.root.findAll((node) => node.props.testID === 'customer-note')[0];
+    await act(async () => { (note().props.onChangeText as (v: string) => void)('🙏🙏🙏'); });
+    await act(async () => { (findActions(tree, 'Xem lại yêu cầu')[0].props.onPress as () => void)(); });
+    expect(textContent(tree.root)).toContain('Ghi chú cho thợ cần có chữ hoặc số');
+    expect(findActions(tree, 'Xác nhận đặt lịch')).toHaveLength(0);
+    await act(async () => { (note().props.onChangeText as (v: string) => void)('Gọi trước 🙏'); });
+    await act(async () => { (findActions(tree, 'Xem lại yêu cầu')[0].props.onPress as () => void)(); });
+    await act(async () => { (findActions(tree, 'Xác nhận đặt lịch')[0].props.onPress as () => void)(); await flushPromises(); });
+    expect(mockCreateBooking).toHaveBeenCalledWith(expect.objectContaining({ customerNote: 'Gọi trước 🙏' }));
+    await act(async () => tree.unmount());
+  });
+});

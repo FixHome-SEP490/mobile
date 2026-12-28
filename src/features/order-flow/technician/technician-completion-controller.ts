@@ -7,6 +7,7 @@ import type { OrderCommandJournal, OrderCommandMarker } from '../runtime/order-c
 import { createOrderCommandAdapter, type CommandReadbackVerdict } from '../runtime/order-controller-adapters';
 import type { OrderReadCoordinator } from '../runtime/order-read-coordinator';
 import type { CameraOrderAsset } from './arrival-proof-controller';
+import { isClearRejection, STALE_SUBMIT_MS } from './command-errors';
 import { FINANCIAL_UNKNOWN, hasCompletionRequest, invoiceFact, isUnresolvedMarker, m6Order, type M6Phase } from '../customer/payment-facts';
 export interface TechnicianCompletionDependencies {
   coordinator: OrderReadCoordinator; journal: OrderCommandJournal; getKey: () => OrderSessionKey | null;
@@ -21,6 +22,14 @@ export interface CompletionConfirmation {
 export interface TechnicianCompletionState {
   phase: M6Phase; operation: 'after-upload' | 'evidence-delete' | 'request-completion' | null;
   confirmation: CompletionConfirmation | null; confirmedUpload: EvidenceResponse | null; message: string | null;
+}
+const AFTER_NOT_STORED = 'Chưa gửi được ảnh sau sửa chữa. Ảnh chưa được lưu; hãy chụp lại và gửi lại.';
+/** What to say once a command is known not to have applied (refused, or a fresh read shows nothing changed). */
+function releasedCompletionMessage(operation: TechnicianCompletionState['operation'], error: unknown): string {
+  const fallback = operation === 'after-upload' ? AFTER_NOT_STORED
+    : operation === 'evidence-delete' ? 'Chưa xóa được ảnh. Ảnh vẫn còn; hãy thử lại.'
+      : 'Chưa gửi được bàn giao. Hệ thống chưa ghi nhận; hãy kiểm tra rồi gửi lại.';
+  return isClearRejection(error) ? extractApiErrorMessage(error, fallback) : fallback;
 }
 /** AFTER capture and handover only. M3 arrival timing remains independent. */
 export function createTechnicianCompletionController(deps: TechnicianCompletionDependencies) {
@@ -61,9 +70,19 @@ export function createTechnicianCompletionController(deps: TechnicianCompletionD
       // Completion is one atomic Backend transaction: after a fresh read the order still has no completion request, so it never applied.
       return fresh && !hasCompletionRequest(current) ? 'failed-known' : 'unresolved';
     }
-    if (m.operation === 'after-upload') return privateAfter(key, m.resultEntityId) ? 'resolved' : 'unresolved';
     const list = deps.coordinator.getSnapshot()?.resources.evidence;
-    return m.operation === 'evidence-delete' && m.stableKey === 'm6-after-delete' && list?.status === 'ready' && !list.data.some(e => e.id === m.entityId) ? 'resolved' : 'unresolved';
+    if (m.operation === 'after-upload') {
+      if (privateAfter(key, m.resultEntityId)) return 'resolved';
+      // No ID came back and the fresh list has no AFTER photo of this technician from that attempt on: it was never stored.
+      // (An unparseable date counts as "maybe stored".)
+      return fresh && !m.resultEntityId && list?.status === 'ready'
+        && !list.data.some(e => e.type === 'AFTER' && e.serviceOrderId === key.serviceOrderId && e.uploaderId === key.userId && !(Date.parse(e.createdAt) < m.dispatchedAt))
+        ? 'failed-known' : 'unresolved';
+    }
+    if (m.operation !== 'evidence-delete' || m.stableKey !== 'm6-after-delete' || list?.status !== 'ready') return 'unresolved';
+    if (!list.data.some(e => e.id === m.entityId)) return 'resolved';
+    // Still listed after a fresh read: the delete never applied (a second delete is harmless).
+    return fresh ? 'failed-known' : 'unresolved';
   }
   function finish(key: OrderSessionKey, m?: OrderCommandMarker) {
     if (!same(key)) return;
@@ -71,12 +90,21 @@ export function createTechnicianCompletionController(deps: TechnicianCompletionD
     publish({ phase, confirmation: null, confirmedUpload: phase === 'resolved' && m?.operation === 'after-upload' ? privateAfter(key, m.resultEntityId) ?? null : null,
       message: phase === 'unknown' ? FINANCIAL_UNKNOWN : null });
   }
+  /** Check this order's open handover markers against one fresh read each (a later tap must not stay locked by an old timeout). */
+  async function settle(key: OrderSessionKey) {
+    const markers = pending(key).filter(m => m.status !== 'submitting' || Date.now() - m.dispatchedAt > STALE_SUBMIT_MS);
+    if (!markers.length) return;
+    await refresh(key, [...new Set(markers.flatMap(m => resources(m.operation as TechnicianCompletionState['operation'])))]);
+    const adapter = createOrderCommandAdapter(deps.journal, { isCurrent: k => !!order(k), refresh: async () => {} });
+    for (const m of markers) await adapter.verify(key, m.intentId, () => verdict(key, m, true));
+  }
   async function prepare(operation: CompletionConfirmation['operation'], entityId: string, completionNote?: string) {
     const key = deps.getKey(); if (!key || !same(key) || busy) return;
     busy = true; const generation = ++epoch;
     publish({ phase: 'verifying', operation, confirmation: null, confirmedUpload: null });
     try {
       await deps.journal.restore(); if (!same(key) || generation !== epoch) return;
+      if (deps.journal.hasUnresolved(key)) { await settle(key); if (!same(key) || generation !== epoch) return; }
       if (deps.journal.hasUnresolved(key)) { finish(key, pending(key)[0]); return; }
       await refresh(key, resources(operation)); if (!same(key) || generation !== epoch) return;
       if (!allowed(key, operation, entityId)) { publish({ phase: 'denied', message: 'Hãy kiểm tra ảnh sau sửa chữa, báo giá và phát sinh trước khi tiếp tục.' }); return; }
@@ -86,7 +114,7 @@ export function createTechnicianCompletionController(deps: TechnicianCompletionD
   }
   async function dispatch(key: OrderSessionKey, operation: NonNullable<TechnicianCompletionState['operation']>, entityId: string,
     stillCurrent: () => boolean, command: (intentId: string) => Promise<unknown>) {
-    const intentId = deps.newIntentId(); let sent = false, precommit = false, refusal: string | null = null;
+    const intentId = deps.newIntentId(); let sent = false, precommit = false, refusal: string | null = null, lastError: unknown;
     const adapter = createOrderCommandAdapter(deps.journal, { isCurrent: k => !!order(k), refresh: k => refresh(k, resources(operation)) });
     publish({ phase: 'submitting', operation });
     await adapter.dispatch(key, { intentId, operation, entityId, ...(operation === 'evidence-delete' ? { stableKey: 'm6-after-delete' } : {}) }, async () => {
@@ -108,8 +136,10 @@ export function createTechnicianCompletionController(deps: TechnicianCompletionD
         }
         return;
       }
-      return command(intentId);
-    }, () => sent ? verdict(key, deps.journal.list(key.userId).find(m => m.intentId === intentId)!) : 'failed-known');
+      try { return await command(intentId); } catch (error) { lastError = error; throw error; }
+    }, () => sent ? verdict(key, deps.journal.list(key.userId).find(m => m.intentId === intentId)!, true) : 'failed-known');
+    // A clear 4xx on a photo upload or delete is a refusal: nothing was stored or removed.
+    if (operation !== 'request-completion' && sent && isClearRejection(lastError)) { precommit = true; refusal = releasedCompletionMessage(operation, lastError); }
     if (precommit || !sent) {
       const marker = deps.journal.list(key.userId).find(m => m.intentId === intentId);
       if (marker && marker.status !== 'resolved') await deps.journal.mark(key.userId, intentId, 'failed-known');
@@ -118,6 +148,8 @@ export function createTechnicianCompletionController(deps: TechnicianCompletionD
     const done = deps.journal.list(key.userId).find(m => m.intentId === intentId);
     if (precommit && done?.status === 'failed-known' && same(key)) {
       publish({ message: refusal ?? 'Máy chủ chưa chấp nhận bàn giao vì thiếu ảnh sau sửa chữa. Hãy chụp và gửi thêm ảnh sau sửa chữa rồi tạo xác nhận mới.' });
+    } else if (sent && done?.status === 'failed-known' && same(key)) {
+      publish({ message: releasedCompletionMessage(operation, lastError) });
     }
   }
   return {
@@ -149,7 +181,8 @@ export function createTechnicianCompletionController(deps: TechnicianCompletionD
       busy = true; const generation = ++epoch; publish({ phase: 'verifying', operation: 'after-upload', confirmedUpload: null });
       try {
         await deps.journal.restore(); if (!same(key) || generation !== epoch) return;
-        if (deps.journal.hasUnresolved(key)) { finish(key, pending(key)[0]); return; }
+        if (deps.journal.hasUnresolved(key)) { await settle(key); if (!same(key) || generation !== epoch) return; }
+      if (deps.journal.hasUnresolved(key)) { finish(key, pending(key)[0]); return; }
         await refresh(key, ['evidence']); if (!same(key) || generation !== epoch) return;
         if (!allowed(key, 'after-upload')) { publish({ phase: 'denied', message: 'Đơn hiện tại chưa cho phép chụp ảnh sau sửa chữa.' }); return; }
         await dispatch(key, 'after-upload', key.serviceOrderId, () => generation === epoch, async intentId => {
@@ -177,7 +210,11 @@ export function createTechnicianCompletionController(deps: TechnicianCompletionD
         await refresh(key, [...new Set(markers.flatMap(m => resources(m.operation as TechnicianCompletionState['operation'])))]);
         const adapter = createOrderCommandAdapter(deps.journal, { isCurrent: k => !!order(k), refresh: async () => {} });
         for (const m of markers) await adapter.verify(key, m.intentId, () => verdict(key, m, true));
-        finish(key, deps.journal.list(key.userId).find(m => m.intentId === markers[0].intentId));
+        const settled = markers.map(m => deps.journal.list(key.userId).find(x => x.intentId === m.intentId));
+        const open = settled.find(m => m && isUnresolvedMarker(m));
+        finish(key, open ?? settled[0]);
+        const released = settled.find(m => m?.status === 'failed-known');
+        if (!open && released && same(key)) publish({ message: releasedCompletionMessage(released.operation as TechnicianCompletionState['operation'], undefined) });
       } catch { if (same(key)) publish({ phase: 'unknown', message: FINANCIAL_UNKNOWN }); }
       finally { busy = false; }
     },

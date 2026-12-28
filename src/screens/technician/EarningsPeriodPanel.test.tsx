@@ -1,4 +1,5 @@
 import React from 'react';
+import { Text } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import { technicianEarningsApi, type EarningsSummary } from '../../api/technician-earnings.api';
 import { ordersApi } from '../../api/orders.api';
@@ -67,6 +68,72 @@ describe('EarningsPeriodPanel', () => {
     const out = JSON.stringify(r.toJSON());
     expect(out).toContain('C1');
     expect(out).toContain('C2');
+    act(() => r.unmount());
+  });
+  const textOf = (r: ReturnType<typeof create>, id: string) => {
+    const c = byId(r, id)[0].props.children;
+    return (Array.isArray(c) ? c.join('') : String(c)).replace(/\u00a0/g, ' ');
+  };
+
+  it('labels revenue and net, and splits the service fee and the parts fee (bugs 426/429)', async () => {
+    api.getMyEarnings.mockResolvedValue(summary({
+      totalGross: 2250000, totalCommission: 212250, totalNet: 2037750, totalServiceFee: 150000, totalPartsFee: 62250, totalShippingShare: 0,
+      payouts: [{ ...payout(1), gross: 2250000, platformFee: 212250, net: 2037750, serviceFee: 150000, partsFee: 62250 }],
+    }));
+    const r = await mount();
+    expect(textOf(r, 'earnings-net')).toBe('2.037.750 ₫');
+    expect(textOf(r, 'earnings-net-caption')).toBe('Thu nhập ròng (đã trừ phí) · 12 đơn hoàn thành');
+    expect(textOf(r, 'earnings-revenue')).toBe('Doanh thu (công + linh kiện) 2.250.000 ₫');
+    expect(textOf(r, 'earnings-service-fee')).toBe('Phí dịch vụ (10% tiền công) 150.000 ₫');
+    expect(textOf(r, 'earnings-parts-fee')).toBe('Phí linh kiện 62.250 ₫');
+    expect(byId(r, 'earnings-platform-fee')).toHaveLength(0);
+    expect(byId(r, 'earnings-shipping-share')).toHaveLength(0);
+    expect(textOf(r, 'earnings-row-fees-o1')).toBe('Doanh thu 2.250.000 ₫ · Phí dịch vụ 150.000 ₫ · Phí linh kiện 62.250 ₫');
+    const out = JSON.stringify(r.toJSON());
+    expect(out).not.toContain('Tổng đơn');
+    expect(out).not.toContain('(phí 10%)');
+    act(() => r.unmount());
+  });
+
+  it('falls back to one platform fee line when the server does not send the split', async () => {
+    const r = await mount();
+    expect(textOf(r, 'earnings-platform-fee')).toBe('Phí nền tảng 100 ₫');
+    expect(byId(r, 'earnings-service-fee')).toHaveLength(0);
+    expect(byId(r, 'earnings-parts-fee')).toHaveLength(0);
+    expect(byId(r, 'earnings-row-fees-o1')).toHaveLength(0);
+    expect(textOf(r, 'earnings-revenue')).toBe('Doanh thu (công + linh kiện) 1.000 ₫');
+    act(() => r.unmount());
+  });
+});
+
+describe('night 27/12: a failed period change never shows the previous period money', () => {
+  const allText = (r: ReturnType<typeof create>) => r.root.findAllByType(Text).map((n) => [n.props.children].flat().join('')).join('\n');
+
+  it('drops the old totals and offers "Thử lại", which then loads the new period', async () => {
+    api.getMyEarnings.mockResolvedValueOnce(summary({ totalNet: 900 }));
+    const r = await mount();
+    expect(byId(r, 'earnings-net').length).toBeGreaterThan(0);
+    api.getMyEarnings.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => { byId(r, 'earnings-prev')[0].props.onPress(); });
+    await flush();
+    expect(byId(r, 'earnings-net')).toHaveLength(0);
+    expect(allText(r)).toContain('Chưa tải được thu nhập.');
+    api.getMyEarnings.mockResolvedValueOnce(summary({ totalNet: 450, payouts: [], total: 0 }));
+    const retry = r.root.findAll((n) => n.props.accessibilityRole === 'button' && typeof n.props.onPress === 'function' && n.findAllByType(Text).some((t) => t.props.children === 'Thử lại'))[0];
+    await act(async () => { retry.props.onPress(); });
+    await flush();
+    expect(api.getMyEarnings).toHaveBeenLastCalledWith({ from: '2026-10-05', to: '2026-10-11', page: 1, pageSize: 10 });
+    expect(byId(r, 'earnings-net').length).toBeGreaterThan(0);
+    act(() => r.unmount());
+  });
+
+  it('a failed "Tải thêm" keeps the period totals and the rows already shown', async () => {
+    const r = await mount();
+    api.getMyEarnings.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => { byId(r, 'earnings-more')[0].props.onPress(); });
+    await flush();
+    expect(byId(r, 'earnings-net').length).toBeGreaterThan(0);
+    expect(allText(r)).toContain('Không tải thêm được.');
     act(() => r.unmount());
   });
 });

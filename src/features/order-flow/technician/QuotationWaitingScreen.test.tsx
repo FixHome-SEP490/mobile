@@ -38,6 +38,11 @@ jest.mock('react-native-safe-area-context', () => {
   return { SafeAreaView: Native.View, useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) };
 });
 jest.mock('../../../hooks/useKeyboardInset', () => ({ useKeyboardInset: () => 0 }));
+const mockFormProps: jest.Mock = jest.fn();
+jest.mock('./QuotationFormScreen', () => {
+  const { Text } = jest.requireActual('react-native');
+  return { __esModule: true, default: (props: { editFrom?: { id: string }; onExitEdit?: () => void }) => { mockFormProps(props); return <Text testID="quote-edit-form">{props.editFrom?.id}</Text>; } };
+});
 
 function waitingSnapshot(quoteStatus: string, orderStatus = 'EN_ROUTE') {
   const key: OrderSessionKey = { userId: 'tech-1', role: 'technician', sessionGeneration: 1, serviceOrderId: 'order-1' };
@@ -155,5 +160,85 @@ it('a superseded known id is shown as replaced, never as still waiting', async (
   const text = JSON.stringify(renderer.toJSON());
   expect(text).toMatch(/thay thế/);
   expect(text).not.toMatch(/khách hàng duyệt/);
+  await act(async () => renderer.unmount());
+});
+
+it('T6: a SENT quote not under review offers "Sửa báo giá", opening the form prefilled with that quote; back returns', async () => {
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<QuotationWaitingScreen />); });
+  await act(async () => { renderer.root.findByProps({ testID: 'quote-revise' }).props.onPress(); });
+  expect(renderer.root.findByProps({ testID: 'quote-edit-form' })).toBeTruthy();
+  const props = mockFormProps.mock.calls.at(-1)![0];
+  expect(props.editFrom.id).toBe('quote-1');
+  await act(async () => { props.onExitEdit(); });
+  expect(renderer.root.findAllByProps({ testID: 'quote-edit-form' })).toHaveLength(0);
+  await act(async () => renderer.unmount());
+});
+
+it('T6/T10: a quote under review has no edit button and names the FixHome support team, not "SM"', async () => {
+  const q = (mockSnapshot.resources.quotations as any).data[0];
+  (mockSnapshot.resources.quotations as any).data[0] = { ...q, dispute: { supportCaseId: 'c', caseCode: null, status: 'OPEN', conclusionText: null } };
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<QuotationWaitingScreen />); });
+  const text = JSON.stringify(renderer.toJSON());
+  expect(renderer.root.findAllByProps({ testID: 'quote-revise' })).toHaveLength(0);
+  expect(text).toContain('bộ phận hỗ trợ FixHome'); expect(text).not.toMatch(/\bSM\b/);
+  await act(async () => renderer.unmount());
+});
+
+it('T6: no edit once the order left the inspection step', async () => {
+  mockSnapshot = waitingSnapshot('SENT', 'UNDER_REPAIR').snapshot;
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<QuotationWaitingScreen />); });
+  expect(renderer.root.findAllByProps({ testID: 'quote-revise' })).toHaveLength(0);
+  await act(async () => renderer.unmount());
+});
+
+async function openEdit() {
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<QuotationWaitingScreen />); });
+  await act(async () => { renderer.root.findByProps({ testID: 'quote-revise' }).props.onPress(); });
+  expect(renderer.root.findAllByProps({ testID: 'quote-edit-form' }).length).toBeGreaterThan(0);
+  return renderer;
+}
+
+it('T6 send: the quotes re-read while sending ("loading") keeps the edit form mounted with the same quote', async () => {
+  const renderer = await openEdit();
+  mockFormProps.mockClear();
+  mockSnapshot = { ...mockSnapshot, resources: { ...mockSnapshot.resources, quotations: { status: 'loading' } as any } };
+  await act(async () => { renderer.update(<QuotationWaitingScreen />); });
+  expect(renderer.root.findAllByProps({ testID: 'quote-edit-form' }).length).toBeGreaterThan(0);
+  expect(mockFormProps.mock.calls.at(-1)![0].editFrom.id).toBe('quote-1');
+  await act(async () => renderer.unmount());
+});
+
+it('T6 send: the new version replacing the edited one keeps the form until the technician leaves it', async () => {
+  const renderer = await openEdit();
+  const old = (mockSnapshot.resources.quotations as any).data[0];
+  mockSnapshot = { ...mockSnapshot, resources: { ...mockSnapshot.resources, quotations: readyResource([
+    { ...old, status: 'SUPERSEDED' },
+    { ...old, id: 'quote-2', version: 3, laborTotal: 350000, sentAt: '2026-10-13T02:00:00Z' },
+  ] as any, 2, 2) } };
+  await act(async () => { renderer.update(<QuotationWaitingScreen />); });
+  expect(renderer.root.findAllByProps({ testID: 'quote-edit-form' }).length).toBeGreaterThan(0);
+  await act(async () => { mockFormProps.mock.calls.at(-1)![0].onExitEdit(); });
+  expect(renderer.root.findAllByProps({ testID: 'quote-edit-form' })).toHaveLength(0);
+  expect(JSON.stringify(renderer.toJSON())).toMatch(/350\.000/);
+  await act(async () => renderer.unmount());
+});
+
+it('T6: the customer approving the quote being edited closes the edit form', async () => {
+  const renderer = await openEdit();
+  mockSnapshot = waitingSnapshot('APPROVED').snapshot;
+  await act(async () => { renderer.update(<QuotationWaitingScreen />); });
+  expect(renderer.root.findAllByProps({ testID: 'quote-edit-form' })).toHaveLength(0);
+  await act(async () => renderer.unmount());
+});
+
+it('T6: the order leaving the inspection step closes the edit form', async () => {
+  const renderer = await openEdit();
+  mockSnapshot = waitingSnapshot('SENT', 'CANCELLED').snapshot;
+  await act(async () => { renderer.update(<QuotationWaitingScreen />); });
+  expect(renderer.root.findAllByProps({ testID: 'quote-edit-form' })).toHaveLength(0);
   await act(async () => renderer.unmount());
 });

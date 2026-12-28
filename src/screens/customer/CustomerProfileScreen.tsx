@@ -38,11 +38,14 @@ import { useScrollHideTabBar } from '../../hooks/useScrollHideTabBar';
 import { usersApi, type AddressData, type CreateAddressRequest } from '../../api/users.api';
 import CustomerAdministrativeAreaPicker from './CustomerAdministrativeAreaPicker';
 import { canonicalCustomerAddressArea } from './customer-administrative-area';
-import { confirmedCustomerAddressWrite, customerProfileAddressWrites } from './customer-address-write';
+import { activeCustomerAddressWrite, addressWriteClock, confirmedCustomerAddressWrite, geocodedAddressText, customerProfileAddressWrites, normalizeAddressComparable } from './customer-address-write';
+import { isServerRefusal } from './customer-request-outcome';
 import { mediaApi } from '../../api/media.api';
 import { geoApi, type PlaceSuggestion } from '../../api/geo.api';
 import { useAppTheme } from '../../constants/theme';
-import { extractApiErrorMessage, validateFullName, validatePhoneNumber } from '../../utils/input-validation';
+import { extractApiErrorMessage, normalizePhoneNumber } from '../../utils/input-validation';
+import { stripPlusCode } from '../../utils/vn-text';
+import { mergeUpdatedProfile, planProfileUpdate } from './customer-profile-update';
 import { persistCustomerAvatar } from './customer-avatar-upload';
 import { avatarErrorMessage, withPersistedAvatar } from '../../services/avatar-upload';
 import AccountLogoutAction from '../../components/account/AccountLogoutAction';
@@ -96,6 +99,9 @@ export default function CustomerProfileScreen() {
   const [isAvatarModalVisible, setAvatarModalVisible] = useState(false);
   const profileSheetRef = useRef<BottomSheetModal>(null);
   const addressSheetRef = useRef<BottomSheetModal>(null);
+  // Bug 437: the sheet reopened where it was last scrolled (below the first address, the new one under the handle).
+  const addressScrollRef = useRef<{ scrollTo: (options: { x?: number; y?: number; animated?: boolean }) => void } | null>(null);
+  const scrollAddressSheetToTop = useCallback(() => { addressScrollRef.current?.scrollTo({ y: 0, animated: false }); }, []);
   const addressSnapPoints = useMemo(() => ['90%'], []);
 
   const handlePickImage = async () => {
@@ -162,7 +168,8 @@ export default function CustomerProfileScreen() {
   const [focusedProfileField, setFocusedProfileField] = useState<'name' | 'phone' | null>(null);
 
   const hasProfileChanges = editName.trim() !== name.trim() || editPhone.trim() !== phone.trim();
-  const isProfileSaveReady = editName.trim().length > 0 && hasProfileChanges;
+  // Bug 439: a blank name used to disable the button silently; let save explain it like every other name error.
+  const isProfileSaveReady = hasProfileChanges;
   const canSaveProfile = isProfileSaveReady && !savingProfile;
 
   const [editAddressId, setEditAddressId] = useState<string | null>(null);
@@ -302,9 +309,10 @@ export default function CustomerProfileScreen() {
     resetAddressDraft();
   }, [invalidateAddressRequests, resetAddressDraft]);
 
-  const handleAddressSheetAnimate = useCallback((_fromIndex: number, toIndex: number) => {
+  const handleAddressSheetAnimate = useCallback((fromIndex: number, toIndex: number) => {
     if (toIndex === -1 && addressSheetOpenRef.current) finishAddressEditor();
-  }, [finishAddressEditor]);
+    if (fromIndex === -1 && toIndex >= 0) scrollAddressSheetToTop();
+  }, [finishAddressEditor, scrollAddressSheetToTop]);
 
   const startNewAddressEditor = useCallback(() => {
     addressSessionIdRef.current += 1;
@@ -312,8 +320,9 @@ export default function CustomerProfileScreen() {
     resetAddressDraft();
     addressSheetOpenRef.current = true;
     setMapCameraVersion((version) => version + 1);
+    scrollAddressSheetToTop();
     addressSheetRef.current?.present();
-  }, [invalidateAddressRequests, resetAddressDraft, setMapCameraVersion]);
+  }, [invalidateAddressRequests, resetAddressDraft, setMapCameraVersion, scrollAddressSheetToTop]);
 
   useEffect(() => {
     screenMountedRef.current = true;
@@ -329,6 +338,8 @@ export default function CustomerProfileScreen() {
   useLayoutEffect(() => {
     const ownerId = user?.id ?? null;
     if (previousOwnerIdRef.current === ownerId) return;
+    // Another account or a new session never inherits an address lock.
+    activeCustomerAddressWrite(ownerId ?? '', useAuthStore.getState().sessionGeneration);
     previousOwnerIdRef.current = ownerId;
     addressSheetOpenRef.current = false;
     addressSessionIdRef.current += 1;
@@ -397,33 +408,38 @@ export default function CustomerProfileScreen() {
     if (!isProfileSessionCurrent(session.user?.id, session.sessionGeneration)) return;
     // Same rules as the web profile and the backend DTO, so the person reads a
     // Vietnamese reason instead of the backend's English validation sentence.
-    const profileIssue = validateFullName(editName) || validatePhoneNumber(editPhone);
-    if (profileIssue) {
-      Alert.alert('Lỗi', profileIssue);
+    // Only changed fields are checked and sent (bug 384).
+    const plan = planProfileUpdate({ fullName: name, phoneNumber: phone }, { fullName: editName, phoneNumber: editPhone });
+    if (plan.kind === 'error') {
+      Alert.alert('Lỗi', plan.message);
+      return;
+    }
+    if (plan.kind === 'unchanged') {
+      profileSheetRef.current?.dismiss();
+      return;
+    }
+    // The server keeps a saved number when the field is sent empty, so saying "success" would be wrong.
+    if (!editPhone.trim() && phone.trim()) {
+      Alert.alert('Chưa đổi được số điện thoại', 'Không thể xoá số điện thoại đã lưu. Bạn có thể đổi sang số khác.');
       return;
     }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setProfileBusyGeneration(session.sessionGeneration);
     try {
-      const payload = {
-        fullName: editName.trim(),
-        phoneNumber: editPhone.trim() || undefined,
-      };
+      const payload = plan.payload.phoneNumber
+        ? { ...plan.payload, phoneNumber: normalizePhoneNumber(plan.payload.phoneNumber) }
+        : plan.payload;
 
       const updated = await usersApi.updateProfile(payload);
       if (!isProfileSessionCurrent(session.user?.id, session.sessionGeneration)) return;
 
       setName(updated.fullName || editName.trim());
-      setPhone(updated.phoneNumber || editPhone.trim());
+      setPhone(updated.phoneNumber || normalizePhoneNumber(editPhone));
 
       const current = useAuthStore.getState();
       if (current.token && current.user) {
-        setAuth(current.token, {
-          ...current.user,
-          fullName: updated.fullName,
-          phoneNumber: updated.phoneNumber,
-          avatarUrl: avatarUrl || undefined,
-        });
+        // A new number starts unverified on the server: never keep the old number's badge.
+        setAuth(current.token, mergeUpdatedProfile(current.user, updated, avatarUrl || undefined));
       }
       profileSheetRef.current?.dismiss();
       Alert.alert('Thành công', 'Cập nhật thông tin thành công!');
@@ -455,7 +471,7 @@ export default function CustomerProfileScreen() {
       const decision = resolveReverseLookup(pin, coordinates, place);
       if (decision.kind !== 'resolved') return;
 
-      setAddressDetail(place.formattedAddress || '');
+      setAddressDetail(geocodedAddressText(place.formattedAddress));
       const area = canonicalCustomerAddressArea(place);
       setAddressWard(area.ward); setAddressDistrict(area.district); setAddressProvince(area.province);
       setAddressProvinceCode(area.provinceCode); setAddressDistrictCode(area.districtCode);
@@ -483,9 +499,11 @@ export default function CustomerProfileScreen() {
     if (addressWriteBusyRef.current || !addressSheetOpenRef.current || session.user?.role !== 'customer'
       || !isProfileSessionCurrent(session.user?.id, session.sessionGeneration)) return;
     if (editAddressId && legacyAddress?.userId !== session.user.id) return;
-    if (customerProfileAddressWrites.has(session.user.id)) {
+    if (activeCustomerAddressWrite(session.user.id, session.sessionGeneration)) {
+      // Settle the earlier unanswered request against the server before anything is sent again.
       setAddressWriteUnverified(true);
-      setAddressPinMessage('Yêu cầu trước chưa được xác minh. Kiểm tra danh sách, không gửi lại.');
+      setAddressPinMessage('Đang kiểm tra yêu cầu lưu trước đó.');
+      void reconcileAddressWrite();
       return;
     }
     if (!addressName.trim() || !addressDetail.trim()) {
@@ -506,6 +524,8 @@ export default function CustomerProfileScreen() {
     if (decision.kind === 'blocked') {
       const hint = decision.reason === 'administrative-area'
         ? 'Chọn tỉnh/thành và phường/xã phía trên để lưu vị trí.'
+        : decision.reason === 'legacy-without-pin'
+          ? 'Địa chỉ này chưa có vị trí trên bản đồ. Hãy chọn đúng vị trí và xác nhận trước khi lưu, kể cả khi chỉ đổi tên gợi nhớ.'
         : addressPin.status === 'candidate'
           ? 'Ghim đỏ chỉ là gợi ý. Chạm lên bản đồ đúng điểm cần sửa, rồi bấm “Xác nhận vị trí”.'
           : 'Hãy chọn vị trí chính xác trên bản đồ rồi xác nhận trước khi lưu.';
@@ -524,8 +544,8 @@ export default function CustomerProfileScreen() {
     let acknowledged = false;
     try {
       const payload: Record<string, unknown> = {
-        label: addressName.trim(),
-        line1: addressDetail.trim(),
+        label: normalizeAddressComparable(addressName),
+        line1: normalizeAddressComparable(addressDetail),
         isDefault: addressIsDefault,
       };
 
@@ -556,35 +576,48 @@ export default function CustomerProfileScreen() {
         }
       }
 
-      const attempt = { ownerId, payload: payload as Partial<CreateAddressRequest>, baselineIds: addresses.map(row => row.id), knownId: editAddressId, posting: true };
+      const attempt = {
+        ownerId, payload: payload as Partial<CreateAddressRequest>, baselineIds: addresses.map(row => row.id), knownId: editAddressId,
+        posting: true, acknowledged: false, generation: session.sessionGeneration, startedAt: addressWriteClock(),
+      };
       customerProfileAddressWrites.set(ownerId, attempt);
       const saved = editAddressId
         ? await usersApi.updateAddress(editAddressId, payload as Partial<CreateAddressRequest>)
         : await usersApi.createAddress(payload as unknown as CreateAddressRequest);
       acknowledged = true;
       attempt.posting = false;
-      if (saved?.userId === ownerId && saved.id) attempt.knownId = saved.id;
+      if (saved?.id && (!saved.userId || saved.userId === ownerId)) {
+        // The server answered with the saved row: its id is the proof, no field echo needed.
+        attempt.knownId = saved.id;
+        attempt.acknowledged = true;
+      }
       if (!isCurrentSave()) return;
-      const rows = await usersApi.getAddresses();
+      let rows: AddressData[] | null = null;
+      try {
+        rows = await usersApi.getAddresses();
+      } catch {
+        rows = null;
+      }
       if (!isCurrentSave()) return;
-      if (confirmedCustomerAddressWrite(attempt, rows)) {
+      if (rows) setAddresses(Array.isArray(rows) ? rows : []);
+      if (attempt.acknowledged || (rows && confirmedCustomerAddressWrite(attempt, rows))) {
         customerProfileAddressWrites.delete(ownerId);
-        setAddresses(rows); setAddressWriteUnverified(false);
+        setAddressWriteUnverified(false);
         addressSheetRef.current?.dismiss();
+        if (!rows) refreshAddresses();
       } else {
         setAddressWriteUnverified(true);
-        setAddressPinMessage('Chưa xác minh được địa chỉ đã lưu. Kiểm tra danh sách, không gửi lại.');
+        setAddressPinMessage('Chưa xác minh được địa chỉ đã lưu. Bấm “Kiểm tra địa chỉ đã lưu”.');
       }
     } catch (err: unknown) {
-      const status = (err as { response?: { status?: number } })?.response?.status;
-      const rejected = !acknowledged && typeof status === 'number' && [400, 401, 403, 404, 422].includes(status);
+      const rejected = !acknowledged && isServerRefusal(err);
       const attempt = customerProfileAddressWrites.get(ownerId);
       if (attempt) attempt.posting = false;
       if (rejected) customerProfileAddressWrites.delete(ownerId);
       if (!isCurrentSave()) return;
       setAddressWriteUnverified(!rejected);
       const error = rejected ? extractApiErrorMessage(err, 'Không thể lưu địa chỉ. Kiểm tra thông tin và thử lại.')
-        : 'Chưa rõ địa chỉ đã được lưu hay chưa. Kiểm tra danh sách, không gửi lại.';
+        : 'Chưa rõ địa chỉ đã được lưu hay chưa. Bấm “Kiểm tra địa chỉ đã lưu” trước khi lưu lại.';
       setAddressPinMessage(error);
       Alert.alert('Lỗi', error);
     } finally {
@@ -597,8 +630,9 @@ export default function CustomerProfileScreen() {
     const session = useAuthStore.getState();
     if (addressWriteBusyRef.current || session.user?.role !== 'customer' || !isProfileSessionCurrent(session.user?.id, session.sessionGeneration)) return;
     const ownerId = session.user.id;
-    const attempt = customerProfileAddressWrites.get(ownerId);
-    if (!attempt || attempt.posting) return;
+    const attempt = activeCustomerAddressWrite(ownerId, session.sessionGeneration);
+    if (!attempt) { setAddressWriteUnverified(false); return; }
+    if (attempt.posting) return;
     const editorSession = addressSessionIdRef.current;
     const isCurrent = () => isProfileSessionCurrent(ownerId, session.sessionGeneration)
       && addressSessionIdRef.current === editorSession && useAuthStore.getState().user?.role === 'customer'
@@ -607,10 +641,16 @@ export default function CustomerProfileScreen() {
     try {
       const rows = await usersApi.getAddresses();
       if (!isCurrent()) return;
-      if (confirmedCustomerAddressWrite(attempt, rows)) {
-        customerProfileAddressWrites.delete(ownerId);
-        setAddresses(rows); setAddressWriteUnverified(false); addressSheetRef.current?.dismiss();
-      } else setAddressPinMessage('Chưa thấy địa chỉ khớp trên máy chủ. Chưa gửi lại yêu cầu lưu.');
+      const list = Array.isArray(rows) ? rows : [];
+      setAddresses(list);
+      customerProfileAddressWrites.delete(ownerId);
+      setAddressWriteUnverified(false);
+      if (confirmedCustomerAddressWrite(attempt, list)) {
+        addressSheetRef.current?.dismiss();
+      } else {
+        // The read-back shows the earlier request did not land: the lock goes, the person may save again.
+        setAddressPinMessage('Địa chỉ chưa được lưu trên máy chủ. Bạn có thể bấm Lưu lại.');
+      }
     } catch {
       if (isCurrent()) setAddressPinMessage('Không thể kiểm tra địa chỉ. Thử kiểm tra lại khi có kết nối.');
     } finally {
@@ -711,7 +751,7 @@ export default function CustomerProfileScreen() {
     setAddressSuggestions([]);
     setAddressSearchMessage(null);
     setAddressReverseRetryAvailable(false);
-    setAddressDetail(suggestion.description);
+    setAddressDetail(geocodedAddressText(suggestion.description));
     setAddressWard(suggestion.ward || '');
     setAddressDistrict(suggestion.district || '');
     setAddressProvince(suggestion.province || '');
@@ -1282,6 +1322,8 @@ export default function CustomerProfileScreen() {
         )}
       >
         <BottomSheetScrollView
+          ref={addressScrollRef as never}
+          testID="address-sheet-scroll"
           contentContainerStyle={[styles.modalContent, isDarkMode && styles.cardDark]}
           keyboardShouldPersistTaps="handled"
         >
@@ -1334,6 +1376,7 @@ export default function CustomerProfileScreen() {
                     <TouchableOpacity
                       onPress={() => handleEditAddress(addr)}
                       style={styles.iconBtn}
+                      hitSlop={4}
                       accessibilityRole="button"
                       accessibilityLabel={`Sửa địa chỉ ${addr.label}`}
                     >
@@ -1342,6 +1385,7 @@ export default function CustomerProfileScreen() {
                     <TouchableOpacity
                       onPress={() => handleDeleteAddress(addr.id)}
                       style={styles.iconBtn}
+                      hitSlop={4}
                       accessibilityRole="button"
                       accessibilityLabel={`Xoá địa chỉ ${addr.label}`}
                     >
@@ -1431,10 +1475,10 @@ export default function CustomerProfileScreen() {
                     style={styles.suggestionItem}
                     onPress={() => handleSelectSuggestion(s)}
                     accessibilityRole="button"
-                    accessibilityLabel={`Chọn gợi ý địa chỉ: ${s.description}`}
+                    accessibilityLabel={`Chọn gợi ý địa chỉ: ${stripPlusCode(s.description)}`}
                     accessibilityHint="Vị trí gợi ý chưa được xác nhận."
                   >
-                    <Text style={[styles.suggestionText, isDarkMode && styles.textDark]} numberOfLines={2}>{s.description}</Text>
+                    <Text style={[styles.suggestionText, isDarkMode && styles.textDark]} numberOfLines={2}>{stripPlusCode(s.description)}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
@@ -1581,6 +1625,8 @@ export default function CustomerProfileScreen() {
                 ? 'Nhập tên gợi nhớ và địa chỉ chi tiết để tiếp tục.'
                 : addressSaveLocation.reason === 'administrative-area'
                   ? 'Chọn tỉnh/thành và phường/xã phía trên để lưu vị trí.'
+                  : addressSaveLocation.reason === 'legacy-without-pin'
+                    ? 'Địa chỉ này chưa có vị trí trên bản đồ. Hãy chọn đúng vị trí và xác nhận trước khi lưu, kể cả khi chỉ đổi tên gợi nhớ.'
                   : Platform.OS === 'web'
                     ? 'Dùng ứng dụng di động để đặt và xác nhận ghim chính xác.'
                     : addressPin.status === 'candidate'
@@ -1779,7 +1825,7 @@ const getStyles = (colors: any) => StyleSheet.create({
   addressErrorText: { fontSize: 13, lineHeight: 19, color: colors.text, marginBottom: 4 },
   addressRetryBtn: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   addressRetryText: { fontSize: 13, lineHeight: 19, fontWeight: '700', color: colors.primary },
-  iconBtn: { width: 40, height: 40, borderRadius: 20, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.surface },
+  iconBtn: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.surface },
   locationBtn: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 16, backgroundColor: colors.primaryTint, borderRadius: 12, alignSelf: 'stretch', justifyContent: 'center' },
   locationBtnText: { color: colors.primary, fontSize: 13, fontWeight: '600' },
   defaultBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.primaryTint, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },

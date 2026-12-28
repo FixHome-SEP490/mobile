@@ -37,6 +37,10 @@ export function createCostItemRow(): CostItemRow {
 }
 
 const DIGITS = /^\d+$/;
+/** Server bounds (CreateCostItemDto quantity ≤ 1000; config warranty.max_days, 365 by default). */
+export const COST_ROW_QUANTITY_MAX = 1000;
+export const COST_ROW_WARRANTY_DAYS_MAX = 365;
+
 /** Line total for display only; null while quantity/price are not valid integers (never 0). */
 export function costItemRowSubtotal(row: Pick<CostItemRow, 'quantity' | 'unitPrice'>): number | null {
   const q = row.quantity.trim();
@@ -53,7 +57,11 @@ export function validateCostItemRows(rows: CostItemRow[]): Record<string, CostIt
     const e: CostItemFieldErrors = {};
     if (!row.description.trim()) e.description = 'Nhập mô tả hạng mục.';
     if (!DIGITS.test(row.quantity.trim()) || Number(row.quantity) < 1) e.quantity = 'Nhập số lượng từ 1 trở lên.';
+    // #417: the same ceilings as the server (quantity 1000, labour warranty 365 days), shown on the field instead of after sending.
+    else if (Number(row.quantity) > COST_ROW_QUANTITY_MAX) e.quantity = `Số lượng tối đa ${COST_ROW_QUANTITY_MAX}.`;
     if (!DIGITS.test(row.unitPrice.trim())) e.unitPrice = 'Nhập đơn giá bằng số nguyên (đ).';
+    const days = row.laborWarrantyDays.trim();
+    if (days && (!DIGITS.test(days) || Number(days) > COST_ROW_WARRANTY_DAYS_MAX)) e.laborWarrantyDays = `Bảo hành tiền công tối đa ${COST_ROW_WARRANTY_DAYS_MAX} ngày.`;
     if (Object.keys(e).length) out[row.key] = e;
   }
   return out;

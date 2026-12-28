@@ -1,5 +1,5 @@
 // Buttons on the phone's ringing call notification (PO 29/11/2026).
-import { CALL_INTENT_TTL_MS, clearPendingCallIntent, parseCallUrl, setPendingCallIntent, takeCallIntent } from './call-intent';
+import { CALL_INTENT_TTL_MS, FOREGROUND_GRACE_MS, clearPendingCallIntent, openedByNotification, parseCallUrl, setPendingCallIntent, takeCallIntent } from './call-intent';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const plugin = require('../../plugins/with-call-notifications.js');
@@ -57,4 +57,13 @@ describe('with-call-notifications plugin', () => {
     expect(() => plugin.addInstallCall('class X {}')).toThrow();
   });
   // The Java sources themselves are checked by app.config.contract.test.cjs (Node, reads files).
+});
+
+describe('openedByNotification (bug 400)', () => {
+  it('steps back only when the notification tap is what opened the app', () => {
+    expect(openedByNotification(true, 'active', 0, 99_999)).toBe(true);
+    expect(openedByNotification(false, 'background', null, 1000)).toBe(true);
+    expect(openedByNotification(false, 'active', 1000, 1000 + FOREGROUND_GRACE_MS)).toBe(true);
+    expect(openedByNotification(false, 'active', 1000, 1000 + FOREGROUND_GRACE_MS + 1)).toBe(false);
+  });
 });

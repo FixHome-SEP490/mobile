@@ -312,3 +312,52 @@ describe('CustomerSupportCasesSection', () => {
     } finally { act(() => tree.unmount()); }
   });
 });
+
+describe('complaint send outcomes (bug 414)', () => {
+  async function openAndFill(tree: ReactTestRenderer) {
+    const open = tree.root.findAllByType(TouchableOpacity).find((x) => x.props.accessibilityLabel === 'Gửi khiếu nại');
+    act(() => open!.props.onPress());
+    const input = tree.root.findByProps({ accessibilityLabel: 'Mô tả khiếu nại' });
+    act(() => input.props.onChangeText('Công việc đang bị gián đoạn và cần hỗ trợ.'));
+  }
+  const submitButton = (tree: ReactTestRenderer) => tree.root.findAllByType(TouchableOpacity).find((x) => x.props.accessibilityLabel === 'Xác nhận gửi khiếu nại');
+  const texts = (tree: ReactTestRenderer) => tree.root.findAllByType(Text).map((x) => String(x.props.children ?? ''));
+
+  it('a clear refusal shows the reason and keeps the form editable, no "check the list" step', async () => {
+    mockCreateCase.mockRejectedValueOnce({ response: { status: 409, data: { error: { message: 'Đơn này đã có khiếu nại đang mở.' } } } });
+    const tree = await mount();
+    try {
+      await openAndFill(tree);
+      await act(async () => { submitButton(tree)!.props.onPress(); await Promise.resolve(); await Promise.resolve(); });
+      expect(texts(tree)).toContain('Đơn này đã có khiếu nại đang mở.');
+      expect(submitButton(tree)).toBeDefined();
+      expect(tree.root.findAllByType(TouchableOpacity).some((x) => x.props.accessibilityLabel === 'Kiểm tra danh sách khiếu nại trước khi gửi lại')).toBe(false);
+    } finally { act(() => tree.unmount()); }
+  });
+
+  it('an unknown outcome asks to check the list, and sending stays locked while the list reloads or if it fails', async () => {
+    mockCreateCase.mockRejectedValueOnce(new Error('Network Error'));
+    const tree = await mount();
+    try {
+      await openAndFill(tree);
+      await act(async () => { submitButton(tree)!.props.onPress(); await Promise.resolve(); await Promise.resolve(); });
+      const check = () => tree.root.findAllByType(TouchableOpacity).find((x) => x.props.accessibilityLabel === 'Kiểm tra danh sách khiếu nại trước khi gửi lại');
+      expect(check()).toBeDefined();
+      expect(submitButton(tree)).toBeUndefined();
+      // A failed reload keeps the check instead of unlocking a second send.
+      mockListMine.mockRejectedValueOnce(new Error('Network Error'));
+      await act(async () => { check()!.props.onPress(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+      expect(check()).toBeDefined();
+      expect(submitButton(tree)).toBeUndefined();
+      // While the list is still reloading, the send button is locked.
+      let release!: (value: unknown) => void;
+      mockListMine.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+      await act(async () => { check()!.props.onPress(); await Promise.resolve(); });
+      expect(check()!.props.disabled).toBe(true);
+      await act(async () => { release({ data: [], total: 0, page: 1, limit: 20, totalPages: 0 }); await Promise.resolve(); await Promise.resolve(); });
+      expect(submitButton(tree)).toBeDefined();
+      expect(submitButton(tree)!.props.disabled).toBe(false);
+      expect(mockCreateCase).toHaveBeenCalledTimes(1);
+    } finally { act(() => tree.unmount()); }
+  });
+});

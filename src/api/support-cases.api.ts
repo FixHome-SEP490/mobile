@@ -14,7 +14,8 @@ export type SupportCaseType =
   | 'pricing_dispute'
   | 'conduct'
   | 'other'
-  | 'technician_replacement';
+  | 'technician_replacement'
+  | 'quote_dispute';
 
 export type SupportCaseStatus = 'open' | 'in_review' | 'resolved' | 'rejected';
 
@@ -87,7 +88,11 @@ export interface MySupportCase {
   scope?: SupportCaseScope | null;
   /** The group of a general case; null for every other case. */
   category?: SupportGeneralCategory | null;
+  /** SM-03: what a `quote_dispute` case is about: the first quotation or one additional cost. Null for other cases and on an older server. */
+  target?: SupportCaseTarget | null;
 }
+
+export interface SupportCaseTarget { type: 'INITIAL_QUOTATION' | 'ADDITIONAL_COST'; id: string }
 
 /** N01 + L03 (backend contract "N01 + L03"). */
 export type SupportCaseScope = 'ORDER' | 'GENERAL' | 'HISTORICAL_APPEAL';
@@ -107,6 +112,7 @@ export interface MySupportThread {
   lastMessage: { id: string; preview: string; createdAt: string; mine: boolean } | null;
   unreadCount: number;
   activityAt: string | null;
+  target?: SupportCaseTarget | null;
 }
 
 export interface MySupportThreadPage {
@@ -168,6 +174,7 @@ const CASE_TYPES = new Set<SupportCaseType>([
   'conduct',
   'other',
   'technician_replacement',
+  'quote_dispute',
 ]);
 
 const CASE_STATUSES = new Set<SupportCaseStatus>([
@@ -279,11 +286,18 @@ function normalizeMine(value: unknown): MySupportCase {
     canFollowUp: raw.canFollowUp === true,
     scope: SCOPES.has(raw.scope as SupportCaseScope) ? (raw.scope as SupportCaseScope) : null,
     category: GENERAL_CATEGORIES.has(raw.category as SupportGeneralCategory) ? (raw.category as SupportGeneralCategory) : null,
+    target: normalizeTarget(raw.target),
   };
 }
 
 const SCOPES = new Set<SupportCaseScope>(['ORDER', 'GENERAL', 'HISTORICAL_APPEAL']);
 const GENERAL_CATEGORIES = new Set<SupportGeneralCategory>(SUPPORT_GENERAL_CATEGORIES);
+
+function normalizeTarget(value: unknown): SupportCaseTarget | null {
+  if (!isRecord(value) || (value.type !== 'INITIAL_QUOTATION' && value.type !== 'ADDITIONAL_COST')) return null;
+  const id = optionalText(value.id);
+  return id ? { type: value.type, id } : null;
+}
 
 /** A thread row the app cannot place (no case id, unknown scope) is dropped rather than shown half empty. */
 function normalizeThread(value: unknown): MySupportThread | null {
@@ -311,6 +325,7 @@ function normalizeThread(value: unknown): MySupportThread | null {
     } : null,
     unreadCount: Number.isInteger(unread) && unread > 0 ? unread : 0,
     activityAt: optionalText(value.activityAt),
+    target: normalizeTarget(value.target),
   };
 }
 

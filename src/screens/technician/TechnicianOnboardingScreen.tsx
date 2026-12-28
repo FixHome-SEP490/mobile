@@ -39,6 +39,7 @@ import {
   extractApiErrorMessage,
   validateFullName,
   validatePhoneNumber,
+  normalizePhoneNumber,
 } from '../../utils/input-validation';
 import {
   SERVICE_RADIUS_OPTIONS_KM,
@@ -57,7 +58,9 @@ import {
   toAreaKey,
   validateCitizenId,
   validateDob,
+  addressStepError,
 } from './technician-onboarding';
+
 import { ArrowUpDown, CheckCircle2, ChevronRight, Circle, CircleDot, Info, Minus, PenLine, Plus, QrCode } from 'lucide-react-native';
 import ToneNote from '../../components/ToneNote';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
@@ -79,6 +82,7 @@ import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
 import PillText from '../../components/PillText';
 import TechnicianDeclarationModal from '../../components/TechnicianDeclarationModal';
 import { DECLARATION_VERSION, experienceLevel, experienceError } from '../../utils/technician-declaration';
+import { vnIncludes } from '../../utils/vn-text';
 
 const GENDERS: { value: Gender; label: string }[] = [
   { value: 'male', label: 'Nam' },
@@ -93,6 +97,8 @@ export default function TechnicianOnboardingScreen() {
   const styles = getStyles(colors);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const user = useAuthStore((state) => state.user);
+  const workspaceApproved = useAuthStore((state) => state.technicianWorkspaceApproved);
+
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -199,13 +205,28 @@ export default function TechnicianOnboardingScreen() {
     }, [refreshStatus]),
   );
 
-  useEffect(() => {
-    let mounted = true;
-    void (async () => {
+  // Night 27/12: "Thử lại" after a failed first load used to read the status only, so the wizard opened at step 1 with
+  // empty locked fields and no service list. The whole first load is one function now, and "Thử lại" runs it again.
+  const mountedRef = useRef(true);
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
+  const loadCatalog = useCallback(async () => {
+    const [servicesRes, categoriesRes, provincesRes] = await Promise.all([
+      servicesApi.getServices({ pageSize: 100 }).catch(() => ({ data: [] as ServiceItem[] })),
+      servicesApi.getCategories().catch(() => [] as CategoryItem[]),
+      geoApi.getProvinces().catch(() => [] as Province[]),
+    ]);
+    if (!mountedRef.current) return;
+    setServices(servicesRes.data.filter((s) => s.isActive));
+    setCategories(categoriesRes);
+    setProvinces(provincesRes);
+  }, []);
+  const loadAll = useCallback(async () => {
+    const mounted = () => mountedRef.current;
+    {
       const [statusRes, servicesRes, categoriesRes, provincesRes, profileRes, offeringsRes] =
         await Promise.all([
           technicianOnboardingApi.getStatus().catch((err) => {
-            if (mounted) {
+            if (mounted()) {
               setError(
                 extractApiErrorMessage(err, 'Không thể tải hồ sơ đăng ký. Vui lòng thử lại.'),
               );
@@ -218,7 +239,7 @@ export default function TechnicianOnboardingScreen() {
           technicianProfileApi.getMyProfile().catch(() => null),
           technicianProfileApi.getMyServices().catch(() => []),
         ]);
-      if (!mounted) return;
+      if (!mounted()) return;
 
       setServices(servicesRes.data.filter((s) => s.isActive));
       setCategories(categoriesRes);
@@ -257,11 +278,12 @@ export default function TechnicianOnboardingScreen() {
       }
       initialised.current = true;
       setLoading(false);
-    })();
-    return () => {
-      mounted = false;
-    };
+    }
   }, []);
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+  const retryFirstLoad = () => { setLoading(true); setError(null); void loadAll(); };
 
   // ── Dẫn xuất ─────────────────────────────────────────────────────────
 
@@ -307,7 +329,7 @@ export default function TechnicianOnboardingScreen() {
   const activeProvince = provinces.find((p) => p.code === activeProvinceCode);
   const provinceMatches = useMemo(() => {
     const q = provinceQuery.trim().toLowerCase();
-    return provinces.filter((p) => !q || p.name.toLowerCase().includes(q)).slice(0, 8);
+    return provinces.filter((p) => vnIncludes(p.name, q)).slice(0, 8);
   }, [provinces, provinceQuery]);
 
   const step1Errors = {
@@ -352,7 +374,7 @@ export default function TechnicianOnboardingScreen() {
           dateOfBirth: birth.iso,
           gender,
           citizenIdNumber: citizenId.trim(),
-          phoneNumber: phone.trim() || undefined,
+          phoneNumber: phone.trim() ? normalizePhoneNumber(phone) : undefined,
         }),
       2,
     );
@@ -410,8 +432,9 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
   };
 
   const saveStep4 = () => {
-    if (address.trim().length < 5) {
-      Alert.alert('Thiếu địa chỉ', 'Vui lòng nhập địa chỉ cụ thể của bạn.');
+    const addressError = addressStepError(address, coords);
+    if (addressError) {
+      Alert.alert(addressError.title, addressError.message);
       return;
     }
     if (areaKeys.length === 0) {
@@ -715,7 +738,9 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
     return (
       <View style={styles.sectionStack}>
         {servicesByCategory.length === 0 && (
-          <Text style={styles.hintText}>Chưa tải được danh sách dịch vụ.</Text>
+          <TouchableOpacity testID="onboarding-retry-services" accessibilityRole="button" accessibilityLabel="Tải lại danh sách dịch vụ" onPress={() => void loadCatalog()}>
+            <Text style={styles.hintText}>Chưa tải được danh sách dịch vụ. <Text style={styles.link}>Thử lại</Text></Text>
+          </TouchableOpacity>
         )}
 
         <OnboardingSection
@@ -963,7 +988,9 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
           )}
         </View>
         {activeDistricts.length === 0 && (
-          <Text style={styles.hintText}>Chưa tải được danh sách quận/huyện.</Text>
+          <TouchableOpacity testID="onboarding-retry-districts" accessibilityRole="button" accessibilityLabel="Tải lại danh sách quận huyện" onPress={() => void loadCatalog()}>
+            <Text style={styles.hintText}>Chưa tải được danh sách quận/huyện. <Text style={styles.link}>Thử lại</Text></Text>
+          </TouchableOpacity>
         )}
         <View style={styles.chipRow}>
           {activeDistricts.map((d) => {
@@ -1089,7 +1116,7 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
         colors.warning,
         'Không thể tải hồ sơ',
         error ?? 'Vui lòng thử lại.',
-        <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={() => void refreshStatus()}>
+        <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={retryFirstLoad} testID="onboarding-retry-load">
           <Text style={styles.primaryBtnText}>Thử lại</Text>
         </TouchableOpacity>,
       );
@@ -1285,6 +1312,20 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
       </>
     );
   };
+
+  // #385: on a cold start every technician lands here until the profile is read. Until then (and while an approved account is being
+  // switched to its workspace) show only a loading state: no "Đăng ký kỹ thuật viên" title and no logout button flashing by.
+  if (!workspaceApproved && (loading || status?.onboardingStatus === 'approved')) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View testID="technician-onboarding-boot" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}
+          accessibilityRole="progressbar" accessibilityLabel="Đang tải hồ sơ">
+          <ActivityIndicator color={colors.primaryStrong} />
+          <Text style={styles.stateBody}>Đang tải hồ sơ…</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container}>

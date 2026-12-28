@@ -1,6 +1,7 @@
 // src/api/bookings.api.ts
 import apiClient from './client';
 import type { InspectionFeeConsent } from './inspection-fee.api';
+import { readTechnicianGuarantee, type GuaranteeConsent, type TechnicianGuarantee } from './booking-guarantee.api';
 import { CANDIDATES_TIMEOUT_MS } from '../constants/config';
 import type { BookingDeviceAttributes } from './catalog-pricing.api';
 import type { BookingSchedule } from '../utils/booking-session';
@@ -32,11 +33,36 @@ function unwrap<T>(payload: { data: T } | T): T {
   return payload as T;
 }
 
+/** Public facts of an invited technician; never a phone, an email or an address. */
+export interface InvitedTechnician {
+  id: string;
+  fullName: string;
+  avatarUrl: string | null;
+  ratingAverage: number | null;
+  ratingCount: number;
+  trades: string[];
+}
+export function readInvitedTechnician(value: unknown): InvitedTechnician | null {
+  if (!value || typeof value !== 'object') return null;
+  const t = value as Record<string, unknown>;
+  const fullName = typeof t.fullName === 'string' ? t.fullName.trim() : '';
+  if (!fullName) return null;
+  return {
+    id: typeof t.id === 'string' ? t.id : '', fullName,
+    avatarUrl: typeof t.avatarUrl === 'string' && t.avatarUrl ? t.avatarUrl : null,
+    ratingAverage: typeof t.ratingAverage === 'number' && Number.isFinite(t.ratingAverage) ? t.ratingAverage : null,
+    ratingCount: typeof t.ratingCount === 'number' && Number.isInteger(t.ratingCount) && t.ratingCount > 0 ? t.ratingCount : 0,
+    trades: Array.isArray(t.trades) ? t.trades.filter((x): x is string => typeof x === 'string' && !!x.trim()) : [],
+  };
+}
+
 export interface CustomerBookingInvitation {
   id: string;
   bookingId: string;
   /** User id of the invited technician (matches TechnicianCandidate.userId). */
   technicianId?: string;
+  /** Who was invited, from the server; absent on an older one. */
+  technician?: InvitedTechnician | null;
   priorityOrder: number;
   status: 'PENDING' | 'STANDBY' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED' | 'CANCELLED';
   invitedAt: string;
@@ -48,6 +74,8 @@ export interface BookingItem {
   customerId: string;
   /** Fee terms frozen when the customer agreed at booking; null when no fee applies. Read with readInspectionFeeTerms. */
   inspectionFeeTerms?: unknown;
+  /** Customer: the optional guarantee of this booking. Read with readGuarantee. */
+  guarantee?: unknown;
   /** Only bookings made from an AI chat have one; the technician who took the job reads it. */
   aiSummary?: AiBookingSummary | null;
   serviceOrderId?: string | null;
@@ -100,8 +128,11 @@ export interface CreateBookingDto {
   serviceId: string;
   /** Required by the server while the inspection fee is on and the device is quoted on site. */
   inspectionFeeConsent?: InspectionFeeConsent;
+  /** Only when the customer chose the optional guarantee. */
+  guaranteeConsent?: GuaranteeConsent;
   addressId: string;
-  description: string;
+  /** Optional when the price is firm (fixed price or a confirmed catalog tier), as on the server. */
+  description?: string;
   preferredStartAt: string;
   preferredEndAt: string;
   /** Session booking (web parity): the server takes the window from `date` + `slot`, or starts now when urgent. */
@@ -262,7 +293,7 @@ const normalizePreview = (booking: TechnicianBookingPreview): TechnicianBookingP
 
 
 
-export interface InvitationItem {
+export interface InvitationItem extends TechnicianGuarantee {
   id: string;
   bookingId: string;
   booking?: TechnicianBookingPreview;
@@ -274,6 +305,8 @@ export interface InvitationItem {
   expiresAt: string | null;
   /** Technician only: the server flags this customer as high risk (only `true` is kept). */
   customerHighRisk?: true;
+  /** The technician may call or message the customer before accepting; no phone number is in the list. */
+  contactAvailable?: true;
 }
 
 type RawBooking = BookingItem & {
@@ -301,6 +334,7 @@ export const normalizeBooking = (booking: RawBooking): BookingItem => ({
   invitations: booking.invitations?.map((invitation) => ({
     ...invitation,
     status: invitation.status?.toUpperCase() as CustomerBookingInvitation['status'],
+    ...(invitation.technician !== undefined ? { technician: readInvitedTechnician(invitation.technician) } : {}),
   })) ?? booking.invitations,
   mediaUrls: booking.mediaUrls?.length
     ? booking.mediaUrls
@@ -497,8 +531,22 @@ export const bookingsApi = {
       // The flag may sit on the invitation or on its booking preview; only an explicit true is kept.
       ...((inv as { customerHighRisk?: unknown }).customerHighRisk === true
         || (inv.booking as { customerHighRisk?: unknown } | undefined)?.customerHighRisk === true ? { customerHighRisk: true as const } : {}),
+      ...readTechnicianGuarantee(inv, inv.booking),
+      ...((inv as { contactAvailable?: unknown }).contactAvailable === true ? { contactAvailable: true as const } : {}),
       };
     });
+  },
+  /** The customer's phone for one call before accepting. Only on an explicit tap; the caller must not store it. Null = the customer has no number. */
+  async getInvitationContact(id: string): Promise<{ customerName: string | null; phone: string | null }> {
+    const data = unwrap<{ customerName?: unknown; phone?: unknown } | undefined>((await apiClient.post(`/invitations/${id}/contact`)).data);
+    if (!data || typeof data !== 'object' || !('phone' in data)) throw new Error('Chưa đọc được thông tin liên hệ.');
+    return { customerName: typeof data.customerName === 'string' ? data.customerName : null, phone: typeof data.phone === 'string' && data.phone.trim() ? data.phone.trim() : null };
+  },
+  /** The chat with the customer before accepting. It creates no order and accepts nothing. */
+  async openInvitationConversation(id: string): Promise<string> {
+    const data = unwrap<{ conversationId?: unknown } | undefined>((await apiClient.post(`/invitations/${id}/conversation`)).data);
+    if (typeof data?.conversationId !== 'string' || !data.conversationId) throw new Error('Chưa mở được cuộc trò chuyện.');
+    return data.conversationId;
   },
   async respondInvitation(
     id: string,

@@ -31,3 +31,20 @@ it('shows the last list at once when the list is opened again', async () => {
   expect(first.loading).toBe(false);
   expect(first.items).toHaveLength(1);
 });
+
+it('night 27/12: after sign-out another account never sees the cached list, and a failed first read shows the error', async () => {
+  const { runSessionEndTasks } = jest.requireActual<typeof import('../services/session-cleanup')>('../services/session-cleanup');
+  jest.spyOn(technicianWarrantyApi, 'listMine').mockResolvedValue(page as never);
+  let first!: ReturnType<typeof useWarrantyClaims>;
+  const First = () => { first = useWarrantyClaims('submitted'); return null; };
+  await act(async () => { create(<First />); });
+  expect(first.items).toHaveLength(1);
+
+  await runSessionEndTasks();
+  jest.spyOn(technicianWarrantyApi, 'listMine').mockRejectedValue(new Error('offline'));
+  let next!: ReturnType<typeof useWarrantyClaims>;
+  const Next = () => { next = useWarrantyClaims('submitted'); return null; };
+  await act(async () => { create(<Next />); });
+  expect(next.items).toHaveLength(0);
+  expect(next.error).toBe(true);
+});

@@ -9,6 +9,7 @@ import { Modal, SectionList, Text, TouchableOpacity } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { usersApi } from '../../api/users.api';
 import { ordersApi } from '../../api/orders.api';
+import { technicianEarningsApi } from '../../api/technician-earnings.api';
 import { notificationsApi } from '../../api/notifications.api';
 import { technicianProfileApi } from '../../api/technician-profile.api';
 import { technicianVerificationApi } from '../../api/technician-verification.api';
@@ -174,8 +175,11 @@ jest.mock('../../api/media.api', () => ({
   mediaApi: { uploadPublicImage: jest.fn() },
 }));
 
+jest.mock('../../api/technician-earnings.api', () => ({
+  technicianEarningsApi: { getMyEarnings: jest.fn(async () => { throw new Error('offline'); }) },
+}));
 jest.mock('../../api/orders.api', () => ({
-  ordersApi: { getTechnicianJobs: jest.fn() },
+  ordersApi: { getTechnicianJobs: jest.fn() }, isHistoricalOrder: () => false,
 }));
 
 jest.mock('../../api/auth.api', () => ({
@@ -532,6 +536,31 @@ describe('technician profile real UI (T-RUI5)', () => {
     expect(mockUpdateAvatar).not.toHaveBeenCalled();
     expect(mockAuthApi.logout).not.toHaveBeenCalled();
     expect(mockVerificationApi.submit).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+
+  it('shows net income from the earnings API, labelled as net (bug 440)', async () => {
+    mockProfileLoaded({ orders: [{ status: 'COMPLETED', laborTotal: 1_500_000, grandTotal: 2_250_000 }] });
+    (technicianEarningsApi.getMyEarnings as jest.Mock).mockResolvedValueOnce({ totalNet: 2_037_750, totalGross: 2_250_000, payouts: [] });
+    const renderer = await renderProfile();
+    const text = visibleText(renderer).replace(/\u00a0/g, ' ');
+    expect(technicianEarningsApi.getMyEarnings).toHaveBeenCalledWith({ page: 1, pageSize: 1 });
+    expect(text).toContain('Thu nhập ròng từ đơn đã hoàn thành');
+    expect(text).toContain('2.037.750 ₫');
+    expect(text).not.toContain('2.250.000 ₫');
+    expect(text).not.toContain('Tổng thu nhập');
+    expect(mockOrdersApi.getTechnicianJobs).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+
+  it('relabels the order total as revenue before fees when net income cannot be loaded (bug 440)', async () => {
+    mockProfileLoaded({ orders: [{ status: 'COMPLETED', laborTotal: 1_500_000, grandTotal: 2_250_000 }] });
+    const renderer = await renderProfile();
+    const text = visibleText(renderer).replace(/\u00a0/g, ' ');
+    expect(text).toContain('Doanh thu từ đơn đã hoàn thành');
+    expect(text).toContain('Công và linh kiện, chưa trừ phí.');
+    expect(text).toContain('2.250.000 ₫');
+    expect(text).not.toContain('Thu nhập ròng');
     await act(async () => renderer.unmount());
   });
 

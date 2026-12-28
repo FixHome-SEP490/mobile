@@ -654,6 +654,15 @@ describe('technician notifications real UI (T-RUI5)', () => {
     await act(async () => renderer.unmount());
   });
 
+  it('opens the very claim of a warranty notice, a new claim included', async () => {
+    const claimId = '550e8400-e29b-41d4-a716-446655440009';
+    mockNotificationsPage([{ ...unreadItem, title: 'Yêu cầu bảo hành mới', type: 'WARRANTY_CLAIM_SUBMITTED', referenceType: 'WARRANTY_CLAIM', referenceId: claimId }], 1);
+    const renderer = await renderNotifications();
+    await act(async () => { inboxButton(renderer, 'Chưa đọc. Yêu cầu bảo hành mới. Nội dung').props.onPress(); });
+    expect(mockNavigate).toHaveBeenLastCalledWith('TechnicianWarrantyTask', { claimId });
+    await act(async () => renderer.unmount());
+  });
+
   it('opens a support case notice on the case itself by id, even for a replaced technician (V3 S13)', async () => {
     const caseId = '22222222-2222-4222-8222-222222222222';
     mockNavigate.mockClear();

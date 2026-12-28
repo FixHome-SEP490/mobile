@@ -209,7 +209,9 @@ it.each([409, 422])('shows backend contract status on %s and reloads without loc
   approve(h).mockRejectedValue({ response: { status } });
   await h.controller.submit();
   expect(approve(h)).toHaveBeenCalledTimes(1);
-  expect(h.state().error).toMatch(new RegExp(`mã ${status}`));
+  // No HTTP status in copy (rules 27/12): the decision is refused with a readable sentence.
+  expect(h.state().error).toMatch(/Hệ thống từ chối quyết định/);
+  expect(h.state().error).not.toMatch(new RegExp(`mã ${status}`));
   expect(h.state().needsVerify).toBe(false);
   expect(refreshed(h)).toHaveBeenCalledTimes(1);
 });

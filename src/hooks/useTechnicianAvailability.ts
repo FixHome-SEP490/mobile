@@ -5,8 +5,22 @@ import { useFocusEffect } from '@react-navigation/native';
 import { technicianProfileApi } from '../api/technician-profile.api';
 import { walletApi } from '../api/wallet.api';
 import { availabilityText } from '../utils/availability';
+import { walletJobState } from '../screens/technician/technician-wallet-presentation';
 import { formatVnd } from '../utils/format';
 import { extractApiErrorMessage } from '../utils/input-validation';
+
+/** No HTTP answer at all (offline, timeout): the change may or may not have reached the server. */
+const noAnswer = (err: unknown) => !(err as { response?: unknown } | null)?.response;
+const OFFLINE_TEXT = 'Kiểm tra kết nối mạng rồi thử lại.';
+const READ_BACK_LIMIT_MS = 5000;
+
+/** Reads the profile back, but never longer than a few seconds: offline, a new connection can wait for the network
+ * far past the request timeout, and the switch must not stay on "Đang cập nhật…" meanwhile. Null when unknown. */
+function readBackProfile() {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), READ_BACK_LIMIT_MS); });
+  return Promise.race([technicianProfileApi.getMyProfile().catch(() => null), limit]).finally(() => clearTimeout(timer));
+}
 
 /** Technician "nhận đơn mới" switch. Refreshes on focus; the in-flight flag blocks double taps. */
 export function useTechnicianAvailability() {
@@ -42,11 +56,16 @@ export function useTechnicianAvailability() {
     Haptics.selectionAsync();
     setToggling(true);
     try {
-      // Below the deposit floor the switch cannot go on (as on web). A failed wallet read leaves it to the server.
+      // Below the wallet minimum the switch cannot go on (as on web). A failed wallet read leaves it to the server.
       if (!isAvailable) {
         const wallet = await walletApi.getMyWallet().catch(() => null);
-        if (wallet && !wallet.eligibleForJobs) {
-          Alert.alert('Ví chưa đủ mức ký quỹ', `Cần tối thiểu ${formatVnd(wallet.minimumBalance)} để nhận việc. Vui lòng nạp tiền vào ví.`);
+        const jobState = wallet ? walletJobState(wallet) : null;
+        if (jobState === 'exited') {
+          Alert.alert('Bạn đã dừng hợp tác', 'Bạn không nhận đơn mới. Muốn nhận lại, hãy gửi yêu cầu quay lại ở mục Hợp tác với FixHome trong Tài khoản.');
+          return;
+        }
+        if (wallet && jobState === 'below') {
+          Alert.alert('Ví chưa đủ mức tối thiểu', `Cần tối thiểu ${formatVnd(wallet.minimumBalance)} để nhận việc. Vui lòng nạp tiền vào ví.`);
           return;
         }
       }
@@ -54,7 +73,18 @@ export function useTechnicianAvailability() {
       setIsAvailable(updated.isAvailable);
       refreshStatus();
     } catch (err: unknown) {
-      Alert.alert('Lỗi', extractApiErrorMessage(err, 'Không thể cập nhật trạng thái nhận việc.'));
+      if (noAnswer(err)) {
+        // The answer was lost, not necessarily the change: read back what the server holds before saying it failed.
+        const profile = await readBackProfile();
+        if (profile) {
+          setIsAvailable(profile.isAvailable);
+          refreshStatus();
+          if (profile.isAvailable === !isAvailable) return;
+        }
+        Alert.alert('Chưa cập nhật được trạng thái nhận việc', OFFLINE_TEXT);
+        return;
+      }
+      Alert.alert('Chưa cập nhật được', extractApiErrorMessage(err, 'Không thể cập nhật trạng thái nhận việc.'));
     } finally {
       setToggling(false);
     }
@@ -70,7 +100,16 @@ export function useTechnicianAvailability() {
       setAutoAccept(updated.autoAcceptInvitations);
       return true;
     } catch (err: unknown) {
-      Alert.alert('Lỗi', extractApiErrorMessage(err, 'Chưa đổi được chế độ tự nhận việc. Vui lòng thử lại.'));
+      if (noAnswer(err)) {
+        const profile = await readBackProfile();
+        if (profile) {
+          setAutoAccept(profile.autoAcceptInvitations);
+          if (profile.autoAcceptInvitations === !autoAccept) return true;
+        }
+        Alert.alert('Chưa đổi được chế độ tự nhận việc', OFFLINE_TEXT);
+        return false;
+      }
+      Alert.alert('Chưa đổi được', extractApiErrorMessage(err, 'Chưa đổi được chế độ tự nhận việc. Vui lòng thử lại.'));
       return false;
     } finally {
       setTogglingAuto(false);

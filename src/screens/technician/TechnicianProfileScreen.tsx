@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import ReputationCard from '../../components/ReputationCard';
 import ContactVerificationCard from '../../components/account/ContactVerificationCard';
 import DefaultWarrantyCard from './DefaultWarrantyCard';
@@ -24,6 +24,7 @@ import {
   ChevronRight,
   FileText,
   Handshake,
+  KeyRound,
   LifeBuoy,
   MapPin,
   MessageSquareText,
@@ -43,6 +44,7 @@ import { usersApi, type AddressData } from '../../api/users.api';
 import { mediaApi } from '../../api/media.api';
 import { ordersApi, isHistoricalOrder, type ServiceOrderItem } from '../../api/orders.api';
 import { authApi } from '../../api/auth.api';
+import { technicianEarningsApi } from '../../api/technician-earnings.api';
 import {
   technicianProfileApi,
   type TechnicianProfile,
@@ -59,6 +61,7 @@ import type { StatusView } from './technician-status';
 import { NO_RATING_TEXT, formatRating, ratingValue } from '../../utils/rating';
 import { avatarErrorMessage, updateMyAvatar } from '../../services/avatar-upload';
 import AccountLogoutAction from '../../components/account/AccountLogoutAction';
+import { singleFlight } from '../../utils/single-flight';
 import PillText from '../../components/PillText';
 
 // Match Customer account clearance above the floating bar, plus the bottom inset.
@@ -124,6 +127,8 @@ export default function TechnicianProfileScreen() {
   const [earningsTotal, setEarningsTotal] = useState(0);
   const [earningsLoading, setEarningsLoading] = useState(true);
   const [earningsLoaded, setEarningsLoaded] = useState(false);
+  // Bug 440: 'net' = after fees from the earnings API; 'revenue' = the bill (labour + parts) when that API fails.
+  const [earningsKind, setEarningsKind] = useState<'net' | 'revenue'>('net');
 
   const [isAvatarModalVisible, setAvatarModalVisible] = useState(false);
 
@@ -201,19 +206,33 @@ export default function TechnicianProfileScreen() {
 
   useEffect(() => {
     let mounted = true;
-    ordersApi
-      .getTechnicianJobs()
-      .then((orders) => {
+    void (async () => {
+      try {
+        // All-time totals; one row is enough since the totals cover the whole range.
+        const summary = await technicianEarningsApi.getMyEarnings({ page: 1, pageSize: 1 });
+        if (!mounted) return;
+        setEarningsTotal(summary.totalNet);
+        setEarningsKind('net');
+        setEarningsLoaded(true);
+        setEarningsLoading(false);
+        return;
+      } catch {
+        // Fall back to the order totals below, labelled as revenue before fees.
+      }
+      try {
+        const orders = await ordersApi.getTechnicianJobs();
         if (!mounted || !Array.isArray(orders)) return;
         const completed = orders.filter((o): o is ServiceOrderItem => !isHistoricalOrder(o) && String(o.status).toUpperCase() === 'COMPLETED');
         const earn = completed.reduce((sum, o) => sum + (o.grandTotal || o.laborTotal || 0), 0);
         setEarningsTotal(earn);
+        setEarningsKind('revenue');
         setEarningsLoaded(true);
-      })
-      .catch(() => {})
-      .finally(() => {
+      } catch {
+        // Shown as "Chưa tải được thu nhập".
+      } finally {
         if (mounted) setEarningsLoading(false);
-      });
+      }
+    })();
 
     return () => {
       mounted = false;
@@ -250,18 +269,21 @@ export default function TechnicianProfileScreen() {
     void loadTechnicianProfile();
   }, [loadTechnicianProfile]));
 
-  const performLogout = async () => {
+  const [loggingOut, setLoggingOut] = useState(false);
+  // A second tap (or a second confirm) while logging out is ignored.
+  const performLogout = useMemo(() => singleFlight(async () => {
     if (!reduceMotion) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     await authApi.logout();
     logout();
-  };
+  }, setLoggingOut), [logout, reduceMotion]);
 
   const handleLogout = () => {
+    if (loggingOut) return;
     // Alert.alert does not open on React Native Web.
     if (Platform.OS === 'web') { void performLogout(); return; }
     Alert.alert('Đăng xuất', 'Bạn có chắc chắn muốn đăng xuất?', [
       { text: 'Hủy', style: 'cancel' },
-      { text: 'Đăng xuất', style: 'destructive', onPress: performLogout },
+      { text: 'Đăng xuất', style: 'destructive', onPress: () => { void performLogout(); } },
     ]);
   };
 
@@ -300,6 +322,7 @@ export default function TechnicianProfileScreen() {
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.scrollContent,
           { paddingBottom: TAB_BAR_CLEARANCE + Math.max(insets.bottom, 16) },
@@ -391,11 +414,15 @@ export default function TechnicianProfileScreen() {
 
         {/* Thu nhập & ví */}
         <View style={[styles.group, styles.incomeCard]}>
-          <Text style={styles.caption}>Tổng thu nhập từ đơn đã hoàn thành</Text>
+          <Text testID="profile-income-title" style={styles.caption}>
+            {earningsLoaded && earningsKind === 'revenue' ? 'Doanh thu từ đơn đã hoàn thành' : 'Thu nhập ròng từ đơn đã hoàn thành'}
+          </Text>
           <Text style={styles.incomeValue}>
             {earningsLoading ? 'Đang tải…' : earningsLoaded ? formatVnd(earningsTotal) : 'Chưa tải được thu nhập'}
           </Text>
-          <Text style={styles.caption}>Tính theo tổng đơn (công và linh kiện) đã hoàn tất.</Text>
+          <Text testID="profile-income-note" style={styles.caption}>
+            {earningsLoaded && earningsKind === 'revenue' ? 'Công và linh kiện, chưa trừ phí.' : 'Doanh thu (công và linh kiện) sau khi trừ phí.'}
+          </Text>
         </View>
         <View style={styles.group}>
           <MenuRow
@@ -511,6 +538,16 @@ export default function TechnicianProfileScreen() {
           <MenuRow
             styles={styles}
             colors={colors}
+            Icon={KeyRound}
+            title="Bảo mật tài khoản"
+            desc="Đổi mật khẩu, đăng xuất mọi thiết bị"
+            onPress={() => { tapFeedback(); navigation.navigate('CustomerSecurity'); }}
+          />
+        </View>
+        <View style={styles.group}>
+          <MenuRow
+            styles={styles}
+            colors={colors}
             Icon={ShieldCheck}
             title="Xác minh danh tính"
             // Nhãn màu đã nói trạng thái; chỉ giữ dòng mô tả khi nó thêm thông tin (đang tải, lý do từ chối...).
@@ -551,7 +588,7 @@ export default function TechnicianProfileScreen() {
         </View>
 
         <View style={styles.logoutSpacer} />
-        <AccountLogoutAction onPress={handleLogout} />
+        <AccountLogoutAction onPress={handleLogout} disabled={loggingOut} busy={loggingOut} />
       </ScrollView>
 
       <Modal visible={isAvatarModalVisible} transparent={true} animationType={reduceMotion ? 'none' : 'fade'} onRequestClose={() => setAvatarModalVisible(false)}>

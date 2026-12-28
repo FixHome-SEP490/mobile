@@ -1,3 +1,4 @@
+import { formatVnd } from '../../utils/format';
 // src/screens/customer/ai-chat-logic.ts
 //
 // The rules the web assistant follows (PO 18/10/2026: the app's assistant works
@@ -200,6 +201,17 @@ export function bookingMediaIds(photoUploadIds: string[], fromChat: ChatAttachme
   return ids;
 }
 
+/**
+ * Bug 418: how many chat photos and videos will not go with the booking because the booking's own photos and the
+ * server limits (5 photos, 2 videos) leave no room. Same order as bookingMediaIds, so the note matches what is sent.
+ */
+export function chatMediaLeftOut(bookingPhotoCount: number, fromChat: ChatAttachmentId[], maxPhotos: number): { photos: number; videos: number } {
+  const sentIds = new Set(bookingMediaIds(Array.from({ length: bookingPhotoCount }, (_, i) => `__own_${i}`), fromChat, maxPhotos));
+  const unique = fromChat.filter((item, index) => !!item.uploadId && fromChat.findIndex((other) => other.uploadId === item.uploadId) === index);
+  const left = unique.filter((item) => !sentIds.has(item.uploadId));
+  return { photos: left.filter((item) => item.kind === 'image').length, videos: left.filter((item) => item.kind === 'video').length };
+}
+
 /** "2 ảnh, 1 video" for the note on the booking form. */
 export function chatAttachmentSummary(fromChat: ChatAttachmentId[]): string {
   const photos = fromChat.filter((item) => item.kind === 'image').length;
@@ -247,7 +259,7 @@ export function photoLabel(messages: LabelledMessage[], messageIndex: number, im
 export function priceBreakdown(reply: Pick<AiReply, 'priceEstimate'>): string | null {
   const price = reply.priceEstimate;
   if (!price || !price.partsMax || price.labourMin == null) return null;
-  const money = (value: number) => `${value.toLocaleString('vi-VN')}đ`;
+  const money = (value: number) => formatVnd(value);
   const labour = price.labourMax && price.labourMax > price.labourMin
     ? `${money(price.labourMin)} – ${money(price.labourMax)}`
     : money(price.labourMin);

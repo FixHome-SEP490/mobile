@@ -117,7 +117,28 @@ it('permission denial never POSTs and fresh sample confirms with real payload', 
   await act(async () => renderer.unmount());
 });
 
+it('#396/#411 a refused permission shows "Mở Cài đặt"; a mock-location fix is refused and cannot be confirmed', async () => {
+  const { Linking } = jest.requireActual<typeof import('react-native')>('react-native');
+  const open = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
+  mockSnapshot = checkinSnapshot();
+  mockCapture.mockResolvedValueOnce({ source: 'os', permission: 'denied', lat: Number.NaN, lng: Number.NaN, accuracyMeters: Number.NaN, timestamp: Date.now(), canAskAgain: false });
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<ArrivalCheckInScreen />); });
+  await act(async () => { await renderer.root.findByProps({ testID: 'capture-position' }).props.onPress(); });
+  await act(async () => { renderer.root.findByProps({ testID: 'open-location-settings' }).props.onPress(); });
+  expect(open).toHaveBeenCalledTimes(1);
+
+  mockCapture.mockResolvedValueOnce({ ...freshSample, timestamp: Date.now(), mocked: true });
+  await act(async () => { await renderer.root.findByProps({ testID: 'capture-position' }).props.onPress(); });
+  expect(JSON.stringify(renderer.toJSON())).toMatch(/vị trí giả lập/);
+  expect(renderer.root.findByProps({ testID: 'confirm-checkin' }).props.disabled).toBe(true);
+  expect(renderer.root.findAllByProps({ testID: 'open-location-settings' })).toHaveLength(0);
+  expect(mockCheckIn).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});
+
 it('low accuracy denial asks for a new sample and unknown only verifies without resend', async () => {
+
   mockSnapshot = checkinSnapshot();
   let renderer!: ReturnType<typeof create>;
   await act(async () => {

@@ -1,6 +1,9 @@
 import {
+  MAX_WITHDRAWAL,
+  WITHDRAW_UNCLEAR_MESSAGE,
   createWalletController,
   openWithdrawalOf,
+  parseMoneyText,
   validateBankAccount,
   validateTopUp,
   validateWithdrawal,
@@ -374,7 +377,56 @@ describe('wallet controller: bank account', () => {
   });
 });
 
+describe('#397/#417 strict amount reading and the withdrawal cap', () => {
+  it('reads plain digits and thousand dots, refuses decimals, commas and signs instead of reshaping them', () => {
+    expect(parseMoneyText('150000')).toBe(150_000);
+    expect(parseMoneyText('1.500.000')).toBe(1_500_000);
+    expect(parseMoneyText(' 150.000đ ')).toBe(150_000);
+    expect(parseMoneyText('150000.5')).toBeNaN();
+    expect(parseMoneyText('100.000,50')).toBeNaN();
+    expect(parseMoneyText('-50000')).toBeNaN();
+    expect(parseMoneyText('1.00.000')).toBeNaN();
+    expect(parseMoneyText('')).toBeNaN();
+    expect(validateWithdrawal(parseMoneyText('150000.5'), 1_000_000)).toMatch(/chữ số/);
+  });
+
+  it('says "tối đa" for a very long number, never "tối thiểu"', () => {
+    expect(validateWithdrawal(MAX_WITHDRAWAL, 10_000_000_000)).toBeNull();
+    expect(validateWithdrawal(MAX_WITHDRAWAL + 1, 10_000_000_000)).toMatch(/tối đa 500\.000\.000/);
+    expect(validateWithdrawal(parseMoneyText('99999999999999999999'), 10_000_000_000)).not.toMatch(/tối thiểu/);
+  });
+
+  it('checkWithdrawal validates without sending; checkTopUp refuses a decimal', async () => {
+    const { controller, deps, state } = setup();
+    await controller.focus();
+    expect(controller.checkWithdrawal(100_000)).toBe(true);
+    expect(controller.checkWithdrawal(Number.NaN)).toBe(false);
+    expect(state()?.withdrawError).toMatch(/chữ số/);
+    expect(deps.requestWithdrawal).not.toHaveBeenCalled();
+    expect(controller.checkTopUp(parseMoneyText('50000.5'))).toBe(false);
+    expect(controller.checkTopUp(50_000)).toBe(true);
+  });
+});
+
+describe('#407 a withdrawal without an answer', () => {
+  it('reloads balance and withdrawals and says to check before withdrawing again', async () => {
+    const { controller, deps, state } = setup({ requestWithdrawal: jest.fn().mockRejectedValue(new Error('timeout')) });
+    await controller.focus();
+    (deps.getWallet as jest.Mock).mockClear();
+    (deps.getWithdrawals as jest.Mock).mockClear();
+    // The payout went through on the server: the reread shows it moving, which blocks a second one.
+    (deps.getWithdrawals as jest.Mock).mockResolvedValue(page([withdrawal({ status: 'PROCESSING' })]));
+    expect(await controller.submitWithdrawal(100_000)).toBeNull();
+    expect(deps.getWallet).toHaveBeenCalled();
+    expect(deps.getWithdrawals).toHaveBeenCalled();
+    expect(state()?.withdrawError).toBe(WITHDRAW_UNCLEAR_MESSAGE);
+    expect(await controller.submitWithdrawal(100_000)).toBeNull();
+    expect(deps.requestWithdrawal).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('wallet controller: withdrawal', () => {
+
   it('sends only the amount and hands back the payout result', async () => {
     const { controller, deps, state } = setup();
     await controller.focus();
@@ -510,5 +562,109 @@ describe('wallet controller: no approval step', () => {
     (deps.getWallet as jest.Mock).mockClear();
     await controller.submitWithdrawal(100_000);
     expect(deps.getWallet).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('night 27/12: wallet never stays stuck and never hides a load error', () => {
+  it('treats a 500 with the generic code the server always sends as unclear, reloads and blocks a blind retry', async () => {
+    const { controller, deps, state } = setup({
+      requestWithdrawal: jest.fn().mockRejectedValue({ response: { status: 500, data: { error: { code: 'INTERNAL_SERVER_ERROR', message: 'Internal server error' } } } }),
+    });
+    await controller.focus();
+    (deps.getWithdrawals as jest.Mock).mockClear();
+    (deps.getWithdrawals as jest.Mock).mockResolvedValue(page([withdrawal({ status: 'PROCESSING' })]));
+    expect(await controller.submitWithdrawal(100_000)).toBeNull();
+    expect(state()?.withdrawError).toBe(WITHDRAW_UNCLEAR_MESSAGE);
+    expect(deps.getWithdrawals).toHaveBeenCalled();
+    expect(state()?.withdrawBusy).toBe(false);
+    expect(await controller.submitWithdrawal(100_000)).toBeNull();
+    expect(deps.requestWithdrawal).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats 429 and 408 as unclear too, but a 4xx refusal as a plain no without a reread', async () => {
+    for (const status of [408, 429]) {
+      const { controller, state } = setup({ requestWithdrawal: jest.fn().mockRejectedValue({ response: { status } }) });
+      await controller.focus();
+      await controller.submitWithdrawal(100_000);
+      expect(state()?.withdrawError).toBe(WITHDRAW_UNCLEAR_MESSAGE);
+    }
+    const { controller, deps, state } = setup({
+      requestWithdrawal: jest.fn().mockRejectedValue({ response: { status: 400, data: { error: { code: 'BAD_REQUEST', message: 'Tài khoản ngân hàng chưa khớp tên đã xác minh' } } } }),
+    });
+    await controller.focus();
+    (deps.getWallet as jest.Mock).mockClear();
+    await controller.submitWithdrawal(100_000);
+    expect(state()?.withdrawError).toBe('Tài khoản ngân hàng chưa khớp tên đã xác minh');
+    expect(deps.getWallet).not.toHaveBeenCalled();
+  });
+
+  it('releases the withdraw button when the screen lost focus while the answer was on its way', async () => {
+    let focused = true;
+    let answer!: (v: unknown) => void;
+    const { controller, state } = setup({
+      isFocused: () => focused,
+      requestWithdrawal: jest.fn().mockImplementation(() => new Promise((r) => { answer = r; })),
+    });
+    await controller.focus();
+    const pending = controller.submitWithdrawal(100_000);
+    expect(state()?.withdrawBusy).toBe(true);
+    focused = false;
+    answer({ ...withdrawal({ status: 'SUCCESS' }), message: 'ok' });
+    expect(await pending).toBeNull();
+    expect(state()?.withdrawBusy).toBe(false);
+  });
+
+  it('releases the top-up and bank buttons the same way', async () => {
+    let focused = true;
+    const { controller, state } = setup({
+      isFocused: () => focused,
+      topUp: jest.fn().mockImplementation(async () => { focused = false; throw new Error('timeout'); }),
+      saveBankAccount: jest.fn().mockImplementation(async () => { focused = false; throw new Error('timeout'); }),
+    });
+    await controller.focus();
+    await controller.startTopUp(50_000);
+    expect(state()?.topUpBusy).toBe(false);
+    focused = true;
+    await controller.submitBankAccount({ bankBin: '970436', accountNumber: '0123456789', accountName: 'PHAM DUC TOAN' });
+    expect(state()?.bankBusy).toBe(false);
+  });
+
+  it('shows a transactions load error with a retry instead of an empty history', async () => {
+    const { controller, deps, state } = setup({ getTransactions: jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(page([])) });
+    await controller.focus();
+    expect(state()?.transactionsError).toMatch(/Chưa tải được/);
+    await controller.loadTransactions(1);
+    expect(state()?.transactionsError).toBeNull();
+    expect(deps.getTransactions).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a withdrawals load error the same way', async () => {
+    const { controller, state } = setup({ getWithdrawals: jest.fn().mockRejectedValueOnce({ response: { status: 503 } }).mockResolvedValue(page([])) });
+    await controller.focus();
+    expect(state()?.withdrawalsError).toMatch(/Chưa tải được/);
+    await controller.loadWithdrawals(1);
+    expect(state()?.withdrawalsError).toBeNull();
+  });
+
+  it('a failed bank list is an error with a retry, not a spinner forever; the retry loads it', async () => {
+    const banks = [{ bin: '970436', code: 'VCB', shortName: 'Vietcombank', name: 'Vietcombank' }];
+    const { controller, deps, state } = setup({ listBanks: jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(banks) });
+    await controller.focus();
+    await controller.loadBanks();
+    expect(state()?.banksError).toMatch(/danh sách ngân hàng/);
+    expect(state()?.banks).toEqual([]);
+    await controller.loadBanks();
+    expect(state()?.banksError).toBeNull();
+    expect(state()?.banks).toEqual(banks);
+    expect(deps.listBanks).toHaveBeenCalledTimes(2);
+  });
+
+  it('a new withdrawal form starts without the previous error', async () => {
+    const { controller, state } = setup();
+    await controller.focus();
+    await controller.submitWithdrawal(1);
+    expect(state()?.withdrawError).toMatch(/tối thiểu/);
+    controller.clearWithdrawError();
+    expect(state()?.withdrawError).toBeNull();
   });
 });

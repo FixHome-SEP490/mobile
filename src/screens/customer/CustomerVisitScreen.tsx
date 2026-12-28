@@ -1,5 +1,5 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Alert, Linking, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Linking, Modal, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CheckCircle2, Clock, MapPin, MessageCircle, Phone, User } from 'lucide-react-native';
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -38,6 +38,7 @@ import {
   resolveVisitCheckoutState,
   visitActions,
   visitStep,
+  visitDue,
   visitGrandTotal,
   visitDeviceStatusText,
   visitDeviceStateLabel,
@@ -45,6 +46,9 @@ import {
   visitPayMethods,
   type VisitPayMethod,
 } from './customer-visit';
+import InvitedTechnicians from './InvitedTechnicians';
+import { VISIT_CANCEL_OTHER, VISIT_CANCEL_REASONS, VISIT_CANCEL_REASON_MAX, acceptedInvitationTechnician, resolveVisitCancelReason, type VisitCancelChoice } from './visit-cancel-reasons';
+import GuaranteeCard from '../../features/order-flow/shared/GuaranteeCard';
 import PillText from '../../components/PillText';
 
 type VisitRoute = RouteProp<RootStackParamList, 'CustomerVisit'>;
@@ -52,6 +56,9 @@ type Message = { type: 'success' | 'error'; text: string };
 
 const PAY_LABEL: Record<VisitPayMethod, string> = { wallet: 'Ví FixHome', vnpay: 'Thanh toán qua VNPay', cash: 'Tiền mặt' };
 const DEVICE_TONE: Record<VisitDeviceState, ToneName> = { succeeded: 'success', failed: 'danger', quote_declined: 'neutral', cancelled: 'neutral', open: 'repair', interrupted: 'neutral' };
+
+/** Visits with a payment or cash answer being sent, held synchronously: two quick taps never start two (two VNPay links, two zero settlements). */
+const runningVisits = new Set<string>();
 
 export default function CustomerVisitScreen() {
   const { colors } = useAppTheme();
@@ -76,7 +83,17 @@ export default function CustomerVisitScreen() {
   const [loadError, setLoadError] = useState('');
   const [checkoutError, setCheckoutError] = useState('');
   const [message, setMessage] = useState<Message | null>(null);
+  // Night 27/12: the result banner sits at the top of the list; a cancel or payment that failed while the list was
+  // scrolled down showed it out of view, so the tap looked like it did nothing. Every new message scrolls back to it.
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  useEffect(() => { if (message) scrollRef.current?.scrollTo({ y: 0, animated: true }); }, [message]);
   const [busy, setBusy] = useState(false);
+  // Bug 450 (BR-032): the customer says why the whole visit is cancelled; that reason is what is sent.
+  const [cancelReasonOpen, setCancelReasonOpen] = useState(false);
+  const [cancelChoice, setCancelChoice] = useState<VisitCancelChoice | null>(null);
+  const [cancelOther, setCancelOther] = useState('');
+  const [cancelReasonError, setCancelReasonError] = useState<string | null>(null);
+  const cancelReasonRef = useRef('');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [truncated, setTruncated] = useState<Record<string, boolean>>({});
   const [rescheduleOpen, setRescheduleOpen] = useState(false);
@@ -161,14 +178,16 @@ export default function CustomerVisitScreen() {
   // While a late notice waits for an answer, its card holds the cancellation that costs no points.
   const canCancelVisit = !!actions?.canCancel && !(lateOrder && delayNoticeState(lateOrder)?.kind === 'ask');
   const lead = visit?.items.find((item) => item.booking?.id === visit.leadBookingId)?.booking ?? null;
+  // Bug 450: after a cancel the orders no longer name the technician; the accepted invitation still does.
+  const shownTechnician = technician ?? (visit?.status === 'cancelled' ? acceptedInvitationTechnician(lead?.invitations) : null);
   const devices = visit?.items ?? [];
   const resolved = checkout ? checkout.devices.filter((d) => d.state !== 'open').length : 0;
   // With a held voucher the visit is paid at the server-calculated due; a cash declaration made against it keeps the hold past the 15 minutes.
   const held = voucher && voucher.scopeId === visitGroupId && !checkout?.paid && (!!checkout?.pendingCash || secondsLeft(voucher) > 0) ? voucher : null;
-  const payable = held ? held.customerDueVnd : checkout?.total ?? 0;
+  const payable = held ? held.customerDueVnd : checkout ? visitDue(checkout) : 0;
   const methods = visitPayMethods(payable);
   const method = methods.includes(payMethod) ? payMethod : 'wallet';
-  const baseState = resolveVisitCheckoutState(checkout, method, walletBalance);
+  const baseState = resolveVisitCheckoutState(checkout ? { ...checkout, total: visitDue(checkout) } : checkout, method, walletBalance);
   const payState = held && checkout && ['ready', 'vnpay', 'wallet_short'].includes(baseState)
     ? (payable <= 0 ? 'ready' : resolveVisitCheckoutState({ ...checkout, total: payable }, method, walletBalance))
     : baseState;
@@ -193,7 +212,8 @@ export default function CustomerVisitScreen() {
 
   // One write at a time. A failed or unclear write is followed by a fresh read, so the screen shows what the server holds.
   const run = async (action: () => Promise<string | void>, failure: string) => {
-    if (busy) return;
+    if (busy || runningVisits.has(visitGroupId)) return;
+    runningVisits.add(visitGroupId);
     setBusy(true); setMessage(null);
     try {
       const done = await action();
@@ -201,6 +221,7 @@ export default function CustomerVisitScreen() {
     } catch (error) {
       setMessage({ type: 'error', text: extractApiErrorMessage(error, failure) });
     } finally {
+      runningVisits.delete(visitGroupId);
       setBusy(false);
       void load(); void loadWallet();
     }
@@ -252,7 +273,8 @@ export default function CustomerVisitScreen() {
     let stale = false;
     await run(async () => {
       try {
-        await (token ? visitGroupsApi.cancel(visitGroupId, 'Khách hủy lượt sửa', token) : visitGroupsApi.cancel(visitGroupId, 'Khách hủy lượt sửa'));
+        const reason = cancelReasonRef.current;
+        await (token ? visitGroupsApi.cancel(visitGroupId, reason, token) : visitGroupsApi.cancel(visitGroupId, reason));
       } catch (error) {
         if (!token || !isCancelPreviewStale(error)) throw error;
         stale = true;
@@ -261,6 +283,17 @@ export default function CustomerVisitScreen() {
       return 'Đã hủy lượt sửa.';
     }, 'Chưa hủy được lượt sửa.');
     if (stale) await confirmCancel(token);
+  };
+
+  const openCancelReasons = () => {
+    setCancelChoice(null); setCancelOther(''); setCancelReasonError(null); setCancelReasonOpen(true);
+  };
+  const continueCancel = () => {
+    const result = resolveVisitCancelReason(cancelChoice, cancelOther);
+    if ('error' in result) { setCancelReasonError(result.error); return; }
+    cancelReasonRef.current = result.reason;
+    setCancelReasonOpen(false);
+    void confirmCancel();
   };
 
   const pay = () => {
@@ -273,11 +306,18 @@ export default function CustomerVisitScreen() {
       }, 'Chưa xác nhận được thanh toán 0 ₫. Voucher vẫn được giữ đến khi hết hạn; chưa ghi nhận thanh toán.');
     } else if (method === 'wallet') {
       if (payState === 'wallet_short' || walletBalance === null || walletBalance < payable) return;
-      void run(async () => {
-        const result = held ? await fundedCheckoutApi.wallet(scope, held.reservationId) : await visitGroupsApi.payWithWallet(visitGroupId);
-        if (held) setVoucher(null);
-        return `Đã thanh toán ${formatVnd(result.amount)} bằng ví cho cả lượt.`;
-      }, 'Chưa thanh toán được bằng ví.');
+      // Bug 450: one tap used to debit the wallet at once; ask first, as a single-device payment does.
+      confirmAction({
+        title: 'Xác nhận thanh toán bằng ví',
+        message: `Trừ ${formatVnd(payable)} từ ví FixHome cho cả lượt ${devices.length} thiết bị. Số dư sau thanh toán: ${formatVnd(walletBalance - payable)}.`,
+        cancelLabel: 'Để sau',
+        confirmLabel: 'Thanh toán',
+        onConfirm: () => void run(async () => {
+          const result = held ? await fundedCheckoutApi.wallet(scope, held.reservationId) : await visitGroupsApi.payWithWallet(visitGroupId);
+          if (held) setVoucher(null);
+          return `Đã thanh toán ${formatVnd(result.amount)} bằng ví cho cả lượt.`;
+        }, 'Chưa thanh toán được bằng ví.'),
+      });
     } else if (method === 'vnpay') {
       void run(async () => {
         const url = held ? await fundedCheckoutApi.vnpay(scope, held.reservationId) : await visitGroupsApi.createVnpayUrl(visitGroupId);
@@ -356,7 +396,7 @@ export default function CustomerVisitScreen() {
         </View>
       ) : (
         <>
-        <ScrollView style={styles.flex} contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load()} />}>
+        <ScrollView ref={scrollRef} style={styles.flex} contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load()} />}>
           {!!loadError && <Text style={styles.errorText} accessibilityRole="alert">{loadError}</Text>}
           {message && (
             <View style={[styles.banner, { backgroundColor: tone(message.type === 'success' ? 'success' : 'danger').bg }]} accessibilityRole="alert" testID="visit-message">
@@ -370,9 +410,9 @@ export default function CustomerVisitScreen() {
             <View style={styles.row}>
               <View style={styles.flex}>
                 <Text style={styles.cardTitle}>Lượt sửa · {devices.length} thiết bị</Text>
-                <View style={styles.iconLine} accessible accessibilityLabel={technician ? `Kỹ thuật viên: ${technician.fullName}` : 'Chưa có kỹ thuật viên'}>
+                <View style={styles.iconLine} accessible accessibilityLabel={shownTechnician ? `Kỹ thuật viên: ${shownTechnician.fullName}` : 'Chưa có kỹ thuật viên'}>
                   <User size={16} color={colors.textSecondary} strokeWidth={1.75} style={styles.lineIcon} />
-                  <Text style={[styles.hint, styles.flex]} numberOfLines={1}>{technician ? technician.fullName : 'Chưa có kỹ thuật viên'}</Text>
+                  <Text style={[styles.hint, styles.flex]} numberOfLines={1}>{shownTechnician ? shownTechnician.fullName : 'Chưa có kỹ thuật viên'}</Text>
                 </View>
               </View>
               {!!technician?.phoneNumber && (
@@ -409,6 +449,8 @@ export default function CustomerVisitScreen() {
                 </View>
               )}
           </View>
+
+          {visit.status !== 'cancelled' && !technician && !!lead && !lead.serviceOrderId && <InvitedTechnicians invitations={lead.invitations} />}
 
           <Text style={styles.section}>Thiết bị trong lượt ({devices.length})</Text>
           {devices.map((item) => {
@@ -513,6 +555,8 @@ export default function CustomerVisitScreen() {
             </TouchableOpacity>
           )}
 
+          <GuaranteeCard value={visit.guarantee} />
+
           {/* A visit whose every device was refused may be cancelled yet still owe its one inspection fee. */}
           {checkout && (visit.status !== 'cancelled' || checkout.inspectionFee?.status === 'due' || checkout.inspectionFee?.status === 'paid') && (
             <View style={styles.card} testID="visit-payment">
@@ -532,6 +576,12 @@ export default function CustomerVisitScreen() {
                   <Text style={styles.cardTitle}>{held ? 'Tổng gốc' : 'Tổng cộng'}</Text>
                   <Text style={styles.cardTitle} testID="visit-total">{payState === 'waiting' ? '—' : formatVnd(visitGrandTotal(checkout))}</Text>
                 </View>
+                {checkout.guaranteeAppliedVnd ? (
+                  <View testID="visit-guarantee-applied">
+                    <View style={styles.row}><Text style={styles.hint}>Đã trừ khoản đảm bảo</Text><Text style={styles.value}>{`- ${formatVnd(checkout.guaranteeAppliedVnd)}`}</Text></View>
+                    {!checkout.paid && !held ? <View style={styles.row}><Text style={styles.cardTitle}>Còn phải trả</Text><Text style={styles.cardTitle}>{formatVnd(visitDue(checkout))}</Text></View> : null}
+                  </View>
+                ) : null}
                 {held ? (
                   <>
                     <View style={styles.row}><Text style={styles.hint}>Voucher giảm</Text><Text style={styles.value}>{`- ${formatVnd(held.discountVnd)}`}</Text></View>
@@ -607,7 +657,7 @@ export default function CustomerVisitScreen() {
                 </TouchableOpacity>
               )}
               {canCancelVisit && (
-                <TouchableOpacity style={[styles.secondaryBtn, styles.flex, blockedNow ? { opacity: 0.5 } : null]} onPress={() => void confirmCancel()} disabled={busy || previewing || !!blockedNow} accessibilityRole="button" accessibilityState={{ disabled: busy || previewing || !!blockedNow }} accessibilityHint={blockedNow ?? undefined} testID="visit-cancel">
+                <TouchableOpacity style={[styles.secondaryBtn, styles.flex, blockedNow ? { opacity: 0.5 } : null]} onPress={openCancelReasons} disabled={busy || previewing || !!blockedNow} accessibilityRole="button" accessibilityState={{ disabled: busy || previewing || !!blockedNow }} accessibilityHint={blockedNow ?? undefined} testID="visit-cancel">
                   <Text style={[styles.secondaryText, { color: tone('danger').text }]}>Hủy lượt sửa</Text>
                 </TouchableOpacity>
               )}
@@ -634,6 +684,35 @@ export default function CustomerVisitScreen() {
         )}
         </>
       )}
+
+      <Modal visible={cancelReasonOpen} transparent animationType="slide" onRequestClose={() => setCancelReasonOpen(false)}>
+        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(15, 23, 42, 0.45)' }}>
+          <View style={[styles.card, { borderBottomLeftRadius: 0, borderBottomRightRadius: 0, paddingBottom: Math.max(16, insets.bottom) }]} testID="visit-cancel-reasons">
+            <Text style={styles.cardTitle}>Vì sao bạn hủy lượt sửa?</Text>
+            {([...VISIT_CANCEL_REASONS, VISIT_CANCEL_OTHER] as VisitCancelChoice[]).map((choice, index) => (
+              <TouchableOpacity key={choice} testID={`visit-cancel-reason-${index}`} accessibilityRole="radio" accessibilityState={{ selected: cancelChoice === choice }}
+                onPress={() => { setCancelChoice(choice); setCancelReasonError(null); }}
+                style={[styles.secondaryBtn, { alignItems: 'flex-start' }, cancelChoice === choice && { borderColor: colors.primaryStrong }]}>
+                <Text style={styles.value}>{choice}</Text>
+              </TouchableOpacity>
+            ))}
+            {cancelChoice === VISIT_CANCEL_OTHER && (
+              <TextInput testID="visit-cancel-other" accessibilityLabel="Lý do hủy khác" placeholder="Nhập lý do hủy" placeholderTextColor={colors.textSecondary}
+                value={cancelOther} onChangeText={(value) => { setCancelOther(value); setCancelReasonError(null); }} maxLength={VISIT_CANCEL_REASON_MAX} multiline
+                style={{ minHeight: 88, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.text, textAlignVertical: 'top' }} />
+            )}
+            {cancelReasonError ? <Text style={[styles.hint, { color: tone('danger').text }]} accessibilityRole="alert">{cancelReasonError}</Text> : null}
+            <View style={styles.row}>
+              <TouchableOpacity style={[styles.secondaryBtn, styles.flex]} onPress={() => setCancelReasonOpen(false)} accessibilityRole="button" testID="visit-cancel-keep">
+                <Text style={styles.secondaryText}>Giữ lại lượt sửa</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.primaryBtn, styles.flex]} onPress={continueCancel} accessibilityRole="button" testID="visit-cancel-continue">
+                <Text style={styles.primaryText}>Tiếp tục</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {visit && lead && (
         <BookingRescheduleSheet

@@ -32,6 +32,15 @@ describe('publicOrderTrackingApi', () => {
     expect(post).toHaveBeenCalledWith('/service-orders/public/track', { orderCode: 'FH-20261112-7ABFF410', phone: '0904000003' });
   });
 
+  it('C24: sends a phone typed with spaces, dots, dashes or +84 in the plain form', async () => {
+    for (const phone of ['090 400 0003', '090.400.0003', '090-400-0003', '+84 904 000 003']) {
+      post.mockClear();
+      now += 60_000;
+      await api.lookup({ orderCode: 'FH-20261112-7ABFF410', phone });
+      expect(post).toHaveBeenCalledWith('/service-orders/public/track', { orderCode: 'FH-20261112-7ABFF410', phone: '0904000003' });
+    }
+  });
+
   it('uses the public route and returns only approved tracking fields', async () => {
     const tracked = await api.lookup(request);
     expect(post).toHaveBeenCalledWith('/service-orders/public/track', { orderCode: 'FH-20261017-AB12CD34', phone: '0900000000' });

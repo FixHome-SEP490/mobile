@@ -2,7 +2,10 @@
 import { Platform } from 'react-native';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import apiClient from './client';
+import { readCancellation, type OrderCancellation } from '../utils/order-cancellation';
+import { readTechnicianOutcome, type TechnicianGuaranteeOutcome } from './booking-guarantee.api';
 import type { SessionOption } from './bookings.api';
+import type { QuotationDispute } from '../features/order-flow/domain/order-session.types';
 import { readFailedWorkFinance, type FailedWorkFinance } from './order-work-stopped';
 import type { CheckInDto, UpdateLocationDto, EvidenceUploadMetadata, CompletionRequestDto, OrderStatusHistoryResponse } from '../types/api.types';
 
@@ -115,6 +118,29 @@ export interface HistoricalOrderItem {
   serviceName?: string | null;
   /** Set by the server only for the quoting technician while the visit's inspection fee is due: the visit that collects it. */
   inspectionVisitGroupId?: string;
+  quoteDeclined?: QuoteDeclined | null;
+  cancellation?: OrderCancellation | null;
+  /** What the customer's guarantee brought this technician, once concluded. */
+  guaranteeOutcome?: TechnicianGuaranteeOutcome | null;
+}
+
+/** Technician only: the customer refused this technician's quote, so the order ended. */
+export interface QuoteDeclined {
+  quotationId: string;
+  declinedAt: string | null;
+  reason: string | null;
+  /** The technician already pressed "Kết thúc đơn". */
+  acknowledgedAt: string | null;
+  canReport: boolean;
+  supportCaseId: string | null;
+}
+export function readQuoteDeclined(value: unknown): QuoteDeclined | null {
+  if (!value || typeof value !== 'object') return null;
+  const d = value as Record<string, unknown>;
+  if (typeof d.quotationId !== 'string' || !d.quotationId) return null;
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  return { quotationId: d.quotationId, declinedAt: str(d.declinedAt), reason: str(d.reason), acknowledgedAt: str(d.acknowledgedAt),
+    canReport: d.canReport === true, supportCaseId: str(d.supportCaseId) };
 }
 
 export type TechnicianOrderItem = ServiceOrderItem | HistoricalOrderItem;
@@ -158,6 +184,14 @@ export function normalizeRoutePreview(value: unknown): RoutePreview | null {
 }
 
 export interface ServiceOrderItem {
+  /** Customer: the optional guarantee of this order. Read with readGuarantee. */
+  guarantee?: unknown;
+  /** Technician: whether the customer's guarantee is held. Read with readTechnicianGuarantee. */
+  guaranteeStatus?: unknown;
+  guaranteeAmountVnd?: unknown;
+  /** Set on a cancelled order. Read with readCancellation. */
+  cancellation?: unknown;
+  quoteDeclined?: QuoteDeclined | null;
   /** Technician views only: the server flags the customer as high risk. Shown only when exactly true. */
   customerHighRisk?: boolean;
   id: string;
@@ -182,7 +216,9 @@ export interface ServiceOrderItem {
   handoverUpdateExhausted?: boolean;
   handoverUpdateNote?: string | null;
   /** Technician only: what they would receive if the invoice were issued now. */
-  technicianNetPreview?: { commissionAmount: number; partsWarrantyOpsFee: number; partsWarrantyOpsFeeBps?: number; net: number } | null;
+  /** laborTotal/partsTotal are the figures the server used for this estimate; compare them with what the screen shows before trusting `net`. */
+  technicianNetPreview?: { laborTotal?: number; partsTotal?: number; commissionAmount: number; partsWarrantyOpsFee: number; partsWarrantyOpsFeeBps?: number; net: number } | null;
+
   customerConfirmed?: boolean;
   arrivalVerified?: boolean;
   /** PO 14/12/2026: where the technician is (while EN_ROUTE), where they are going, and the ETA/road Backend worked out from MapTiler. */
@@ -475,6 +511,8 @@ export interface CostRequest {
   evidenceUrls?: string[] | null;
   items: (QuotationLineItem & { id: string; lineTotal: number })[];
   partDeclarations?: PartDeclarationView[];
+  /** SM-03: the report about this cost and what the manager concluded. Null: none yet. Absent: an older server without such reports. */
+  dispute?: QuotationDispute | null;
 }
 
 export interface RepairHistoryItem {
@@ -641,6 +679,7 @@ const normalizeOrder = (order: ServiceOrderItem): ServiceOrderItem => ({
 
 function normalizeTechnicianOrder(order: TechnicianOrderItem): TechnicianOrderItem {
   if (isHistoricalOrder(order)) {
+    const guaranteeOutcome = readTechnicianOutcome(order.guaranteeOutcome);
     return {
       id: order.id, code: order.code,
       status: String(order.status).toUpperCase() as CanonicalOrderStatus,
@@ -651,6 +690,10 @@ function normalizeTechnicianOrder(order: TechnicianOrderItem): TechnicianOrderIt
       ...(order.serviceName ? { serviceName: order.serviceName } : {}),
       ...(order.workStopped === true ? { workStopped: true } : {}),
       ...(typeof order.operationalDisposition === 'string' ? { operationalDisposition: order.operationalDisposition } : {}),
+      ...(typeof order.inspectionVisitGroupId === 'string' && order.inspectionVisitGroupId ? { inspectionVisitGroupId: order.inspectionVisitGroupId } : {}),
+      ...(readQuoteDeclined(order.quoteDeclined) ? { quoteDeclined: readQuoteDeclined(order.quoteDeclined) } : {}),
+      ...(readCancellation(order.cancellation) ? { cancellation: readCancellation(order.cancellation) } : {}),
+      ...(guaranteeOutcome ? { guaranteeOutcome } : {}),
     };
   }
   return normalizeOrder(order);
@@ -671,6 +714,13 @@ const del = async (url: string): Promise<void> => {
 
 /** The largest page /service-orders/my returns (Backend caps pageSize at 100). */
 export const UNPAGED_ORDER_LIMIT = 100;
+
+/** The case a report opened (or joined); without its id nothing is known to be sent. */
+function reportReceipt(value: unknown): { supportCaseId: string; caseCode: string | null } {
+  const data = value as { supportCaseId?: unknown; caseCode?: unknown } | null;
+  if (typeof data?.supportCaseId !== 'string' || !data.supportCaseId) throw new Error('Chưa xác nhận được mã yêu cầu.');
+  return { supportCaseId: data.supportCaseId, caseCode: typeof data.caseCode === 'string' && data.caseCode ? data.caseCode : null };
+}
 
 export const ordersApi = {
   /** `statuses` lets Backend filter before it builds each order (lowercase, comma separated on the wire); without it every order the technician ever held is built. */
@@ -1010,8 +1060,24 @@ export const ordersApi = {
   },
 
   /** `inspectionFeeAcknowledged` only when the booking agreed to the inspection fee (else 422 INSPECTION_FEE_ACK_REQUIRED). */
-  async rejectQuotation(id: string, inspectionFeeAcknowledged = false) {
-    return post(`/quotations/${id}/decision`, { action: 'REJECT', ...(inspectionFeeAcknowledged ? { inspectionFeeAcknowledged: true } : {}) });
+  async rejectQuotation(id: string, inspectionFeeAcknowledged = false, reason?: string) {
+    const note = reason?.trim().slice(0, 300);
+    return post(`/quotations/${id}/decision`, { action: 'REJECT', ...(inspectionFeeAcknowledged ? { inspectionFeeAcknowledged: true } : {}), ...(note ? { reason: note } : {}) });
+  },
+
+  /** "Báo giá không hợp lý" (customer) or "Báo SM xem xét" (technician): one case for this quote, joined when it is already open. */
+  async reportQuotation(id: string, body: { requestId: string; reason: string; itemIds?: string[]; evidenceRefs?: string[] }): Promise<{ supportCaseId: string; caseCode: string | null }> {
+    return reportReceipt(await post(`/quotations/${id}/report`, body));
+  },
+
+  /** SM-03: the same report about one additional cost. Only that cost waits; the order and what was approved go on. */
+  async reportAdditionalCost(id: string, body: { requestId: string; reason: string; itemIds?: string[]; evidenceRefs?: string[] }): Promise<{ supportCaseId: string; caseCode: string | null }> {
+    return reportReceipt(await post(`/additional-costs/${id}/report`, body));
+  },
+
+  /** "Kết thúc đơn": records that the technician saw the refusal. It cancels nothing and moves no money. */
+  async acknowledgeQuoteDecline(id: string): Promise<void> {
+    await post(`/quotations/${id}/decline-acknowledgement`);
   },
 
   async getAdditionalCosts(id: string): Promise<CostRequest[]> {

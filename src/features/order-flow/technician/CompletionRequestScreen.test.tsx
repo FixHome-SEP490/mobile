@@ -30,6 +30,7 @@ jest.mock('./useTechnicianCompletion', () => ({
       submitConfirmation: (...args: unknown[]) => mockSubmitConfirmation(...args),
       cancelConfirmation: (...args: unknown[]) => mockCancelConfirmation(...args),
       verify: (...args: unknown[]) => mockVerify(...args),
+      getState: () => mockCompletionState,
     },
     state: mockCompletionState,
     captureAfter: jest.fn(async () => ({ ok: false, message: 'x' })),
@@ -159,4 +160,153 @@ it('approved part blocks handover with part name; afterMinimum shows after-photo
   expect(text).not.toContain('Ảnh sau sửa chữa chưa đạt điều kiện gửi bàn giao.');
   expect(renderer.root.findByProps({ testID: 'completion-open-sheet' }).props.disabled).toBe(true);
   await act(async () => renderer.unmount());
+});
+
+describe('#421 payout estimate follows the parts list', () => {
+  const part = (id: string, price: number) => ({
+    id, serviceOrderId: 'order-1', quotationId: 'q1', additionalCostRequestId: null, name: `Linh kiện ${id}`, brandModel: null, quantity: 1, source: 'technician_bought',
+    referencePriceVnd: price, note: null, status: 'installed', billed: true, serial: null, noSerial: false, noOldPart: false, noOldPartReason: null, oldPartDisposition: null,
+    receiptRequired: false, receiptAmountVnd: null, notUsedReason: null, installedAt: null, photos: { partOld: [], partNew: [], partInstalled: [], partReceipt: [] }, missing: [],
+  });
+  const withPreview = (partsTotal: number) => {
+    mockSnapshot.order = readyResource({
+      ...(mockSnapshot.order as any).data, laborTotal: 200000,
+      technicianNetPreview: { laborTotal: 200000, partsTotal, commissionAmount: 20000, partsWarrantyOpsFee: 0, net: 180000 + partsTotal },
+    } as any, 1, 1);
+  };
+
+  it('shows the estimate when it was computed from the same parts', async () => {
+    withPreview(300000);
+    mockSnapshot.resources.parts = readyResource([part('p1', 300000)] as any, 1, 1);
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CompletionRequestScreen />); });
+    const text = JSON.stringify(renderer.toJSON());
+    expect(text).toContain('480.000');
+    expect(text).not.toContain('Đang cập nhật');
+    expect(mockRefresh).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+
+  it('hides a stale estimate and reloads the order once', async () => {
+    withPreview(0);
+    mockSnapshot.resources.parts = readyResource([part('p1', 300000)] as any, 1, 1);
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CompletionRequestScreen />); });
+    let text = JSON.stringify(renderer.toJSON());
+    expect(text).toContain('500.000');
+    expect(text).toContain('Đang cập nhật…');
+    expect(text).not.toContain('180.000');
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    await act(async () => { renderer.update(<CompletionRequestScreen />); });
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    withPreview(300000);
+    await act(async () => { renderer.update(<CompletionRequestScreen />); });
+    text = JSON.stringify(renderer.toJSON());
+    expect(text).toContain('480.000');
+    expect(text).not.toContain('Đang cập nhật');
+    await act(async () => renderer.unmount());
+  });
+
+  it('reloads the order when a part is added while the screen is open', async () => {
+    mockSnapshot.order = readyResource({
+      ...(mockSnapshot.order as any).data, laborTotal: 200000,
+      technicianNetPreview: { commissionAmount: 20000, partsWarrantyOpsFee: 0, net: 180000 },
+    } as any, 1, 1);
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CompletionRequestScreen />); });
+    expect(mockRefresh).not.toHaveBeenCalled();
+    mockSnapshot = { ...mockSnapshot, resources: { ...mockSnapshot.resources, parts: readyResource([part('p1', 300000)] as any, 2, 2) } };
+    await act(async () => { renderer.update(<CompletionRequestScreen />); });
+    expect(mockRefresh).toHaveBeenCalledWith('parts-changed');
+    expect(JSON.stringify(renderer.toJSON())).toContain('Đang cập nhật…');
+    await act(async () => renderer.unmount());
+  });
+});
+
+it('T4: a handover that did not go through stays on the screen with its reason; only a confirmed one moves on', async () => {
+  mockSubmitConfirmation.mockImplementationOnce(async () => { mockCompletionState = { ...idleState, phase: 'failed-known', message: 'Còn linh kiện chưa hoàn tất hồ sơ' }; });
+  let renderer!: ReturnType<typeof create>;
+  mockCompletionState = { ...idleState, phase: 'confirming', confirmation: { key: mockSnapshot.key, operation: 'request-completion', entityId: 'order-1' } };
+  await act(async () => { renderer = create(<CompletionRequestScreen />); });
+  await act(async () => { renderer.root.findByProps({ testID: 'completion-open-sheet' }).props.onPress(); });
+  await act(async () => { renderer.update(<CompletionRequestScreen />); });
+  await act(async () => { renderer.root.findByProps({ testID: 'completion-confirm-submit' }).props.onPress(); });
+  await act(async () => { renderer.update(<CompletionRequestScreen />); });
+  expect(mockNavigate).not.toHaveBeenCalledWith('OrderTask');
+  expect(JSON.stringify(renderer.toJSON())).toContain('Còn linh kiện chưa hoàn tất hồ sơ');
+  mockSubmitConfirmation.mockImplementationOnce(async () => { mockCompletionState = { ...idleState, phase: 'resolved' }; });
+  mockCompletionState = { ...idleState, phase: 'confirming', confirmation: { key: mockSnapshot.key, operation: 'request-completion', entityId: 'order-1' } };
+  await act(async () => { renderer.root.findByProps({ testID: 'completion-open-sheet' }).props.onPress(); });
+  await act(async () => { renderer.update(<CompletionRequestScreen />); });
+  await act(async () => { renderer.root.findByProps({ testID: 'completion-confirm-submit' }).props.onPress(); });
+  expect(mockNavigate).toHaveBeenCalledWith('OrderTask');
+  await act(async () => renderer.unmount());
+});
+
+it('T5: a fixed-price order shows the package price as labour and the server estimate with wallet labels', async () => {
+  mockSnapshot.order = readyResource({ ...(mockSnapshot.order as any).data, quantity: 2,
+    technicianNetPreview: { laborTotal: 240000, partsTotal: 0, commissionAmount: 24000, partsWarrantyOpsFee: 0, net: 216000 } } as any, 1, 1);
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<CompletionRequestScreen />); });
+  const text = JSON.stringify(renderer.toJSON());
+  expect(text).toContain('240.000'); expect(text).toContain('216.000'); expect(text).toContain('Phí dịch vụ');
+  expect(text).not.toContain('Đang cập nhật'); expect(text).not.toContain('Hoa hồng');
+  expect(mockRefresh).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});
+
+it('T5: an older server estimate built on 0 labour for a fixed-price order is not shown, labour falls back to price x quantity', async () => {
+  mockSnapshot.order = readyResource({ ...(mockSnapshot.order as any).data,
+    technicianNetPreview: { laborTotal: 0, partsTotal: 0, commissionAmount: 0, partsWarrantyOpsFee: 0, net: 0 } } as any, 1, 1);
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<CompletionRequestScreen />); });
+  const text = JSON.stringify(renderer.toJSON());
+  expect(text).toContain('120.000'); expect(text).not.toContain('Bạn nhận'); expect(text).not.toContain('Đang cập nhật');
+  await act(async () => renderer.unmount());
+});
+
+it('offline: an order that cannot be read is not "no longer yours"; it offers retry, re-reads by itself and keeps the note', async () => {
+  jest.useFakeTimers();
+  try {
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CompletionRequestScreen />); });
+    await act(async () => { renderer.root.findByProps({ testID: 'completion-note' }).props.onChangeText('Đã vệ sinh dàn lạnh'); });
+    const ready = mockSnapshot;
+
+    mockSnapshot = { ...ready, order: { status: 'error', requestSeq: 2, error: 'unavailable' } as any };
+    await act(async () => { renderer.update(<CompletionRequestScreen />); });
+    const text = JSON.stringify(renderer.toJSON());
+    expect(text).not.toContain('thuộc về bạn');
+    expect(text).toContain('Mạng chập chờn');
+    mockRefresh.mockClear();
+    await act(async () => { renderer.root.findByProps({ testID: 'completion-retry-read' }).props.onPress(); });
+    expect(mockRefresh).toHaveBeenCalledWith('manual');
+    mockRefresh.mockClear();
+    await act(async () => { jest.advanceTimersByTime(8000); });
+    expect(mockRefresh).toHaveBeenCalledWith('focus');
+
+    mockSnapshot = { ...ready, order: { status: 'loading', requestSeq: 3 } as any };
+    await act(async () => { renderer.update(<CompletionRequestScreen />); });
+    expect(JSON.stringify(renderer.toJSON())).toContain('Đang tải đơn');
+
+    mockSnapshot = ready;
+    await act(async () => { renderer.update(<CompletionRequestScreen />); });
+    expect(renderer.root.findByProps({ testID: 'completion-note' }).props.value).toBe('Đã vệ sinh dàn lạnh');
+    mockRefresh.mockClear();
+    await act(async () => { jest.advanceTimersByTime(16000); });
+    expect(mockRefresh).not.toHaveBeenCalledWith('focus');
+    await act(async () => renderer.unmount());
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('SM-03: an additional cost under review blocks the handover and is not said to wait for the customer', async () => {
+  mockSnapshot = snapshotWith([{ id: 'c1', serviceOrderId: 'order-1', status: 'pending_approval', expiresAt: '2020-01-01T00:00:00Z', items: [],
+    dispute: { supportCaseId: 'case-1', caseCode: null, status: 'OPEN', conclusionText: null, decidedAt: null } }], []);
+  let r!: ReturnType<typeof create>;
+  await act(async () => { r = create(<CompletionRequestScreen />); });
+  const out = JSON.stringify(r.toJSON());
+  expect(out).toContain('1 chi phí phát sinh đang được FixHome xem xét.');
+  expect(out).not.toContain('chi phí phát sinh đang chờ khách duyệt');
 });

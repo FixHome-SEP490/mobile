@@ -1,7 +1,11 @@
 // src/api/auth.api.ts
-import apiClient from './client';
+import type { AxiosRequestConfig } from 'axios';
+import apiClient, { refreshSession } from './client';
+import { isAuthRejection } from '../utils/request-errors';
 import { storageService } from '../services/storage.service';
 import { useAuthStore } from '../store/auth.store';
+import { isMobileRole, NonMobileAccountError } from '../utils/mobile-role';
+import { clearSupportReturn } from '../navigation/support-return';
 import type {
   UserInfo,
   RegisterResponse,
@@ -36,12 +40,39 @@ export interface RefreshResponse {
   refreshToken: string;
 }
 
+/** How long sign-out waits for the server before finishing on the phone anyway (offline must not hang it). */
+export const LOGOUT_SERVER_DEADLINE_MS = 8_000;
+
+function withDeadline<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(undefined), ms);
+    work.then((value) => { clearTimeout(timer); resolve(value); }, (error) => { clearTimeout(timer); reject(error); });
+  });
+}
+
 /** Unwrap the `{ data: T }` envelope the Backend uses */
 function unwrap<T>(payload: { data: T } | T): T {
   if (payload && typeof payload === 'object' && 'data' in payload) {
     return (payload as { data: T }).data;
   }
   return payload as T;
+}
+
+/**
+ * Keep the tokens of a fresh sign-in, unless the account is not one the app serves (Service Manager/Admin):
+ * then the new session is revoked at once and the caller gets NonMobileAccountError (27/12).
+ */
+async function acceptSession(result: AuthResponse): Promise<AuthResponse> {
+  await storageService.setToken(result.accessToken);
+  await storageService.setRefreshToken(result.refreshToken);
+  if (!isMobileRole(result.user?.role)) {
+    await authApi.logout();
+    // Fence any late refresh of the revoked session so it cannot write its tokens back.
+    useAuthStore.getState().logout();
+    clearSupportReturn();
+    throw new NonMobileAccountError();
+  }
+  return result;
 }
 
 export const authApi = {
@@ -51,11 +82,7 @@ export const authApi = {
       '/auth/login',
       { identifier: data.email.trim(), password: data.password },
     );
-    const result = unwrap(res.data);
-    // Persist tokens
-    await storageService.setToken(result.accessToken);
-    await storageService.setRefreshToken(result.refreshToken);
-    return result;
+    return acceptSession(unwrap(res.data));
   },
 
   /**
@@ -69,10 +96,7 @@ export const authApi = {
       '/auth/google/exchange',
       { code, deviceInfo: 'Mobile - FixHome app' },
     );
-    const result = unwrap(res.data);
-    await storageService.setToken(result.accessToken);
-    await storageService.setRefreshToken(result.refreshToken);
-    return result;
+    return acceptSession(unwrap(res.data));
   },
 
   /** Backend now requires OTP verification before issuing tokens; no auto-login here. */
@@ -100,10 +124,7 @@ export const authApi = {
       '/auth/verify-register-otp',
       { email, otp, channel },
     );
-    const result = unwrap(res.data);
-    await storageService.setToken(result.accessToken);
-    await storageService.setRefreshToken(result.refreshToken);
-    return result;
+    return acceptSession(unwrap(res.data));
   },
 
   async resendRegisterOtp(email: string, channel?: OtpChannel): Promise<ResendOtpResponse> {
@@ -173,9 +194,23 @@ export const authApi = {
 
   async logout(): Promise<void> {
     useAuthStore.getState().beginSessionTransition();
-    try {
+    const revoke = async () => {
       const refreshToken = await storageService.getRefreshToken();
-      await apiClient.post('/auth/logout', { refreshToken });
+      try {
+        await apiClient.post('/auth/logout', { refreshToken }, { skipAuthRefresh: true } as AxiosRequestConfig);
+      } catch (err) {
+        // The logout route sits behind the access-token guard. When the 15-minute access token has
+        // already expired, rotate once through the shared refresh path and revoke the new refresh
+        // token, otherwise the old session would stay alive on the server.
+        if (!isAuthRejection(err) || !refreshToken) throw err;
+        await refreshSession();
+        const rotated = await storageService.getRefreshToken();
+        await apiClient.post('/auth/logout', { refreshToken: rotated ?? refreshToken });
+      }
+    };
+    try {
+      // Signing out always finishes on the phone: offline or a slow server only skips the server-side revoke.
+      await withDeadline(revoke(), LOGOUT_SERVER_DEADLINE_MS);
     } catch {
       // ignore network error on logout
     }

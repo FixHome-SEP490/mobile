@@ -2,6 +2,7 @@ import React from 'react';
 import { act, create } from 'react-test-renderer';
 import type { OrderSessionSnapshot } from '../domain/order-session.types';
 import { createOrderSessionSnapshot, readyResource } from '../domain/order-session.types';
+import { DetailRow } from '../shared/TaskScreenShell';
 import PaymentMethodScreen from './PaymentMethodScreen';
 
 let mockSnapshot: OrderSessionSnapshot;
@@ -244,5 +245,22 @@ it('VNPay stays off below 5.000 and says so, while the wallet stays on', async (
   expect(renderer.root.findByProps({ testID: 'payment-method-vnpay' }).props.disabled).toBe(true);
   expect(JSON.stringify(renderer.toJSON())).toContain('VNPay chỉ nhận từ 5.000');
   expect(renderer.root.findByProps({ testID: 'payment-method-wallet' }).props.disabled).toBe(false);
+  await act(async () => renderer.unmount());
+});
+
+// The invoice's own amount (70.000) knows the guarantee but not the voucher.
+const withGuarantee = (snapshot: OrderSessionSnapshot) => {
+  const invoice = snapshot.resources.invoice as { data?: object };
+  Object.assign(invoice.data!, { guaranteeAppliedVnd: 50000, amountDueVnd: 70000 });
+  return snapshot;
+};
+const rows = (r: ReturnType<typeof create>, label: string) => r.root.findAllByType(DetailRow).filter((n) => n.props.label === label).map((n) => String(n.props.value).replace(/\s/g, ' '));
+
+it('guarantee and voucher together: "Còn phải trả" is what the server charges with both', async () => {
+  mockSnapshot = withGuarantee(snapshotWith(null));
+  mockPaymentState = { ...idleState, voucher: { reservationId: 'hold-1', claimId: 'claim-1', scopeId: 'order-1', expiresAt: new Date(Date.now() + 600_000).toISOString(), originalGrossVnd: 120000, discountVnd: 30000, customerDueVnd: 40000 } };
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<PaymentMethodScreen />); });
+  expect(rows(renderer, 'Còn phải trả')).toEqual([expect.stringMatching(/^40\.000/)]);
   await act(async () => renderer.unmount());
 });

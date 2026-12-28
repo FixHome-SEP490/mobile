@@ -1,6 +1,8 @@
 // src/api/client.ts
 import { DeviceEventEmitter } from 'react-native';
 import axios, {
+  AxiosError as AxiosErrorClass,
+  type AxiosAdapter,
   type AxiosInstance,
   type AxiosRequestConfig,
   type InternalAxiosRequestConfig,
@@ -10,6 +12,7 @@ import { APP_CONFIG } from '../constants';
 import { storageService } from '../services/storage.service';
 import { useAuthStore } from '../store/auth.store';
 import { userFacingRequestError } from '../utils/input-validation';
+import { isTransientRequestError } from '../utils/request-errors';
 
 interface AuthSessionSnapshot {
   generation: number;
@@ -19,15 +22,16 @@ interface AuthSessionSnapshot {
 
 type SessionAwareRequestConfig = InternalAxiosRequestConfig & {
   _retry?: boolean;
+  _netRetry?: boolean;
   _authSession?: AuthSessionSnapshot;
+  /** The caller handles a 401 itself (logout revokes the refresh token it sent in the body). */
+  skipAuthRefresh?: boolean;
 };
 
 interface ActiveRefresh {
   session: AuthSessionSnapshot;
   promise: Promise<string>;
 }
-
-const SAFE_REPLAY_METHODS = new Set(['get', 'head', 'options']);
 
 let activeRefresh: ActiveRefresh | null = null;
 
@@ -68,12 +72,30 @@ function assertCurrentAuthSession(session: AuthSessionSnapshot): void {
   }
 }
 
-function isSafeReplayMethod(method?: string): boolean {
-  return SAFE_REPLAY_METHODS.has((method ?? 'get').toLowerCase());
-}
-
 function isAuthEndpoint(url?: string): boolean {
   return Boolean(url?.startsWith('/auth/') || url?.includes('/auth/'));
+}
+
+/**
+ * Routes that need no access token: a 401 there is a wrong password/code, never an expired session, so it
+ * must not trigger a refresh. Signed-in auth routes (verify email/phone, logout of every device) do refresh
+ * like any other request (27/12: an expired 15-minute token used to fail them for good).
+ */
+const PUBLIC_AUTH_ROUTES = ['login', 'register', 'refresh', 'google', 'verify-register-otp', 'resend-register-otp', 'forgot-password', 'reset-password', 'availability'];
+export function isPublicAuthEndpoint(url?: string): boolean {
+  const match = /(?:^|\/)auth\/([a-z-]+)/.exec(url ?? '');
+  return !!match && PUBLIC_AUTH_ROUTES.includes(match[1]);
+}
+
+/** One quiet retry for a read that hit a dropped connection or a gateway blip (not a timeout: that already waited). */
+const GET_RETRY_DELAY_MS = 700;
+function shouldRetryRead(error: AxiosError, request: SessionAwareRequestConfig | undefined): boolean {
+  if (!request || request._netRetry || (request.method ?? 'get').toLowerCase() !== 'get') return false;
+  if (request.signal && (request.signal as AbortSignal).aborted) return false;
+  if (axios.isCancel(error) || error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT' || error.code === 'ERR_CANCELED') return false;
+  const status = error.response?.status;
+  if (status === undefined) return Boolean(error.isAxiosError || error.request !== undefined);
+  return status === 502 || status === 503 || status === 504;
 }
 
 async function clearAuthForMatchingSession(
@@ -160,6 +182,15 @@ function getOrStartRefresh(session: AuthSessionSnapshot): Promise<string> {
   return entry.promise;
 }
 
+/**
+ * Rotate the tokens of the current session through the one shared refresh path. Used where a
+ * request cannot ride the interceptor: logout (an auth route) and the chat socket handshake.
+ * Never clears the session itself; the caller decides what a failure means.
+ */
+export function refreshSession(): Promise<string> {
+  return getOrStartRefresh(getAuthSessionSnapshot());
+}
+
 // Short-lived GET cache: re-entering a screen right after leaving it reads from memory instead of
 // reloading. Any successful mutation, socket push, or session change clears it.
 const GET_CACHE_TTL_MS = 30_000;
@@ -173,11 +204,50 @@ export function clearApiCache(): void {
   getCache.clear();
 }
 
+// Another person signing in on this phone must never be served the previous account's cached reads,
+// including reads made before the profile was known (restore reads /me with no user in the store yet).
+if (typeof useAuthStore?.subscribe === 'function') {
+  useAuthStore.subscribe((state, previous) => {
+    if (state.isAuthenticated !== previous.isAuthenticated || state.user?.id !== previous.user?.id) clearApiCache();
+  });
+}
+
 function cacheKey(config: InternalAxiosRequestConfig): string | null {
   if ((config.method ?? 'get').toLowerCase() !== 'get' || isAuthEndpoint(config.url)) return null;
   if (config.responseType && config.responseType !== 'json') return null; // never keep photo/video bytes in memory
   const userId = useAuthStore.getState().user?.id ?? '';
   return `${userId}|${config.baseURL ?? ''}${config.url}?${JSON.stringify(config.params ?? {})}`;
+}
+
+/**
+ * A hard deadline over the request timeout. On Android the native timeout covers connecting and reading, not the
+ * host lookup: offline, a request that needs a new connection waits for the network to come back, so a screen sat on
+ * "Đang tải…" for minutes. Past the timeout plus a margin the request is aborted and fails as a timeout, which every
+ * screen already treats as "outcome unknown, try again".
+ */
+const HARD_DEADLINE_MARGIN_MS = 5000;
+type DeadlineAdapter = AxiosAdapter & { _hardDeadline?: true };
+export function withHardDeadline(inner: AxiosAdapter): AxiosAdapter {
+  if ((inner as DeadlineAdapter)._hardDeadline) return inner;
+  const wrapped: DeadlineAdapter = (config) => {
+    const timeout = typeof config.timeout === 'number' ? config.timeout : 0;
+    if (timeout <= 0 || typeof AbortController === 'undefined') return inner(config);
+    const limit = timeout + HARD_DEADLINE_MARGIN_MS;
+    const controller = new AbortController();
+    const outer = config.signal as AbortSignal | undefined;
+    if (outer?.aborted) controller.abort();
+    else outer?.addEventListener?.('abort', () => controller.abort());
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new AxiosErrorClass(`timeout of ${limit}ms exceeded`, AxiosErrorClass.ECONNABORTED, config));
+      }, limit);
+    });
+    return Promise.race([inner({ ...config, signal: controller.signal }), deadline]).finally(() => clearTimeout(timer));
+  };
+  wrapped._hardDeadline = true;
+  return wrapped;
 }
 
 const apiClient: AxiosInstance = axios.create({
@@ -215,6 +285,8 @@ apiClient.interceptors.request.use(
       });
     }
 
+    request.adapter = withHardDeadline(axios.getAdapter(request.adapter ?? axios.defaults.adapter));
+
     const token = await storageService.getToken();
     assertCurrentAuthSession(request._authSession);
 
@@ -227,7 +299,8 @@ apiClient.interceptors.request.use(
 );
 
 // Response interceptor – refresh only within the initiating auth session.
-// Only safe read methods are automatically replayed.
+// A 401 comes from the auth guard before any handler runs, so the request (writes included)
+// is replayed exactly once with the new token. A failed refresh never replays anything.
 apiClient.interceptors.response.use(
   (response) => {
     const key = cacheKey(response.config as InternalAxiosRequestConfig);
@@ -255,6 +328,12 @@ apiClient.interceptors.response.use(
       DeviceEventEmitter.emit('fixhome:phone-not-verified');
     }
 
+    if (shouldRetryRead(error, originalRequest) && originalRequest?._authSession && isCurrentAuthSession(originalRequest._authSession)) {
+      originalRequest._netRetry = true;
+      await new Promise<void>((resolve) => setTimeout(resolve, GET_RETRY_DELAY_MS));
+      if (isCurrentAuthSession(originalRequest._authSession)) return apiClient(originalRequest);
+    }
+
     if (error.response?.status !== 401 || !originalRequest) {
       return Promise.reject(error);
     }
@@ -274,8 +353,8 @@ apiClient.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    // Authentication endpoints are not replayed automatically.
-    if (isAuthEndpoint(originalRequest.url)) {
+    // Public authentication endpoints (and callers that handle the 401 themselves) are not replayed.
+    if (isPublicAuthEndpoint(originalRequest.url) || originalRequest.skipAuthRefresh) {
       return Promise.reject(error);
     }
 
@@ -291,12 +370,6 @@ apiClient.interceptors.response.use(
       const newAccessToken = await getOrStartRefresh(requestSession);
       assertCurrentAuthSession(requestSession);
 
-      // A mutation may have side effects even when its response is uncertain.
-      // Refresh the session for future calls, but require explicit user intent to retry it.
-      if (!isSafeReplayMethod(originalRequest.method)) {
-        return Promise.reject(error);
-      }
-
       if (originalRequest.headers) {
         originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
       }
@@ -311,6 +384,15 @@ apiClient.interceptors.response.use(
             ? refreshError
             : new StaleAuthSessionError(),
         );
+      }
+
+      // Offline, a server fault or a rate limit says nothing about the refresh token:
+      // keep the session so the next request can refresh again.
+      if (isTransientRequestError(refreshError)) {
+        if (refreshError && typeof refreshError === 'object') {
+          try { (refreshError as Error).message = userFacingRequestError(refreshError); } catch { /* keep */ }
+        }
+        return Promise.reject(refreshError);
       }
 
       await clearAuthForMatchingSession(requestSession);

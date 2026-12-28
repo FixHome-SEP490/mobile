@@ -8,11 +8,12 @@ import { walletApi } from '../../api/wallet.api';
 import type { WalletSummary, WithdrawalRequest } from '../../types/wallet.types';
 import TechnicianWalletScreen from './TechnicianWalletScreen';
 
+const mockNavigate = jest.fn();
 jest.mock('../../components/customer/CustomerSkeleton', () => ({ __esModule: true, default: () => null }));
 jest.mock('@react-navigation/native', () => {
   const ReactModule = jest.requireActual<typeof import('react')>('react');
   return {
-    useNavigation: () => ({ goBack: jest.fn(), navigate: jest.fn() }),
+    useNavigation: () => ({ goBack: jest.fn(), navigate: mockNavigate }),
     useFocusEffect: (callback: () => void | (() => void)) =>
       ReactModule.useEffect(callback, [callback]),
   };
@@ -234,6 +235,14 @@ describe('technician wallet Codex fidelity (T-NATIVE-11A)', () => {
     await act(async () => renderer.unmount());
   });
 
+  it('keeps every amount when a security hold adds a fifth one, and says the money is still theirs', async () => {
+    mockWalletApi.getMyWallet.mockResolvedValue({ ...summary, securityHold: { heldVnd: 100_000, withdrawableVnd: 480_000 }, withdrawableBalance: 480_000 });
+    const renderer = await renderScreen();
+    const text = visibleText(renderer);
+    for (const label of ['Số dư khả dụng', 'Khoản bảo đảm đang giữ', 'Có thể rút', 'Chờ rút', 'Đang chuyển', 'Xem vì sao đang giữ']) expect(text).toContain(label);
+    await act(async () => renderer.unmount());
+  });
+
   it('does NOT duplicate or recompute availableBalance', async () => {
     const renderer = await renderScreen();
     const text = visibleText(renderer);
@@ -250,6 +259,17 @@ describe('technician wallet Codex fidelity (T-NATIVE-11A)', () => {
     expect(text).toContain('Ví đang âm');
     expect(text).toContain('công nợ');
     await act(async () => renderer.unmount());
+  });
+
+  it('PO 26/12/2026: says the whole balance can be withdrawn once the exit has taken effect', async () => {
+    mockWalletApi.getMyWallet.mockResolvedValue({ ...summary, withdrawableBalance: 780_000, eligibleForJobs: false });
+    const renderer = await renderScreen();
+    expect(visibleText(renderer)).toContain('Dừng hợp tác đã có hiệu lực, bạn rút được cả số dư');
+    await act(async () => renderer.unmount());
+    mockWalletApi.getMyWallet.mockResolvedValue(summary);
+    const kept = await renderScreen();
+    expect(visibleText(kept)).not.toContain('rút được cả số dư');
+    await act(async () => kept.unmount());
   });
 
   it('shows real eligibility warning when not eligible for jobs', async () => {
@@ -416,6 +436,89 @@ describe('technician wallet Codex fidelity (T-NATIVE-11A)', () => {
     expect(mockWalletApi.topUp).not.toHaveBeenCalled();
     expect(mockWalletApi.requestWithdrawal).not.toHaveBeenCalled();
     expect(mockWalletApi.saveMyBankAccount).not.toHaveBeenCalled();
+    await act(async () => renderer.unmount());
+  });
+});
+describe('wallet M4/M5/M7 (27/12 device round)', () => {
+  it('M4: a greyed-out "Rút tiền" says why: nothing withdrawable and no payout account yet', async () => {
+    mockWalletApi.getMyWallet.mockResolvedValue({ ...summary, balance: 0, availableBalance: 0, withdrawableBalance: 0, pendingWithdrawal: 0, processingWithdrawal: 0, eligibleForJobs: false });
+    mockWalletApi.getMyBankAccount.mockResolvedValue(null);
+    mockWalletApi.getMyWithdrawals.mockResolvedValue({ data: [], meta: { page: 1, limit: 15, total: 0, totalPages: 1 } });
+    const renderer = await renderScreen();
+    const reason = renderer.root.findByProps({ testID: 'wallet-withdraw-blocked' });
+    const text = [reason.props.children].flat().join('');
+    expect(text).toContain('Chưa có số tiền rút được.'); expect(text).toContain('Hãy khai báo tài khoản nhận tiền trước.');
+    await act(async () => renderer.unmount());
+  });
+  it('M4: no reason line when withdrawing is possible', async () => {
+    mockWalletApi.getMyWallet.mockResolvedValue({ ...summary, pendingWithdrawal: 0, processingWithdrawal: 0 });
+    mockWalletApi.getMyWithdrawals.mockResolvedValue({ data: [], meta: { page: 1, limit: 15, total: 0, totalPages: 1 } });
+    const renderer = await renderScreen();
+    expect(renderer.root.findAllByProps({ testID: 'wallet-withdraw-blocked' })).toHaveLength(0);
+    await act(async () => renderer.unmount());
+  });
+  it('M5: the badge says "Dưới mức tối thiểu", never the removed deposit wording', async () => {
+    mockWalletApi.getMyWallet.mockResolvedValue({ ...summary, eligibleForJobs: false });
+    const renderer = await renderScreen();
+    const text = visibleText(renderer);
+    expect(text).toContain('Dưới mức tối thiểu'); expect(text).not.toContain('ký quỹ');
+    await act(async () => renderer.unmount());
+  });
+  it('M7: bank search ignores accents and case on short name, code and full name', async () => {
+    mockWalletApi.getMyBankAccount.mockResolvedValue(null);
+    mockWalletApi.listBanks.mockResolvedValue([
+      { bin: '970416', code: 'ACB', shortName: 'ACB', name: 'Ngân hàng TMCP Á Châu' },
+      { bin: '970436', code: 'VCB', shortName: 'Vietcombank', name: 'Ngân hàng TMCP Ngoại thương Việt Nam' },
+    ]);
+    const renderer = await renderScreen();
+    await act(async () => { renderer.root.find((n) => n.type === TouchableOpacity && n.props.accessibilityLabel === 'Khai báo tài khoản nhận tiền').props.onPress(); });
+    const search = () => renderer.root.find((n) => n.props.accessibilityLabel === 'Tìm ngân hàng' && typeof n.props.onChangeText === 'function');
+    const options = () => renderer.root.findAll((n) => n.type === TouchableOpacity && String(n.props.accessibilityLabel ?? '').startsWith('Chọn ngân hàng')).map((n) => n.props.accessibilityLabel);
+    for (const query of ['a chau', 'Á CHÂU', 'acb']) {
+      await act(async () => { search().props.onChangeText(query); });
+      expect(options()).toEqual(['Chọn ngân hàng ACB']);
+    }
+    await act(async () => { search().props.onChangeText('ngoai thuong'); });
+    expect(options()).toEqual(['Chọn ngân hàng Vietcombank']);
+    await act(async () => renderer.unmount());
+  });
+});
+
+describe('SM-07: cooperation state and job minimum are separate', () => {
+  it('stopped with work left: says so, what can be withdrawn, what stays and why, and opens the obligations', async () => {
+    mockWalletApi.getMyWallet.mockResolvedValue({ ...summary, availableBalance: 780_000, withdrawableBalance: 580_000, eligibleForJobs: false,
+      cooperationState: 'EXITED', minimumReleased: false, retainedBalance: 200_000, obligationsClearedAt: null });
+    const renderer = await renderScreen();
+    const text = visibleText(renderer);
+    expect(text).toContain('Đã dừng hợp tác');
+    expect(text).toContain('Có thể rút 580.000 ₫'); expect(text).toContain('Giữ lại 200.000 ₫');
+    for (const wrong of ['Dưới mức', 'dưới mức', 'Mức tối thiểu để nhận việc', 'Hãy nạp', 'Đã thanh lý']) expect(text).not.toContain(wrong);
+    await act(async () => { renderer.root.findAllByProps({ testID: 'wallet-obligations-link' })[0].props.onPress(); });
+    expect(mockNavigate).toHaveBeenCalledWith('TechnicianCooperation');
+    await act(async () => renderer.unmount());
+  });
+  it('stopped below the minimum with work left: still no top-up prompt', async () => {
+    mockWalletApi.getMyWallet.mockResolvedValue({ ...summary, balance: 100_000, availableBalance: 100_000, withdrawableBalance: 0, eligibleForJobs: false,
+      cooperationState: 'EXITED', minimumReleased: false, retainedBalance: 100_000, obligationsClearedAt: null });
+    const renderer = await renderScreen();
+    const text = visibleText(renderer);
+    expect(text).toContain('Đã dừng hợp tác'); expect(text).toContain('Giữ lại 100.000 ₫'); expect(text).not.toContain('ưới mức'); expect(text).not.toContain('Hãy nạp');
+    await act(async () => renderer.unmount());
+  });
+  it('stopped and settled: the server time is shown and nothing is kept', async () => {
+    mockWalletApi.getMyWallet.mockResolvedValue({ ...summary, balance: 100_000, availableBalance: 100_000, withdrawableBalance: 100_000, eligibleForJobs: false,
+      cooperationState: 'EXITED', minimumReleased: true, retainedBalance: 0, obligationsClearedAt: '2026-12-27T02:00:00.000Z' });
+    const renderer = await renderScreen();
+    const text = visibleText(renderer);
+    expect(text).toContain('Đã dừng hợp tác'); expect(text).toContain('Đã thanh lý lúc 09:00'); expect(text).not.toContain('Giữ lại');
+    expect(renderer.root.findAllByProps({ testID: 'wallet-obligations-link' })).toHaveLength(0);
+    await act(async () => renderer.unmount());
+  });
+  it('still cooperating below the minimum: the warning stays, whatever can be withdrawn', async () => {
+    mockWalletApi.getMyWallet.mockResolvedValue({ ...summary, balance: 100_000, availableBalance: 100_000, withdrawableBalance: 0, eligibleForJobs: false, cooperationState: 'ACTIVE', minimumReleased: false });
+    const renderer = await renderScreen();
+    const text = visibleText(renderer);
+    expect(text).toContain('Dưới mức tối thiểu'); expect(text).toContain('Hãy nạp thêm tiền vào ví'); expect(text).not.toContain('Đã dừng hợp tác');
     await act(async () => renderer.unmount());
   });
 });

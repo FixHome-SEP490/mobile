@@ -33,15 +33,21 @@ it('renders nothing when the case has no draft', async () => {
   expect(r.toJSON()).toBeNull();
 });
 
-it('a waiting draft shows its content and opens the confirmation screen', async () => {
+it('a waiting draft shows its content and opens the booking form on that draft; several devices keep their own review', async () => {
   api.latestForCase.mockResolvedValueOnce(draft());
   api.detail.mockResolvedValueOnce(draft());
   let r!: ReactTestRenderer;
   await act(async () => { r = create(<AssistedDraftCard caseId="case-1" refreshKey={1} />); });
-  expect(texts(r)).toContain('Đề xuất đặt dịch vụ từ FixHome');
+  expect(texts(r)).toContain('Đơn nháp từ FixHome');
   expect(texts(r)).toContain('Vệ sinh điều hòa');
   await act(async () => { byId(r, 'assisted-draft-review').props.onPress(); });
-  expect(mockNavigate).toHaveBeenCalledWith('AssistedBookingConfirm', { draftId: 'd-1' });
+  expect(mockNavigate).toHaveBeenLastCalledWith('CustomerBookingCreate', { assistedDraft: 'd-1' });
+  api.latestForCase.mockResolvedValueOnce(draft({ kind: 'visit_group' }));
+  api.detail.mockResolvedValueOnce(draft({ kind: 'visit_group', schedule: { mode: 'urgent', date: null, slot: null } }));
+  await act(async () => { r = create(<AssistedDraftCard caseId="case-1" refreshKey={2} />); });
+  expect(texts(r)).toContain('Lịch: Tới ngay');
+  await act(async () => { byId(r, 'assisted-draft-review').props.onPress(); });
+  expect(mockNavigate).toHaveBeenLastCalledWith('AssistedBookingConfirm', { draftId: 'd-1' });
 });
 
 it('declines with the trimmed note and the draft version, keeping the key after an unclear failure', async () => {

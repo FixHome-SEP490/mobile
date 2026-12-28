@@ -5,7 +5,8 @@ import { supportCasesApi, type MySupportCase } from '../../../api/support-cases.
 import { useAuthStore } from '../../../store/auth.store';
 import { lightTheme as colors } from '../../../constants/theme';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/TaskScreenShell';
-import { caseStatusLabel, caseTypeLabel, supportCaseWaitingText } from './support-case-copy';
+import { vnDateTimeString } from '../../../utils/vn-time';
+import { caseKindLabel, caseStatusLabel, supportCaseWaitingText } from './support-case-copy';
 import SupportChatButton from './SupportChatButton';
 import SupportCaseProgressPanel from './SupportCaseProgressPanel';
 import { useSupportCaseLive } from './useSupportCaseLive';
@@ -22,7 +23,7 @@ const SENT_NOTICE = {
 function caseKindText(item: MySupportCase): string {
   if (item.scope === 'GENERAL') return item.category ? `Hỗ trợ chung · ${generalCategoryLabel[item.category]}` : 'Hỗ trợ chung';
   if (item.scope === 'HISTORICAL_APPEAL') return 'Khiếu nại sau hủy';
-  return caseTypeLabel[item.caseType] || 'Yêu cầu hỗ trợ';
+  return caseKindLabel(item);
 }
 
 /** V6 MOB-02: `checking` = a read of the same case is running; the last copy stays on screen but no new action is offered. */
@@ -95,24 +96,26 @@ export default function SupportCaseStandaloneScreen() {
     {load.status === 'checking' ? <ReadOnlyNotice>Đang kiểm tra trạng thái mới… Thao tác mới tạm khóa.</ReadOnlyNotice> : null}
     {load.status === 'error' ? <ReadOnlyNotice>{item ? 'Chưa cập nhật được. Đang hiển thị nội dung lần đọc trước; hãy làm mới để thử lại.'
       : 'Không thể tải yêu cầu hỗ trợ. Vui lòng thử lại.'}</ReadOnlyNotice> : null}
-    {sentNotice && SENT_NOTICE[sentNotice] ? <ReadOnlyNotice tone={sentNotice === 'created' ? 'success' : 'info'}>{SENT_NOTICE[sentNotice]}</ReadOnlyNotice> : null}
+    {/* The "sent" note belongs to the moment of sending: once the case is closed the result replaces it. */}
+    {sentNotice && SENT_NOTICE[sentNotice] && !(item && isClosedStatus(item.status)) ? <ReadOnlyNotice tone={sentNotice === 'created' ? 'success' : 'info'}>{SENT_NOTICE[sentNotice]}</ReadOnlyNotice> : null}
     {item ? <Section title="Yêu cầu hỗ trợ">
       <DetailRow label="Mã yêu cầu" value={`#${item.id.slice(0, 8).toUpperCase()}`} />
       <DetailRow label="Tình trạng" value={item.scope && item.scope !== 'ORDER' ? supportStatusLabel(item.status, item.scope) : caseStatusLabel[item.status] || 'Chưa xác định'} />
       <DetailRow label="Đang chờ" value={supportCaseWaitingText(item)} />
       <DetailRow label="Loại hỗ trợ" value={caseKindText(item)} />
-      <DetailRow label="Lý do" value={item.reason} />
-      <DetailRow label="Mô tả" value={item.description} />
+      {/* A general case keeps what the person typed in `reason` (the server leaves `description` empty): show it as the content. */}
+      <DetailRow label={item.scope === 'GENERAL' ? 'Nội dung' : 'Lý do'} value={item.reason} />
+      {item.scope !== 'GENERAL' || item.description ? <DetailRow label="Mô tả" value={item.description} /> : null}
       <DetailRow label="Lý do xử lý" value={item.resolutionReason} />
-      <DetailRow label="Thời điểm xử lý" value={item.resolvedAt} />
+      <DetailRow label="Thời điểm xử lý" value={vnDateTimeString(item.resolvedAt)} />
       <SupportChatButton caseId={item.id} />
       {openOrder ? <Pressable testID="support-standalone-open-order" accessibilityRole="button" onPress={openOrder}
         style={{ minHeight: 44, justifyContent: 'center' }}>
         <Text style={{ color: colors.primaryStrong, fontSize: 15, fontWeight: '600' }}>Mở đơn sửa chữa ›</Text>
       </Pressable> : null}
     </Section> : null}
-    {/* D2: a draft prepared by FixHome for a "Hỗ trợ đặt dịch vụ" request (customer only). */}
-    {item && reader === 'customer' && item.scope === 'GENERAL' && item.category === 'booking_help'
+    {/* D2: a booking draft FixHome prepared; possible on every case with a customer chat (27/12/2026), so not for an appeal. */}
+    {item && reader === 'customer' && item.scope !== 'HISTORICAL_APPEAL'
       ? <AssistedDraftCard caseId={item.id} refreshKey={draftTick} /> : null}
     {/* N01/L03: a closed general case or appeal has no follow-up (E2); to ask again, send a new general request. */}
     {item && item.scope && item.scope !== 'ORDER' && isClosedStatus(item.status) ? <>

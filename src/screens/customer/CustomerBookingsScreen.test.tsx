@@ -246,6 +246,20 @@ describe('CustomerBookingsScreen order-detail affordance', () => {
     }
   });
 
+  it('says the price is still coming instead of 0 ₫ before any quote (bug 382)', () => {
+    const saved = { ...order };
+    Object.assign(order, { laborTotal: 0, grandTotal: 0, status: 'ACCEPTED' });
+    const tree = mountScreen();
+    try {
+      const shown = tree.root.findAllByType(Text).map((node) => [node.props.children].flat().join(''));
+      expect(shown).toContain('Chờ báo giá');
+      expect(shown).not.toContain('0 ₫');
+    } finally {
+      act(() => tree.unmount());
+      Object.assign(order, saved);
+    }
+  });
+
   it('does not show a detail chevron when the ServiceOrder target is invalid', () => {
     mockOrderDetailTargetResult = null;
     const tree = mountScreen();
@@ -480,6 +494,23 @@ describe('CustomerBookingsScreen real Activity filters (C-NATIVE-05)', () => {
       expect(mockResolveBookingsView).toHaveBeenLastCalledWith(expect.any(Object), '', 'all');
     } finally {
       act(() => tree.unmount());
+    }
+  });
+
+  it('night 27/12: an empty "Đang xử lý" bucket says so, instead of reading like the customer has no repair at all', () => {
+    const emptyRepairs = { cards: [{ kind: 'booking', booking, order: null }], filtered: [{ kind: 'booking', booking, order: null }], showList: true, emptyNote: null, showLoadMore: false, showLoadMoreOrders: false, ordersCoverageText: null, ordersCoverageComplete: true };
+    const original = mockResolveBookingsView.getMockImplementation()!;
+    mockResolveBookingsView.mockImplementation(() => emptyRepairs as never);
+    const tree = mountScreen();
+    try {
+      const emptyText = () => tree.root.findByProps({ testID: 'activity-kind-empty' }).findAllByType(Text).map((node) => node.props.children).join('');
+      expect(emptyText()).toContain('Không có đơn sửa chữa đang xử lý');
+      act(() => tree.root.findByProps({ testID: 'activity-filter-all' }).props.onPress());
+      expect(emptyText()).toContain('Chưa có đơn sửa chữa nào');
+      expect(emptyText()).not.toContain('đang xử lý');
+    } finally {
+      act(() => tree.unmount());
+      mockResolveBookingsView.mockImplementation(original);
     }
   });
 

@@ -1,5 +1,7 @@
 import {
   createPartDeclarationRow,
+  partFeeNote,
+  partPolicyHint,
   partRowsToInputs,
   partRowsTotal,
   partViewToRow,
@@ -25,11 +27,11 @@ describe('PartDeclarationEditor helpers', () => {
     expect(errs[r1.key]).toMatchObject({
       name: expect.stringMatching(/tên/i),
       quantity: expect.stringMatching(/1 đến 100/),
-      referencePriceVnd: expect.stringMatching(/giá linh kiện/i),
+      referencePriceVnd: expect.stringMatching(/thành tiền linh kiện/i),
     });
     expect(errs[r2.key]).toMatchObject({
       quantity: expect.stringMatching(/1 đến 100/),
-      referencePriceVnd: expect.stringMatching(/giá linh kiện/i),
+      referencePriceVnd: expect.stringMatching(/thành tiền linh kiện/i),
     });
   });
 
@@ -94,5 +96,21 @@ describe('PartDeclarationEditor helpers', () => {
       referencePriceVnd: '1200000',
       note: '',
     });
+  });
+});
+
+describe('night 27/12: parts fee wording follows the live rate', () => {
+  it('names it Phi linh kien with the rate the order carries, e.g. after admin set 2%', () => {
+    expect(partFeeNote(200).replace(/\s/g, ' ')).toBe('Phí linh kiện: trừ 2% tiền linh kiện khỏi tiền bạn nhận (ví dụ linh kiện 200.000 ₫ thì trừ 4.000 ₫).');
+    expect(partFeeNote(150)).toContain('1,5%');
+    expect(partPolicyHint(250)).toContain('Phí linh kiện: trừ 2,5%');
+  });
+
+  it('never assumes the old 1,5% default or says Phi van hanh bao hanh when the rate is missing or bad', () => {
+    for (const bps of [undefined, null, Number.NaN, -1]) {
+      const note = partFeeNote(bps as number | null | undefined);
+      expect(note).toMatch(/^Phí linh kiện:/);
+      expect(note).not.toMatch(/%|vận hành/);
+    }
   });
 });

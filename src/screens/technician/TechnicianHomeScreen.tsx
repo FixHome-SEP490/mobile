@@ -29,8 +29,9 @@ import {
 import { useAuthStore } from '../../store';
 import { ordersApi, type ServiceOrderItem } from '../../api/orders.api';
 import { technicianOnboardingApi, type OnboardingStatusResponse } from '../../api/technician-onboarding.api';
+import { walletApi } from '../../api/wallet.api';
 import { resolveOnboardingView } from './technician-onboarding';
-import { createHomeOrdersReadGuard, pickPriorityJob, weeklyStats } from './technician-home';
+import { createHomeOrdersReadGuard, openJobs, pickPriorityJob, weeklyStats } from './technician-home';
 import { serviceOrderDisplayView } from './technician-status';
 import { techOrderDetailTarget } from './technician-order-detail';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -46,6 +47,7 @@ import { useTechnicianAvailability } from '../../hooks/useTechnicianAvailability
 import { useScrollHideTabBar } from '../../hooks/useScrollHideTabBar';
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
 import { formatVnd } from '../../utils/format';
+import { walletJobState } from './technician-wallet-presentation';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import StatusBadge from '../../components/StatusBadge';
 
@@ -134,6 +136,21 @@ export default function TechnicianHomeScreen() {
     technicianOnboardingApi.getStatus().then(setOnboarding).catch(() => {});
   }, []);
   useFocusEffect(loadOnboarding);
+  // M3: below the wallet minimum no new job can arrive even while the schedule says "receiving". One read per focus
+  // (no polling); a failed read keeps what was last known.
+  const [walletShort, setWalletShort] = useState<{ minimumBalance: number } | null>(null);
+  // SM-07: someone who stopped cooperating gets no top-up prompt; the balance is not why jobs stopped.
+  const [exited, setExited] = useState(false);
+  useFocusEffect(useCallback(() => {
+    let alive = true;
+    walletApi.getMyWallet()
+      .then((w) => { if (!alive) return;
+        const jobState = walletJobState(w);
+        setExited(jobState === 'exited');
+        setWalletShort(jobState === 'below' ? { minimumBalance: w.minimumBalance } : null); })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, []));
   // Admin xác nhận danh tính, đã gặp, duyệt hồ sơ... đều bắn thông báo: đọc lại trạng thái ngay, không đợi mở lại màn.
   useLiveRefresh(['notification:new', 'realtime:resync'], loadOnboarding);
 
@@ -172,7 +189,10 @@ export default function TechnicianHomeScreen() {
   };
 
   const week = weeklyStats(orders, loadedAt);
-  const priority = pickPriorityJob(orders);
+  // Orders and loadedAt are set together, so the read time ranks them (no clock read during render).
+  const priority = pickPriorityJob(orders, loadedAt);
+  // #386: several open jobs are counted on the card, with the way to all of them.
+  const openCount = openJobs(orders).length;
   const todayKey = loadedAt ? vnDateString(loadedAt, VN_DATE) : '';
   const todayJobs = loadedAt
     ? orders
@@ -305,14 +325,18 @@ export default function TechnicianHomeScreen() {
                 <View
                   style={[
                     styles.dot,
-                    { backgroundColor: (availability.status?.receiving ?? availability.isAvailable) ? colors.tone.success.fg : colors.muted },
+                    { backgroundColor: walletShort ? colors.tone.danger.fg : exited ? colors.muted : (availability.status?.receiving ?? availability.isAvailable) ? colors.tone.success.fg : colors.muted },
                   ]}
                 />
                 <View style={{ flexShrink: 1 }}>
-                  <Text style={styles.rowTitle}>
-                    {availability.status?.title ?? (availability.isAvailable ? 'Sẵn sàng nhận việc' : 'Đang tạm nghỉ')}
+                  <Text style={styles.rowTitle} testID="home-availability-title">
+                    {exited ? 'Đã dừng hợp tác' : walletShort ? 'Tạm dừng nhận việc mới' : availability.status?.title ?? (availability.isAvailable ? 'Sẵn sàng nhận việc' : 'Đang tạm nghỉ')}
                   </Text>
-                  {!!availability.status?.detail && <Text style={styles.caption}>{availability.status.detail}</Text>}
+                  {exited
+                    ? <Text style={styles.caption}>Bạn không nhận đơn mới. Việc cũ và bảo hành của đơn cũ vẫn tiếp tục.</Text>
+                    : walletShort
+                    ? <Text style={styles.caption}>{`Số dư ví dưới mức tối thiểu ${formatVnd(walletShort.minimumBalance)}. Nạp thêm để nhận việc mới.`}</Text>
+                    : !!availability.status?.detail && <Text style={styles.caption}>{availability.status.detail}</Text>}
                 </View>
               </View>
               <Switch
@@ -329,6 +353,18 @@ export default function TechnicianHomeScreen() {
             {availability.toggling && (
               <Text style={styles.caption}>Đang cập nhật…</Text>
             )}
+            {walletShort ? (
+              <TouchableOpacity
+                testID="home-wallet-short-link"
+                onPress={() => rootNavigation.navigate('TechnicianWallet')}
+                style={styles.textBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel="Mở Ví để nạp tiền"
+              >
+                <Text style={[styles.textBtnLabel, { color: colors.primaryStrong }]}>Mở Ví</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         )}
 
@@ -362,7 +398,7 @@ export default function TechnicianHomeScreen() {
                   accessibilityLabel={`Công việc ${priority.code || ''} ${priority.serviceName || ''}`.trim()}
                   style={styles.heroInfo}
                 >
-                  <Text style={styles.heroEyebrow}>MỘT CÔNG VIỆC ĐANG MỞ</Text>
+                  <Text style={styles.heroEyebrow}>{openCount > 1 ? `${openCount} CÔNG VIỆC ĐANG MỞ` : 'MỘT CÔNG VIỆC ĐANG MỞ'}</Text>
                   <Text style={styles.heroTitle}>{priority.serviceName || 'Dịch vụ sửa chữa'}</Text>
                   <View style={styles.heroBadgeRow}>
                     <StatusBadge view={serviceOrderDisplayView(priority)} />
@@ -393,6 +429,18 @@ export default function TechnicianHomeScreen() {
                     {priorityOpensDetail ? 'Tiếp tục công việc' : 'Xử lý công việc'}
                   </Text>
                 </TouchableOpacity>
+                {openCount > 1 ? (
+                  <TouchableOpacity
+                    testID="home-open-jobs-all"
+                    onPress={() => navigation.navigate('Jobs')}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Xem cả ${openCount} công việc đang mở`}
+                    style={styles.heroAllLink}
+                  >
+                    <Text style={[styles.heroMeta, styles.heroAllText]}>{`Xem cả ${openCount} công việc đang mở`}</Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
             ) : invitationCount > 0 ? (
               <TouchableOpacity
@@ -510,7 +558,8 @@ export default function TechnicianHomeScreen() {
             </View>
             <View style={styles.statsRow}>
               <View style={[styles.card, styles.statCard]}>
-                <Text style={styles.caption}>Tuần này</Text>
+                {/* Night 27/12: the sum of completed bills before fees, so it is revenue, not the net income of the Thu nhập screen. */}
+                <Text style={styles.caption}>Doanh thu tuần này</Text>
                 <Text style={styles.statValue} numberOfLines={2}>{formatVnd(week.earnings)}</Text>
               </View>
               <View style={[styles.card, styles.statCard]}>
@@ -625,6 +674,9 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
   heroBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   heroMeta: { fontSize: 14, lineHeight: 20, color: colors.primaryTint },
   heroSubtle: { opacity: 0.9 },
+  heroAllLink: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  heroAllText: { fontWeight: '700', textDecorationLine: 'underline' },
+
   heroCta: {
     marginTop: 4,
     minHeight: 56,

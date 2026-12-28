@@ -1,3 +1,4 @@
+import { formatVnd } from '../../utils/format';
 import type { ServiceOrderItem } from '../../api/orders.api';
 import { orderTotalText } from './customer-bookings-history';
 
@@ -87,7 +88,7 @@ export interface OrderDetailSections {
 }
 
 function amountOrNull(value: unknown): string | null {
-  return typeof value === 'number' ? `${value.toLocaleString('vi-VN')}đ` : null;
+  return typeof value === 'number' ? formatVnd(value) : null;
 }
 
 /** Quotation line items for rendering; missing/null/non-array shapes become an empty list. */

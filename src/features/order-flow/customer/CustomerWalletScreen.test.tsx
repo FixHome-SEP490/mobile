@@ -43,6 +43,8 @@ jest.mock('react-native-safe-area-context', () => {
   return { SafeAreaView: Native.View, useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) };
 });
 jest.mock('../../../hooks/useKeyboardInset', () => ({ useKeyboardInset: () => 0 }));
+let mockLive: { refresh: () => void; matches: (event: { name: string; payload: Record<string, unknown> }) => boolean };
+jest.mock('../../../hooks/useLiveRefresh', () => ({ useLiveRefresh: (_names: unknown, refresh: never, matches: never) => { mockLive = { refresh, matches }; } }));
 
 const baseState = {
   phase: 'idle', confirmation: null, summary: { status: 'unloaded', requestSeq: 0 }, urlReady: false, message: null,
@@ -92,6 +94,8 @@ it('failed summary GET is never zero; invalid top-up amounts never request', asy
   const text = dump(renderer);
   expect(text).toContain('Chưa tải được số dư');
   expect(text).not.toContain('"0 ₫"');
+  expect(text).toContain('Chưa tải được lịch sử giao dịch.');
+  expect(text).not.toContain('Đang tải sổ giao dịch');
   await expandTopUp(renderer);
   await act(async () => { renderer.root.findByProps({ testID: 'wallet-topup-amount' }).props.onChangeText('5000'); });
   await act(async () => { renderer.root.findByProps({ testID: 'wallet-topup-request' }).props.onPress(); });
@@ -261,5 +265,33 @@ it('confirming the top-up opens the payment gateway once, even when the button i
   expect(mockSubmitConfirmation).toHaveBeenCalled();
   expect(mockOpenPaymentUrl).toHaveBeenCalled();
   expect(mockOpenPaymentUrl.mock.invocationCallOrder[0]).toBeGreaterThan(mockSubmitConfirmation.mock.invocationCallOrder[0]);
+  await act(async () => renderer.unmount());
+});
+
+it('opened from a booking: fills the amount in and keeps saying how to go back after the VNPay return drops it', async () => {
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<CustomerWalletScreen route={{ params: { topUpAmount: 30000 } }} />); });
+  expect(renderer.root.findByProps({ testID: 'wallet-topup-amount' }).props.value).toBe('30000');
+  expect(dump(renderer)).toContain('Nạp xong, bấm quay lại để tiếp tục đặt lịch.');
+  // The return link opens this same screen again without params.
+  await act(async () => { renderer.update(<CustomerWalletScreen route={{ params: undefined }} />); });
+  expect(dump(renderer)).toContain('Nạp xong, bấm quay lại để tiếp tục đặt lịch.');
+  expect(mockRequestTopUp).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});
+
+it('SM-05: a guarantee notice reads the open wallet again, never in the middle of a top-up', async () => {
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<CustomerWalletScreen />); });
+  expect(['GUARANTEE_RETAINED', 'ORDER_CANCELLED'].map(type => mockLive.matches({ name: 'notification:new', payload: { type } }))).toEqual([true, false]);
+  mockVerify.mockClear();
+  await act(async () => { mockLive.refresh(); });
+  expect(mockVerify).toHaveBeenCalledWith(1);
+  await act(async () => renderer.unmount());
+  mockVerify.mockClear();
+  mockWalletState = { ...baseState, phase: 'unknown' };
+  await act(async () => { renderer = create(<CustomerWalletScreen />); });
+  await act(async () => { mockLive.refresh(); });
+  expect(mockVerify).not.toHaveBeenCalled();
   await act(async () => renderer.unmount());
 });

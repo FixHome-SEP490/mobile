@@ -34,6 +34,7 @@ jest.mock('@react-navigation/native', () => {
 });
 
 jest.mock('../../constants/theme', () => ({
+  ...jest.requireActual('../../constants/theme'),
   useAppTheme: () => ({
     isDark: false,
     colors: {
@@ -66,6 +67,9 @@ jest.mock('../../components/InspectionFeeConsent', () => ({
   }),
   InspectionFeeConsent: () => null,
 }));
+
+// The optional guarantee is not offered here, so the screen stays as it was.
+jest.mock('../../api/booking-guarantee.api', () => ({ ...jest.requireActual('../../api/booking-guarantee.api'), bookingGuaranteeApi: { policy: async () => ({ policy: null, invitedContact: false }) } }));
 
 jest.mock('../../api/media.api', () => ({
   mediaApi: {
@@ -293,7 +297,8 @@ it('never submits on render and presents the intake stage titled in the header p
   for (const label of [
     'Tình trạng cần sửa',
     'Dịch vụ',
-    'Mô tả sự cố *',
+    // Bug 418: a fixed-price service needs no description for one device, as on the server.
+    'Mô tả sự cố (không bắt buộc)',
     'Ảnh sự cố',
   ]) {
     expect(body).toContain(label);

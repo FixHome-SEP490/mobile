@@ -1,8 +1,13 @@
 import { Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import type { CameraOrderAsset } from './arrival-proof-controller';
+import { shrinkPhotoForUpload } from '../../../services/shrink-photo';
+import { isPermanentlyDenied, showPermissionProblem } from '../../../utils/permission-settings';
 
 const MAX_BYTES = 10 * 1024 * 1024;
+/** The longest side the server and the KYC downscale keep (1600 px). */
+const SHRINK_ABOVE_SIDE = 1600;
+
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 type AllowedType = (typeof ALLOWED_TYPES)[number];
 
@@ -78,26 +83,44 @@ export async function captureCameraPhoto(): Promise<CameraCaptureResult> {
     if (shot === 'cancelled') return { ok: false, reason: 'cancelled', message: 'Bạn đã hủy chụp ảnh.' };
     return { ok: true, asset: { source: 'camera', uri: shot.uri, name: `capture-${Date.now()}.jpg`, type: 'image/jpeg', sizeBytes: shot.fileSize } };
   }
-  let granted = false;
+  let permission: ImagePicker.CameraPermissionResponse | null = null;
   try {
-    granted = (await ImagePicker.requestCameraPermissionsAsync()).granted === true;
+    permission = await ImagePicker.requestCameraPermissionsAsync();
   } catch {
-    granted = false;
+    permission = null;
   }
-  if (!granted) {
-    return { ok: false, reason: 'permission', message: 'Bạn chưa cho phép dùng camera. Hãy mở cài đặt thiết bị để cho phép, sau đó chụp lại.' };
+  if (permission?.granted !== true) {
+    // S7/T8: refused for good, the phone no longer asks: only its Cài đặt page can turn the camera back on.
+    if (isPermanentlyDenied(permission)) {
+      const message = 'Bạn đã tắt quyền camera cho FixHome. Hãy bật lại trong Cài đặt của máy rồi chụp lại.';
+      showPermissionProblem('Cần quyền camera', 'Bạn đã tắt quyền camera cho FixHome.', true);
+      return { ok: false, reason: 'permission', message };
+    }
+    return { ok: false, reason: 'permission', message: 'Bạn chưa cho phép dùng camera. Hãy bấm chụp lại và chọn Cho phép.' };
   }
   const shot = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
   if (shot.canceled || !shot.assets?.[0]) {
     return { ok: false, reason: 'cancelled', message: 'Bạn đã hủy chụp ảnh.' };
   }
   const picked = shot.assets[0];
-  const type = normalizeType(picked.mimeType ?? undefined, picked.uri);
-  const sizeBytes = typeof picked.fileSize === 'number' ? picked.fileSize : Number.NaN;
-  if (!picked.uri || !type || !Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > MAX_BYTES) {
+  let type = normalizeType(picked.mimeType ?? undefined, picked.uri);
+  let uri = picked.uri;
+  let sizeBytes = typeof picked.fileSize === 'number' ? picked.fileSize : Number.NaN;
+  // #410: a big photo (over 10 MB, larger than 1600 px) or one whose size the OS did not report is first downscaled the way the
+  // KYC screen does (1600 px JPEG); only what is still unreadable or too large after that is refused.
+  const longSide = Math.max(picked.width ?? 0, picked.height ?? 0);
+  if (uri && type && (!Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > MAX_BYTES || longSide > SHRINK_ABOVE_SIDE)) {
+    const small = await shrinkPhotoForUpload({ uri, mimeType: type, fileSize: sizeBytes > 0 ? sizeBytes : null, width: picked.width, height: picked.height });
+    if (small.uri !== uri) {
+      uri = small.uri;
+      type = small.mimeType;
+      sizeBytes = small.fileSize;
+    }
+  }
+  if (!uri || !type || !Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > MAX_BYTES) {
     return { ok: false, reason: 'invalid', message: 'Ảnh vừa chụp không đọc được thông tin hợp lệ. Hãy chụp lại bằng camera.' };
   }
-  return { ok: true, asset: { source: 'camera', uri: picked.uri, name: fileName(picked.uri, type), type, sizeBytes } };
+  return { ok: true, asset: { source: 'camera', uri, name: fileName(uri, type), type, sizeBytes } };
 }
 
 /** Re-check camera permission immediately before an upload; a stale granted capture must not send. */

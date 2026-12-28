@@ -6,8 +6,10 @@
 import * as WebBrowser from 'expo-web-browser'
 import * as Linking from 'expo-linking'
 import {
+  GOOGLE_SIGN_IN_FAILED,
   GoogleSignInCancelled,
   buildAppRedirectUrl,
+  googleSignInErrorMessage,
   startGoogleSignIn,
 } from './google-auth.service'
 
@@ -82,7 +84,7 @@ describe('startGoogleSignIn', () => {
     await expect(startGoogleSignIn()).rejects.toThrow(/huỷ/)
   })
 
-  it('chuyển nguyên lý do nghiệp vụ mà backend gửi về', async () => {
+  it('đổi lý do nghiệp vụ tiếng Anh mà backend gửi về sang tiếng Việt (lỗi 404)', async () => {
     mockOpenAuthSession.mockResolvedValue({
       type: 'success',
       url: `${REDIRECT}?error=Account+is+locked+or+suspended`,
@@ -92,7 +94,7 @@ describe('startGoogleSignIn', () => {
     })
 
     await expect(startGoogleSignIn()).rejects.toThrow(
-      'Account is locked or suspended',
+      'Tài khoản đang bị khoá hoặc tạm ngưng. Vui lòng liên hệ FixHome để được hỗ trợ.',
     )
   })
 
@@ -103,5 +105,38 @@ describe('startGoogleSignIn', () => {
     await expect(startGoogleSignIn()).rejects.toThrow(
       /Không nhận được mã đăng nhập/,
     )
+  })
+})
+
+describe('googleSignInErrorMessage (lỗi 404)', () => {
+  it('bấm huỷ trên màn hình Google là huỷ, không phải lỗi', async () => {
+    mockOpenAuthSession.mockResolvedValue({ type: 'success', url: `${REDIRECT}?error=access_denied` })
+    mockParse.mockReturnValue({ queryParams: { error: 'access_denied' } })
+    await expect(startGoogleSignIn()).rejects.toBeInstanceOf(GoogleSignInCancelled)
+  })
+
+  it.each(['google_sign_in_failed', 'invalid_grant', 'Google token exchange failed', 'Request failed with status code 500'])(
+    'mã hay câu tiếng Anh "%s" thành câu chung tiếng Việt',
+    async (reason) => {
+      mockOpenAuthSession.mockResolvedValue({ type: 'success', url: `${REDIRECT}?error=x` })
+      mockParse.mockReturnValue({ queryParams: { error: reason } })
+      await expect(startGoogleSignIn()).rejects.toThrow(GOOGLE_SIGN_IN_FAILED)
+    },
+  )
+
+  it('giữ nguyên lý do tiếng Việt của máy chủ', () => {
+    expect(googleSignInErrorMessage(new Error('Tài khoản này đã bị khoá.'))).toBe('Tài khoản này đã bị khoá.')
+  })
+
+  it('lỗi gián đoạn của Google có câu riêng', () => {
+    expect(googleSignInErrorMessage(new Error('temporarily_unavailable'))).toMatch(/Google đang tạm thời gián đoạn/)
+  })
+
+  it('lỗi khi đổi mã với máy chủ không lộ mã hay tiếng Anh', () => {
+    expect(googleSignInErrorMessage({ isAxiosError: true, request: {} })).toMatch(/Không có kết nối mạng/)
+    expect(googleSignInErrorMessage({ isAxiosError: true, response: { status: 401, data: { error: { message: 'Invalid handoff code' } } } })).toBe('Phiên đăng nhập Google đã hết hạn. Vui lòng thử lại.')
+    expect(googleSignInErrorMessage({ isAxiosError: true, response: { status: 500, data: {} } })).toBe(GOOGLE_SIGN_IN_FAILED)
+    expect(googleSignInErrorMessage({ isAxiosError: true, response: { status: 403, data: { error: { message: 'Forbidden resource' } } } })).toBe(GOOGLE_SIGN_IN_FAILED)
+    expect(googleSignInErrorMessage('lạ')).toBe(GOOGLE_SIGN_IN_FAILED)
   })
 })

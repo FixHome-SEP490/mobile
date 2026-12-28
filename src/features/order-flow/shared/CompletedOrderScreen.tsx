@@ -8,8 +8,9 @@ import { useNavigation } from '@react-navigation/native';
 import { isHistoricalOrder, ordersApi } from '../../../api/orders.api';
 import { warrantyClaimDisplayMeta } from '../../../screens/customer/customer-warranty';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
-import { goHome } from '../../../components/BackButton';
+import { goToOrderList } from '../../../components/BackButton';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from './TaskScreenShell';
+import GuaranteeCard, { GuaranteeInvoiceRows } from './GuaranteeCard';
 import { quoteMoneyText } from './DecisionSummary';
 import { formatVnd } from '../../../utils/format';
 import { vnDateTimeString } from '../../../utils/vn-time';
@@ -48,6 +49,9 @@ export default function CompletedOrderScreen({ role }: { role: 'customer' | 'tec
   const [copyMessage, setCopyMessage] = useState<string | null>(null);
   useLoadUnloadedResources(snapshot, ['invoice', 'parts'], loadResource);
   const [warrantySub, setWarrantySub] = useState<string | undefined>();
+  // Cash: the customer paid the technician in hand and the wallet only lost the platform fee; online: the net went to the wallet.
+  // null while unknown (not read yet, or the read failed), so the line never claims either.
+  const [paidInCash, setPaidInCash] = useState<{ orderId: string; cash: boolean } | null>(null);
 
   const orderValue = snapshot?.order.status === 'ready' ? snapshot.order.data : null;
   const order = orderValue && !isHistoricalOrder(orderValue) ? orderValue : null;
@@ -75,6 +79,22 @@ export default function CompletedOrderScreen({ role }: { role: 'customer' | 'tec
     }).catch(() => { if (live) setWarrantySub(undefined); });
     return () => { live = false; };
   }, [role, serviceOrderId]);
+
+  useEffect(() => {
+    if (role !== 'technician' || !serviceOrderId) return;
+    let live = true;
+    ordersApi.getCashSettlement(serviceOrderId).then((row) => {
+      const status = row && typeof row === 'object' ? String((row as { status?: unknown }).status ?? '').toLowerCase() : '';
+      if (live) setPaidInCash({ orderId: serviceOrderId, cash: status === 'confirmed' });
+    }).catch(() => { if (live) setPaidInCash(null); });
+    return () => { live = false; };
+  }, [role, serviceOrderId]);
+  const cashKnown = paidInCash && paidInCash.orderId === serviceOrderId ? paidInCash.cash : null;
+  const walletLine = cashKnown === true
+    ? 'Khách đã trả tiền mặt trực tiếp cho bạn. Ví của bạn chỉ bị trừ phí nền tảng của đơn này.'
+    : cashKnown === false
+      ? 'Tiền bạn nhận (công và linh kiện, sau phí nền tảng) đã được ghi nhận vào ví của bạn.'
+      : 'Đơn đã thanh toán xong. Xem các khoản tiền của đơn trong Ví.';
 
   const copyOrderCode = async () => {
     if (!canCopyCode || !orderCode) return;
@@ -112,7 +132,7 @@ export default function CompletedOrderScreen({ role }: { role: 'customer' | 'tec
       primary={{
         label: role === 'customer' ? 'Về đơn của tôi' : 'Về danh sách công việc',
         testID: 'completed-back-home',
-        onPress: goHome,
+        onPress: goToOrderList,
       }}
     >
       <View style={{ backgroundColor: colors.surface, borderRadius: 14, paddingHorizontal: spacing.md }}>
@@ -162,9 +182,11 @@ export default function CompletedOrderScreen({ role }: { role: 'customer' | 'tec
           <DetailRow label="Giảm voucher" value={`-${formatVnd(invoice.voucherDiscount)}`} />
           <DetailRow label="Thực trả" value={formatVnd(invoice.amountDue)} />
         </> : null}
+        <GuaranteeInvoiceRows invoice={invoice} />
         <DetailRow label="Thanh toán" value={invoice ? paymentStatusLabel(invoice.paymentStatus) : 'Chưa có dữ liệu'} />
       </View>
-      {role === 'customer' ? null : <ReadOnlyNotice>Tiền bạn nhận (công và linh kiện, sau phí nền tảng) đã được ghi nhận vào ví của bạn.</ReadOnlyNotice>}
+      {role === 'customer' ? <GuaranteeCard value={order.guarantee} /> : null}
+      {role === 'customer' ? null : <ReadOnlyNotice>{walletLine}</ReadOnlyNotice>}
       {role === 'technician' && <VisitTechnicianPanel section="devices" />}
       <HubSection title="Chi tiết đơn" items={installedParts.length > 0 ? [DETAILS[0], DETAILS[1], PARTS_RECORD, ...DETAILS.slice(2)] : DETAILS} onOpen={open} />
       <HubSection title={role === 'customer' ? 'Sau dịch vụ' : 'Bảo hành và hỗ trợ'} items={role === 'customer' ? AFTER_CUSTOMER.map(l => l.screen === 'CustomerWarranty' && warrantySub ? { ...l, sub: warrantySub } : l) : AFTER_TECHNICIAN} onOpen={open} />

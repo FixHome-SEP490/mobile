@@ -4,6 +4,8 @@ import { act, create } from 'react-test-renderer';
 import type { OrderSessionSnapshot } from '../domain/order-session.types';
 import { createOrderSessionSnapshot, readyResource } from '../domain/order-session.types';
 import CompletedOrderScreen from './CompletedOrderScreen';
+import { DetailRow } from './TaskScreenShell';
+import { ordersApi } from '../../../api/orders.api';
 
 let mockSnapshot: OrderSessionSnapshot;
 const mockNavigate: jest.Mock = jest.fn();
@@ -50,7 +52,11 @@ function snapshotFor(role: 'customer' | 'technician', status: string): OrderSess
   return snapshot;
 }
 
-beforeEach(() => { mockNavigate.mockClear(); mockGoBack.mockClear(); mockRefresh.mockClear(); mockClipboardSetString.mockClear(); });
+let mockCashSettlement: jest.SpyInstance;
+beforeEach(() => {
+  mockCashSettlement?.mockRestore();
+  mockCashSettlement = jest.spyOn(ordersApi, 'getCashSettlement').mockRejectedValue(new Error('offline'));
+  mockNavigate.mockClear(); mockGoBack.mockClear(); mockRefresh.mockClear(); mockClipboardSetString.mockClear(); });
 
 it.each(['customer', 'technician'] as const)('completed order shows server facts and role-safe links without writes (%s)', async role => {
   mockSnapshot = snapshotFor(role, 'COMPLETED');
@@ -149,4 +155,50 @@ describe('technician warranty link from the order', () => {
     await press();
     expect(mockNavigate).toHaveBeenCalledWith('TechnicianOrderWarranty', { serviceOrderId: 'order-1' });
   });
+});
+
+it('paid with a voucher and a guarantee: the guarantee is part of what was paid, not taken off again', async () => {
+  mockSnapshot = snapshotFor('customer', 'COMPLETED');
+  Object.assign((mockSnapshot.resources.invoice as { data?: object }).data!, { voucherDiscount: 30000, amountDue: 90000, guaranteeAppliedVnd: 50000, amountDueVnd: 0 });
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<CompletedOrderScreen role="customer" />); });
+  const rows = renderer.root.findAllByType(DetailRow).map((n) => `${n.props.label}: ${String(n.props.value).replace(/\s/g, ' ')}`);
+  expect(rows).toEqual(expect.arrayContaining([expect.stringMatching(/^Thực trả: 90\.000/), expect.stringMatching(/^Trong đó từ khoản đảm bảo: 50\.000/)]));
+  expect(rows.join('\n')).not.toMatch(/Đã trừ khoản đảm bảo|Còn phải trả/);
+  await act(async () => renderer.unmount());
+});
+
+it('technician wallet line: cash says the customer paid in hand and only the fee left the wallet; online says the net went to the wallet', async () => {
+  mockSnapshot = snapshotFor('technician', 'COMPLETED');
+  mockCashSettlement.mockResolvedValue({ status: 'confirmed', declaredAmount: 120000 });
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<CompletedOrderScreen role="technician" />); });
+  let text = JSON.stringify(renderer.toJSON());
+  expect(mockCashSettlement).toHaveBeenCalledWith('order-1');
+  expect(text).toContain('Khách đã trả tiền mặt trực tiếp cho bạn');
+  expect(text).not.toContain('đã được ghi nhận vào ví');
+  await act(async () => renderer.unmount());
+
+  mockCashSettlement.mockResolvedValue(null);
+  await act(async () => { renderer = create(<CompletedOrderScreen role="technician" />); });
+  text = JSON.stringify(renderer.toJSON());
+  expect(text).toContain('đã được ghi nhận vào ví của bạn');
+  expect(text).not.toContain('tiền mặt');
+  await act(async () => renderer.unmount());
+
+  // Unknown (read failed): claims neither.
+  mockCashSettlement.mockRejectedValue(new Error('offline'));
+  await act(async () => { renderer = create(<CompletedOrderScreen role="technician" />); });
+  text = JSON.stringify(renderer.toJSON());
+  expect(text).toContain('Đơn đã thanh toán xong');
+  expect(text).not.toContain('đã được ghi nhận vào ví');
+  await act(async () => renderer.unmount());
+});
+
+it('the customer screen never reads the cash settlement', async () => {
+  mockSnapshot = snapshotFor('customer', 'COMPLETED');
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<CompletedOrderScreen role="customer" />); });
+  expect(mockCashSettlement).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
 });

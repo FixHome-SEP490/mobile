@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Check, ChevronRight, UploadCloud } from 'lucide-react-native';
@@ -22,6 +22,7 @@ import {
 import SkillEvidenceFormFields from './SkillEvidenceFormFields';
 import EvidenceDetailModal, { evidenceFactLines } from './EvidenceDetailModal';
 import type { StatusView } from './technician-status';
+import { isPermanentlyDenied, showPermissionProblem } from '../../utils/permission-settings';
 
 const SKILL_VIEW: Record<'pending' | 'verified' | 'rejected', StatusView> = {
   pending: { label: SKILL_STATUS_LABEL.pending, tone: 'warning', icon: 'Clock' },
@@ -89,9 +90,10 @@ export default function SkillEvidenceRow({ serviceId, serviceName, status, onCha
 
   const pick = async () => {
     if (busy) return;
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert('Cần quyền truy cập', 'Vui lòng cấp quyền thư viện ảnh trong Cài đặt để chọn ảnh chứng chỉ.');
+    // Night 27/12: refused for good means the system prompt never comes back: offer "Mở Cài đặt" instead of a dead end.
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync().catch(() => null);
+    if (!permission?.granted) {
+      showPermissionProblem('Cần quyền truy cập', 'Cần quyền thư viện ảnh để chọn ảnh chứng chỉ.', isPermanentlyDenied(permission));
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: 'images', quality: 0.85 });
@@ -107,8 +109,10 @@ export default function SkillEvidenceRow({ serviceId, serviceName, status, onCha
 
   const cancel = () => { setPicked(null); setForm(EMPTY_SKILL_EVIDENCE_FORM); setNotice(''); };
 
+  // Night 27/12: a ref, not `busy`, so a quick double tap sends the paper once.
+  const submittingRef = useRef(false);
   const submit = async () => {
-    if (busy || !picked) return;
+    if (busy || !picked || submittingRef.current) return;
     const problem = skillEvidenceFormProblem(form);
     if (problem) { setNotice(problem); return; }
     const number = form.referenceNumber.trim().toLowerCase();
@@ -116,6 +120,7 @@ export default function SkillEvidenceRow({ serviceId, serviceName, status, onCha
       setNotice('Bạn đã có giấy tờ này ở kỹ năng này. Hãy chọn từ giấy tờ đã up thay vì tải lại.');
       return;
     }
+    submittingRef.current = true;
     setBusy(true);
     setNotice('');
     try {
@@ -131,9 +136,10 @@ export default function SkillEvidenceRow({ serviceId, serviceName, status, onCha
         setNotice(SKILL_EVIDENCE_SENT);
       }
       onChanged();
-    } catch {
-      setNotice(SKILL_EVIDENCE_FAILED);
-    } finally { setBusy(false); }
+    } catch (err) {
+      // The server's own reason (a duplicate paper, a file it refuses) instead of one generic sentence.
+      setNotice(extractApiErrorMessage(err, SKILL_EVIDENCE_FAILED));
+    } finally { submittingRef.current = false; setBusy(false); }
   };
 
   const removeDoc = (doc: SkillEvidenceDocument) => Alert.alert(

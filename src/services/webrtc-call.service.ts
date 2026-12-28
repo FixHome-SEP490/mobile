@@ -13,7 +13,8 @@ import type { IceCandidateInit, IceServer, SessionDescription } from './chat-soc
 export type CallMediaErrorKind = 'unsupported' | 'permission-denied' | 'no-microphone' | 'unknown';
 
 export class CallMediaError extends Error {
-  constructor(readonly kind: CallMediaErrorKind, message: string) {
+  /** `permanent`: the phone will not ask again (refused for good), only Cài đặt can turn it back on. */
+  constructor(readonly kind: CallMediaErrorKind, message: string, readonly permanent = false) {
     super(message);
     this.name = 'CallMediaError';
   }
@@ -67,7 +68,7 @@ export class WebRtcCallService {
     if (Platform.OS === 'android') {
       const granted = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
       if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
-        throw new CallMediaError('permission-denied', MESSAGES['permission-denied']);
+        throw new CallMediaError('permission-denied', MESSAGES['permission-denied'], granted === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN);
       }
     }
     try {
@@ -78,7 +79,8 @@ export class WebRtcCallService {
       const kind: CallMediaErrorKind =
         name === 'NotAllowedError' || name === 'SecurityError' ? 'permission-denied'
           : name === 'NotFoundError' ? 'no-microphone' : 'unknown';
-      throw new CallMediaError(kind, MESSAGES[kind]);
+      // iOS never shows the microphone prompt again once refused.
+      throw new CallMediaError(kind, MESSAGES[kind], kind === 'permission-denied' && Platform.OS === 'ios');
     }
   }
 
