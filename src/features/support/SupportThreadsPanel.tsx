@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { RootStackParamList } from '../../types';
 import { supportCasesApi, type MySupportThread } from '../../api/support-cases.api';
 import { chatSocketService } from '../../services/chat-socket.service';
+import { isOwnSupportRead } from '../../hooks/useSupportUnreadCount';
 import { lightTheme as colors, spacing } from '../../constants/theme';
 import { vnDateString } from '../../utils/vn-time';
 import PillText from '../../components/PillText';
@@ -75,6 +76,8 @@ export default function SupportThreadsPanel() {
     void chatSocketService.connect();
     return chatSocketService.subscribe({
       onSupportChatMessage: () => { void load(1); },
+      // Read here or on another device: the row's count follows the tab's.
+      onSupportChatRead: (payload) => { if (isOwnSupportRead(payload)) void load(1); },
       onReconnected: () => { void load(1); },
     });
   }, [load]);

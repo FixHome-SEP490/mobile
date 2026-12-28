@@ -51,6 +51,7 @@ import {
   mergeNotificationPage,
   technicianNotificationConversationId,
   technicianNotificationOpensReviews,
+  technicianNotificationOpensWallet,
   technicianNotificationClaimId,
   technicianNotificationOrderId,
   technicianNotificationOpensInvitations,
@@ -97,6 +98,7 @@ const TYPE_VIEW: Record<string, { tone: ToneName; Icon: typeof Bell }> = {
 /** Thông báo onboarding -> màn xử lý tiếp. */
 const ONBOARDING_TARGET: Record<string, 'TechnicianOfficeVisit' | 'TechnicianOnboarding'> = {
   KYC_IDENTITY_APPROVED: 'TechnicianOfficeVisit',
+  KYC_REJECTED: 'TechnicianOnboarding',
   OFFICE_VISIT_MISSED: 'TechnicianOfficeVisit',
   OFFICE_VISIT_BLOCKED: 'TechnicianOnboarding',
   OFFICE_VISIT_RESET: 'TechnicianOfficeVisit',
@@ -333,6 +335,10 @@ export default function TechnicianNotificationsScreen({ route }: { route?: { nam
     }
     if (technicianNotificationOpensReviews(item)) {
       navigation.navigate('TechnicianReviews');
+      return;
+    }
+    if (technicianNotificationOpensWallet(item)) {
+      navigation.navigate('TechnicianWallet');
       return;
     }
     // A warranty notice opens the very claim it is about, a new one included.
