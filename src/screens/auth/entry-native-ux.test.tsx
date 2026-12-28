@@ -15,6 +15,8 @@ const mockApi = {
   login: jest.fn(), register: jest.fn(), verifyRegisterOtp: jest.fn(),
   resendRegisterOtp: jest.fn(), forgotPassword: jest.fn(), resetPassword: jest.fn(),
   exchangeGoogleCode: jest.fn(),
+  // RegisterScreen asks whether the email/phone is free 500 ms after typing; a slow run reaches that timer.
+  checkAvailability: jest.fn(),
 };
 jest.mock('../../api/auth.api', () => ({ get authApi() { return mockApi; } }));
 jest.mock('../../store', () => ({ useAuthStore: Object.assign(() => ({ setAuth: mockSetAuth }), { getState: () => ({ user: { role: 'customer' } }) }) }));
@@ -56,7 +58,10 @@ async function fill(label: string, value: string) {
 async function press(label: string) {
   await act(async () => { await tree.root.findByProps({ accessibilityLabel: label }).props.onPress(); });
 }
-beforeEach(() => { jest.clearAllMocks(); jest.spyOn(Alert, 'alert').mockImplementation(() => {}); });
+beforeEach(() => {
+  jest.clearAllMocks(); jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  mockApi.checkAvailability.mockResolvedValue({ emailTaken: false, emailPending: false, phoneTaken: false });
+});
 afterEach(async () => { if (tree) await act(async () => tree.unmount()); jest.restoreAllMocks(); });
 
 it.each([LoginScreen, RegisterScreen, VerifyRegisterOtpScreen, ForgotPasswordScreen, ResetPasswordScreen])('%p never authenticates or sends OTP at mount', async (Screen) => {

@@ -2,13 +2,15 @@ import { financialRecord, normalizeCustomerWalletSummary, paymentHttpsUrl, whole
 import { sameOrderSession, type OrderResourceKind, type OrderSessionKey, type Resource } from '../domain/order-session.types';
 import { createOrderCommandAdapter, type CommandReadbackVerdict } from '../runtime/order-controller-adapters';
 import type { OrderCommandJournal, OrderCommandMarker } from '../runtime/order-command-journal';
-import type { OrderReadCoordinator } from '../runtime/order-read-coordinator';
+import { OrderReadUnavailableError, type OrderReadCoordinator } from '../runtime/order-read-coordinator';
 import type { fundedCheckoutApi } from '../../../api/funded-checkout.api';
 import { cashFact, financialResult, hasCompletionRequest, inspectionFeeOrder, invoiceFact, isInspectionInvoice, isUnresolvedMarker, m6Order, validateCashConfirmation,
   FINANCIAL_UNKNOWN, type CashConfirmationDto, type FinancialResult, type M6Phase, type PaymentMethod } from './payment-facts';
 import { toApplied, VOUCHER_HOLD_EXPIRED, voucherUsable, type AppliedVoucher } from './voucher-checkout';
 import { extractApiErrorMessage } from '../../../utils/input-validation';
 import { isClearRejection } from '../technician/command-errors';
+/** Choosing a method re-reads the order first; that read did not reach the server, so nothing was started. */
+export const PAYMENT_OFFLINE = 'Chưa kết nối được máy chủ nên chưa mở thanh toán. Kiểm tra mạng rồi chọn lại cách thanh toán.';
 
 export interface OrderPaymentTransport {
   payWallet: (invoiceId: string) => Promise<unknown>;
@@ -80,8 +82,8 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
   const owned = (key: OrderSessionKey) => same(key) && !!m6Order(deps.coordinator.getSnapshot(), key);
   const snapshot = () => deps.coordinator.getSnapshot();
   function markers(key: OrderSessionKey) { return deps.journal.list(key.userId).filter(m => m.role === key.role && m.serviceOrderId === key.serviceOrderId && paymentOperations.includes(m.operation) && isUnresolvedMarker(m)); }
-  async function refresh(key: OrderSessionKey, resources: OrderResourceKind[] = ['invoice', 'cash']) {
-    await deps.coordinator.refreshOrderSession(key, 'payment-readback');
+  async function refresh(key: OrderSessionKey, resources: OrderResourceKind[] = ['invoice', 'cash'], reason = 'payment-readback') {
+    await deps.coordinator.refreshOrderSession(key, reason);
     if (!owned(key)) return;
     await Promise.all(resources.filter(k => snapshot()?.resources[k].status === 'unloaded').map(k => deps.coordinator.loadResource(key, k)));
   }
@@ -127,7 +129,7 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
     try {
       await deps.journal.restore(); if (!same(key) || generation !== epoch) return;
       if (deps.journal.hasUnresolved(key)) { finish(key, markers(key)[0]); return; }
-      await refresh(key); if (!owned(key) || generation !== epoch) return;
+      await refresh(key, undefined, 'payment-prepare'); if (!owned(key) || generation !== epoch) return;
       if (method === 'wallet') await readWallet(key);
       if (!owned(key) || generation !== epoch) return;
       const target = eligible(key, method);
@@ -141,7 +143,10 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
       if (!matches(captured)) { publish({ phase: 'denied', message: method === 'wallet' ? 'Số dư ví chưa đủ hoặc chưa xác minh được. Vui lòng kiểm tra ví.' : 'Số tiền chưa khớp hóa đơn và khai báo. Vui lòng kiểm tra hoặc báo sai lệch.' }); return; }
       publish({ phase: method === 'cash' && !cashDto ? 'idle' : 'confirming', target: captured,
         confirmation: method === 'cash' && !cashDto ? null : captured, result: financialResult(snapshot(), key) });
-    } catch { if (same(key)) publish({ phase: 'denied', message: 'Chưa tải được dữ liệu thanh toán. Vui lòng làm mới.' }); }
+    } catch (error) {
+      if (!same(key)) return;
+      publish({ phase: 'denied', message: error instanceof OrderReadUnavailableError ? PAYMENT_OFFLINE : 'Chưa tải được dữ liệu thanh toán. Vui lòng làm mới.' });
+    }
     finally { busy = false; }
   }
   function verdict(key: OrderSessionKey, marker: OrderCommandMarker): CommandReadbackVerdict {

@@ -9,7 +9,11 @@ export interface OrderReadDependencies {
   now?: () => number;
 }
 /** Re-reads that never blank the screen. An explicit refresh and the cancellation/aftercare reads still show loading. */
-const QUIET_REASONS = new Set(['live', 'focus', 'foreground', 'command-readback', 'payment-readback']);
+const QUIET_REASONS = new Set(['live', 'focus', 'foreground', 'command-readback', 'payment-readback', 'payment-prepare']);
+/** Thrown by a 'payment-prepare' re-read that could not reach the server: the screen keeps what it shows, the caller stops. */
+export class OrderReadUnavailableError extends Error {
+  constructor() { super('order-read-unavailable'); this.name = 'OrderReadUnavailableError'; }
+}
 export function createOrderReadCoordinator(deps: OrderReadDependencies) {
   let snapshot: OrderSessionSnapshot | null = null;
   let generation = 0;
@@ -58,7 +62,11 @@ export function createOrderReadCoordinator(deps: OrderReadDependencies) {
     // Only a live (server push / poll) re-read also swallows its own failure; the next push or poll retries.
     // Any other failed re-read still ends in the error state below, so a stale target is never trusted.
     const quiet = QUIET_REASONS.has(reason) && previous.order.status === 'ready';
-    const swallow = quiet && reason === 'live';
+    // Choosing how to pay re-reads the order first. If that read fails (offline, timeout, 5xx) the payment screen must not turn into
+    // "could not load the order": it keeps the invoice on screen and the caller gets OrderReadUnavailableError, so nothing is paid on stale data.
+    const keepOnFail = quiet && reason === 'payment-prepare';
+    const swallow = quiet && (reason === 'live' || keepOnFail);
+    let unavailable = false;
     if (!quiet) {
       const resources = { ...previous.resources };
       for (const kind of opened) resources[kind] = { status: 'loading', requestSeq };
@@ -84,9 +92,15 @@ export function createOrderReadCoordinator(deps: OrderReadDependencies) {
         snapshot = { ...snapshot!, access: 'current', order: readyResource(terminal && !['COMPLETED', 'CANCELLED'].includes(order.status) ? old : order, requestSeq, (deps.now ?? Date.now)()) };
         publish();
         if (matches(key, gen)) await Promise.all(opened.map(kind => loadResource(key, kind, quiet, swallow)));
+        // A resource read that failed quietly kept its older copy (an older requestSeq): not fresh enough to pay on.
+        if (keepOnFail && matches(key, gen)) {
+          const now = snapshot!.resources;
+          unavailable = opened.some(kind => now[kind].status !== 'ready' || now[kind].requestSeq < requestSeq);
+        }
       } catch (error) {
         if (!matches(key, gen)) return;
         if (deny(error)) { purge('revoked'); return; }
+        if (keepOnFail) { unavailable = true; return; }
         if (swallow) return;
         // Known terminal remains terminal even if an auxiliary refresh fails.
         if (previous.order.status === 'ready' && ['COMPLETED', 'CANCELLED'].includes(previous.order.data.status)) snapshot = { ...snapshot!, order: previous.order };
@@ -99,6 +113,7 @@ export function createOrderReadCoordinator(deps: OrderReadDependencies) {
     })();
     flights.set('order', request);
     try { await request; } finally { if (flights.get('order') === request) flights.delete('order'); }
+    if (unavailable) throw new OrderReadUnavailableError();
   }
   async function loadResource(key: OrderSessionKey, kind: OrderResourceKind, quiet = false, swallow = false): Promise<void> {
     if (!matches(key) || snapshot?.access !== 'current' || snapshot.order.status !== 'ready') return;

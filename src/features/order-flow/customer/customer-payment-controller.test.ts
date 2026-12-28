@@ -1,4 +1,4 @@
-import { createOrderPaymentController } from './customer-payment-controller';
+import { createOrderPaymentController, PAYMENT_OFFLINE } from './customer-payment-controller';
 import { createOrderCommandJournal } from '../runtime/order-command-journal';
 import { m6Fixture, deferred, walletSummary } from './m6-fixtures.test-utils';
 jest.mock('../../../api/client', () => ({ __esModule: true, default: {} }));
@@ -314,4 +314,18 @@ describe('inspection fee invoice on a CANCELLED order', () => {
     const f = inspection('INSPECTION', { visitGroupId: 'visit' }); await pay(f);
     expect(f.transport.payWallet).not.toHaveBeenCalled();
   });
+});
+it('UAT 28/12: choosing VNPay offline keeps the invoice on screen, says so, starts nothing, and works once the network is back', async () => {
+  const f = setup();
+  await f.controller.requestPayment('vnpay'); f.controller.cancelConfirmation();
+  expect(f.coordinator.getSnapshot()?.order.status).toBe('ready');
+  f.server.failOrder = true;
+  await f.controller.requestPayment('vnpay');
+  expect(f.controller.getState()).toMatchObject({ phase: 'denied', message: PAYMENT_OFFLINE, confirmation: null });
+  expect(f.coordinator.getSnapshot()?.order.status).toBe('ready');
+  expect(f.coordinator.getSnapshot()?.resources.invoice.status).toBe('ready');
+  await f.controller.submitConfirmation(); expect(f.transport.createVnpayUrl).not.toHaveBeenCalled();
+  f.server.failOrder = false;
+  await pay(f, 'vnpay');
+  expect(f.transport.createVnpayUrl).toHaveBeenCalledTimes(1);
 });
