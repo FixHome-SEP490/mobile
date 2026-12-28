@@ -33,6 +33,10 @@ describe('artwork for Catalog V2 services', () => {
     }
   });
 
+  it('shows the lockout picture for emergency lock opening', () => {
+    expect(getServicePresentation('LK-01')?.assetFileName).toBe('svc-mo-khoa-khan-cap.png');
+  });
+
   it('keeps unknown codes without artwork', () => {
     expect(getServicePresentation('ZZ-99')).toBeNull();
   });

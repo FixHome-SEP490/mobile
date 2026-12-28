@@ -206,6 +206,7 @@ const V2_ARTWORK: Readonly<Record<string, ServicePresentationCode>> = {
   'EL-01': 'SUA_CHAP_DIEN',
   'EL-02': 'THAY_CONG_TAC_DIEN',
   'RO-03': 'LAP_MAY_LOC_NUOC',
+  'LK-01': 'MO_KHOA_KHAN_CAP',
   'LK-02': 'SUA_KHOA_THONG_MINH',
   'LK-03': 'SUA_KHOA_THONG_MINH',
 };
