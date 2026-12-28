@@ -38,6 +38,17 @@ export function canRescheduleBookingConservative(
   );
 }
 
+/**
+ * The description stays editable until a technician accepts (as on the web). The server also refuses once the
+ * appointment window has begun, so "tới ngay" and a session already started offer no edit.
+ */
+export function canEditBookingDescription(booking: BookingItem, now: number = Date.now()): boolean {
+  return !booking.serviceOrderId
+    && ['SUBMITTED', 'MATCHING'].includes(String(booking.status).toUpperCase())
+    && Date.parse(booking.preferredStartAt ?? '') > now
+    && Number.isFinite(Date.parse(booking.preferredEndAt ?? ''));
+}
+
 export type BookingMutationResult =
   | { kind: 'cancelled'; booking: BookingItem }
   | { kind: 'rescheduled'; booking: BookingItem }
@@ -65,7 +76,7 @@ function sameOwner(
 }
 
 async function freshOwned(
-  deps: BookingMutationDeps,
+  deps: Pick<BookingMutationDeps, 'getBooking'>,
   bookingId: string,
   customerId: string,
 ): Promise<BookingItem | null> {
@@ -164,4 +175,43 @@ export async function rescheduleBookingConservative(
     return { kind: 'retryable', booking: fresh, ...(refusal ? { refusal } : {}) };
   }
   return { kind: 'uncertain', booking: fresh, ...(refusal ? { refusal } : {}) };
+}
+
+/** What to tell the customer when a move was not confirmed; the list and the booking page say it the same way. */
+export function rescheduleProblem(result: BookingMutationResult): string {
+  if ('refusal' in result && result.refusal) return result.refusal;
+  return result.kind === 'retryable'
+    ? 'Lịch hẹn vẫn giữ như cũ. Bạn có thể thử đổi lại.'
+    : 'Chưa xác minh được việc đổi lịch. Hãy làm mới danh sách rồi kiểm tra lại.';
+}
+
+export interface DescriptionEditDeps {
+  getCustomerId: () => string | null;
+  getBooking: (id: string) => Promise<BookingItem>;
+  updateDescription: (booking: BookingItem, description: string) => Promise<BookingItem>;
+}
+
+/** Sends the new description once, then trusts only the booking read back. `error` is what to show when it did not save. */
+export async function saveBookingDescription(
+  deps: DescriptionEditDeps,
+  booking: BookingItem,
+  description: string,
+): Promise<{ saved: true } | { saved: false; error: string }> {
+  const customerId = deps.getCustomerId();
+  const text = description.trim();
+  if (!customerId || !sameOwner(booking, customerId)) return { saved: false, error: 'Bạn không có quyền sửa yêu cầu này.' };
+  const taken = 'Kỹ thuật viên vừa nhận việc nên không sửa mô tả ở đây được nữa. Bạn nhắn kỹ thuật viên trong đơn sửa chữa.';
+  // A live refresh may have changed the booking while the customer was typing.
+  if (booking.serviceOrderId) return { saved: false, error: taken };
+  if (!canEditBookingDescription(booking)) return { saved: false, error: 'Yêu cầu này không còn sửa mô tả được.' };
+  let refusal: string | undefined;
+  try {
+    await deps.updateDescription(booking, text);
+  } catch (error) {
+    refusal = refusalOf(error, 'Chưa lưu được mô tả. Hãy tải lại rồi thử lại.');
+  }
+  const fresh = await freshOwned(deps, booking.id, customerId);
+  if (fresh && (fresh.description ?? '').trim() === text) return { saved: true };
+  if (fresh?.serviceOrderId) return { saved: false, error: taken };
+  return { saved: false, error: refusal ?? (fresh ? 'Mô tả vẫn như cũ. Bạn có thể lưu lại.' : 'Chưa xác nhận được việc lưu mô tả. Kiểm tra kết nối rồi thử lại.') };
 }

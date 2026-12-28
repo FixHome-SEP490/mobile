@@ -260,6 +260,21 @@ describe('CustomerBookingsScreen order-detail affordance', () => {
     }
   });
 
+  it('a stopped order says so and shows no amount to pay (FH-P08)', () => {
+    const saved = { ...order };
+    Object.assign(order, { workStopped: true, technician: undefined });
+    const tree = mountScreen();
+    try {
+      const shown = tree.root.findAllByType(Text).map((node) => [node.props.children].flat().join(''));
+      expect(shown).toContain('Đã dừng công việc');
+      expect(shown).not.toContain('Đang sửa chữa');
+      expect(shown).not.toContain('Tổng thanh toán');
+    } finally {
+      act(() => tree.unmount());
+      Object.assign(order, saved, { workStopped: undefined });
+    }
+  });
+
   it('does not show a detail chevron when the ServiceOrder target is invalid', () => {
     mockOrderDetailTargetResult = null;
     const tree = mountScreen();

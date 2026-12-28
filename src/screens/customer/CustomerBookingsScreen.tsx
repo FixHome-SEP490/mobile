@@ -35,6 +35,7 @@ import { useAuthStore } from '../../store/auth.store';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { bookingsApi, type ActivityCounts, type BookingItem } from '../../api/bookings.api';
 import { ordersApi, type ServiceOrderItem } from '../../api/orders.api';
+import { AWAITING_REPLACEMENT_TITLE, isAwaitingReplacement, isOrderWorkStopped } from '../../api/order-work-stopped';
 import {
   createBookingsHistoryLoader,
   customerBookingsUserId,
@@ -59,6 +60,7 @@ import {
   canRescheduleBookingConservative,
   cancelBookingConservative,
   rescheduleBookingConservative,
+  rescheduleProblem,
 } from './customer-booking-manage';
 import { formatVnd } from '../../utils/format';
 import { activityCardWhen } from './activity-card-date';
@@ -251,13 +253,7 @@ export default function CustomerBookingsScreen() {
           return;
         }
       }
-      setManageError(
-        'refusal' in result && result.refusal
-          ? result.refusal
-          : result.kind === 'retryable'
-            ? 'Lịch hẹn vẫn giữ như cũ. Bạn có thể thử đổi lại.'
-            : 'Chưa xác minh được việc đổi lịch. Hãy làm mới danh sách rồi kiểm tra lại.',
-      );
+      setManageError(rescheduleProblem(result));
       await loader.refresh();
     } finally {
       setManageBusy(false);
@@ -347,14 +343,16 @@ export default function CustomerBookingsScreen() {
     bookingId: string | null,
   ) => {
     const dateStr = activityCardWhen(order.scheduledAt, order.createdAt, 'Gần đây');
-    const showTotal = typeof order.grandTotal === 'number' && order.status !== 'CANCELLED';
+    // The old quote of a stopped order is history, not an amount to pay.
+    const showTotal = typeof order.grandTotal === 'number' && order.status !== 'CANCELLED' && !isOrderWorkStopped(order);
+    const statusView = isAwaitingReplacement(order) ? { label: AWAITING_REPLACEMENT_TITLE, tone: 'warning' as const, icon: 'Clock' as const } : serviceOrderDisplayView(order);
     // Bug 382: before any quote the total is 0, which read as "free"; say the price is still coming instead.
     const awaitingQuote = showTotal && order.grandTotal === 0 && order.status !== 'COMPLETED';
     return (
       <View style={styles.card}>
         <View style={styles.cardInfo}>
           <View style={styles.badgeRow}>
-            <StatusBadge view={serviceOrderDisplayView(order)} />
+            <StatusBadge view={statusView} />
             {!!order.code && (
               <View style={styles.orderCodeChip}>
                 <Text style={styles.cardCode}>#{order.code}</Text>

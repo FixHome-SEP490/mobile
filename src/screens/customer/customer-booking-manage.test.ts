@@ -2,9 +2,11 @@ import type { BookingItem } from '../../api/bookings.api';
 import {
   bookingCancelReasonError,
   canCancelBookingConservative,
+  canEditBookingDescription,
   canRescheduleBookingConservative,
   cancelBookingConservative,
   rescheduleBookingConservative,
+  saveBookingDescription,
   type BookingMutationDeps,
 } from './customer-booking-manage';
 
@@ -179,5 +181,55 @@ describe('27/12: a stale local copy is read back instead of answering "not verif
     const result = await rescheduleBookingConservative(d, booking({ rescheduleCount: 1 }), schedule);
     expect(result.kind).toBe('uncertain');
     expect(d.reschedule).not.toHaveBeenCalled();
+  });
+});
+
+describe('FH-P09 description before a technician accepts', () => {
+  const save = (fresh: BookingItem | Error, sent: BookingItem = booking(), update: jest.Mock = jest.fn().mockResolvedValue(sent)) => {
+    const getBooking = fresh instanceof Error ? jest.fn().mockRejectedValue(fresh) : jest.fn().mockResolvedValue(fresh);
+    return { update, getBooking, result: saveBookingDescription({ getCustomerId: () => 'customer-a', getBooking, updateDescription: update }, sent, '  Máy chảy nước  ') };
+  };
+
+  it('is offered only before an accept and before the window begins', () => {
+    const now = Date.parse('2030-10-21T09:00:00Z');
+    expect(canEditBookingDescription(booking(), now)).toBe(true);
+    expect(canEditBookingDescription(booking({ status: 'MATCHING' }), now)).toBe(true);
+    expect(canEditBookingDescription(booking({ status: 'MATCHED' }), now)).toBe(false);
+    expect(canEditBookingDescription(booking({ status: 'CLOSED' }), now)).toBe(false);
+    expect(canEditBookingDescription(booking({ status: 'CANCELLED' }), now)).toBe(false);
+    expect(canEditBookingDescription(booking({ serviceOrderId: 'so-1' }), now)).toBe(false);
+    // The server refuses a window that has begun, so nothing is offered that cannot be saved.
+    expect(canEditBookingDescription(booking(), Date.parse('2030-10-21T10:00:00Z'))).toBe(false);
+    // The one allowed move does not count against the description.
+    expect(canEditBookingDescription(booking({ rescheduleCount: 1 }), now)).toBe(true);
+  });
+
+  it('sends the trimmed text once and reads the booking back', async () => {
+    const { result, update, getBooking } = save(booking({ description: 'Máy chảy nước' }));
+    await expect(result).resolves.toEqual({ saved: true });
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ id: 'booking-1' }), 'Máy chảy nước');
+    expect(getBooking).toHaveBeenCalledTimes(1);
+  });
+
+  it('a lost answer that did save counts as saved, without a second send', async () => {
+    const { result, update } = save(booking({ description: 'Máy chảy nước' }), booking(), jest.fn().mockRejectedValue(new Error('offline')));
+    await expect(result).resolves.toEqual({ saved: true });
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the server reason, says when nothing changed, and never claims an unknown result', async () => {
+    const refused = jest.fn().mockRejectedValue({ response: { status: 422, data: { error: { message: 'Mô tả cần có chữ hoặc số.' } } } });
+    await expect(save(booking(), booking(), refused).result).resolves.toEqual({ saved: false, error: 'Mô tả cần có chữ hoặc số.' });
+    await expect(save(booking(), booking(), jest.fn().mockRejectedValue(new Error('offline'))).result).resolves.toEqual({ saved: false, error: 'Mô tả vẫn như cũ. Bạn có thể lưu lại.' });
+    await expect(save(new Error('offline')).result).resolves.toEqual({ saved: false, error: 'Chưa xác nhận được việc lưu mô tả. Kiểm tra kết nối rồi thử lại.' });
+  });
+
+  it('a technician accepting meanwhile ends the edit; an accepted order is never sent to', async () => {
+    const race = await save(booking({ status: 'MATCHED', serviceOrderId: 'so-1' })).result;
+    expect(race).toMatchObject({ saved: false, error: expect.stringContaining('Kỹ thuật viên vừa nhận việc') });
+    const accepted = save(booking(), booking({ status: 'MATCHED', serviceOrderId: 'so-1' }));
+    await expect(accepted.result).resolves.toMatchObject({ saved: false });
+    expect(accepted.update).not.toHaveBeenCalled();
   });
 });

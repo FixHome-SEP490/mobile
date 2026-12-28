@@ -710,7 +710,7 @@ describe('isRepairCard: a repair order is one a technician holds', () => {
     expect(isRepairCard(linked(b, o))).toBe(expected);
   });
   it('keeps standalone orders as repairs and unlinked bookings as requests', () => {
-    expect(isRepairCard({ kind: 'order', order: order({ id: 'o-solo' }) })).toBe(true);
+    expect(isRepairCard({ kind: 'order', order: order({ id: 'o-solo', technician: { id: 't1', fullName: 'Trần Lan', phoneNumber: '', averageRating: null } }) })).toBe(true);
     expect(isRepairCard({ kind: 'booking', booking: booking({ id: 'b-solo' }), order: null })).toBe(false);
   });
 });
@@ -726,5 +726,46 @@ describe('requestStage: stage chips of the requests tab', () => {
   });
   it('an order that lost its technician is still without a technician', () => {
     expect(requestStage(req('MATCHING', order({ id: 'o-stage', bookingId: 'b-stage', status: 'ACCEPTED' })))).toBe('no_tech');
+  });
+});
+
+// FH-P08: the server keeps EN_ROUTE / UNDER_REPAIR on an order whose technician stopped the work on site.
+describe('orders grouped by what happened, not by the raw status (FH-P08)', () => {
+  const tech = { id: 't1', fullName: 'Trần Lan', phoneNumber: '', averageRating: null };
+  const rows = [
+    order({ id: 'active', bookingId: 'b-active', status: 'UNDER_REPAIR', technician: tech }),
+    order({ id: 'stopped-repair', bookingId: 'b-1', status: 'UNDER_REPAIR', workStopped: true, technician: undefined }),
+    order({ id: 'stopped-route', bookingId: 'b-2', status: 'EN_ROUTE', operationalDisposition: 'STOPPED', technician: undefined }),
+    order({ id: 'cancelled', bookingId: 'b-3', status: 'CANCELLED' }),
+    order({ id: 'done', bookingId: 'b-4', status: 'COMPLETED', technician: tech }),
+    order({ id: 'replaced', bookingId: 'b-5', status: 'EN_ROUTE', technician: undefined }),
+  ];
+  const bookings = [
+    booking({ id: 'b-1', status: 'MATCHED', serviceOrderId: 'stopped-repair' }),
+    booking({ id: 'b-2', status: 'MATCHED', serviceOrderId: 'stopped-route' }),
+    booking({ id: 'b-5', status: 'MATCHING', serviceOrderId: 'replaced' }),
+  ];
+  const state = (loaded: BookingItem[]) => ({ ...initialHistoryState, loading: false, bookings: loaded, orders: rows, total: loaded.length, ordersTotal: rows.length, ordersPage: 1 });
+  const repairIds = (loaded: BookingItem[], tab: 'all' | 'in_progress' | 'completed' | 'cancelled') =>
+    resolveBookingsView(state(loaded), '', tab).filtered.filter(isRepairCard).map((card) => card.order!.id).sort();
+  const requestCards = (loaded: BookingItem[]) => resolveBookingsView(state(loaded), '', 'all').filtered.filter((card) => !isRepairCard(card));
+
+  it.each([['with their bookings loaded', bookings], ['before their bookings are loaded', []]])('puts each order under one filter only, %s', (_name, loaded) => {
+    expect(repairIds(loaded, 'in_progress')).toEqual(['active']);
+    expect(repairIds(loaded, 'cancelled')).toEqual(['cancelled', 'stopped-repair', 'stopped-route']);
+    expect(repairIds(loaded, 'completed')).toEqual(['done']);
+    expect(repairIds(loaded, 'all')).toHaveLength(5);
+    // The order that lost its technician is a request again, counted once, under "no technician".
+    expect(requestCards(loaded).map((card) => [card.order!.id, requestStage(card)])).toEqual([['replaced', 'no_tech']]);
+  });
+
+  it('a stopped order is never a replacement search, whatever its booking says', () => {
+    expect(linkedReplacementState(booking({ id: 'b-2', status: 'CLOSED' }), rows[2])).toBeNull();
+    expect(linkedReplacementState(booking({ id: 'b-5', status: 'CLOSED' }), rows[5])).toBe('support');
+  });
+
+  it('Home does not offer to resume a stopped order', () => {
+    expect(homeResumeTarget([], [rows[1], rows[2]])).toBeNull();
+    expect(homeResumeTarget([], rows.slice(0, 3))).toMatchObject({ orderId: 'active' });
   });
 });

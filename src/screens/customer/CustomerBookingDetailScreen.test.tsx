@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, StyleSheet, Text, TouchableOpacity, type ViewStyle } from 'react-native';
+import { Alert, StyleSheet, Text, TextInput, TouchableOpacity, type ViewStyle } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 const BOOKING_ID = '11111111-1111-4111-8111-111111111111';
@@ -9,6 +9,9 @@ const mockGoBack = jest.fn();
 let mockRouteParams: Record<string, unknown> = { bookingId: BOOKING_ID };
 const mockGetBooking = jest.fn();
 const mockCancelBooking = jest.fn();
+const mockUpdateDescription = jest.fn();
+const mockReschedule = jest.fn();
+const mockSheet: { props: Record<string, any> } = { props: {} };
 const mockState: { booking: Record<string, unknown> | null; loading: boolean; refreshing: boolean; error: string | null } = {
   booking: null, loading: false, refreshing: false, error: 'Không thể tải chi tiết yêu cầu đặt lịch.',
 };
@@ -47,6 +50,9 @@ jest.mock('../../constants/theme', () => ({
   }),
 }));
 jest.mock('../../components/customer/CustomerSkeleton', () => () => null);
+jest.mock('../../components/RebookSheet', () => () => null);
+// The sheet has its own look and picker; here only when it opens and what saving it does.
+jest.mock('../../components/BookingRescheduleSheet', () => (props: Record<string, unknown>) => { mockSheet.props = props; return null; });
 // V4: the booking's support card has its own tests; here only its place and scope matter.
 const mockSupportCardProps: Record<string, unknown>[] = [];
 jest.mock('../../features/order-flow/aftercare/ScopedSupportCasesCard', () => (props: Record<string, unknown>) => {
@@ -63,6 +69,8 @@ jest.mock('../../api/bookings.api', () => ({
   bookingsApi: {
     getBooking: (...args: unknown[]) => mockGetBooking(...args),
     cancelBooking: (...args: unknown[]) => mockCancelBooking(...args),
+    updateDescription: (...args: unknown[]) => mockUpdateDescription(...args),
+    reschedule: (...args: unknown[]) => mockReschedule(...args),
   },
 }));
 jest.mock('./customer-booking-detail', () => {
@@ -303,6 +311,104 @@ describe('CustomerBookingDetail REAL read-only presentation', () => {
     const tree = await mount();
     try {
       expect(tree.root.findAllByProps({ testID: 'booking-released-notice' })).toHaveLength(0);
+    } finally { act(() => tree.unmount()); }
+  });
+});
+
+describe('CustomerBookingDetail edits before a technician accepts (FH-P09)', () => {
+  const request = {
+    id: BOOKING_ID, customerId: 'customer-1', serviceName: 'Sửa điều hòa', description: 'Máy không lạnh',
+    status: 'MATCHING', urgency: 'NORMAL', createdAt: '2030-10-20T08:00:00.000Z', bookingMode: 'scheduled', slot: 'morning',
+    preferredAt: '2030-10-21T01:00:00.000Z', preferredStartAt: '2030-10-21T01:00:00.000Z', preferredEndAt: '2030-10-21T05:00:00.000Z',
+  };
+  const byId = (tree: ReactTestRenderer, testID: string) => tree.root.findAll((n) => n.props.testID === testID && typeof n.props.onPress === 'function');
+  const press = async (tree: ReactTestRenderer, testID: string) => { await act(async () => { await byId(tree, testID)[0].props.onPress(); }); };
+  const type = (tree: ReactTestRenderer, text: string) => act(() => { tree.root.findAllByType(TextInput)[0].props.onChangeText(text); });
+
+  it('saves a corrected description on the page and closes the sheet', async () => {
+    Object.assign(mockState, { booking: request, error: null });
+    mockUpdateDescription.mockResolvedValue(request);
+    mockGetBooking.mockResolvedValue({ ...request, description: 'Máy chảy nước' });
+    const tree = await mount();
+    try {
+      await press(tree, 'booking-edit-description');
+      expect(byId(tree, 'description-save')[0].props.disabled).toBe(true);
+      type(tree, '  Máy chảy nước ');
+      await press(tree, 'description-save');
+      expect(mockUpdateDescription).toHaveBeenCalledTimes(1);
+      expect(mockUpdateDescription).toHaveBeenCalledWith(expect.objectContaining({ id: BOOKING_ID }), 'Máy chảy nước');
+      expect(byId(tree, 'description-save')).toHaveLength(0);
+      expect(mockReschedule).not.toHaveBeenCalled();
+      expect(mockCancelBooking).not.toHaveBeenCalled();
+    } finally { act(() => tree.unmount()); }
+  });
+
+  it('two taps send once, and a failed save keeps the text with the reason', async () => {
+    Object.assign(mockState, { booking: request, error: null });
+    let refuse!: (reason: unknown) => void;
+    mockUpdateDescription.mockImplementation(() => new Promise((_resolve, reject) => { refuse = reject; }));
+    mockGetBooking.mockResolvedValue(request);
+    const tree = await mount();
+    try {
+      await press(tree, 'booking-edit-description');
+      type(tree, 'Máy chảy nước');
+      const save = byId(tree, 'description-save')[0].props.onPress as () => void;
+      act(() => { save(); save(); });
+      expect(mockUpdateDescription).toHaveBeenCalledTimes(1);
+      await act(async () => { refuse(new Error('offline')); });
+      expect(textValues(tree)).toContain('Mô tả vẫn như cũ. Bạn có thể lưu lại.');
+      expect(tree.root.findAllByType(TextInput)[0].props.value).toBe('Máy chảy nước');
+    } finally { act(() => tree.unmount()); }
+  });
+
+  it('moves the appointment from the page, then goes to choosing technicians', async () => {
+    Object.assign(mockState, { booking: request, error: null });
+    const moved = { ...request, status: 'SUBMITTED', slot: 'afternoon', preferredStartAt: '2030-10-22T06:00:00.000Z', rescheduleCount: 1 };
+    mockReschedule.mockResolvedValue(moved);
+    mockGetBooking.mockResolvedValue(moved);
+    const tree = await mount();
+    try {
+      expect(mockSheet.props.visible).toBe(false);
+      await press(tree, 'booking-detail-reschedule');
+      expect(mockSheet.props.visible).toBe(true);
+      const schedule = { mode: 'scheduled', date: '2030-10-22', slot: 'afternoon' };
+      act(() => mockSheet.props.onChange(schedule));
+      await act(async () => { mockSheet.props.onSave(); });
+      expect(mockReschedule).toHaveBeenCalledTimes(1);
+      expect(mockReschedule).toHaveBeenCalledWith(BOOKING_ID, schedule);
+      expect(mockSheet.props.visible).toBe(false);
+      expect(mockNavigate).toHaveBeenCalledWith('CustomerMatching', { bookingId: BOOKING_ID });
+      expect(mockCancelBooking).not.toHaveBeenCalled();
+    } finally { act(() => tree.unmount()); }
+  });
+
+  it('a refused move keeps the sheet open with the server reason', async () => {
+    Object.assign(mockState, { booking: request, error: null });
+    mockReschedule.mockRejectedValue({ response: { status: 409, data: { error: { message: 'Buổi này đã bắt đầu, chọn buổi sau' } } } });
+    mockGetBooking.mockResolvedValue(request);
+    const tree = await mount();
+    try {
+      await press(tree, 'booking-detail-reschedule');
+      act(() => mockSheet.props.onChange({ mode: 'scheduled', date: '2030-10-22', slot: 'afternoon' }));
+      await act(async () => { mockSheet.props.onSave(); });
+      expect(mockSheet.props).toMatchObject({ visible: true, busy: false, error: 'Buổi này đã bắt đầu, chọn buổi sau' });
+      expect(mockNavigate).not.toHaveBeenCalled();
+    } finally { act(() => tree.unmount()); }
+  });
+
+  it.each([
+    ['accepted', { status: 'MATCHED', serviceOrderId: ORDER_ID }, false, false],
+    ['cancelled', { status: 'CANCELLED' }, false, false],
+    ['closed', { status: 'CLOSED' }, false, false],
+    ['already moved once', { rescheduleCount: 1 }, true, false],
+    ['come now, already begun', { bookingMode: 'urgent', slot: null, preferredStartAt: '2020-10-21T01:00:00.000Z' }, false, true],
+  ])('%s: offers only what the server accepts', async (_name, patch, edit, move) => {
+    Object.assign(mockState, { booking: { ...request, ...patch }, error: null });
+    const tree = await mount();
+    try {
+      expect(byId(tree, 'booking-edit-description').length > 0).toBe(edit);
+      expect(byId(tree, 'booking-detail-reschedule').length > 0).toBe(move);
+      expect(tree.root.findAllByProps({ testID: 'booking-reschedule-used' }).length > 0).toBe('rescheduleCount' in patch);
     } finally { act(() => tree.unmount()); }
   });
 });
