@@ -128,3 +128,9 @@ export function technicianNotificationConversationId(
 export function technicianNotificationOpensReviews(item: Pick<NotificationItem, 'referenceType'>): boolean {
   return item.referenceType?.trim().toUpperCase() === 'REVIEW';
 }
+
+/** Notices about the technician's own wallet: a balance change, the first top-up, or a withdrawal. All are read on the wallet screen. */
+const WALLET_REFERENCES = ['WALLET', 'WALLET_TRANSACTION', 'WITHDRAWAL_REQUEST'];
+export function technicianNotificationOpensWallet(item: Pick<NotificationItem, 'referenceType'>): boolean {
+  return WALLET_REFERENCES.includes(item.referenceType?.trim().toUpperCase() ?? '');
+}

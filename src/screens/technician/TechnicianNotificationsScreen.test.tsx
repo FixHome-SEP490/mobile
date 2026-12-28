@@ -806,6 +806,43 @@ describe('technician notifications real UI (T-RUI5)', () => {
     });
   });
 
+  // The backend sends these with WALLET_TRANSACTION, WITHDRAWAL_REQUEST, `wallet` (first top-up) and `technician_verification`.
+  it.each([
+    ['WALLET_TOP_UP_SUCCESS', 'WALLET_TRANSACTION', 'TechnicianWallet'],
+    ['WALLET_BELOW_MINIMUM', 'WALLET_TRANSACTION', 'TechnicianWallet'],
+    ['WALLET_TOPUP_REQUIRED', 'wallet', 'TechnicianWallet'],
+    ['WALLET_WITHDRAWAL_PAID', 'WITHDRAWAL_REQUEST', 'TechnicianWallet'],
+    ['WALLET_WITHDRAWAL_FAILED', 'WITHDRAWAL_REQUEST', 'TechnicianWallet'],
+    ['KYC_REJECTED', 'technician_verification', 'TechnicianOnboarding'],
+  ])('%s (%s) opens %s from the list and from a push', async (type, referenceType, screen) => {
+    const referenceId = '550e8400-e29b-41d4-a716-446655440002';
+    mockNavigate.mockClear();
+    mockNotificationsPage([{ ...unreadItem, isRead: true, title: 'Tin', type, referenceType, referenceId }]);
+    let renderer = await renderNotifications();
+    await act(async () => { inboxButton(renderer, 'Tin. Nội dung').props.onPress(); });
+    expect(mockNavigate.mock.calls).toEqual([[screen]]);
+    await act(async () => renderer.unmount());
+
+    mockNavigate.mockClear();
+    const target = pushOpenTarget(parsePushData({ kind: 'notification', notificationId: '', type, referenceType, referenceId })!, { title: 'Tin' });
+    if (target.screen !== 'Notifications') throw new Error('not a notice');
+    setPendingNotice(target.item);
+    renderer = await renderNotifications();
+    expect(mockNavigate.mock.calls).toEqual([[screen]]);
+    await act(async () => renderer.unmount());
+  });
+
+  it('a wallet reference the backend never sends to a technician stays on the list', async () => {
+    for (const referenceType of ['CUSTOMER_WALLET_TRANSACTION', 'CUSTOMER_WITHDRAWAL', 'TOP_UP', '']) {
+      mockNavigate.mockClear();
+      mockNotificationsPage([{ ...unreadItem, isRead: true, title: 'Tin', type: 'WALLET_NEW_KIND', referenceType, referenceId: '550e8400-e29b-41d4-a716-446655440002' }]);
+      const renderer = await renderNotifications();
+      await act(async () => { inboxButton(renderer, 'Tin. Nội dung').props.onPress(); });
+      expect(mockNavigate).not.toHaveBeenCalled();
+      await act(async () => renderer.unmount());
+    }
+  });
+
   it('opens the Skills page from the notices of a skill review, approved or refused', async () => {
     for (const [type, title] of [['SKILL_VERIFICATION_REJECTED', 'Kỹ năng chưa được duyệt'], ['SKILL_VERIFICATION_APPROVED', 'Kỹ năng đã được duyệt']]) {
       mockNavigate.mockClear();
