@@ -24,6 +24,7 @@ import {
   ChevronRight,
   FileText,
   Handshake,
+  KeyRound,
   LifeBuoy,
   MapPin,
   MessageSquareText,
@@ -533,6 +534,16 @@ export default function TechnicianProfileScreen() {
           </View>
         </View>
         <ContactVerificationCard />
+        <View style={styles.group}>
+          <MenuRow
+            styles={styles}
+            colors={colors}
+            Icon={KeyRound}
+            title="Bảo mật tài khoản"
+            desc="Đổi mật khẩu, đăng xuất mọi thiết bị"
+            onPress={() => { tapFeedback(); navigation.navigate('CustomerSecurity'); }}
+          />
+        </View>
         <View style={styles.group}>
           <MenuRow
             styles={styles}
