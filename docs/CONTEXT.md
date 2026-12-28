@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-28 08:34 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_sm28
+> Cập nhật lần cuối: 2026-12-28 10:57 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/request-tab-counts
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-28 10:57 (UTC+7) | ToanAltF4 | fix/request-tab-counts | Tab Yêu cầu đặt lịch: lượt nhiều thiết bị chờ thợ theo bộ lọc và được cộng vào bộ đếm (BUG DETECTOR 528)
 - 2026-12-28 08:34 (UTC+7) | hoangtruong01 | hoang_sm28 | Khách đồng ý phí kiểm tra khi nhận nháp FixHome (một hoặc nhiều thiết bị). Cần backend `hoang_sm28`. Chưa UAT.
 - 2026-12-28 06:14 (UTC+7) | ToanAltF4 | fix/visit-filter-counts | Bộ đếm tab nhiều thiết bị khớp danh sách
 - 2026-12-28 05:07 (UTC+7) | ToanAltF4 | fix/network-change-recovery | App hồi kết nối ngay sau khi đổi mạng (pool OkHttp + ping HTTP/2)
@@ -657,7 +658,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-27 02:26 (UTC+7) | ToanAltF4 | fix/night-t | Kỹ thuật viên: lệnh mất phản hồi được đọc lại và nhả khoá khi chưa áp dụng (xuất phát, check-in, ảnh, bàn giao, tiền mặt), sửa báo giá đang chờ, lý do từ chối lời mời tiếng Việt, mở Cài đặt khi tắt quyền, ví dưới mức tối thiểu, tiền theo formatVnd, tìm ngân hàng không dấu
 - 2026-12-27 02:18 (UTC+7) | ToanAltF4 | fix/night-s | Sửa lỗi đêm 27/12 phần dùng chung: từ chối tài khoản quản trị trên mobile (đăng nhập, Google, OTP, khôi phục phiên), journal khoá có hạn 15 phút và xoá khi đăng xuất, client refresh route auth cần đăng nhập, thử lại GET rớt mạng, đăng xuất không treo, chat đổi cuộc trò chuyện/gửi 2 lần/ảnh token hết hạn/nối lại, cúp máy trước khi có callId, OTP gửi lại có đếm ngược, đăng ký từ lựa chọn kỹ thuật viên giữ vai trò.
 - 2026-12-26 23:20 (UTC+7) | ToanAltF4 | fix/call-history-rows | Khung chat hiện dòng ghi cuộc gọi thành mục lịch sử cuộc gọi (đi/đến, nhỡ màu đỏ, thời lượng), thay cho bong bóng tin nhắn tự động (BUG DETECTOR 297/298).
-- 2026-12-26 20:42 (UTC+7) | ToanAltF4 | fix/earnings-fees-labels | Thu nhập thợ (PO 26/12): biểu đồ vẽ thu nhập ròng (435), Hồ sơ hiện thu nhập ròng hoặc doanh thu chưa trừ phí (440), tách phí dịch vụ và phí linh kiện ở Thu nhập theo kỳ và ví (426/429), ô giá linh kiện thành Thành tiền (389/424/443); ghi §3.
 ### Lịch sử giữ lại khi tích hợp
 40 mục mới nhất ở trên; các mục cũ dưới đây được giữ nguyên từ hai nhánh để không mất lịch sử.
 > - 2026-10-23 06:05 (UTC+7) | Hgnv11 | dev | Gộp màn Phạm vi và báo giá (ScopeDetail) vào Thông tin đơn cho cả khách và kỹ thuật viên: Thông tin đơn thêm Giá đã chốt và Số lượng cho đơn giá cố định, các lối vào cũ trỏ về Thông tin đơn, bỏ route ScopeDetail và danh sách vật tư riêng (kỹ thuật viên vẫn có Linh kiện); chỉ đổi điều hướng và giao diện; chưa kiểm chứng trên máy thật
