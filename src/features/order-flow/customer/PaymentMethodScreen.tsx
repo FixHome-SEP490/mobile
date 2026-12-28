@@ -280,6 +280,7 @@ export default function PaymentMethodScreen() {
       {cashIntent.error ? <ReadOnlyNotice tone="error">{cashIntent.error}</ReadOnlyNotice> : null}
       {inspectionFee && unpaid && cashIntent.cashFirst && !cashAwaiting ? <ReadOnlyNotice>{INSPECTION_NO_CASH_TEXT}</ReadOnlyNotice> : null}
       {covered ? <ReadOnlyNotice>{GUARANTEE_COVERS_INVOICE}</ReadOnlyNotice> : null}
+      {state.message && state.message !== GUARANTEE_COVERS_INVOICE && state.phase !== 'unknown' && !vnpayOpen ? <ReadOnlyNotice>{state.message}</ReadOnlyNotice> : null}
       {cashIntent.active || covered ? null : <HubSection title="Phương thức thanh toán" items={(invoice?.free ? [NO_CHARGE_METHOD] : voucher?.customerDueVnd === 0 ? [VOUCHER_ZERO_METHOD] : METHODS.filter(m => m.id !== 'cash' || cashOffered)).map((method): HubLink => {
         const cashFirstOffer = cashIntent.cashFirst && !cashIntent.active && !inspectionFee;
         const cashBlocked = method.id === 'cash' && !cashAwaiting && !cashFirstOffer;
@@ -297,7 +298,6 @@ export default function PaymentMethodScreen() {
         sub: 'Ảnh, ghi chú và phạm vi bàn giao trước khi thanh toán',
         onPress: () => { if (current) navigation.navigate('HandoverReview'); },
       }]} onOpen={() => {}} />}
-      {state.message && state.message !== GUARANTEE_COVERS_INVOICE && state.phase !== 'unknown' && !vnpayOpen ? <ReadOnlyNotice>{state.message}</ReadOnlyNotice> : null}
     </TaskScreenShell>
   );
 }

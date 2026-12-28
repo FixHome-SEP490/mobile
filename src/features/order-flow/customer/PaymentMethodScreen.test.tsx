@@ -322,3 +322,19 @@ describe('invoice fully covered by the booking guarantee', () => {
     await act(async () => renderer.unmount());
   });
 });
+
+it('UAT 28/12: the "could not open payment" notice sits above the methods, not below the handover link', async () => {
+  // Emulator 28/12 (APK a552422): choosing VNPay offline kept the invoice, but the notice rendered under "Bàn giao",
+  // off-screen on a phone, so the tap looked like it did nothing.
+  mockSnapshot = snapshotWith(null);
+  mockPaymentState = { ...idleState, phase: 'denied',
+    message: 'Chưa kết nối được máy chủ nên chưa mở thanh toán. Kiểm tra mạng rồi chọn lại cách thanh toán.' };
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<PaymentMethodScreen />); });
+  const text = JSON.stringify(renderer.toJSON());
+  const notice = text.indexOf('Chưa kết nối được máy chủ');
+  expect(notice).toBeGreaterThan(-1);
+  expect(notice).toBeLessThan(text.indexOf('Phương thức thanh toán'));
+  expect(notice).toBeLessThan(text.indexOf('Xem lại bàn giao'));
+  await act(async () => renderer.unmount());
+});
