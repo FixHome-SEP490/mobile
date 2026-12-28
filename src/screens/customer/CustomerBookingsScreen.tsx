@@ -67,6 +67,11 @@ import { activityCardWhen } from './activity-card-date';
 import BookingDraftBanner from '../../components/customer/BookingDraftBanner';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../constants/keyboard';
 
+/** Same pause as the visits panel, which shares the search box. */
+const SEARCH_DELAY_MS = 400;
+/** Longest search the server accepts. */
+const SEARCH_MAX_LENGTH = 100;
+
 export default function CustomerBookingsScreen() {
   const { colors, spacing, fontSize, isDark } = useAppTheme();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -89,6 +94,9 @@ export default function CustomerBookingsScreen() {
   const [requestFilter, setRequestFilter] = useState<'all' | RequestStage>('all');
   const tabBarClearance = useTabBarClearance();
   const [activitySearch, setActivitySearch] = useState('');
+  // The word the lists on screen were asked for; it follows the box once the customer pauses.
+  const [searchedWord, setSearchedWord] = useState('');
+  const searching = searchedWord !== '';
   const [expandedRequests, setExpandedRequests] = useState<Record<string, boolean>>({});
   const [reduceMotion, setReduceMotion] = useState(false);
   useEffect(() => {
@@ -109,15 +117,25 @@ export default function CustomerBookingsScreen() {
   const [historyState, setHistoryState] = useState(getCachedHistoryState);
   const { loading, refreshing, loadingMore, loadingMoreOrders, error, ordersError } = historyState;
   const [loader] = useState(() => createBookingsHistoryLoader(
-    (page, pageSize) => bookingsApi.getMyBookingsPage(page, pageSize, { excludeVisitGroups: true }),
+    // A request that became an order is found through that order; on its own it would read as still waiting.
+    (page, pageSize, search) => bookingsApi.getMyBookingsPage(page, pageSize, { excludeVisitGroups: true, ...(search ? { search, withoutOrder: true } : {}) }),
     () => ordersApi.getMyOrders({ excludeVisitGroups: true }),
     setHistoryState,
     {
       getUserId: () => customerBookingsUserId(useAuthStore.getState()),
       subscribe: (listener) => useAuthStore.subscribe(listener),
     },
-    { getOrdersPage: (page, pageSize) => ordersApi.getMyOrdersPage(page, pageSize, { excludeVisitGroups: true }) },
+    { getOrdersPage: (page, pageSize, search) => ordersApi.getMyOrdersPage(page, pageSize, { excludeVisitGroups: true, ...(search ? { search } : {}) }) },
   ));
+  useEffect(() => {
+    const word = activitySearch.trim();
+    if (word === searchedWord) return;
+    const timer = setTimeout(() => {
+      setSearchedWord(word);
+      void loader.setSearch(word);
+    }, word ? SEARCH_DELAY_MS : 0);
+    return () => clearTimeout(timer);
+  }, [activitySearch, searchedWord, loader]);
   // Exact totals come from the server, so they do not move while the lists page in; read again after every list refresh.
   const [counts, setCounts] = useState<ActivityCounts | null>(null);
   // Multi-device visits still waiting for a technician are listed in the requests tab; the server counts leave them out.
@@ -126,11 +144,11 @@ export default function CustomerBookingsScreen() {
     setPendingVisits((current) => (current.no_tech === next.no_tech && current.sent === next.sent ? current : next));
   }, []);
   useEffect(() => {
-    if (loading || refreshing) return;
+    if (loading || refreshing || searching) return;
     let current = true;
     bookingsApi.getActivityCounts({ excludeVisitGroups: true }).then((next) => { if (current) setCounts(next); }, () => undefined);
     return () => { current = false; };
-  }, [loading, refreshing]);
+  }, [loading, refreshing, searching]);
   useFocusEffect(useCallback(() => {
     void loader.focus();
     return () => loader.blur();
@@ -260,8 +278,8 @@ export default function CustomerBookingsScreen() {
     }
   };
 
-  const requestView = resolveBookingsView(historyState, activitySearch, 'all');
-  const repairView = resolveBookingsView(historyState, activitySearch, activityTab);
+  const requestView = resolveBookingsView(historyState, searchedWord, 'all');
+  const repairView = resolveBookingsView(historyState, searchedWord, activityTab);
   const repairCards = repairView.filtered.filter(isRepairCard);
   const requestCards = requestView.filtered.filter((card) => !isRepairCard(card));
   const urgentCount = requestCards.filter((card) =>
@@ -302,6 +320,8 @@ export default function CustomerBookingsScreen() {
     }
   };
   const activeKind = kindTab ?? 'repair';
+  const pendingVisitTotal = pendingVisits.no_tech + pendingVisits.sent;
+  const pendingVisitsShown = requestFilter === 'all' ? pendingVisitTotal : requestFilter === 'cancelled' ? 0 : pendingVisits[requestFilter];
   const view = activeKind === 'request' ? requestView : repairView;
   const shownRequests = requestCards.filter((card) => requestFilter === 'all' || requestStage(card) === requestFilter);
   const { filtered: filteredCards, showList, emptyNote, showLoadMore, showLoadMoreOrders } = view;
@@ -310,30 +330,30 @@ export default function CustomerBookingsScreen() {
   // filter with few matches is not stuck, and a failed page stops it until the customer retries.
   const scrollMetrics = useRef({ offset: 0, viewport: 0, content: 0 });
   const fillBudget = useRef(1);
-  const filterKey = `${activityTab}|${requestFilter}|${kindTab}|${activitySearch}`;
+  const filterKey = `${activityTab}|${requestFilter}|${kindTab}|${searchedWord}`;
   useEffect(() => { fillBudget.current = 1; }, [filterKey]);
+  const cannotLoadMore = !!error || !!ordersError || loading || refreshing || loadingMore || loadingMoreOrders;
+  // Each tab pulls only its own data: the repairs are orders, the requests are bookings (then the orders that tell them apart).
+  const loadNextPage = activeKind === 'request' && showLoadMore ? loader.loadMore : showLoadMoreOrders ? loader.loadMoreOrders : null;
   const loadMoreWhenNearEnd = (fillingShortList = false) => {
     const { offset, viewport, content } = scrollMetrics.current;
-    if (error || ordersError || loading || refreshing || loadingMore || loadingMoreOrders || content <= 0) return;
+    if (cannotLoadMore || content <= 0 || !loadNextPage) return;
     if (offset + viewport < content - 400) return;
     if (fillingShortList && fillBudget.current <= 0) return;
-    // Each tab pulls only its own data: the repairs are orders, the requests are bookings (then the orders that tell them apart).
-    if (activeKind === 'repair') {
-      if (showLoadMoreOrders) void loader.loadMoreOrders();
-      else return;
-    } else if (showLoadMore) void loader.loadMore();
-    else if (showLoadMoreOrders) void loader.loadMoreOrders();
-    else return;
+    void loadNextPage();
     if (fillingShortList) fillBudget.current -= 1;
   };
-  const emptyTitle = activitySearch.trim()
-    ? 'Không có kết quả trong phần đã tải'
-    : activityTab === 'completed' ? 'Chưa có đơn hoặc yêu cầu hoàn tất'
+  // The server searches every status at once, so the chosen filter may have its first match on a later page:
+  // read on until there is one or the results end, and only then say that nothing was found.
+  const searchEmpty = searching && !loading && !error && !ordersError
+    && (activeKind === 'repair' ? repairCards.length === 0 : shownRequests.length === 0 && pendingVisitsShown === 0);
+  useEffect(() => {
+    if (searchEmpty && !visitTab && !cannotLoadMore && loadNextPage) void loadNextPage();
+  }, [searchEmpty, visitTab, cannotLoadMore, loadNextPage, historyState]);
+  const emptyTitle = activityTab === 'completed' ? 'Chưa có đơn hoặc yêu cầu hoàn tất'
       : activityTab === 'cancelled' ? 'Chưa có đơn hoặc yêu cầu đã hủy'
       : activityTab === 'all' ? 'Chưa có yêu cầu hoặc đơn nào' : 'Không có đơn đang diễn ra';
-  const emptyDescription = activitySearch.trim()
-    ? 'Hãy đổi từ khóa hoặc tải thêm trang để tìm tiếp.'
-    : activityTab === 'completed' ? 'Các đơn sửa chữa đã hoàn tất sẽ xuất hiện tại đây.'
+  const emptyDescription = activityTab === 'completed' ? 'Các đơn sửa chữa đã hoàn tất sẽ xuất hiện tại đây.'
       : activityTab === 'cancelled' ? 'Các đơn và yêu cầu đã hủy sẽ xuất hiện tại đây.'
       : activityTab === 'all' ? 'Yêu cầu đặt lịch và đơn sửa chữa của bạn sẽ xuất hiện tại đây.'
         : 'Khi có yêu cầu hoặc đơn sửa chữa đang xử lý, chúng sẽ xuất hiện tại đây.';
@@ -689,24 +709,24 @@ export default function CustomerBookingsScreen() {
     : ({ all: 'Chưa có yêu cầu đặt lịch nào', no_tech: 'Không có yêu cầu nào chưa có thợ', sent: 'Không có yêu cầu đã gửi', cancelled: 'Chưa có yêu cầu đặt lịch đã hủy' })[requestFilter];
   const withCount = (label: string, count: number | undefined) => (count === undefined ? label : `${label} (${count})`);
   const plus = (count: number | undefined, extra: number) => (count === undefined ? undefined : count + extra);
-  const pendingVisitTotal = pendingVisits.no_tech + pendingVisits.sent;
-  const requestAll = plus(counts?.request.all, pendingVisitTotal);
-  const pendingVisitsShown = requestFilter === 'all' ? pendingVisitTotal : requestFilter === 'cancelled' ? 0 : pendingVisits[requestFilter];
+  // The totals count every row, not the matches of a search.
+  const shownCounts = searching ? null : counts;
+  const requestAll = plus(shownCounts?.request.all, pendingVisitTotal);
   const filterChips = activeKind === 'request'
     ? ([
       { id: 'all', label: withCount('Tất cả', requestAll), testID: 'activity-request-filter-all' },
-      { id: 'no_tech', label: withCount('Chưa có thợ', plus(counts?.request.no_technician, pendingVisits.no_tech)), testID: 'activity-request-filter-no-tech' },
-      { id: 'sent', label: withCount('Đã gửi', plus(counts?.request.sent, pendingVisits.sent)), testID: 'activity-request-filter-sent' },
-      { id: 'cancelled', label: withCount('Đã hủy', counts?.request.cancelled), testID: 'activity-request-filter-cancelled' },
+      { id: 'no_tech', label: withCount('Chưa có thợ', plus(shownCounts?.request.no_technician, pendingVisits.no_tech)), testID: 'activity-request-filter-no-tech' },
+      { id: 'sent', label: withCount('Đã gửi', plus(shownCounts?.request.sent, pendingVisits.sent)), testID: 'activity-request-filter-sent' },
+      { id: 'cancelled', label: withCount('Đã hủy', shownCounts?.request.cancelled), testID: 'activity-request-filter-cancelled' },
     ] as const).map((chip) => ({ ...chip, selected: requestFilter === chip.id, onPress: () => setRequestFilter(chip.id) }))
     : ([
-      { id: 'all', label: withCount('Tất cả', counts?.repair.all), testID: 'activity-filter-all' },
-      { id: 'in_progress', label: withCount('Đang xử lý', counts?.repair.in_progress), testID: 'activity-filter-open' },
-      { id: 'completed', label: withCount('Hoàn tất', counts?.repair.completed), testID: 'activity-filter-history' },
-      { id: 'cancelled', label: withCount('Đã hủy', counts?.repair.cancelled), testID: 'activity-filter-cancelled' },
+      { id: 'all', label: withCount('Tất cả', shownCounts?.repair.all), testID: 'activity-filter-all' },
+      { id: 'in_progress', label: withCount('Đang xử lý', shownCounts?.repair.in_progress), testID: 'activity-filter-open' },
+      { id: 'completed', label: withCount('Hoàn tất', shownCounts?.repair.completed), testID: 'activity-filter-history' },
+      { id: 'cancelled', label: withCount('Đã hủy', shownCounts?.repair.cancelled), testID: 'activity-filter-cancelled' },
     ] as const).map((chip) => ({ ...chip, selected: activityTab === chip.id, onPress: () => setActivityTab(chip.id) }));
   const kindTabs = [
-    { id: 'repair', label: 'Đơn 1 thiết bị', count: counts?.repair.all ?? null, urgent: 0 },
+    { id: 'repair', label: 'Đơn 1 thiết bị', count: shownCounts?.repair.all ?? null, urgent: 0 },
     { id: 'visit', label: 'Đơn nhiều thiết bị', count: null, urgent: 0 },
     { id: 'request', label: 'Yêu cầu đặt lịch', count: requestAll ?? null, urgent: urgentCount },
   ] as const;
@@ -729,6 +749,7 @@ export default function CustomerBookingsScreen() {
           <TextInput
             value={activitySearch}
             onChangeText={setActivitySearch}
+            maxLength={SEARCH_MAX_LENGTH}
             placeholder="Tìm yêu cầu hoặc đơn sửa chữa"
             placeholderTextColor={colors.textSecondary}
             accessibilityLabel="Tìm yêu cầu hoặc đơn sửa chữa"
@@ -822,19 +843,35 @@ export default function CustomerBookingsScreen() {
               </TouchableOpacity>
             </View>
           )}
-          {filteredCards.length === 0 && emptyNote === 'more-pages' && (
+          {searchEmpty && (
+            <View style={styles.emptyContainer} testID="activity-search-empty" accessibilityLiveRegion="polite">
+              {loadNextPage || loadingMore || loadingMoreOrders || refreshing ? (
+                <Text style={styles.emptyDesc}>Đang tìm tiếp…</Text>
+              ) : (
+                <>
+                  <Image source={CUSTOMER_UI_ARTWORK.emptySearch} style={{ width: 144, height: 112 }} resizeMode="contain" accessible={false} />
+                  <Text style={styles.emptyTitle}>{`Không tìm thấy kết quả cho “${searchedWord}”`}</Text>
+                  <Text style={styles.emptyDesc}>
+                    {(activeKind === 'repair' ? activityTab : requestFilter) === 'all'
+                      ? 'Hãy thử từ khóa khác hoặc xem mục khác.' : 'Hãy thử từ khóa khác hoặc chọn “Tất cả”.'}
+                  </Text>
+                </>
+              )}
+            </View>
+          )}
+          {!searching && filteredCards.length === 0 && emptyNote === 'more-pages' && (
             <View style={styles.emptyContainer}>
               <Ionicons name="layers-outline" size={56} color={colors.muted} />
               <Text style={styles.emptyTitle}>{emptyTitle}</Text>
               <Text style={styles.emptyDesc}>Còn dữ liệu ở các trang tiếp theo. Đang tải thêm để kiểm tra…</Text>
             </View>
           )}
-          {filteredCards.length === 0 && emptyNote === 'no-match' && (
+          {!searching && filteredCards.length === 0 && emptyNote === 'no-match' && (
             <View style={styles.emptyContainer}>
               <Image source={CUSTOMER_UI_ARTWORK.emptySearch} style={{ width: 144, height: 112 }} resizeMode="contain" accessible={false} testID="activity-empty-art" />
               <Text style={styles.emptyTitle}>{emptyTitle}</Text>
               <Text style={styles.emptyDesc}>{emptyDescription}</Text>
-              {!activitySearch.trim() && activityTab === 'in_progress' && (
+              {activityTab === 'in_progress' && (
                 <TouchableOpacity
                   style={[styles.bookNowBtn, { backgroundColor: colors.primary }]}
                   onPress={() => navigation.navigate('CustomerServices')}
@@ -874,7 +911,7 @@ export default function CustomerBookingsScreen() {
             <VisitGroupsPanel pendingOnly requestFilter={requestFilter} onPendingCounts={onPendingCounts} search={activitySearch} onOpen={(visit) => navigation.navigate('CustomerVisit', { visitGroupId: visit.id })} />
           )}
           {activeKind === 'request' && shownRequests.map(renderActiveCard)}
-          {filteredCards.length > 0 && (activeKind === 'repair' ? repairCards.length === 0 : shownRequests.length === 0 && pendingVisitsShown === 0) && (
+          {!searching && filteredCards.length > 0 && (activeKind === 'repair' ? repairCards.length === 0 : shownRequests.length === 0 && pendingVisitsShown === 0) && (
             <View style={styles.kindEmpty} testID="activity-kind-empty">
               <Ionicons name={activeKind === 'repair' ? 'construct-outline' : 'calendar-outline'} size={40} color={colors.muted} />
               <Text style={styles.emptyTitle}>{kindEmptyText}</Text>

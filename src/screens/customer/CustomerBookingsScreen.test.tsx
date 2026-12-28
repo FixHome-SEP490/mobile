@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { ServiceOrderItem } from '../../api/orders.api';
 
@@ -165,6 +165,7 @@ const mockLoader = {
   refresh: jest.fn(),
   loadMore: jest.fn(),
   loadMoreOrders: jest.fn(),
+  setSearch: jest.fn(),
 };
 
 jest.mock('./customer-bookings-history', () => ({
@@ -526,18 +527,6 @@ describe('CustomerBookingsScreen real Activity filters (C-NATIVE-05)', () => {
     } finally {
       act(() => tree.unmount());
       mockResolveBookingsView.mockImplementation(original);
-    }
-  });
-
-  it('applies a search query to the existing paginated Booking and ServiceOrder view', () => {
-    const tree = mountScreen();
-    try {
-      const search = tree.root.findByType(TextInput);
-      expect(search.props.accessibilityLabel).toBe('Tìm yêu cầu hoặc đơn sửa chữa');
-      act(() => search.props.onChangeText('điều hòa'));
-      expect(mockResolveBookingsView).toHaveBeenLastCalledWith(expect.any(Object), 'điều hòa', 'in_progress');
-    } finally {
-      act(() => tree.unmount());
     }
   });
 });

@@ -2,6 +2,7 @@ import {
   bookingResumeTarget,
   createBookingsHistoryLoader,
   customerBookingsUserId,
+  getCachedHistoryState,
   homeResumeTarget,
   initialHistoryState,
   isRepairCard,
@@ -49,10 +50,10 @@ function setup(pagedOrders = false) {
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     change(id: string | null) { userId = id; listeners.forEach((listener) => listener()); },
   };
-  const getPage = jest.fn<Promise<BookingsPage>, [number, number]>()
+  const getPage = jest.fn<Promise<BookingsPage>, [number, number, string?]>()
     .mockResolvedValue({ data: [], total: 0 });
   const getOrders = jest.fn<Promise<ServiceOrderItem[]>, []>().mockResolvedValue([]);
-  const getOrdersPage = jest.fn<Promise<OrdersPage>, [number, number]>()
+  const getOrdersPage = jest.fn<Promise<OrdersPage>, [number, number, string?]>()
     .mockResolvedValue({ data: [], total: 0 });
   const write = jest.fn<void, [BookingsHistoryState]>();
   const loader = pagedOrders
@@ -252,8 +253,8 @@ describe('production history view branches (resolveBookingsView)', () => {
   it('keeps load-more reachable when the filter hides a partially loaded first page', () => {
     const view = resolveBookingsView(
       { ...initialHistoryState, bookings: pageOf(20), total: 50, loading: false },
-      'zzz-no-match',
-      'all',
+      '',
+      'completed',
     );
     expect(view.filtered).toHaveLength(0);
     expect(view.showList).toBe(true);
@@ -269,9 +270,9 @@ describe('production history view branches (resolveBookingsView)', () => {
     expect(view.showLoadMore).toBe(false);
   });
 
-  it('shows a distinct no-match note for search-only empty on a fully loaded list', () => {
+  it('shows a distinct no-match note when the server found nothing for the word', () => {
     const view = resolveBookingsView(
-      { ...initialHistoryState, bookings: pageOf(3), total: 3, loading: false },
+      { ...initialHistoryState, loading: false },
       'zzz-no-match',
       'all',
     );
@@ -488,8 +489,8 @@ describe('orders coverage view-model (resolveBookingsView)', () => {
         ...initialHistoryState, loading: false, bookings: pageOfBookings(20), total: 20,
         orders: [], ordersTotal: 40, ordersPage: 1, loadingMoreOrders: false,
       },
-      'zzz-no-match',
-      'all',
+      '',
+      'cancelled',
     );
     expect(view.filtered).toHaveLength(0);
     expect(view.showList).toBe(true);
@@ -767,5 +768,138 @@ describe('orders grouped by what happened, not by the raw status (FH-P08)', () =
   it('Home does not offer to resume a stopped order', () => {
     expect(homeResumeTarget([], [rows[1], rows[2]])).toBeNull();
     expect(homeResumeTarget([], rows.slice(0, 3))).toMatchObject({ orderId: 'active' });
+  });
+});
+
+describe('search on the server', () => {
+  const ids = (state: BookingsHistoryState) => [state.bookings.map((row) => row.id), state.orders.map((row) => row.id)];
+  async function loadedList() {
+    const h = setup(true);
+    h.getPage.mockResolvedValue({ data: [booking({ id: 'b-normal' })], total: 1 });
+    h.getOrdersPage.mockResolvedValue({ data: [order({ id: 'o-normal', bookingId: 'x' })], total: 1 });
+    await h.loader.focus();
+    return h;
+  }
+
+  it('asks both lists for the word from page 1 and never shows the old rows meanwhile', async () => {
+    const h = await loadedList();
+    const orders = deferred<OrdersPage>();
+    h.getPage.mockResolvedValue({ data: [], total: 0 });
+    h.getOrdersPage.mockReturnValue(orders.promise);
+    const done = h.loader.setSearch('  dieu hoa ');
+    expect(h.getPage).toHaveBeenLastCalledWith(1, 20, 'dieu hoa');
+    expect(h.getOrdersPage).toHaveBeenLastCalledWith(1, 20, 'dieu hoa');
+    expect(h.state()).toMatchObject({ bookings: [], orders: [], loading: true });
+    orders.resolve({ data: [order({ id: 'o-found', bookingId: 'y' })], total: 1 });
+    await done;
+    expect(ids(h.state())).toEqual([[], ['o-found']]);
+    expect(h.state().loading).toBe(false);
+  });
+
+  it('drops the late answer of an older word', async () => {
+    const h = await loadedList();
+    const old = deferred<OrdersPage>();
+    h.getPage.mockResolvedValue({ data: [], total: 0 });
+    h.getOrdersPage.mockReturnValueOnce(old.promise);
+    const first = h.loader.setSearch('tu');
+    h.getOrdersPage.mockResolvedValueOnce({ data: [order({ id: 'o-new', bookingId: 'y' })], total: 1 });
+    await h.loader.setSearch('tu lanh');
+    old.resolve({ data: [order({ id: 'o-old', bookingId: 'z' })], total: 9 });
+    await first;
+    expect(ids(h.state())).toEqual([[], ['o-new']]);
+    expect(h.state()).toMatchObject({ ordersTotal: 1, loading: false });
+  });
+
+  it('drops a next page of the normal list that arrives after the search began', async () => {
+    const h = setup(true);
+    h.getOrdersPage.mockResolvedValueOnce({ data: [order({ id: 'o1', bookingId: 'x' })], total: 2 });
+    await h.loader.focus();
+    const page2 = deferred<OrdersPage>();
+    h.getOrdersPage.mockReturnValueOnce(page2.promise);
+    const more = h.loader.loadMoreOrders();
+    h.getOrdersPage.mockResolvedValueOnce({ data: [], total: 0 });
+    await h.loader.setSearch('quạt');
+    page2.resolve({ data: [order({ id: 'o2', bookingId: 'y' })], total: 2 });
+    await more;
+    expect(ids(h.state())).toEqual([[], []]);
+    expect(h.state().loadingMoreOrders).toBe(false);
+  });
+
+  it('loads further pages and refreshes with the same word', async () => {
+    const h = await loadedList();
+    h.getPage.mockResolvedValue({ data: [booking({ id: 'b1' })], total: 2 });
+    h.getOrdersPage.mockResolvedValue({ data: [order({ id: 'o1', bookingId: 'x' })], total: 2 });
+    await h.loader.setSearch('quạt');
+    await h.loader.loadMore();
+    expect(h.getPage).toHaveBeenLastCalledWith(2, 20, 'quạt');
+    await h.loader.loadMoreOrders();
+    expect(h.getOrdersPage).toHaveBeenLastCalledWith(2, 20, 'quạt');
+    await h.loader.refresh(true);
+    expect(h.getOrdersPage).toHaveBeenLastCalledWith(1, 20, 'quạt');
+    h.loader.blur();
+    await h.loader.focus();
+    expect(h.getPage).toHaveBeenLastCalledWith(1, 20, 'quạt');
+  });
+
+  it('goes back to the normal list at once when the word is cleared, then reads it again', async () => {
+    const h = await loadedList();
+    h.getPage.mockResolvedValue({ data: [], total: 0 });
+    h.getOrdersPage.mockResolvedValue({ data: [], total: 0 });
+    await h.loader.setSearch('quạt');
+    const fresh = deferred<OrdersPage>();
+    h.getOrdersPage.mockReturnValueOnce(fresh.promise);
+    h.getPage.mockResolvedValueOnce({ data: [booking({ id: 'b-normal' })], total: 1 });
+    const done = h.loader.setSearch('');
+    expect(ids(h.state())).toEqual([['b-normal'], ['o-normal']]);
+    expect(h.state()).toMatchObject({ loading: false, refreshing: true });
+    expect(h.getOrdersPage).toHaveBeenLastCalledWith(1, 20);
+    fresh.resolve({ data: [order({ id: 'o-fresh', bookingId: 'x' })], total: 1 });
+    await done;
+    expect(ids(h.state())).toEqual([['b-normal'], ['o-fresh']]);
+  });
+
+  it('reports a failure without the old rows, and trying again keeps the word', async () => {
+    const h = await loadedList();
+    h.getPage.mockRejectedValueOnce(new Error('offline'));
+    h.getOrdersPage.mockRejectedValueOnce(new Error('offline'));
+    await h.loader.setSearch('quạt');
+    expect(ids(h.state())).toEqual([[], []]);
+    expect(h.state()).toMatchObject({ loading: false, error: expect.any(String), ordersError: expect.any(String) });
+    h.getPage.mockResolvedValue({ data: [], total: 0 });
+    h.getOrdersPage.mockResolvedValue({ data: [order({ id: 'o-found', bookingId: 'x' })], total: 1 });
+    await h.loader.refresh();
+    expect(h.getOrdersPage).toHaveBeenLastCalledWith(1, 20, 'quạt');
+    expect(h.state()).toMatchObject({ error: null, ordersError: null });
+    expect(ids(h.state())).toEqual([[], ['o-found']]);
+  });
+
+  it('keeps search results out of the list a reopened screen starts with', async () => {
+    const h = await loadedList();
+    h.getPage.mockResolvedValue({ data: [], total: 0 });
+    h.getOrdersPage.mockResolvedValue({ data: [order({ id: 'o-found', bookingId: 'x' })], total: 1 });
+    await h.loader.setSearch('quạt');
+    expect(ids(getCachedHistoryState())).toEqual([['b-normal'], ['o-normal']]);
+  });
+
+  it('forgets the kept list when access is lost during a search', async () => {
+    const h = await loadedList();
+    await h.loader.setSearch('quạt');
+    h.session.change(null);
+    expect(ids(getCachedHistoryState())).toEqual([[], []]);
+    expect(ids(h.state())).toEqual([[], []]);
+  });
+
+  it('asks nothing when the word did not change', async () => {
+    const h = await loadedList();
+    await h.loader.setSearch('quạt');
+    const calls = h.getPage.mock.calls.length;
+    await h.loader.setSearch(' quạt ');
+    expect(h.getPage).toHaveBeenCalledTimes(calls);
+  });
+
+  it('shows every row the server matched, accents or not', () => {
+    const view = resolveBookingsView(
+      { ...initialHistoryState, orders: [order({ serviceName: 'Sửa điều hòa' })], ordersTotal: 1, loading: false }, 'dieu hoa', 'all');
+    expect(view.filtered).toHaveLength(1);
   });
 });

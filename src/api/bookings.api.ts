@@ -439,12 +439,23 @@ export const bookingsApi = {
     };
   },
 
-  /** `excludeVisitGroups` leaves out devices of a multi-device visit; those are listed by `visitGroupsApi`. */
-  async getMyBookingsPage(page = 1, pageSize = 20, options: { excludeVisitGroups?: boolean } = {}): Promise<BookingsPage> {
+  /**
+   * `excludeVisitGroups` leaves out devices of a multi-device visit; those are listed by `visitGroupsApi`.
+   * `search` matches the service or the description on the server, accents ignored (at most 100 characters).
+   * `withoutOrder` keeps only requests that never became a repair order.
+   */
+  async getMyBookingsPage(
+    page = 1, pageSize = 20, options: { excludeVisitGroups?: boolean; search?: string; withoutOrder?: boolean } = {},
+  ): Promise<BookingsPage> {
     const safePage = toPositiveInt(page, 1);
     const safePageSize = Math.min(toPositiveInt(pageSize, 20), 100);
     const res = await apiClient.get('/bookings/my', {
-      params: { page: safePage, pageSize: safePageSize, ...(options.excludeVisitGroups ? { excludeVisitGroups: 'true' } : {}) },
+      params: {
+        page: safePage, pageSize: safePageSize,
+        ...(options.excludeVisitGroups ? { excludeVisitGroups: 'true' } : {}),
+        ...(options.search ? { search: options.search } : {}),
+        ...(options.withoutOrder ? { withoutOrder: 'true' } : {}),
+      },
     });
     const body: unknown = res.data;
     const envelope = !Array.isArray(body) && body !== null && typeof body === 'object'
