@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { assistedBookingDraftsApi, quoteChangedDetails, type AssistedDraft } from '../../api/assisted-booking-drafts.api';
+import { assistedBookingDraftsApi, quoteChangedDetails, quoteNeedsInspectionFee, type AssistedDraft } from '../../api/assisted-booking-drafts.api';
 import { BookingGuaranteeChoice, InvitedContactNote, openGuaranteeTopUp, useBookingGuarantee } from '../../components/BookingGuaranteeChoice';
+import { InspectionFeeConsent, useInspectionFeeConsent } from '../../components/InspectionFeeConsent';
 import { guaranteeRefusal } from '../../api/booking-guarantee.api';
+import { isInspectionFeeConsentError } from '../../api/inspection-fee.api';
 import { normalizeSupportChatDraftEvent } from '../../api/support-chat.api';
 import { chatSocketService } from '../../services/chat-socket.service';
 import { newCommandId } from '../../utils/command-id';
@@ -93,6 +95,11 @@ export default function AssistedBookingConfirmScreen() {
 
   const canEdit = load.status === 'ready' && !!draft?.request && draft.status === 'PENDING' && draft.canAccept;
 
+  // One consent for the whole visit, given here by the customer; a guarantee replaces the fee.
+  const needsFee = !guarantee.chosen && quoteNeedsInspectionFee(draft?.currentQuote);
+  const inspectionFee = useInspectionFeeConsent(true, `${draftId}|${stored?.version ?? ''}|${needsFee}|${guarantee.chosen}`);
+  const feeBlocked = !guarantee.chosen && inspectionFee.blocked(needsFee);
+
   const openResult = (bookingId: string | null, visitGroupId: string | null) => {
     if (visitGroupId) { navigation.replace('CustomerVisit', { visitGroupId }); return true; }
     if (bookingId) { navigation.replace('CustomerBookingDetail', { bookingId }); return true; }
@@ -100,14 +107,15 @@ export default function AssistedBookingConfirmScreen() {
   };
 
   const accept = async () => {
-    if (!draft || !canSend || busy || sending.current || guarantee.blocked) return;
+    if (!draft || !canSend || busy || sending.current || guarantee.blocked || feeBlocked) return;
     const consent = guarantee.consent;
-    const print = `${draft.version}|${fingerprint}|${consent?.policyVersion ?? ''}|${applied ? JSON.stringify(applied.request) : ''}`;
+    const feeConsent = consent ? undefined : inspectionFee.consentFor(needsFee);
+    const print = `${draft.version}|${fingerprint}|${consent?.policyVersion ?? ''}|${feeConsent?.policyVersion ?? ''}|${applied ? JSON.stringify(applied.request) : ''}`;
     if (!command.current || command.current.print !== print) command.current = { key: newCommandId(), print };
     sending.current = true;
     setBusy(true); setFailure(null); setUnclear(false);
     try {
-      const result = await assistedBookingDraftsApi.accept(draft.id, { operationKey: command.current.key, expectedVersion: draft.version, quoteFingerprint: fingerprint, ...(consent ? { guaranteeConsent: consent } : {}), ...(applied ? { request: applied.request } : {}) });
+      const result = await assistedBookingDraftsApi.accept(draft.id, { operationKey: command.current.key, expectedVersion: draft.version, quoteFingerprint: fingerprint, ...(consent ? { guaranteeConsent: consent } : {}), ...(feeConsent ? { inspectionFeeConsent: feeConsent } : {}), ...(applied ? { request: applied.request } : {}) });
       command.current = null;
       if (!openResult(result.bookingId ?? result.draft?.bookingId ?? null, result.visitGroupId ?? result.draft?.visitGroupId ?? null)) await reload();
     } catch (error) {
@@ -115,6 +123,8 @@ export default function AssistedBookingConfirmScreen() {
       if (status === 0 || status >= 500) { setUnclear(true); setFailure('Chưa chắc đã gửi được. Bấm gửi lại, hệ thống sẽ không tạo trùng yêu cầu.'); return; }
       if (status === 429) { setFailure('Bạn thao tác hơi nhanh. Đợi một chút rồi thử lại.'); return; }
       command.current = null;
+      // Nothing was booked: the customer reads the terms and agrees again, their edit stays.
+      if (isInspectionFeeConsentError(error)) { void inspectionFee.onPolicyChanged(error); return; }
       const refusal = guaranteeRefusal(error);
       if (refusal) { guarantee.onRefused(refusal); return; }
       const quoteChange = quoteChangedDetails(error);
@@ -156,7 +166,7 @@ export default function AssistedBookingConfirmScreen() {
     // While the last send is unclear the content stays as sent, so "Gửi lại" is the same command.
     secondary={canEdit ? { label: 'Chỉnh sửa', disabled: busy || unclear, onPress: () => setEditing(true), testID: 'assisted-confirm-edit' }
       : load.status === 'error' ? { label: 'Thử lại', onPress: () => void reload(), testID: 'assisted-confirm-reload' } : undefined}
-    primary={draft && draft.status === 'PENDING' ? { label, onPress: () => void accept(), disabled: !canSend || guarantee.blocked, loading: busy, testID: 'assisted-confirm-submit' }
+    primary={draft && draft.status === 'PENDING' ? { label, onPress: () => void accept(), disabled: !canSend || guarantee.blocked || feeBlocked, loading: busy, testID: 'assisted-confirm-submit' }
       : result ? { label: 'Xem yêu cầu đặt lịch', onPress: () => { openResult(result.bookingId, result.visitGroupId); }, testID: 'assisted-confirm-open' } : undefined}>
     {load.status === 'loading' ? <ReadOnlyNotice>Đang tải đơn nháp…</ReadOnlyNotice> : null}
     {load.status === 'denied' ? <ReadOnlyNotice>Bạn không có quyền xem đơn nháp này.</ReadOnlyNotice> : null}
@@ -176,6 +186,7 @@ export default function AssistedBookingConfirmScreen() {
       </Section>
       {draft.status === 'PENDING' ? <ReadOnlyNotice>{`${ASSISTED_DRAFT_NOT_BOOKED} FixHome chưa thu tiền và chưa giao thợ. Bấm “${ASSISTED_DRAFT_CONFIRM}” để gửi yêu cầu theo nội dung trên.`}</ReadOnlyNotice> : null}
       {draft.status === 'PENDING' && guarantee.contactNotice ? <InvitedContactNote /> : null}
+      {canSend && !guarantee.chosen ? <InspectionFeeConsent state={inspectionFee} required={needsFee} disabled={busy || (unclear && inspectionFee.accepted)} /> : null}
       {canSend ? <BookingGuaranteeChoice state={guarantee} disabled={busy || unclear} onTopUp={() => openGuaranteeTopUp(navigation, guarantee)} /> : null}
       {canEdit && !fingerprint ? <ReadOnlyNotice tone="warning">Chưa tính được giá cho nội dung này. Bấm “Chỉnh sửa” để kiểm tra lại địa chỉ và lịch hẹn.</ReadOnlyNotice> : null}
       {block ? <ReadOnlyNotice tone="warning">{block}</ReadOnlyNotice> : null}

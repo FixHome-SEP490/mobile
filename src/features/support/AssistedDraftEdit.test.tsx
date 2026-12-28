@@ -7,6 +7,9 @@ import { applyEdit, draftToEdit, sameEdit } from './assisted-draft-edit';
 // PO 27/12/2026: the customer edits the draft, sees the new price, then confirms; the edited content travels with accept.
 const mockReplace = jest.fn();
 jest.mock('../../api/booking-guarantee.api', () => ({ ...jest.requireActual('../../api/booking-guarantee.api'), bookingGuaranteeApi: { policy: async () => ({ policy: null, invitedContact: false }) } }));
+// The inspection fee policy: off, as on DEV today, unless a test turns it on.
+const mockFeePolicy = jest.fn();
+jest.mock('../../api/inspection-fee.api', () => ({ ...jest.requireActual('../../api/inspection-fee.api'), inspectionFeeApi: { policy: () => mockFeePolicy() } }));
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ replace: mockReplace, goBack: jest.fn(), navigate: jest.fn(), dispatch: jest.fn() }),
   useRoute: () => ({ params: { draftId: 'd-1' } }),
@@ -84,7 +87,7 @@ async function editAll(r: ReactTestRenderer) {
 }
 const editedRequest = { kind: 'booking', data: { ...request.data, addressId: 'a-2', quantity: 2, date: '2030-01-06', slot: 'evening', customerNote: 'Gọi trước' } };
 
-beforeEach(() => { jest.clearAllMocks(); Object.values(api).forEach((fn) => fn.mockReset()); mockPrimary = undefined; mockSecondary = undefined; mockDevice = null; Object.assign(mockService, { code: 'legacy-ac', pricingMode: 'fixed_price' }); });
+beforeEach(() => { mockFeePolicy.mockReset().mockResolvedValue({ enabled: false, amountVnd: 0, policyVersion: 'IF1-0' }); jest.clearAllMocks(); Object.values(api).forEach((fn) => fn.mockReset()); mockPrimary = undefined; mockSecondary = undefined; mockDevice = null; Object.assign(mockService, { code: 'legacy-ac', pricingMode: 'fixed_price' }); });
 afterEach(() => { act(() => { mounted.splice(0).forEach((r) => r.unmount()); }); });
 
 it('edit → preview → accept: sends the edited request with the new fingerprint, and a lost reply is retried with the same key and content', async () => {
@@ -253,4 +256,29 @@ it('a send with no reply that did arrive: the draft event replaces the doubt wit
   expect(text(r)).not.toContain('Chưa chắc đã gửi được');
   expect(mockPrimary?.label).toBe('Xem yêu cầu đặt lịch');
   expect(api.accept).toHaveBeenCalledTimes(1);
+});
+
+it('inspection fee: an edit that brings a price after the inspection asks for the consent; a refusal keeps the edit, FixHome revising the draft drops the tick', async () => {
+  mockFeePolicy.mockResolvedValue({ enabled: true, amountVnd: 50000, policyVersion: 'IF1-50000' });
+  const onSite = (fingerprint: string) => ({ ...quote(0, fingerprint), lines: [{ ...quote(0, fingerprint).lines[0], pricingMode: 'inspection_required', unitPriceVnd: null }] });
+  const checked = (r: ReactTestRenderer) => r.root.findAll((n) => n.props.testID === 'inspection-fee-accept' && !!n.props.accessibilityState)[0]?.props.accessibilityState.checked;
+  const r = await openEditor();
+  await editAll(r);
+  api.preview.mockResolvedValueOnce({ quote: onSite('fp-i'), availability: open });
+  await primary();
+  expect(checked(r)).toBe(false);
+  await act(async () => { byId(r, 'inspection-fee-accept').props.onPress(); });
+  api.accept.mockRejectedValueOnce(httpError(409, 'INSPECTION_FEE_POLICY_CHANGED', { policy: { enabled: true, amountVnd: 70000, policyVersion: 'IF1-70000' } }));
+  await primary();
+  expect(checked(r)).toBe(false);
+  expect(text(r)).toContain('Gọi trước');
+  await act(async () => { byId(r, 'inspection-fee-accept').props.onPress(); });
+  api.accept.mockRejectedValueOnce(httpError(429));
+  await primary();
+  expect(api.accept.mock.calls[1][1]).toMatchObject({ quoteFingerprint: 'fp-i', request: editedRequest, inspectionFeeConsent: { policyVersion: 'IF1-70000' } });
+  expect(checked(r)).toBe(true);
+  api.detail.mockResolvedValueOnce(draft({ version: 3, currentQuote: onSite('fp-9') }));
+  await act(async () => { mockDraftEvent?.({ caseId: 'case-1', channel: 'customer', draft: draft({ version: 3 }) }); });
+  expect(checked(r)).toBe(false);
+  expect(mockPrimary?.disabled).toBe(true);
 });

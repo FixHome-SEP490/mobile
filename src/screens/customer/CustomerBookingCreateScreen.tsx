@@ -53,6 +53,7 @@ import PendingVisitLimitBanner from '../../components/PendingVisitLimitBanner';
 import ServiceAreaPausedBanner from '../../components/ServiceAreaPausedBanner';
 import PhoneVerifyNotice from '../../components/account/PhoneVerifyNotice';
 import { useAssistedDraftBooking } from '../../features/support/useAssistedDraftBooking';
+import { quoteNeedsInspectionFee } from '../../api/assisted-booking-drafts.api';
 import { AssistedBookingClosed, AssistedBookingIntro, AssistedQuantity, AssistedReviewStatus, assistedReviewBlock } from '../../features/support/AssistedBookingParts';
 import { ASSISTED_DRAFT_CONFIRM, ASSISTED_DRAFT_TITLE, assistedLineText } from '../../features/support/assisted-draft-copy';
 import type { DraftEdit } from '../../features/support/assisted-draft-edit';
@@ -317,7 +318,6 @@ export default function CustomerBookingCreateScreen() {
   const [pickerTarget, setPickerTarget] = useState('main');
   const [touchedKeys, setTouchedKeys] = useState<string[]>([]);
   const [visitBusy, setVisitBusy] = useState(false);
-  const inspectionFee = useInspectionFeeConsent();
   const guarantee = useBookingGuarantee();
   const [visitUnknown, setVisitUnknown] = useState(false);
   // The server failed while saving the visit: sending again is safe with the same key, so the guarantee choice must stay the one already sent.
@@ -362,6 +362,10 @@ export default function CustomerBookingCreateScreen() {
     setReviewError('');
     setBookingStage(0);
   });
+  // On FixHome's draft the freshest price says whether the fee applies, and a guarantee replaces it. The tick belongs to that draft version.
+  const assistedNeedsInspectionFee = !guarantee.chosen && quoteNeedsInspectionFee(assisted.quote);
+  const inspectionFee = useInspectionFeeConsent(true, assistedId
+    ? `${assistedId}|${assisted.draft?.version ?? ''}|${assistedNeedsInspectionFee}|${guarantee.chosen}` : '');
   const assistedRequest = assisted.draft?.request;
   const prefillServiceId = !assistedId ? prefill?.serviceId
     : assistedRequest?.kind === 'booking' && typeof assistedRequest.data.serviceId === 'string' ? assistedRequest.data.serviceId : null;
@@ -740,8 +744,7 @@ export default function CustomerBookingCreateScreen() {
   ];
 
   // Same rule as the server: a device quoted on site needs the customer's consent to the inspection fee.
-  // A booking made from a draft never carries that fee.
-  const singleNeedsInspectionFee = !assistedId && !!selectedService && deviceNeedsInspectionFee({
+  const singleNeedsInspectionFee = assistedId ? assistedNeedsInspectionFee : !!selectedService && deviceNeedsInspectionFee({
     catalogV2: isCatalogV2ServiceCode(selectedService.code), pricingMode: selectedService.pricingMode, preview: showDeviceDetails ? device.preview : null,
   });
   const visitNeedsInspectionFee = () => visitDevices().some((d) => {
@@ -1066,6 +1069,7 @@ export default function CustomerBookingCreateScreen() {
 
   /** SM-02: the only send of the form opened on a draft from FixHome: that draft's accept, never a create of its own. */
   const confirmAssisted = async (snapshot: BookingReviewSnapshot) => {
+    if (inspectionFee.blocked(singleNeedsInspectionFee)) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     const originSession = useAuthStore.getState().sessionGeneration;
     const sameSession = () => isCurrentAuthenticatedCustomer(snapshot.ownerUserId)
@@ -1073,8 +1077,10 @@ export default function CustomerBookingCreateScreen() {
     const refusal = await assisted.confirm(async () => {
       const uploaded = await uploadSnapshotPhotos(snapshot, sameSession);
       return uploaded && sameSession() ? uploaded : null;
-    }, guarantee.consent);
+    }, { guarantee: guarantee.consent, inspectionFee: inspectionFee.consentFor(singleNeedsInspectionFee) });
     if (!refusal || !sameSession()) return;
+    // Nothing was booked: the customer reads the terms and agrees again, the form stays as it is.
+    if (isInspectionFeeConsentError(refusal)) { void inspectionFee.onPolicyChanged(refusal); return; }
     const guaranteeRefused = guaranteeRefusal(refusal);
     if (guaranteeRefused) { guarantee.onRefused(guaranteeRefused); return; }
     setReviewSnapshot(null);
@@ -2406,7 +2412,7 @@ export default function CustomerBookingCreateScreen() {
                 </View>
               )}
               <InspectionFeeConsent state={inspectionFee} required={isVisit ? visitNeedsInspectionFee() : singleNeedsInspectionFee}
-                disabled={isVisit ? visitBusy : isSubmitting} />
+                disabled={isVisit ? visitBusy : isSubmitting || (assisted.unclear && inspectionFee.accepted)} />
               <BookingGuaranteeChoice state={guarantee} disabled={isVisit ? visitBusy || visitUnclear : isSubmitting || assisted.unclear} onTopUp={topUpGuarantee} />
               {guarantee.contactNotice ? <InvitedContactNote /> : null}
               {!!assistedId && <AssistedReviewStatus state={assisted} onRetryPrice={() => void assisted.price(assistedEdit())} />}
@@ -2524,7 +2530,7 @@ export default function CustomerBookingCreateScreen() {
               {assistedId ? <BookingPrimaryAction
                 label={isSubmitting ? 'Đang gửi yêu cầu...' : assisted.changed ? 'Xác nhận với giá mới' : assisted.unclear ? 'Gửi lại' : ASSISTED_DRAFT_CONFIRM}
                 onPress={() => void confirmAssisted(visibleReviewSnapshot)}
-                disabled={isSubmitting || assisted.pricing || !assisted.quote || !!assistedReviewBlock(assisted) || hasUncertainReviewPhoto || guarantee.blocked} colors={colors} />
+                disabled={isSubmitting || assisted.pricing || !assisted.quote || !!assistedReviewBlock(assisted) || hasUncertainReviewPhoto || guarantee.blocked || inspectionFee.blocked(singleNeedsInspectionFee)} colors={colors} />
               : <BookingPrimaryAction label={isSubmitting ? 'Đang gửi yêu cầu...' : 'Xác nhận đặt lịch'} onPress={() => {
                 if (isSubmitting || keepingDraft || hasUncertainReviewPhoto || guarantee.blocked || inspectionFee.blocked(singleNeedsInspectionFee)) return;
                 void submit(visibleReviewSnapshot);

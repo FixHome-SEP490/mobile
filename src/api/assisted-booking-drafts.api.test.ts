@@ -1,5 +1,5 @@
 import apiClient from './client';
-import { assistedBookingDraftsApi, normalizeAssistedDraft, quoteChangedDetails } from './assisted-booking-drafts.api';
+import { assistedBookingDraftsApi, normalizeAssistedDraft, quoteChangedDetails, quoteNeedsInspectionFee } from './assisted-booking-drafts.api';
 import { assistedBlockText, assistedLineText, assistedScheduleText, changedQuoteLines } from '../features/support/assisted-draft-copy';
 
 jest.mock('./client', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
@@ -94,4 +94,15 @@ it('keeps the stored request for editing, only when it matches the kind of the d
   expect(normalizeAssistedDraft(row({ request: { kind: 'booking', data } }))?.request).toEqual({ kind: 'booking', data });
   expect(normalizeAssistedDraft(row({ request: { kind: 'visit_group', data } }))?.request).toBeNull();
   expect(normalizeAssistedDraft(row())?.request).toBeNull();
+});
+
+it('the inspection fee concerns a quote with a device priced after the inspection only; its consent is a field of accept', async () => {
+  const lines = (...modes: (string | null)[]) => ({ computedAt: null, fingerprint: 'fp', lines: modes.map((pricingMode) => ({ serviceId: 's-1', serviceName: 'x', pricingMode, unitPriceVnd: null, quantity: 1, variantCode: null, scope: null })) });
+  expect(quoteNeedsInspectionFee(lines('fixed_price', 'inspection_required'))).toBe(true);
+  expect(quoteNeedsInspectionFee(lines('fixed_price', null))).toBe(false);
+  expect(quoteNeedsInspectionFee(null)).toBe(false);
+  api.post.mockResolvedValueOnce({ data: { data: { receipt: { bookingId: 'b-1' } } } });
+  const body = { operationKey: 'k', expectedVersion: 2, quoteFingerprint: 'fp-1', inspectionFeeConsent: { policyVersion: 'IF1-50000' } };
+  await assistedBookingDraftsApi.accept('d-1', body);
+  expect(api.post).toHaveBeenLastCalledWith('/assisted-booking-drafts/mine/d-1/accept', body);
 });

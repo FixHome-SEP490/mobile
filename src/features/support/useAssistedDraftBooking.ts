@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GuaranteeConsent } from '../../api/booking-guarantee.api';
 import { guaranteeRefusal } from '../../api/booking-guarantee.api';
+import { isInspectionFeeConsentError, type InspectionFeeConsent } from '../../api/inspection-fee.api';
 import {
   assistedBookingDraftsApi, quoteChangedDetails, type AssistedAvailability, type AssistedDraft, type AssistedQuote, type AssistedRequest,
 } from '../../api/assisted-booking-drafts.api';
@@ -126,12 +127,14 @@ export function useAssistedDraftBooking(draftId: string, ownerId: string | null,
 
   /**
    * Accepts the draft with the content and the price on screen. `uploadPhotos` runs inside the same guard as the send, and
-   * its null means nothing may be sent. Returns the refusal the form handles itself (quota, area, guarantee), else null.
+   * its null means nothing may be sent. Returns the refusal the form handles itself (quota, area, guarantee, inspection fee), else null.
    */
-  const confirm = async (uploadPhotos: () => Promise<string[] | null>, guaranteeConsent?: GuaranteeConsent): Promise<unknown> => {
+  const confirm = async (uploadPhotos: () => Promise<string[] | null>, consents: { guarantee?: GuaranteeConsent; inspectionFee?: InspectionFeeConsent } = {}): Promise<unknown> => {
     if (!draft || !priced || sending.current) return null;
     const content = requestOf(priced.edit);
     if (!content) return null;
+    const guaranteeConsent = consents.guarantee;
+    const inspectionFeeConsent = guaranteeConsent ? undefined : consents.inspectionFee;
     sending.current = true;
     setBusy(true); setFailure('');
     try {
@@ -140,11 +143,11 @@ export function useAssistedDraftBooking(draftId: string, ownerId: string | null,
       const { stored, edited } = content;
       const base = edited ?? stored;
       const request = photoUploadIds.length ? { ...base, data: { ...base.data, photoUploadIds } } : edited;
-      const print = JSON.stringify([draft.id, draft.version, priced.quote.fingerprint, guaranteeConsent?.policyVersion ?? null, request]);
+      const print = JSON.stringify([draft.id, draft.version, priced.quote.fingerprint, guaranteeConsent?.policyVersion ?? null, inspectionFeeConsent?.policyVersion ?? null, request]);
       if (command.current?.print !== print) command.current = { key: newCommandId(), print };
       const result = await assistedBookingDraftsApi.accept(draft.id, {
         operationKey: command.current.key, expectedVersion: draft.version, quoteFingerprint: priced.quote.fingerprint,
-        ...(guaranteeConsent ? { guaranteeConsent } : {}), ...(request ? { request } : {}),
+        ...(guaranteeConsent ? { guaranteeConsent } : {}), ...(inspectionFeeConsent ? { inspectionFeeConsent } : {}), ...(request ? { request } : {}),
       });
       const bookingId = result.bookingId ?? result.draft?.bookingId ?? null;
       const visitGroupId = result.visitGroupId ?? result.draft?.visitGroupId ?? null;
@@ -156,7 +159,7 @@ export function useAssistedDraftBooking(draftId: string, ownerId: string | null,
       if (status === 429) { setFailure('Bạn thao tác hơi nhanh. Đợi một chút rồi thử lại.'); return null; }
       command.current = null;
       setUnclear(false);
-      if (guaranteeRefusal(error) || isPendingVisitLimitError(error) || isServiceAreaPausedError(error)) return error;
+      if (isInspectionFeeConsentError(error) || guaranteeRefusal(error) || isPendingVisitLimitError(error) || isServiceAreaPausedError(error)) return error;
       const quoteChange = quoteChangedDetails(error);
       if (quoteChange) {
         const before = priced.quote;

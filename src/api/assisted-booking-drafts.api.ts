@@ -1,4 +1,5 @@
 import type { GuaranteeConsent } from './booking-guarantee.api';
+import type { InspectionFeeConsent } from './inspection-fee.api';
 import apiClient, { type FreshReadConfig } from './client';
 
 /**
@@ -82,6 +83,10 @@ function quoteOf(value: unknown): AssistedQuote | null {
   });
   return { lines, computedAt: text(value.computedAt), fingerprint };
 }
+
+/** Same rule as the server: the inspection fee concerns a device whose price is set after the inspection. */
+export const quoteNeedsInspectionFee = (quote: AssistedQuote | null | undefined): boolean =>
+  !!quote?.lines.some((line) => line.pricingMode?.toLowerCase() === 'inspection_required');
 
 function availabilityOf(value: unknown): AssistedAvailability | null {
   if (!isRec(value)) return null;
@@ -191,8 +196,11 @@ export const assistedBookingDraftsApi = {
     return { quote, availability: availabilityOf((body as Rec).availability) };
   },
 
-  /** `request` only when the customer changed the content; without it the draft is accepted as prepared. */
-  async accept(id: string, body: { operationKey: string; expectedVersion: number; quoteFingerprint: string; guaranteeConsent?: GuaranteeConsent; request?: AssistedRequest }): Promise<AssistedDecision> {
+  /**
+   * `request` only when the customer changed the content; without it the draft is accepted as prepared. The consents are the
+   * customer's own and stay outside `request` (the server refuses them there); a guarantee replaces the inspection fee.
+   */
+  async accept(id: string, body: { operationKey: string; expectedVersion: number; quoteFingerprint: string; guaranteeConsent?: GuaranteeConsent; inspectionFeeConsent?: InspectionFeeConsent; request?: AssistedRequest }): Promise<AssistedDecision> {
     return decisionOf((await apiClient.post(`/assisted-booking-drafts/mine/${encodeURIComponent(id)}/accept`, body)).data);
   },
 

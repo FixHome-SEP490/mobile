@@ -47,6 +47,9 @@ jest.mock('expo-image-picker', () => ({
 jest.mock('../../api/visit-groups.api', () => ({ ...jest.requireActual('../../api/visit-groups.api'), visitGroupsApi: { contact: async () => ({ enabled: true, deviceLimit: 3 }) } }));
 let mockGuarantee: unknown = null;
 jest.mock('../../api/booking-guarantee.api', () => ({ ...jest.requireActual('../../api/booking-guarantee.api'), bookingGuaranteeApi: { policy: async () => ({ policy: mockGuarantee, invitedContact: false }) } }));
+// The inspection fee policy: off, as on DEV today, unless a test turns it on.
+const mockFeePolicy = jest.fn();
+jest.mock('../../api/inspection-fee.api', () => ({ ...jest.requireActual('../../api/inspection-fee.api'), inspectionFeeApi: { policy: () => mockFeePolicy() } }));
 let mockDraftEvent: ((payload: unknown) => void) | null = null;
 jest.mock('../../services/chat-socket.service', () => ({ chatSocketService: { subscribe: (h: { onSupportChatDraft?: (p: unknown) => void }) => { if (h.onSupportChatDraft) mockDraftEvent = h.onSupportChatDraft; return () => undefined; } } }));
 jest.mock('../../utils/command-id', () => { let n = 0; return { newCommandId: () => `key-${++n}` }; });
@@ -102,6 +105,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   Object.values(api).forEach((fn) => fn.mockReset());
   mockGuarantee = null; mockSession = null;
+  mockFeePolicy.mockReset().mockResolvedValue({ enabled: false, amountVnd: 0, policyVersion: 'IF1-0' });
   mockGetServices.mockResolvedValue({ data: [mockService], total: 1 });
   mockGetAddresses.mockResolvedValue([mockAddress(HOME, 'Nhà', true), mockAddress(OFFICE, 'Công ty', false)]);
   mockUpload.mockResolvedValue({ uploadId: UPLOAD });
@@ -298,4 +302,167 @@ it('several devices go to their own review; someone else\'s draft and a failed r
   await act(async () => { r = create(<CustomerBookingCreateScreen />); });
   await tap('assisted-booking-retry');
   expect(shown()).toContain('FixHome đã điền sẵn đơn này');
+});
+
+describe('inspection fee', () => {
+  const FEE = { enabled: true, amountVnd: 50000, policyVersion: 'IF1-50000' };
+  const NEW_FEE = { enabled: true, amountVnd: 70000, policyVersion: 'IF1-70000' };
+  const GUARANTEE = { offered: true, amountVnd: 50000, policyVersion: 'BG1-50000', availableBalanceVnd: 80000, shortfallVnd: 0, minTopUpVnd: 10000 };
+  /** A price set after the inspection; what the draft stored when FixHome sent it stays a fixed price. */
+  const onSite = (fingerprint = 'fp-i') => ({ ...quote(0, fingerprint), lines: [{ ...quote(0, fingerprint).lines[0], pricingMode: 'inspection_required', unitPriceVnd: null }] });
+  const box = () => r.root.findAll((n) => n.props.testID === 'inspection-fee-accept' && typeof n.props.onPress === 'function')[0];
+  const ticked = () => box().props.accessibilityState.checked;
+  const sent = () => api.accept.mock.calls.map((c) => c[1]);
+  beforeEach(() => { api.preview.mockResolvedValue({ quote: onSite(), availability: open }); });
+
+  it('policy off: nothing is shown and nothing is added to what is sent', async () => {
+    await start();
+    await toReview();
+    expect(shown()).not.toContain('Phí kiểm tra');
+    api.accept.mockResolvedValueOnce(booked);
+    await tap(CONFIRM);
+    expect(sent()).toEqual([{ operationKey: expect.any(String), expectedVersion: 1, quoteFingerprint: 'fp-i' }]);
+  });
+
+  it('policy on, fixed price: no fee to agree to', async () => {
+    mockFeePolicy.mockResolvedValue(FEE);
+    api.preview.mockResolvedValue({ quote: quote(250000, 'fp-1'), availability: open });
+    await start(draft({ currentQuote: onSite() }));
+    await toReview();
+    expect(box()).toBeUndefined();
+    api.accept.mockResolvedValueOnce(booked);
+    await tap(CONFIRM);
+    expect(sent()[0]).not.toHaveProperty('inspectionFeeConsent');
+  });
+
+  it('policy on, price after the inspection: the customer ticks first, and the consent travels outside `request`', async () => {
+    mockFeePolicy.mockResolvedValue(FEE);
+    await start();
+    await tap('assisted-quantity-plus');
+    await toReview();
+    expect(shown()).toMatch(/50\.000.*\/ lượt/);
+    expect(ticked()).toBe(false);
+    expect(button(CONFIRM).props.disabled).toBe(true);
+    await tap(CONFIRM);
+    expect(api.accept).not.toHaveBeenCalled();
+    await tap('inspection-fee-accept');
+    api.accept.mockResolvedValueOnce(booked);
+    await tap(CONFIRM);
+    expect(sent()[0]).toMatchObject({ inspectionFeeConsent: { policyVersion: 'IF1-50000' }, request: { kind: 'booking', data: { quantity: 3 } } });
+    expect(JSON.stringify(sent()[0].request)).not.toContain('Consent');
+    expect(sent()[0]).not.toHaveProperty('guaranteeConsent');
+  });
+
+  it('a guarantee replaces the fee; without it again the customer has to tick again', async () => {
+    mockFeePolicy.mockResolvedValue(FEE); mockGuarantee = GUARANTEE;
+    await start();
+    await toReview();
+    await tap('inspection-fee-accept');
+    await tap('guarantee-hold');
+    expect(box()).toBeUndefined();
+    expect(button(CONFIRM).props.disabled).toBe(false);
+    await tap('guarantee-none');
+    expect(ticked()).toBe(false);
+    expect(button(CONFIRM).props.disabled).toBe(true);
+    await tap('inspection-fee-accept');
+    await tap('guarantee-hold');
+    api.accept.mockResolvedValueOnce(booked);
+    await tap(CONFIRM);
+    expect(sent()[0]).toMatchObject({ guaranteeConsent: { policyVersion: 'BG1-50000' } });
+    expect(sent()[0]).not.toHaveProperty('inspectionFeeConsent');
+  });
+
+  it('409 policy changed: new terms, no tick, the edit stays, and the next send has a new key', async () => {
+    mockFeePolicy.mockResolvedValue(FEE);
+    await start();
+    await tap('assisted-quantity-plus');
+    await toReview();
+    await tap('inspection-fee-accept');
+    api.accept.mockRejectedValueOnce(httpError(409, 'INSPECTION_FEE_POLICY_CHANGED', { policy: NEW_FEE }));
+    await tap(CONFIRM);
+    expect(shown()).toMatch(/70\.000/);
+    expect(shown()).toContain('Phí kiểm tra vừa thay đổi');
+    expect(ticked()).toBe(false);
+    expect(button(CONFIRM).props.disabled).toBe(true);
+    expect(api.detail).toHaveBeenCalledTimes(1);
+    expect(api.preview).toHaveBeenCalledTimes(1);
+    await tap('inspection-fee-accept');
+    api.accept.mockResolvedValueOnce(booked);
+    await tap(CONFIRM);
+    const [first, second] = sent();
+    expect(second).toMatchObject({ inspectionFeeConsent: { policyVersion: 'IF1-70000' }, request: { data: { quantity: 3 } } });
+    expect(second.operationKey).not.toBe(first.operationKey);
+    expect(mockNavigation.replace).toHaveBeenCalledTimes(1);
+  });
+
+  it('a policy that could not be read is not a way around it: the server asks (422), then the customer agrees', async () => {
+    mockFeePolicy.mockRejectedValue(new Error('offline'));
+    await start();
+    await toReview();
+    expect(box()).toBeUndefined();
+    api.accept.mockRejectedValueOnce(httpError(422, 'INSPECTION_FEE_CONSENT_REQUIRED', { policy: FEE }));
+    await tap(CONFIRM);
+    expect(mockNavigation.replace).not.toHaveBeenCalled();
+    expect(ticked()).toBe(false);
+    await tap('inspection-fee-accept');
+    api.accept.mockResolvedValueOnce(booked);
+    await tap(CONFIRM);
+    expect(sent()[0]).not.toHaveProperty('inspectionFeeConsent');
+    expect(sent()[1]).toMatchObject({ inspectionFeeConsent: { policyVersion: 'IF1-50000' } });
+    expect(sent()[1].operationKey).not.toBe(sent()[0].operationKey);
+  });
+
+  it('two taps send once; a lost reply is sent again unchanged, with the tick locked', async () => {
+    mockFeePolicy.mockResolvedValue(FEE);
+    await start();
+    await toReview();
+    await tap('inspection-fee-accept');
+    let fail!: (e: unknown) => void;
+    api.accept.mockReturnValueOnce(new Promise((_, reject) => { fail = reject; }));
+    const press = button(CONFIRM).props.onPress;
+    await act(async () => { press(); press(); });
+    expect(api.accept).toHaveBeenCalledTimes(1);
+    await act(async () => { fail(httpError(0)); });
+    expect(box().props.disabled).toBe(true);
+    api.accept.mockResolvedValueOnce({ ...booked, replayed: true });
+    await tap('Gửi lại');
+    expect(sent()[1]).toEqual(sent()[0]);
+  });
+
+  it('sent before the policy arrived and the reply lost: the tick stays usable, so sending again is possible', async () => {
+    let arrive!: (v: unknown) => void;
+    mockFeePolicy.mockReturnValue(new Promise((resolve) => { arrive = resolve; }));
+    await start();
+    await toReview();
+    api.accept.mockRejectedValueOnce(httpError(0));
+    await tap(CONFIRM);
+    await act(async () => { arrive(FEE); });
+    expect(button('Gửi lại').props.disabled).toBe(true);
+    expect(box().props.disabled).toBe(false);
+    await tap('inspection-fee-accept');
+    api.accept.mockResolvedValueOnce(booked);
+    await tap('Gửi lại');
+    expect(sent()[1].operationKey).not.toBe(sent()[0].operationKey); // other content, other key
+    expect(sent()[1]).toMatchObject({ inspectionFeeConsent: { policyVersion: 'IF1-50000' } });
+  });
+
+  it('another version of the draft, or a price that is fixed now, drops the tick', async () => {
+    mockFeePolicy.mockResolvedValue(FEE);
+    await start();
+    await toReview();
+    await tap('inspection-fee-accept');
+    const next = draft({ version: 2 });
+    api.detail.mockResolvedValue(next);
+    await act(async () => { mockDraftEvent!({ caseId: 'case-1', channel: 'customer', draft: next }); });
+    await toReview();
+    expect(ticked()).toBe(false);
+    await tap('inspection-fee-accept');
+    api.accept.mockRejectedValueOnce(httpError(409, 'ASSISTED_DRAFT_QUOTE_CHANGED', { version: 2, quote: quote(300000, 'fp-2') }));
+    await tap(CONFIRM);
+    expect(box()).toBeUndefined();
+    api.accept.mockResolvedValueOnce(booked);
+    await tap('Xác nhận với giá mới');
+    expect(sent()[1]).toMatchObject({ expectedVersion: 2, quoteFingerprint: 'fp-2' });
+    expect(sent()[1]).not.toHaveProperty('inspectionFeeConsent');
+  });
 });

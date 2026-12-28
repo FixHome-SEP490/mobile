@@ -13,13 +13,16 @@ export const INSPECTION_FEE_CHANGED_MESSAGE = 'Phí kiểm tra vừa thay đổi
  * (`serverAsked`) the consent is asked whatever the guess. The confirm button waits for
  * `blocked(required)` only while a known, enabled policy is not agreed: a policy still
  * loading or not readable never blocks, the server decides and its 422/409 asks again.
+ * `scope` names what the customer agrees for: once it changes, an earlier tick no longer counts.
  */
-export function useInspectionFeeConsent(load = true) {
+export function useInspectionFeeConsent(load = true, scope = '') {
   const [policy, setPolicy] = useState<InspectionFeePolicy | null>(null);
   const [acceptedVersion, setAcceptedVersion] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [serverAsked, setServerAsked] = useState(false);
+  const [seenScope, setSeenScope] = useState(scope);
+  if (seenScope !== scope) { setSeenScope(scope); setAcceptedVersion(null); setServerAsked(false); setNotice(''); }
   const seq = useRef(0);
   const reload = useCallback(async () => {
     const mine = ++seq.current;
