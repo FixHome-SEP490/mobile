@@ -91,6 +91,16 @@ describe('legacy lists opt out of visit-group devices', () => {
     expect(api.get).toHaveBeenLastCalledWith(path, { params: { page: 1, pageSize: 20, excludeVisitGroups: 'true' } });
   });
 
+  it('the customer lists send the search word, and requests without an order, only when asked', async () => {
+    api.get.mockResolvedValue({ data: { data: [], meta: { total: 0 } } });
+    await bookingsApi.getMyBookingsPage(2, 20, { excludeVisitGroups: true, search: 'dieu hoa', withoutOrder: true });
+    expect(api.get).toHaveBeenLastCalledWith('/bookings/my', { params: { page: 2, pageSize: 20, excludeVisitGroups: 'true', search: 'dieu hoa', withoutOrder: 'true' } });
+    await ordersApi.getMyOrdersPage(2, 20, { excludeVisitGroups: true, search: 'dieu hoa' });
+    expect(api.get).toHaveBeenLastCalledWith('/service-orders/my', { params: { page: 2, pageSize: 20, excludeVisitGroups: 'true', search: 'dieu hoa' } });
+    await ordersApi.getMyOrdersPage(1, 20, { search: '' });
+    expect(api.get).toHaveBeenLastCalledWith('/service-orders/my', { params: { page: 1, pageSize: 20 } });
+  });
+
   it('repair history passes the filter and leaves it out by default', async () => {
     api.get.mockResolvedValue({ data: { data: [], meta: { total: 0 } } });
     await ordersApi.getRepairHistory(1, 20, 'completed', { excludeVisitGroups: true });

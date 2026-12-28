@@ -201,30 +201,12 @@ function cardBucket(card: HistoryCard): Bucket | null {
   return bookingBucket(card.booking.status);
 }
 
-function matchesSearch(card: HistoryCard, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  if (card.kind === 'order' || card.order) {
-    const order = card.kind === 'order' ? card.order : card.order;
-    if (order && (order.code?.toLowerCase().includes(q)
-      || order.serviceName?.toLowerCase().includes(q)
-      || order.technician?.fullName?.toLowerCase().includes(q)
-      || order.id.toLowerCase().includes(q))) return true;
-  }
-  if (card.kind === 'booking') {
-    if (card.booking.id.toLowerCase().includes(q)
-      || card.booking.serviceName?.toLowerCase().includes(q)
-      || card.booking.addressSummary?.toLowerCase().includes(q)
-      || card.booking.description?.toLowerCase().includes(q)) return true;
-  }
-  return false;
-}
-
 /**
  * Production branch decisions for the history screen. The screen renders
  * exactly this: loading is handled by the caller; otherwise `showList`
  * selects the scrollable branch (cards and/or banners and/or load-more) and
  * only a truly empty, error-free, fully-loaded state falls to the empty branch.
+ * The rows of a search are the server's matches already (accents ignored), so `searchQuery` never hides one here.
  */
 export function resolveBookingsView(
   state: Pick<BookingsHistoryState, 'bookings' | 'orders' | 'total' | 'loading' | 'error' | 'ordersError'
@@ -233,10 +215,7 @@ export function resolveBookingsView(
   activeTab: BookingsTab,
 ): BookingsView {
   const cards = mergeHistory(state.bookings, state.orders);
-  const filtered = cards.filter((card) => {
-    if (activeTab !== 'all' && cardBucket(card) !== activeTab) return false;
-    return matchesSearch(card, searchQuery);
-  });
+  const filtered = cards.filter((card) => activeTab === 'all' || cardBucket(card) === activeTab);
   const showLoadMore = state.bookings.length < state.total;
   const hasMoreOrders = state.orders.length < state.ordersTotal;
   const showLoadMoreOrders = hasMoreOrders;
@@ -358,11 +337,11 @@ export function orderTotalText(order: ServiceOrderItem): string | null {
 
 export interface BookingsHistoryOptions {
   pageSize?: number;
-  getOrdersPage?: (page: number, pageSize: number) => Promise<OrdersPage>;
+  getOrdersPage?: (page: number, pageSize: number, search?: string) => Promise<OrdersPage>;
 }
 
 export function createBookingsHistoryLoader(
-  getBookingsPage: (page: number, pageSize: number) => Promise<BookingsPage>,
+  getBookingsPage: (page: number, pageSize: number, search?: string) => Promise<BookingsPage>,
   getOrders: () => Promise<ServiceOrderItem[]>,
   write: (state: BookingsHistoryState) => void,
   session: HistorySession,
@@ -377,11 +356,18 @@ export function createBookingsHistoryLoader(
   let loaded = cachedHistoryState !== null;
   let inFlight: Promise<void> | null = null;
   let unsubscribe: (() => void) | undefined;
+  /** The word both lists are searched with on the server; '' is the normal list. */
+  let search = '';
+  const readBookings = (page: number) => (search ? getBookingsPage(page, pageSize, search) : getBookingsPage(page, pageSize));
+  const readOrders = (read: NonNullable<typeof getOrdersPage>, page: number) => (search ? read(page, pageSize, search) : read(page, pageSize));
   const authorized = () => ownerId !== null && session.getUserId() === ownerId;
   const publish = (patch: Partial<BookingsHistoryState>) => {
     state = { ...state, ...patch };
-    cachedHistoryState = state;
-    cachedHistoryOwnerId = ownerId;
+    // A reopened screen starts with an empty search box, so only the normal list is kept for it.
+    if (!search) {
+      cachedHistoryState = state;
+      cachedHistoryOwnerId = ownerId;
+    }
     if (active) write(state);
   };
   function invalidate() { ++requestGeneration; inFlight = null; }
@@ -389,6 +375,8 @@ export function createBookingsHistoryLoader(
     invalidate();
     loaded = false;
     publish({ ...initialHistoryState, loading: false, error: deniedMessage });
+    cachedHistoryState = state;
+    cachedHistoryOwnerId = ownerId;
   }
   function refresh(force = false): Promise<void> {
     if (!active || !authorized()) return Promise.resolve();
@@ -398,12 +386,12 @@ export function createBookingsHistoryLoader(
     publish({ loading: !loaded, refreshing: loaded, loadingMore: false, loadingMoreOrders: false, error: null, ordersError: null });
     const request = (async () => {
       // Launch both endpoints together; a slow bookings page must not delay the orders fetch.
-      const bookingsPending = getBookingsPage(1, pageSize).then(
+      const bookingsPending = readBookings(1).then(
         (page) => ({ ok: true as const, page }),
         (error: unknown) => ({ ok: false as const, error }),
       );
       const ordersPending = (getOrdersPage
-        ? getOrdersPage(1, pageSize).then(
+        ? readOrders(getOrdersPage, 1).then(
           (page) => ({ ok: true as const, rows: page.data, total: page.total }),
           (error: unknown) => ({ ok: false as const, error }),
         )
@@ -450,7 +438,7 @@ export function createBookingsHistoryLoader(
     publish({ loadingMore: true });
     return (async () => {
       try {
-        const result = await getBookingsPage(nextPage, pageSize);
+        const result = await readBookings(nextPage);
         if (!valid()) return;
         const merged = dedupeBookings(state.bookings, result.data);
         // A page that adds nothing (empty, or only rows already held) ends the list: the screen loads
@@ -479,7 +467,7 @@ export function createBookingsHistoryLoader(
     publish({ loadingMoreOrders: true });
     return (async () => {
       try {
-        const result = await getOrdersPage(nextPage, pageSize);
+        const result = await readOrders(getOrdersPage, nextPage);
         if (!valid()) return;
         const merged = mergeOrdersPage(state.orders, result.data, result.total, nextPage);
         publish({ orders: merged.orders, ordersTotal: merged.ordersTotal, ordersPage: merged.ordersPage, ordersError: null });
@@ -492,6 +480,18 @@ export function createBookingsHistoryLoader(
       }
     })();
   }
+  /** Search both lists on the server, from page 1; answers still on their way for the previous word are dropped. */
+  function setSearch(word: string): Promise<void> {
+    const next = word.trim();
+    if (next === search) return Promise.resolve();
+    search = next;
+    invalidate();
+    // Clearing the word shows the kept list at once; another word starts empty, never with rows that do not match it.
+    const kept = !search && cachedHistoryOwnerId === ownerId ? cachedHistoryState : null;
+    state = kept ?? initialHistoryState;
+    loaded = kept !== null && kept.page > 0;
+    return refresh();
+  }
   function blur() {
     active = false;
     invalidate();
@@ -499,7 +499,7 @@ export function createBookingsHistoryLoader(
     unsubscribe = undefined;
   }
   return {
-    refresh, blur, loadMore, loadMoreOrders,
+    refresh, blur, loadMore, loadMoreOrders, setSearch,
     focus() {
       blur();
       const nextOwner = session.getUserId();
