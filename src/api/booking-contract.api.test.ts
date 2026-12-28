@@ -39,6 +39,14 @@ describe('Mobile Booking / ServiceOrder API contract', () => {
     expect(counts.request.all).toBe(0);
   });
 
+  it('a description edit sends the same window back, never a day and session the server would treat as a move (FH-P09)', async () => {
+    api.patch.mockResolvedValue({ data: { data: { id: 'booking-1', status: 'matching', description: 'Máy chảy nước' } } });
+    const window = { preferredStartAt: '2030-10-21T01:00:00.000Z', preferredEndAt: '2030-10-21T05:00:00.000Z' };
+    const saved = await bookingsApi.updateDescription({ id: 'booking-1', ...window }, 'Máy chảy nước');
+    expect(api.patch).toHaveBeenCalledWith('/bookings/booking-1/schedule', { ...window, description: 'Máy chảy nước' });
+    expect(saved).toMatchObject({ status: 'MATCHING', description: 'Máy chảy nước' });
+  });
+
   it('keeps technician profile ID separate from shortlist USER ID', async () => {
     api.get.mockResolvedValue({ data: { data: [{
       technicianId: technicianProfileId, userId: firstUserId, fullName: 'Demo Technician',

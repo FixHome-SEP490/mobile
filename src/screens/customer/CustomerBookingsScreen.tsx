@@ -60,6 +60,7 @@ import {
   canRescheduleBookingConservative,
   cancelBookingConservative,
   rescheduleBookingConservative,
+  rescheduleProblem,
 } from './customer-booking-manage';
 import { formatVnd } from '../../utils/format';
 import { activityCardWhen } from './activity-card-date';
@@ -252,13 +253,7 @@ export default function CustomerBookingsScreen() {
           return;
         }
       }
-      setManageError(
-        'refusal' in result && result.refusal
-          ? result.refusal
-          : result.kind === 'retryable'
-            ? 'Lịch hẹn vẫn giữ như cũ. Bạn có thể thử đổi lại.'
-            : 'Chưa xác minh được việc đổi lịch. Hãy làm mới danh sách rồi kiểm tra lại.',
-      );
+      setManageError(rescheduleProblem(result));
       await loader.refresh();
     } finally {
       setManageBusy(false);

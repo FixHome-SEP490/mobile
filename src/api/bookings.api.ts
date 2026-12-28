@@ -578,6 +578,17 @@ export const bookingsApi = {
     return normalizeBooking(unwrap<RawBooking>(res.data));
   },
 
+  /**
+   * Changes only the description. The booking's own window goes back unchanged (never `date` + `slot`: the server turns
+   * those into a new window once an evening session has begun, which would cancel the invitations and use up the one move).
+   */
+  async updateDescription(booking: Pick<BookingItem, 'id' | 'preferredStartAt' | 'preferredEndAt'>, description: string): Promise<BookingItem> {
+    const res = await apiClient.patch(`/bookings/${booking.id}/schedule`, {
+      preferredStartAt: booking.preferredStartAt, preferredEndAt: booking.preferredEndAt, description,
+    });
+    return normalizeBooking(unwrap<RawBooking>(res.data));
+  },
+
   async attachMedia(
     bookingId: string,
     url: string,
