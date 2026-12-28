@@ -96,9 +96,9 @@ export default function AssistedBookingConfirmScreen() {
   const canEdit = load.status === 'ready' && !!draft?.request && draft.status === 'PENDING' && draft.canAccept;
 
   // One consent for the whole visit, given here by the customer; a guarantee replaces the fee.
-  const needsFee = !guarantee.chosen && quoteNeedsInspectionFee(draft?.currentQuote);
-  const inspectionFee = useInspectionFeeConsent(true, `${draftId}|${stored?.version ?? ''}|${needsFee}|${guarantee.chosen}`);
-  const feeBlocked = !guarantee.chosen && inspectionFee.blocked(needsFee);
+  const needsFee = quoteNeedsInspectionFee(draft?.currentQuote);
+  const inspectionFee = useInspectionFeeConsent({ scope: `${draftId}|${stored?.version ?? ''}|${needsFee}`, waived: guarantee.chosen });
+  const feeBlocked = inspectionFee.blocked(needsFee);
 
   const openResult = (bookingId: string | null, visitGroupId: string | null) => {
     if (visitGroupId) { navigation.replace('CustomerVisit', { visitGroupId }); return true; }
@@ -186,7 +186,7 @@ export default function AssistedBookingConfirmScreen() {
       </Section>
       {draft.status === 'PENDING' ? <ReadOnlyNotice>{`${ASSISTED_DRAFT_NOT_BOOKED} FixHome chưa thu tiền và chưa giao thợ. Bấm “${ASSISTED_DRAFT_CONFIRM}” để gửi yêu cầu theo nội dung trên.`}</ReadOnlyNotice> : null}
       {draft.status === 'PENDING' && guarantee.contactNotice ? <InvitedContactNote /> : null}
-      {canSend && !guarantee.chosen ? <InspectionFeeConsent state={inspectionFee} required={needsFee} disabled={busy || (unclear && inspectionFee.accepted)} /> : null}
+      {canSend ? <InspectionFeeConsent state={inspectionFee} required={needsFee} disabled={busy || (unclear && inspectionFee.accepted)} /> : null}
       {canSend ? <BookingGuaranteeChoice state={guarantee} disabled={busy || unclear} onTopUp={() => openGuaranteeTopUp(navigation, guarantee)} /> : null}
       {canEdit && !fingerprint ? <ReadOnlyNotice tone="warning">Chưa tính được giá cho nội dung này. Bấm “Chỉnh sửa” để kiểm tra lại địa chỉ và lịch hẹn.</ReadOnlyNotice> : null}
       {block ? <ReadOnlyNotice tone="warning">{block}</ReadOnlyNotice> : null}
