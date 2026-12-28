@@ -49,18 +49,27 @@ jest.mock('../../api/booking-guarantee.api', () => ({ ...jest.requireActual('../
 jest.mock('../../api/media.api', () => ({ mediaApi: { uploadBookingPhoto: jest.fn() } }));
 // The fee consent block reads the server policy; here its answer is set per test.
 const mockFee = { blocked: false, consent: undefined as { policyVersion: string } | undefined, changed: 0 };
-jest.mock('../../components/InspectionFeeConsent', () => ({
-  useInspectionFeeConsent: () => ({
-    blocked: (required: boolean) => required && mockFee.blocked,
-    consentFor: (required: boolean) => (required ? mockFee.consent : undefined),
-    onPolicyChanged: async () => { mockFee.changed += 1; },
-  }),
-  InspectionFeeConsent: () => null,
-}));
+// With `mockFeePolicy.current` set, the real consent block runs on that server policy.
+const mockFeePolicy: { current: unknown; reads: number } = { current: null, reads: 0 };
+jest.mock('../../components/InspectionFeeConsent', () => {
+  const actual = jest.requireActual('../../components/InspectionFeeConsent');
+  const realHook = actual.useInspectionFeeConsent;
+  return {
+    useInspectionFeeConsent: (...args: unknown[]) => (mockFeePolicy.current ? realHook(...args) : {
+      blocked: (required: boolean) => required && mockFee.blocked,
+      consentFor: (required: boolean) => (required ? mockFee.consent : undefined),
+      onPolicyChanged: async () => { mockFee.changed += 1; },
+    }),
+    InspectionFeeConsent: (props: unknown) => (mockFeePolicy.current ? actual.InspectionFeeConsent(props) : null),
+  };
+});
 jest.mock('../../api/inspection-fee.api', () => ({
+  inspectionFeeApi: { policy: async () => { mockFeePolicy.reads += 1; return mockFeePolicy.current; } },
   deviceNeedsInspectionFee: (d: { pricingMode?: string }) => d.pricingMode !== 'fixed_price',
   isInspectionFeeConsentError: (e: { response?: { data?: { error?: { code?: string } } } }) =>
     ['INSPECTION_FEE_CONSENT_REQUIRED', 'INSPECTION_FEE_POLICY_CHANGED'].includes(e?.response?.data?.error?.code ?? ''),
+  inspectionFeePolicyFromError: () => null,
+  readInspectionPolicy: () => { throw new Error('not a policy'); },
 }));
 
 const svc = (id: string, name: string) => ({ id, name, isActive: true, categoryId: 'c', pricingMode: 'inspection_required' });
@@ -381,5 +390,50 @@ describe('optional guarantee', () => {
     await tap(tree, 'visit-review-send');
     expect(mockVisit.create).toHaveBeenCalledTimes(1);
     expect(mockVisit.create.mock.calls[0][0].guaranteeConsent).toEqual({ policyVersion: 'BG1-50000' });
+  });
+});
+
+describe('FH-P02: the guarantee replaces the inspection fee', () => {
+  const GUARANTEE = { offered: true, amountVnd: 50000, policyVersion: 'BG1-50000', availableBalanceVnd: 80000, shortfallVnd: 0, minTopUpVnd: 10000 };
+  const press = (tree: ReactTestRenderer, id: string) => act(async () => { byId(tree, id).props.onPress(); });
+  const feeBox = (tree: ReactTestRenderer) => tree.root.findAll((n) => n.props.testID === 'inspection-fee-accept' && typeof n.props.onPress === 'function')[0];
+  afterEach(() => { mockGuaranteePolicy = null; mockFeePolicy.current = null; });
+  async function toReview() {
+    mockFeePolicy.current = { enabled: true, amountVnd: 50000, policyVersion: 'IF1-50000' }; mockFeePolicy.reads = 0;
+    mockGuaranteePolicy = GUARANTEE;
+    mockVisit.create.mockResolvedValue({ id: 'v9' });
+    const tree = await mount();
+    await addDevice(tree, 's1', 'không lạnh');
+    await addDevice(tree, 's2', 'đóng tuyết');
+    await press(tree, 'pick-session');
+    await press(tree, 'visit-submit');
+    return tree;
+  }
+  it('with it: nothing about the fee is asked or sent, and a double tap sends one visit', async () => {
+    const tree = await toReview();
+    expect(feeBox(tree)).toBeDefined();
+    expect(byId(tree, 'visit-review-send').props.disabled).toBe(true);
+    await press(tree, 'guarantee-hold');
+    expect(feeBox(tree)).toBeUndefined();
+    expect(byId(tree, 'visit-review-send').props.disabled).toBe(false);
+    await act(async () => { const { onPress } = byId(tree, 'visit-review-send').props; onPress(); onPress(); });
+    expect(mockVisit.create).toHaveBeenCalledTimes(1);
+    expect(mockVisit.create.mock.calls[0][0].guaranteeConsent).toEqual({ policyVersion: 'BG1-50000' });
+    expect(mockVisit.create.mock.calls[0][0].inspectionFeeConsent).toBeUndefined();
+  });
+  it('without it again: the fee is read again and agreed again, whatever was ticked before', async () => {
+    const tree = await toReview();
+    await act(async () => { feeBox(tree).props.onPress(); });
+    expect(byId(tree, 'visit-review-send').props.disabled).toBe(false);
+    await press(tree, 'guarantee-hold');
+    mockFeePolicy.current = { enabled: true, amountVnd: 70000, policyVersion: 'IF1-70000' };
+    await press(tree, 'guarantee-none');
+    expect(mockFeePolicy.reads).toBe(2);
+    expect(texts(tree).join(' ')).toMatch(/70\.000/);
+    expect(byId(tree, 'visit-review-send').props.disabled).toBe(true);
+    await act(async () => { feeBox(tree).props.onPress(); });
+    await press(tree, 'visit-review-send');
+    expect(mockVisit.create.mock.calls[0][0].inspectionFeeConsent).toEqual({ policyVersion: 'IF1-70000' });
+    expect(mockVisit.create.mock.calls[0][0].guaranteeConsent).toBeUndefined();
   });
 });

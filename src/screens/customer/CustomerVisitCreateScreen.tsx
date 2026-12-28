@@ -183,8 +183,8 @@ export default function CustomerVisitCreateScreen() {
     } catch { setFormError('Không thể mở thư viện ảnh. Hãy thử lại.'); }
   };
 
-  const inspectionFee = useInspectionFeeConsent();
   const guarantee = useBookingGuarantee();
+  const inspectionFee = useInspectionFeeConsent({ waived: guarantee.chosen });
   // Same rule as the server: a device quoted on site needs the customer's consent to the inspection fee.
   const needsInspectionFee = devices.some((d) => {
     const svc = services.find((x) => x.id === d.serviceId);
