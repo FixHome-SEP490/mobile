@@ -217,7 +217,8 @@ export interface ServiceOrderItem {
   handoverUpdateNote?: string | null;
   /** Technician only: what they would receive if the invoice were issued now. */
   /** laborTotal/partsTotal are the figures the server used for this estimate; compare them with what the screen shows before trusting `net`. */
-  technicianNetPreview?: { laborTotal?: number; partsTotal?: number; commissionAmount: number; partsWarrantyOpsFee: number; partsWarrantyOpsFeeBps?: number; net: number } | null;
+  /** PO 30/12/2026 (d): `estimate` is true until the invoice is issued (today's rates), false once its rates are fixed; absent on an older server. */
+  technicianNetPreview?: { laborTotal?: number; partsTotal?: number; commissionAmount: number; partsWarrantyOpsFee: number; partsWarrantyOpsFeeBps?: number; commissionBps?: number; estimate?: boolean; net: number } | null;
 
   customerConfirmed?: boolean;
   arrivalVerified?: boolean;

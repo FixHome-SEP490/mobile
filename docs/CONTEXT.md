@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-29 20:17 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/gps-quick-fix
+> Cập nhật lần cuối: 2026-12-30 00:50 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/fee-snapshot-earnings
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-30 00:50 (UTC+7) | ToanAltF4 | fix/fee-snapshot-earnings | Tiền (PO 30/12): 469 Thu nhập thêm dòng phí kiểm tra đơn huỷ và tiền đền khoản đảm bảo; 471 dòng Phí còn phải nộp FixHome (số từ server gồm cả phí linh kiện); (d) màn gửi bàn giao ghi Bạn nhận (ước tính) + câu chú thích tới khi hoá đơn chốt (technicianNetPreview.estimate)
 - 2026-12-29 20:17 (UTC+7) | ToanAltF4 | fix/gps-quick-fix | Nút Dùng vị trí hiện tại (thợ, địa chỉ đặt lịch, hồ sơ khách) trả lời trong tối đa 8 giây: dùng vị trí gần đây của máy, hết giờ thì vị trí 10 phút trước, không có thì báo bật định vị; tắt định vị báo ngay
 - 2026-12-29 13:28 (UTC+7) | ToanAltF4 | fix/booking-active-device-label | Màn chọn thợ mở bằng mã booking của một máy trong lượt nhiều máy (thẻ trang chủ, tab Đơn) giờ đọc danh sách thợ và gửi lời mời theo lượt, trước bị API đơn lẻ từ chối 409 và báo nhầm lỗi mạng
 - 2026-12-29 13:16 (UTC+7) | ToanAltF4 | fix/booking-active-device-label | Đặt nhiều thiết bị trong màn tạo đơn: thẻ máy đang chọn nổi rõ và ghi 'Máy N · đang nhập', có dòng 'Đang nhập thông tin cho máy N', tiêu đề mô tả ghi số máy
@@ -657,7 +658,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-27 15:36 (UTC+7) | hoangtruong01 | hoang_sm_draft_chat | Đơn nháp từ FixHome: thẻ trong chat hỗ trợ, khách chỉnh sửa và xem lại giá trước khi xác nhận, thẻ hiện ở mọi yêu cầu hỗ trợ trừ khiếu nại; ghi §3; nút "Liên hệ hỗ trợ" ở trang chủ và màn Tin nhắn
 - 2026-12-27 13:10 (UTC+7) | ToanAltF4 | fix/cash-wallet-copy | Đơn hoàn thành của thợ: đơn tiền mặt ghi khách trả tiền mặt trực tiếp, ví chỉ bị trừ phí nền tảng; đơn online giữ câu tiền vào ví; chưa đọc được thì không khẳng định bên nào (một GET cash-settlement khi mở màn, chỉ phía thợ)
 - 2026-12-27 11:49 (UTC+7) | ToanAltF4 | fix/after-photo-offline | Màn bàn giao: mất mạng không còn kẹt ở câu đơn không thuộc về thợ (không có nút), hiện Thử lại, tự tải lại mỗi 8 giây, giữ ghi chú đang nhập
-- 2026-12-27 11:37 (UTC+7) | ToanAltF4 | fix/after-photo-offline | Ảnh sau sửa: mất mạng không còn báo nhầm đơn không thuộc về thợ, giữ ảnh vừa chụp và tự tải lại mỗi 8 giây tới khi có mạng; câu thiếu ảnh nói rõ số ảnh cần
 ### Lịch sử giữ lại khi tích hợp
 40 mục mới nhất ở trên; các mục cũ dưới đây được giữ nguyên từ hai nhánh để không mất lịch sử.
 > - 2026-10-23 06:05 (UTC+7) | Hgnv11 | dev | Gộp màn Phạm vi và báo giá (ScopeDetail) vào Thông tin đơn cho cả khách và kỹ thuật viên: Thông tin đơn thêm Giá đã chốt và Số lượng cho đơn giá cố định, các lối vào cũ trỏ về Thông tin đơn, bỏ route ScopeDetail và danh sách vật tư riêng (kỹ thuật viên vẫn có Linh kiện); chỉ đổi điều hướng và giao diện; chưa kiểm chứng trên máy thật

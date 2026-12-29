@@ -212,7 +212,13 @@ export default function CompletionRequestScreen() {
         {preview ? <>
           <DetailRow label="Phí dịch vụ (trên tiền công)" value={`- ${formatVnd(preview.commissionAmount)}`} />
           {preview.partsWarrantyOpsFee > 0 ? <DetailRow label="Phí linh kiện (trên tiền linh kiện)" value={`- ${formatVnd(preview.partsWarrantyOpsFee)}`} /> : null}
-          <DetailRow label="Bạn nhận (ước tính)" value={netUnsure ? 'Đang cập nhật…' : formatVnd(preview.net)} />
+          {/* PO 30/12/2026 (d): before the invoice the figures follow today's rates, so they are an estimate. */}
+          <DetailRow label={preview.estimate === false ? 'Bạn nhận' : 'Bạn nhận (ước tính)'} value={netUnsure ? 'Đang cập nhật…' : formatVnd(preview.net)} />
+          {preview.estimate === false ? null : (
+            <Text testID="completion-net-estimate" style={{ color: colors.textSecondary, fontSize: 13, paddingBottom: spacing.sm }}>
+              Tính theo mức phí hiện tại. Số chính thức chốt trên hóa đơn khi bạn gửi bàn giao.
+            </Text>
+          )}
         </> : null}
       </View>
       <ReadOnlyNotice>
