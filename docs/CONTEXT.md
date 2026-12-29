@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-29 12:28 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/small-ux-2912
+> Cập nhật lần cuối: 2026-12-29 13:16 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/booking-active-device-label
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-29 13:16 (UTC+7) | ToanAltF4 | fix/booking-active-device-label | Đặt nhiều thiết bị trong màn tạo đơn: thẻ máy đang chọn nổi rõ và ghi 'Máy N · đang nhập', có dòng 'Đang nhập thông tin cho máy N', tiêu đề mô tả ghi số máy
 - 2026-12-29 12:28 (UTC+7) | ToanAltF4 | fix/small-ux-2912 | Sửa 4 lỗi nhỏ: GPS lỗi thì dùng vị trí gần nhất và báo rõ cách làm thay vì 'Lỗi'; thẻ trang chủ của lượt nhiều máy ghi đủ dịch vụ; ô mô tả ghi rõ máy nào; thợ bị từ chối đã gửi lại giấy tờ nhưng chưa gửi bước 5 thì được nhắc gửi hồ sơ
 - 2026-12-28 23:12 (UTC+7) | ToanAltF4 | fix/payment-notice-near-methods | Màn chọn thanh toán: thông báo không mở được thanh toán (mất mạng) hiện ngay trên danh sách phương thức thay vì dưới mục Bàn giao
 - 2026-12-28 22:55 (UTC+7) | hoangtruong01 | hoang_p28 | Đồng bộ web/mobile FH-P02, P03, P04, P07, P08, P09: phí và đảm bảo, tiền mặt cho phí kiểm tra, thông báo tiền mặt, đơn đã dừng, sửa yêu cầu trước khi có thợ; tìm kiếm trên server. Chưa UAT.
@@ -657,7 +658,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-27 11:37 (UTC+7) | ToanAltF4 | fix/after-photo-offline | Ảnh sau sửa: mất mạng không còn báo nhầm đơn không thuộc về thợ, giữ ảnh vừa chụp và tự tải lại mỗi 8 giây tới khi có mạng; câu thiếu ảnh nói rõ số ảnh cần
 - 2026-12-27 06:11 (UTC+7) | ToanAltF4 | fix/quote-revise-hold | Sửa báo giá (tiếp): màn công việc giữ màn chờ duyệt khi dấu gửi báo giá đang chờ, trước đây bị đổi sang form báo giá mới nên bản sửa không gửi
 - 2026-12-27 05:24 (UTC+7) | ToanAltF4 | fix/quote-revise-send | Sửa báo giá: màn chờ giữ form sửa trong lúc gửi (trước đây tải lại báo giá làm form bị gỡ, bản sửa không được gửi); câu báo mẫu GPS cũ khi check-in nói rõ bấm Lấy vị trí mới
-- 2026-12-27 04:13 (UTC+7) | ToanAltF4 | fix/booking-manage-readback | Huỷ/đổi lịch booking: bản trong máy đã cũ thì đọc lại máy chủ thay vì báo chưa xác minh
 ### Lịch sử giữ lại khi tích hợp
 40 mục mới nhất ở trên; các mục cũ dưới đây được giữ nguyên từ hai nhánh để không mất lịch sử.
 > - 2026-10-23 06:05 (UTC+7) | Hgnv11 | dev | Gộp màn Phạm vi và báo giá (ScopeDetail) vào Thông tin đơn cho cả khách và kỹ thuật viên: Thông tin đơn thêm Giá đã chốt và Số lượng cho đơn giá cố định, các lối vào cũ trỏ về Thông tin đơn, bỏ route ScopeDetail và danh sách vật tư riêng (kỹ thuật viên vẫn có Linh kiện); chỉ đổi điều hướng và giao diện; chưa kiểm chứng trên máy thật

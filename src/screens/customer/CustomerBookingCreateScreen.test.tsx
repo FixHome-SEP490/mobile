@@ -1678,6 +1678,21 @@ describe('changing the service of a device of a multi-device visit (pencil on it
       delete prefill.devices;
     }
   });
+  it('UAT 28/12: the forms below the device cards say which device they edit, and follow the selected card', async () => {
+    const renderer = await withTwoDevices();
+    const byTestId = (id: string) => renderer.root.findAll((node) => node.props.testID === id && typeof node.type === 'string')[0]
+      ?? renderer.root.findAll((node) => node.props.testID === id)[0];
+    expect(textContent(byTestId('booking-active-device'))).toBe('Đang nhập thông tin cho máy 2: Sửa máy giặt');
+    expect(textContent(byTestId('booking-description-title'))).toContain('máy 2');
+    expect(textContent(byTestId('visit-service-box-2'))).toContain('Máy 2 · đang nhập');
+    const first = renderer.root.findAll((node) => node.props.testID === 'visit-service-box-1' && typeof node.props.onPress === 'function')[0];
+    await act(async () => { (first.props.onPress as () => void)(); await flushPromises(); });
+    expect(textContent(byTestId('booking-active-device'))).toBe('Đang nhập thông tin cho máy 1: Sửa máy lạnh');
+    expect(textContent(byTestId('booking-description-title'))).toContain('máy 1');
+    expect(textContent(byTestId('visit-service-box-2'))).not.toContain('đang nhập');
+    await act(async () => renderer.unmount());
+  });
+
   it('replaces the first device with the service picked, and leaves the second one alone', async () => {
     const renderer = await withTwoDevices();
     await act(async () => { (findAccessibleActions(renderer, 'Đổi dịch vụ Sửa máy lạnh')[0].props.onPress as () => void)(); await flushPromises(); });
