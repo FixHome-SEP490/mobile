@@ -636,6 +636,19 @@ describe('homeResumeTarget', () => {
     });
   });
 
+  it('UAT 28/12: a waiting multi-device visit names every device on the home card, not only the newest', () => {
+    const resume = homeResumeTarget([
+      booking({ id: 'b-1', visitGroupId: 'g-1', serviceName: 'Sửa máy giặt', createdAt: '2030-10-20T08:00:00Z' }),
+      booking({ id: 'b-2', visitGroupId: 'g-1', serviceName: 'Vệ sinh máy lạnh', createdAt: '2030-10-20T08:00:01Z' }),
+      booking({ id: 'b-3', visitGroupId: 'g-1', serviceName: 'Sửa máy giặt', createdAt: '2030-10-20T08:00:02Z' }),
+      booking({ id: 'b-x', visitGroupId: 'g-old', serviceName: 'Sửa tủ lạnh', createdAt: '2030-10-19T08:00:00Z' }),
+    ], []);
+    expect(resume).toEqual({
+      kind: 'booking', bookingId: 'b-3', title: 'Tiếp tục chọn kỹ thuật viên', detail: 'Sửa máy giặt, Vệ sinh máy lạnh',
+    });
+    expect(homeResumeTarget([booking({ serviceName: 'Sửa bếp từ' })], [])).toMatchObject({ detail: 'Sửa bếp từ' });
+  });
+
   it('resumes a visit device on its visit and says the technician arrived (bug 182)', () => {
     const resume = homeResumeTarget([], [
       order({ id: 'order-2', bookingId: 'booking-2', status: 'EN_ROUTE', arrivalVerified: true, visitGroupId: 'group-1', serviceName: 'AC fix' }),

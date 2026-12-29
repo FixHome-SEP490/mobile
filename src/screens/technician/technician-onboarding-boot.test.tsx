@@ -92,3 +92,22 @@ it('28/12: a submitted profile waiting for review shows one "Kiểm tra lại tr
   expect(checks).toHaveLength(1);
   screen.unmount();
 });
+
+it('UAT 28/12: rejected, new ID documents sent but profile not re-sent: says what is left instead of "no reason given"', async () => {
+  getStatus.mockResolvedValue({ onboardingStatus: 'rejected', currentStep: 5, kycSubmitted: true, verificationStatus: 'pending', rejectionReason: null } as never);
+  await act(async () => { screen = create(<TechnicianOnboardingScreen />); });
+  expect(text()).toContain('Hồ sơ chưa gửi lại');
+  expect(text()).toContain('Gửi hồ sơ xét duyệt');
+  expect(text()).not.toContain('chưa cung cấp lý do');
+  expect(text()).toContain('Tiếp tục gửi hồ sơ');
+  screen.unmount();
+});
+
+it('a plain rejection still shows the reviewer reason and "Chỉnh sửa hồ sơ"', async () => {
+  getStatus.mockResolvedValue({ onboardingStatus: 'rejected', currentStep: 5, kycSubmitted: true, verificationStatus: 'rejected', rejectionReason: 'Ảnh mờ' } as never);
+  await act(async () => { screen = create(<TechnicianOnboardingScreen />); });
+  expect(text()).toContain('Hồ sơ chưa đạt yêu cầu');
+  expect(text()).toContain('Ảnh mờ');
+  expect(text()).toContain('Chỉnh sửa hồ sơ');
+  screen.unmount();
+});
