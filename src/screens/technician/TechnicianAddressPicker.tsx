@@ -6,6 +6,7 @@ import { geoApi, type PlaceSuggestion } from '../../api/geo.api';
 import MapView, { Marker } from '../../components/AddressMap';
 import { useAppTheme } from '../../constants/theme';
 import { TECHNICIAN_ADDRESS_MAX } from './technician-onboarding';
+import { getQuickPosition } from '../../utils/quick-position';
 
 
 export type PickedPlace = { formattedAddress?: string; ward?: string; district?: string; province?: string };
@@ -87,14 +88,8 @@ export default function TechnicianAddressPicker({
         Alert.alert('Quyền bị từ chối', 'Ứng dụng cần quyền vị trí để lấy vị trí hiện tại.');
         return;
       }
-      let coords: { latitude: number; longitude: number } | null = null;
-      try {
-        coords = (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })).coords;
-      } catch {
-        // No GPS fix yet (indoors, location just turned on): a recent position from the phone is still good for a pin.
-        coords = (await Location.getLastKnownPositionAsync({ maxAge: 10 * 60_000 }).catch(() => null))?.coords ?? null;
-      }
-      if (!coords) throw new Error('no-location');
+      // Answers within a few seconds: a recent phone fix, a new one, or an error with guidance (no 30 s spinner).
+      const coords = await getQuickPosition();
       await pinAndLookUp(coords.latitude, coords.longitude);
     } catch {
       Alert.alert(LOCATION_UNAVAILABLE_TITLE, LOCATION_UNAVAILABLE_BODY);

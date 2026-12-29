@@ -27,6 +27,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
+import { getQuickPosition } from '../../utils/quick-position';
 import MapView, { Marker } from '../../components/AddressMap';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -781,9 +782,9 @@ export default function CustomerProfileScreen() {
         return;
       }
 
-      const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const location = await getQuickPosition();
       if (!isAddressRequestCurrent(request)) return;
-      const coordinates = { lat: location.coords.latitude, lng: location.coords.longitude };
+      const coordinates = { lat: location.latitude, lng: location.longitude };
       const pin = makePendingPin(coordinates, 'gps');
       if (pin.status === 'none') {
         setAddressPinMessage('Không thể xác nhận tọa độ vị trí hiện tại. Hãy chọn điểm trên bản đồ.');
@@ -799,7 +800,7 @@ export default function CustomerProfileScreen() {
       await reverseAddressForPin(coordinates, pin, request);
     } catch {
       if (isAddressRequestCurrent(request)) {
-        setAddressPinMessage('Không thể lấy vị trí hiện tại. Bạn có thể thử lại hoặc chọn điểm trên bản đồ.');
+        setAddressPinMessage('Chưa lấy được vị trí hiện tại. Hãy bật định vị rồi thử lại, hoặc chọn điểm trên bản đồ.');
       }
     } finally {
       if (isAddressRequestCurrent(request)) setGettingLocation(false);
