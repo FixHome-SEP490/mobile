@@ -372,8 +372,10 @@ export default function CustomerVisitCreateScreen() {
                   <TouchableOpacity style={styles.linkBtn} onPress={() => startPick('change')} accessibilityRole="button" accessibilityLabel="Đổi dịch vụ"><Text style={styles.link}>Đổi dịch vụ</Text></TouchableOpacity>
                 )}
                 {active.unconfirmed && <Text style={styles.notice}>Trợ lý AI gợi ý máy này. Kiểm tra mô tả, thêm ảnh nếu có rồi bấm “Xác nhận máy này”.</Text>}
+                {/* UAT 28/12: with the keyboard up the card title scrolls away; the field itself says which device it belongs to. */}
+                <Text style={styles.fieldLabel} testID="visit-description-label">Mô tả tình trạng máy {devices.indexOf(active) + 1} ({active.serviceName})</Text>
                 <TextInput value={active.description} onChangeText={(t) => patch(active.key, { description: t })} multiline maxLength={VISIT_DESCRIPTION_MAX}
-                  editable={!busy} placeholder="Mô tả tình trạng của thiết bị này" accessibilityLabel="Mô tả tình trạng" placeholderTextColor={colors.muted} style={[styles.input, styles.multiline]} />
+                  editable={!busy} placeholder={`Máy ${devices.indexOf(active) + 1} đang gặp vấn đề gì?`} accessibilityLabel="Mô tả tình trạng" accessibilityHint={`Cho máy ${devices.indexOf(active) + 1}, ${active.serviceName}`} placeholderTextColor={colors.muted} style={[styles.input, styles.multiline]} />
                 <View style={styles.row}>
                   <Text style={styles.hint}>Ảnh {active.photos.length}/{VISIT_PHOTOS_PER_DEVICE}</Text>
                   <TouchableOpacity style={styles.secondary} onPress={() => void pickPhotos()} disabled={busy || active.photos.length >= VISIT_PHOTOS_PER_DEVICE} accessibilityRole="button"><Text style={styles.secondaryText}>Thêm ảnh</Text></TouchableOpacity>
@@ -479,6 +481,7 @@ const getStyles = (colors: ReturnType<typeof useAppTheme>['colors']) => StyleShe
   section: { fontSize: 16, lineHeight: 24, fontWeight: '700', color: colors.text, marginTop: 4 },
   value: { fontSize: 14, lineHeight: 20, fontWeight: '500', color: colors.text },
   hint: { fontSize: 14, lineHeight: 20, color: colors.textSecondary },
+  fieldLabel: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: colors.text },
   notice: { fontSize: 14, lineHeight: 20, color: colors.tone.warning.text, backgroundColor: colors.tone.warning.bg, borderRadius: 8, padding: 8 },
   link: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: colors.primaryStrong },
   linkBtn: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },

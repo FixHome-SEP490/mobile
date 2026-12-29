@@ -321,8 +321,20 @@ export function homeResumeTarget(
     kind: 'booking',
     bookingId: resumeId,
     title: 'Tiếp tục chọn kỹ thuật viên',
-    detail: booking.serviceName || 'Yêu cầu đặt lịch của bạn',
+    detail: groupServiceNames(booking, waiting) || 'Yêu cầu đặt lịch của bạn',
   };
+}
+
+/**
+ * UAT 28/12: a multi-device visit made the home card name only its newest device ("Sửa máy giặt") although the
+ * customer was choosing a technician for all of them. Name every waiting device of the same visit instead.
+ */
+function groupServiceNames(booking: BookingItem, waiting: BookingItem[]): string {
+  const group = booking.visitGroupId
+    ? waiting.filter((item) => item.visitGroupId === booking.visitGroupId)
+    : [booking];
+  const names = [...new Set(group.map((item) => item.serviceName?.trim()).filter((name): name is string => !!name))];
+  return names.join(', ');
 }
 
 /** Display total for an assigned order, or null when pricing is genuinely unknown (never a fake 0đ). */

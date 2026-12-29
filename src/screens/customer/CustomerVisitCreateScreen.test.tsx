@@ -437,3 +437,16 @@ describe('FH-P02: the guarantee replaces the inspection fee', () => {
     expect(mockVisit.create.mock.calls[0][0].guaranteeConsent).toBeUndefined();
   });
 });
+
+it('UAT 28/12: the description field says which device it belongs to, and follows the chip', async () => {
+  const tree = await mount();
+  await addDevice(tree, 's1', 'không lạnh');
+  await addDevice(tree, 's2', 'đóng tuyết');
+  const label = () => [tree.root.findByProps({ testID: 'visit-description-label' }).props.children].flat().join('');
+  const field = () => tree.root.findByProps({ accessibilityLabel: 'Mô tả tình trạng' });
+  expect(label()).toBe('Mô tả tình trạng máy 2 (Tủ lạnh)');
+  expect(field().props.placeholder).toBe('Máy 2 đang gặp vấn đề gì?');
+  await act(async () => { byId(tree, 'visit-chip-1').props.onPress(); });
+  expect(label()).toBe('Mô tả tình trạng máy 1 (Điều hòa)');
+  expect(field().props.accessibilityHint).toBe('Cho máy 1, Điều hòa');
+});
