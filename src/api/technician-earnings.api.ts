@@ -46,6 +46,9 @@ export interface EarningsSummary {
   /** Service-fee rate on labour only; it never applies to the parts fee. */
   commissionRatePercent: number | null;
   payouts: EarningsPayout[];
+  /** Bug 469 (PO 30/12/2026), zero on an older server: money outside a completed order, shown on its own lines. */
+  inspectionFees?: { count: number; serviceFee: number; net: number };
+  guaranteeCompensation?: { count: number; amount: number };
   page: number;
   pageSize: number;
   total: number;
@@ -59,6 +62,7 @@ const optionalMoney = (v: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
+const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? v as Record<string, unknown> : {});
 
 function normalizePayout(row: Record<string, unknown>): EarningsPayout {
   return {
@@ -112,6 +116,12 @@ export const technicianEarningsApi = {
       pendingDueAmount: money(data.pendingDueAmount),
       commissionRatePercent: data.commissionRatePercent == null || !Number.isFinite(rate) ? null : rate,
       payouts,
+      inspectionFees: {
+        count: money(record(data.inspectionFees).count),
+        serviceFee: money(record(data.inspectionFees).serviceFee),
+        net: money(record(data.inspectionFees).net),
+      },
+      guaranteeCompensation: { count: money(record(data.guaranteeCompensation).count), amount: money(record(data.guaranteeCompensation).amount) },
       page: money(data.page) || q.page,
       pageSize: money(data.pageSize) || q.pageSize,
       total: data.total == null ? totalCompletedOrders : money(data.total),

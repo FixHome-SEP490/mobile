@@ -187,6 +187,24 @@ describe('#421 payout estimate follows the parts list', () => {
     await act(async () => renderer.unmount());
   });
 
+  it('(d) PO 30/12/2026: says the payout is an estimate until the invoice fixes the rates', async () => {
+    withPreview(300000);
+    mockSnapshot.resources.parts = readyResource([part('p1', 300000)] as any, 1, 1);
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => { renderer = create(<CompletionRequestScreen />); });
+    let text = JSON.stringify(renderer.toJSON());
+    expect(text).toContain('Bạn nhận (ước tính)');
+    expect(renderer.root.findAllByProps({ testID: 'completion-net-estimate' }).length).toBeGreaterThan(0);
+    await act(async () => renderer.unmount());
+    mockSnapshot.order = readyResource({ ...(mockSnapshot.order as any).data, technicianNetPreview: { laborTotal: 200000, partsTotal: 300000, commissionAmount: 20000, partsWarrantyOpsFee: 0, net: 480000, estimate: false } } as any, 1, 1);
+    await act(async () => { renderer = create(<CompletionRequestScreen />); });
+    text = JSON.stringify(renderer.toJSON());
+    expect(text).not.toContain('ước tính');
+    expect(text).toContain('Bạn nhận');
+    expect(renderer.root.findAllByProps({ testID: 'completion-net-estimate' })).toHaveLength(0);
+    await act(async () => renderer.unmount());
+  });
+
   it('hides a stale estimate and reloads the order once', async () => {
     withPreview(0);
     mockSnapshot.resources.parts = readyResource([part('p1', 300000)] as any, 1, 1);

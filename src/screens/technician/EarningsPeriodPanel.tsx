@@ -111,7 +111,15 @@ export default function EarningsPeriodPanel({ nowMs }: { nowMs?: number }) {
               <Text testID="earnings-travel" style={[styles.travelText, { color: colors.primaryStrong }]}>Đã di chuyển {formatDistance(travel.distanceMeters)} · {travel.trips} chuyến</Text>
             </View>
           ) : null}
-          {summary.pendingDueCount > 0 && <Text style={small}>Chờ thanh toán: {summary.pendingDueCount} đơn · {formatVnd(summary.pendingDueAmount)}</Text>}
+          {/* Bug 469 (PO 30/12/2026): money outside a completed order, on its own lines; not in the net above. */}
+          {summary.inspectionFees && summary.inspectionFees.count > 0 ? (
+            <Text testID="earnings-inspection" style={small}>{`Phí kiểm tra đơn đã huỷ: ${summary.inspectionFees.count} đơn · ${formatVnd(summary.inspectionFees.net)} (đã trừ phí dịch vụ ${formatVnd(summary.inspectionFees.serviceFee)})`}</Text>
+          ) : null}
+          {summary.guaranteeCompensation && summary.guaranteeCompensation.count > 0 ? (
+            <Text testID="earnings-guarantee" style={small}>{`Tiền đền từ khoản đảm bảo: ${summary.guaranteeCompensation.count} lần · ${formatVnd(summary.guaranteeCompensation.amount)}`}</Text>
+          ) : null}
+          {/* Bug 471: the whole fee still to be taken from the wallet (service fee and parts fee) on cash orders. */}
+          {summary.pendingDueCount > 0 && <Text testID="earnings-pending-due" style={small}>Phí còn phải nộp FixHome: {summary.pendingDueCount} đơn · {formatVnd(summary.pendingDueAmount)}</Text>}
           {rows.length === 0 && <Text style={small}>Không có đơn hoàn thành trong kỳ này.</Text>}
           {rows.map((p) => (
             <View key={p.orderId} style={[styles.item, { borderTopColor: colors.border }]}>
