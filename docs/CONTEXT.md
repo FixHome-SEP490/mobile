@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-30 13:40 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/address-edit-top
+> Cập nhật lần cuối: 2026-12-30 16:54 (UTC+7) · Người cập nhật (git): ToanAltF4 · Nhánh: fix/chat-closed-cancelled
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2026-12-30 16:54 (UTC+7) | ToanAltF4 | fix/chat-closed-cancelled | Chat: đơn đã huỷ khoá chat và gọi (closedReason order_cancelled, câu báo riêng, nhãn Chỉ xem lại — đơn đã huỷ); lượt nhiều máy ưu tiên thợ còn SĐT để gọi
 - 2026-12-30 13:40 (UTC+7) | ToanAltF4 | fix/address-edit-top | Sửa địa chỉ đã lưu: bấm bút chì thì danh sách địa chỉ ẩn, form sửa hiện ngay dưới tiêu đề, có nút Huỷ sửa (sheet không cuộn được bằng lệnh nên cách cuộn tới form ở #175 không ăn trên máy).
 - 2026-12-30 12:42 (UTC+7) | ToanAltF4 | fix/mobile-sweep-3012 | Rà mobile 30/12: địa chỉ không lặp phường (chuẩn hoá addressSummary đơn, booking, bảo hành); Đơn của tôi khi mất mạng một banner đỏ, không hiện nhầm 'không có đơn', bỏ chữ Booking; tìm việc của thợ: hết trang thì không khuyên Tải thêm, có nút xoá ô tìm; trang chủ thợ kéo làm mới đọc lại trạng thái nhận việc, mất mạng giữ dòng cũ; đếm ký tự yêu cầu bảo hành theo ký tự thật (emoji là 1); sửa địa chỉ cuộn tới form.
 - 2026-12-30 00:50 (UTC+7) | ToanAltF4 | fix/fee-snapshot-earnings | Tiền (PO 30/12): 469 Thu nhập thêm dòng phí kiểm tra đơn huỷ và tiền đền khoản đảm bảo; 471 dòng Phí còn phải nộp FixHome (số từ server gồm cả phí linh kiện); (d) màn gửi bàn giao ghi Bạn nhận (ước tính) + câu chú thích tới khi hoá đơn chốt (technicianNetPreview.estimate)
@@ -657,7 +658,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-27 16:02 (UTC+7) | ToanAltF4 | fix/night2-tech | Rà luồng tài chính và hồ sơ thợ đêm 27/12: rút tiền 5xx/408/429 coi là chưa rõ và đọc lại ví, khoá nút không kẹt khi rời màn, lỗi tải giao dịch/rút/ngân hàng có Thử lại, chống xác nhận rút 2 lần; nhãn Phí linh kiện theo tỉ lệ máy chủ (bỏ mặc định 1,5%); kỳ thu nhập lỗi không hiện số kỳ cũ; Home ghi Doanh thu tuần này; nhận bảo hành mất phản hồi được nhả sau 2 phút; cache bảo hành xoá khi đăng xuất; Thử lại cho đăng ký thợ, khu vực, lịch lên trụ sở, giấy tờ đã nộp; chặn bấm 2 lần khi lưu kỹ năng, nộp KYC, gửi giấy tờ, đặt lịch; quyền ảnh có nút Mở Cài đặt
 - 2026-12-27 15:57 (UTC+7) | ToanAltF4 | fix/night2-cost | Sửa kẹt luồng chi phí phát sinh (khách duyệt 4xx/hết hạn nhả khoá, thợ bấm đúp, màn đề xuất mất mạng giữ form, báo mạng thay vì sai quyền), VNPay không có link nhả khoá ngay, câu từ chối tiếng Anh bị lọc, tiền mặt đọc lỗi có Thử lại, hồ sơ linh kiện khoá bấm đúp + đọc lại + Thử lại lưu, khoá bấm đúp báo cáo không tiếp tục và thanh toán lượt
 - 2026-12-27 15:51 (UTC+7) | ToanAltF4 | fix/night2-customer | Đêm 27/12 (2) hậu mãi khách: đánh giá/bảo hành/hỗ trợ không kẹt sau lỗi hay bị từ chối (Kiểm tra lại, đọc lại sau 45 giây), khoá bấm 2 lần ở hỗ trợ chung/chat hỗ trợ/bảo hành, lý do máy chủ khi chat bị từ chối, ví ưu đãi giữ được khi ưu đãi chung lỗi, hoá đơn và ảnh bảo hành bỏ chữ nội bộ
-- 2026-12-27 15:36 (UTC+7) | hoangtruong01 | hoang_sm_draft_chat | Đơn nháp từ FixHome: thẻ trong chat hỗ trợ, khách chỉnh sửa và xem lại giá trước khi xác nhận, thẻ hiện ở mọi yêu cầu hỗ trợ trừ khiếu nại; ghi §3; nút "Liên hệ hỗ trợ" ở trang chủ và màn Tin nhắn
 ### Lịch sử giữ lại khi tích hợp
 40 mục mới nhất ở trên; các mục cũ dưới đây được giữ nguyên từ hai nhánh để không mất lịch sử.
 > - 2026-10-23 06:05 (UTC+7) | Hgnv11 | dev | Gộp màn Phạm vi và báo giá (ScopeDetail) vào Thông tin đơn cho cả khách và kỹ thuật viên: Thông tin đơn thêm Giá đã chốt và Số lượng cho đơn giá cố định, các lối vào cũ trỏ về Thông tin đơn, bỏ route ScopeDetail và danh sách vật tư riêng (kỹ thuật viên vẫn có Linh kiện); chỉ đổi điều hướng và giao diện; chưa kiểm chứng trên máy thật

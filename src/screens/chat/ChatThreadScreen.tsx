@@ -119,6 +119,8 @@ export default function ChatThreadScreen() {
   const canSend = conversation?.canSend === true;
   // PO 18/10/2026: a finished order closes the chat until a warranty claim reopens it.
   const closedByCompletion = !canSend && conversation?.closedReason === 'order_completed';
+  // PO 30/12/2026: a cancelled order closes chat and calls the same way.
+  const closedByCancel = !canSend && conversation?.closedReason === 'order_cancelled';
   const viewerIsCustomer = String(conversation?.counterpart.role ?? '').toUpperCase() === 'TECHNICIAN';
 
   const callStatus = useCallStore((state) => state.status);
@@ -757,7 +759,7 @@ export default function ChatThreadScreen() {
             </TouchableOpacity>
           </View>
         ) : (
-          <View style={[styles.readOnlyBar, { paddingBottom: Math.max(insets.bottom, 16) }]} testID={closedByCompletion ? 'chat-closed-completed' : undefined}>
+          <View style={[styles.readOnlyBar, { paddingBottom: Math.max(insets.bottom, 16) }]} testID={closedByCompletion ? 'chat-closed-completed' : closedByCancel ? 'chat-closed-cancelled' : undefined}>
             <Ionicons name="lock-closed-outline" size={16} color={colors.textSecondary} />
             <Text style={styles.readOnlyText}>
               {conversation === null
@@ -768,7 +770,9 @@ export default function ChatThreadScreen() {
                   ? (viewerIsCustomer
                     ? 'Đơn đã hoàn tất nên cuộc trò chuyện đã khoá. Nếu thiết bị gặp lại vấn đề, hãy gửi yêu cầu bảo hành để nhắn tin lại với kỹ thuật viên.'
                     : 'Đơn đã hoàn tất nên cuộc trò chuyện đã khoá. Khi khách gửi yêu cầu bảo hành, cuộc trò chuyện sẽ mở lại.')
-                  : 'Cuộc trò chuyện này chỉ còn xem lại được.'}
+                  : closedByCancel
+                    ? 'Đơn đã huỷ nên cuộc trò chuyện và cuộc gọi đã khoá. Bạn vẫn xem lại được tin nhắn cũ.'
+                    : 'Cuộc trò chuyện này chỉ còn xem lại được.'}
             </Text>
             {closedByCompletion && viewerIsCustomer && !!conversation?.serviceOrderId && (
               <TouchableOpacity
