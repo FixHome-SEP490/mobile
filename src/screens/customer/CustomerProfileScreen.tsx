@@ -103,8 +103,6 @@ export default function CustomerProfileScreen() {
   // Bug 437: the sheet reopened where it was last scrolled (below the first address, the new one under the handle).
   const addressScrollRef = useRef<{ scrollTo: (options: { x?: number; y?: number; animated?: boolean }) => void } | null>(null);
   const scrollAddressSheetToTop = useCallback(() => { addressScrollRef.current?.scrollTo({ y: 0, animated: false }); }, []);
-  // The edit form sits below every saved address: the pencil scrolls to it, or the tap looked like it did nothing.
-  const addressFormYRef = useRef(0);
   const addressSnapPoints = useMemo(() => ['90%'], []);
 
   const handlePickImage = async () => {
@@ -684,7 +682,7 @@ export default function CustomerProfileScreen() {
       ? 'Ghim đã lưu được giữ nguyên khi địa chỉ không đổi.'
       : 'Địa chỉ này chưa có ghim hợp lệ. Chưa có vị trí nào được chọn.');
     setMapCameraVersion((version) => version + 1);
-    setTimeout(() => addressScrollRef.current?.scrollTo({ y: addressFormYRef.current, animated: true }), 50);
+    scrollAddressSheetToTop();
   };
 
   const handleAddressSearchChange = (text: string) => {
@@ -1332,7 +1330,9 @@ export default function CustomerProfileScreen() {
           keyboardShouldPersistTaps="handled"
         >
           <Text style={[styles.modalTitle, isDarkMode && styles.textDark]}>Quản lý địa chỉ</Text>
-          <View style={{ width: '100%', marginBottom: 16 }}>
+          {/* Editing one address: the saved list steps aside so the form is right here (it sat below every address and
+              the pencil looked like it did nothing; the sheet would not scroll to it). */}
+          {!editAddressId && <View style={{ width: '100%', marginBottom: 16 }}>
             {loadingAddresses ? (
               <View style={styles.addressStateRow}>
                 <ActivityIndicator
@@ -1423,15 +1423,24 @@ export default function CustomerProfileScreen() {
                 </View>
               ))
             )}
-          </View>
+          </View>}
 
-          <Text
-            testID="address-form-title"
-            onLayout={(event) => { addressFormYRef.current = event.nativeEvent.layout.y; }}
-            style={[styles.sectionTitle, isDarkMode && styles.textDark, { alignSelf: 'flex-start' }]}
-          >
-            {editAddressId ? 'Sửa địa chỉ' : 'Thêm địa chỉ mới'}
-          </Text>
+          <View style={{ width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Text testID="address-form-title" style={[styles.sectionTitle, isDarkMode && styles.textDark]}>
+              {editAddressId ? 'Sửa địa chỉ' : 'Thêm địa chỉ mới'}
+            </Text>
+            {!!editAddressId && (
+              <TouchableOpacity
+                testID="address-edit-cancel"
+                onPress={() => { addressSessionIdRef.current += 1; invalidateAddressRequests(); resetAddressDraft(); }}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                accessibilityRole="button"
+                accessibilityLabel="Huỷ sửa, quay lại danh sách địa chỉ"
+              >
+                <Text style={styles.addressRetryText}>Huỷ sửa</Text>
+              </TouchableOpacity>
+            )}
+          </View>
           <View style={styles.formSection}>
           <Text style={styles.fieldLabel}>Thông tin địa chỉ</Text>
           <BottomSheetTextInput
