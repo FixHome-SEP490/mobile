@@ -4,6 +4,8 @@ import type { OrderSessionSnapshot } from '../domain/order-session.types';
 import { createOrderSessionSnapshot, readyResource } from '../domain/order-session.types';
 import { DetailRow } from '../shared/TaskScreenShell';
 import PaymentMethodScreen from './PaymentMethodScreen';
+import { reserveVoucher, resetVoucherAttempts } from './voucher-attempts';
+import { fundedCheckoutApi } from '../../../api/funded-checkout.api';
 
 let mockSnapshot: OrderSessionSnapshot;
 let mockPaymentState: any;
@@ -337,4 +339,22 @@ it('UAT 28/12: the "could not open payment" notice sits above the methods, not b
   expect(notice).toBeLessThan(text.indexOf('Phương thức thanh toán'));
   expect(notice).toBeLessThan(text.indexOf('Xem lại bàn giao'));
   await act(async () => renderer.unmount());
+});
+
+it('P1-C4: an unanswered voucher request locks wallet, VNPay and the cash request, and offers the check', async () => {
+  jest.spyOn(fundedCheckoutApi, 'reserve').mockRejectedValue(new Error('timeout'));
+  jest.spyOn(fundedCheckoutApi, 'getHold').mockResolvedValue(null);
+  mockCashGet.mockResolvedValue({ cashFirstEnabled: true, intent: null });
+  mockSnapshot = snapshotWith(null);
+  await reserveVoucher('order-1', 'claim-1', {} as never);
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<PaymentMethodScreen />); });
+  for (const id of ['wallet', 'vnpay', 'cash']) {
+    expect(renderer.root.findByProps({ testID: `payment-method-${id}` }).props.disabled).toBe(true);
+    await act(async () => { renderer.root.findByProps({ testID: `payment-method-${id}` }).props.onPress(); });
+  }
+  expect(mockNavigate).not.toHaveBeenCalled(); expect(mockRequestPayment).not.toHaveBeenCalled(); expect(mockCashCreate).not.toHaveBeenCalled();
+  expect(renderer.root.findAllByProps({ testID: 'voucher-recheck' }).length).toBeGreaterThan(0);
+  await act(async () => renderer.unmount());
+  await resetVoucherAttempts(); jest.restoreAllMocks();
 });
