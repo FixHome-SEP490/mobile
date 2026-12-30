@@ -11,6 +11,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { usersApi } from '../../api/users.api';
 import { ordersApi } from '../../api/orders.api';
 import { notificationsApi } from '../../api/notifications.api';
+import { parsePushData, pushOpenTarget } from '../../services/push-routing';
+import { announcePendingNotice, setPendingNotice } from '../../services/push-state';
 import { technicianProfileApi } from '../../api/technician-profile.api';
 import { technicianVerificationApi } from '../../api/technician-verification.api';
 import { servicesApi } from '../../api/services.api';
@@ -209,6 +211,11 @@ jest.mock('../../api/technician-verification.api', () => ({
 const mockGetSupportCase = jest.fn();
 jest.mock('../../api/support-cases.api', () => ({
   supportCasesApi: { getMine: (...args: unknown[]) => mockGetSupportCase(...args) },
+}));
+
+const mockGetCheckout = jest.fn();
+jest.mock('../../api/visit-groups.api', () => ({
+  visitGroupsApi: { getCheckout: (...args: unknown[]) => mockGetCheckout(...args) },
 }));
 
 jest.mock('../../api/notifications.api', () => ({
@@ -705,6 +712,135 @@ describe('technician notifications real UI (T-RUI5)', () => {
     await act(async () => { inboxButton(renderer, 'Chưa đọc. Yêu cầu quay lại đã được duyệt. Nội dung').props.onPress(); });
     expect(mockNavigate).toHaveBeenLastCalledWith('TechnicianCooperation');
     await act(async () => renderer.unmount());
+  });
+
+  // FH-P07: finance writes the scope as the reference type (SOLO = the order, VISIT_GROUP = the visit). The same handler
+  // serves a tap in the list, a push tapped while the app is open or behind, and a push that started the app.
+  describe('FH-P07 cash notices', () => {
+    const SCOPE = '44444444-4444-4444-8444-444444444444';
+    const DONE = '550e8400-e29b-41d4-a716-446655440021';
+    const OPEN = '550e8400-e29b-41d4-a716-446655440022';
+    const device = (serviceOrderId: string | null, state: string) => ({ serviceOrderId, state });
+    const cashNotice = (type: string, referenceType: string, referenceId = SCOPE) =>
+      ({ ...unreadItem, isRead: true, title: 'Tiền mặt', type, referenceType, referenceId });
+    const pushed = (type: string, referenceType: string, referenceId = SCOPE) => {
+      const target = pushOpenTarget(parsePushData({ kind: 'notification', notificationId: '', type, referenceType, referenceId })!, { title: 'Tiền mặt' });
+      if (target.screen !== 'Notifications') throw new Error('not a notice');
+      return target.item;
+    };
+    const ways: [string, (type: string, scope: string) => Promise<ReactTestRenderer>][] = [
+      ['a tap in the list', async (type, scope) => {
+        mockNotificationsPage([cashNotice(type, scope)]);
+        const renderer = await renderNotifications();
+        await act(async () => { inboxButton(renderer, 'Tiền mặt. Nội dung').props.onPress(); });
+        return renderer;
+      }],
+      ['a push while the app is open or behind', async (type, scope) => {
+        const renderer = await renderNotifications();
+        await act(async () => { setPendingNotice(pushed(type, scope)); announcePendingNotice(); });
+        return renderer;
+      }],
+      ['a push that started the app', async (type, scope) => {
+        setPendingNotice(pushed(type, scope));
+        return renderNotifications();
+      }],
+    ];
+    const settle = () => act(async () => { for (let i = 0; i < 5; i += 1) await Promise.resolve(); });
+
+    it.each(ways)('%s opens the order of a single-order notice and the open device of a visit, once', async (_name, open) => {
+      for (const type of ['CASH_INTENT_CREATED', 'CASH_INTENT_CANCELLED']) {
+        mockNavigate.mockClear();
+        let renderer = await open(type, 'SOLO');
+        await settle();
+        expect(mockNavigate.mock.calls).toEqual([['TechnicianOrderDetail', { serviceOrderId: SCOPE }]]);
+        await act(async () => renderer.unmount());
+
+        mockNavigate.mockClear();
+        mockGetCheckout.mockResolvedValue({ visitGroupId: SCOPE, devices: [device(DONE, 'succeeded'), device(OPEN, 'open')], inspectionFee: null });
+        renderer = await open(type, 'VISIT_GROUP');
+        await settle();
+        expect(mockGetCheckout).toHaveBeenLastCalledWith(SCOPE);
+        expect(mockNavigate.mock.calls).toEqual([['TechnicianOrderDetail', { serviceOrderId: OPEN }]]);
+        await act(async () => renderer.unmount());
+      }
+    });
+
+    it('a visit this technician can no longer read, or one without orders, opens the visit list and never the visit id as an order', async () => {
+      const answers = [
+        () => mockGetCheckout.mockRejectedValue({ response: { status: 403 } }),
+        () => mockGetCheckout.mockResolvedValue({ visitGroupId: SCOPE, devices: [device(null, 'open')], inspectionFee: null }),
+        () => mockGetCheckout.mockResolvedValue({ visitGroupId: 'another', devices: [device(OPEN, 'open')], inspectionFee: null }),
+      ];
+      for (const answer of answers) {
+        mockNavigate.mockClear();
+        answer();
+        const renderer = await ways[0][1]('CASH_INTENT_CREATED', 'VISIT_GROUP');
+        await settle();
+        expect(mockNavigate.mock.calls).toEqual([['TechnicianMain', { screen: 'Jobs', params: { mode: 'visits' } }]]);
+        await act(async () => renderer.unmount());
+      }
+    });
+
+    it('two quick taps on a visit notice navigate once', async () => {
+      mockGetCheckout.mockResolvedValue({ visitGroupId: SCOPE, devices: [device(OPEN, 'open')], inspectionFee: null });
+      mockNotificationsPage([cashNotice('CASH_INTENT_CREATED', 'VISIT_GROUP')]);
+      const renderer = await renderNotifications();
+      const press = inboxButton(renderer, 'Tiền mặt. Nội dung').props.onPress;
+      await act(async () => { press(); press(); });
+      await settle();
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+      await act(async () => renderer.unmount());
+    });
+
+    it('an unknown reference type or a malformed id stays on the list', async () => {
+      for (const [type, id] of [['PART_REQUEST', SCOPE], ['VISIT_GROUP', 'FH-1'], ['SOLO', 'FH-1']]) {
+        mockNavigate.mockClear();
+        mockGetCheckout.mockClear();
+        setPendingNotice(pushed('CASH_INTENT_CREATED', type, id));
+        const renderer = await renderNotifications();
+        await settle();
+        expect(mockNavigate).not.toHaveBeenCalled();
+        expect(mockGetCheckout).not.toHaveBeenCalled();
+        await act(async () => renderer.unmount());
+      }
+    });
+  });
+
+  // The backend sends these with WALLET_TRANSACTION, WITHDRAWAL_REQUEST, `wallet` (first top-up) and `technician_verification`.
+  it.each([
+    ['WALLET_TOP_UP_SUCCESS', 'WALLET_TRANSACTION', 'TechnicianWallet'],
+    ['WALLET_BELOW_MINIMUM', 'WALLET_TRANSACTION', 'TechnicianWallet'],
+    ['WALLET_TOPUP_REQUIRED', 'wallet', 'TechnicianWallet'],
+    ['WALLET_WITHDRAWAL_PAID', 'WITHDRAWAL_REQUEST', 'TechnicianWallet'],
+    ['WALLET_WITHDRAWAL_FAILED', 'WITHDRAWAL_REQUEST', 'TechnicianWallet'],
+    ['KYC_REJECTED', 'technician_verification', 'TechnicianOnboarding'],
+  ])('%s (%s) opens %s from the list and from a push', async (type, referenceType, screen) => {
+    const referenceId = '550e8400-e29b-41d4-a716-446655440002';
+    mockNavigate.mockClear();
+    mockNotificationsPage([{ ...unreadItem, isRead: true, title: 'Tin', type, referenceType, referenceId }]);
+    let renderer = await renderNotifications();
+    await act(async () => { inboxButton(renderer, 'Tin. Nội dung').props.onPress(); });
+    expect(mockNavigate.mock.calls).toEqual([[screen]]);
+    await act(async () => renderer.unmount());
+
+    mockNavigate.mockClear();
+    const target = pushOpenTarget(parsePushData({ kind: 'notification', notificationId: '', type, referenceType, referenceId })!, { title: 'Tin' });
+    if (target.screen !== 'Notifications') throw new Error('not a notice');
+    setPendingNotice(target.item);
+    renderer = await renderNotifications();
+    expect(mockNavigate.mock.calls).toEqual([[screen]]);
+    await act(async () => renderer.unmount());
+  });
+
+  it('a wallet reference the backend never sends to a technician stays on the list', async () => {
+    for (const referenceType of ['CUSTOMER_WALLET_TRANSACTION', 'CUSTOMER_WITHDRAWAL', 'TOP_UP', '']) {
+      mockNavigate.mockClear();
+      mockNotificationsPage([{ ...unreadItem, isRead: true, title: 'Tin', type: 'WALLET_NEW_KIND', referenceType, referenceId: '550e8400-e29b-41d4-a716-446655440002' }]);
+      const renderer = await renderNotifications();
+      await act(async () => { inboxButton(renderer, 'Tin. Nội dung').props.onPress(); });
+      expect(mockNavigate).not.toHaveBeenCalled();
+      await act(async () => renderer.unmount());
+    }
   });
 
   it('opens the Skills page from the notices of a skill review, approved or refused', async () => {

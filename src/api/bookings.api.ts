@@ -439,12 +439,23 @@ export const bookingsApi = {
     };
   },
 
-  /** `excludeVisitGroups` leaves out devices of a multi-device visit; those are listed by `visitGroupsApi`. */
-  async getMyBookingsPage(page = 1, pageSize = 20, options: { excludeVisitGroups?: boolean } = {}): Promise<BookingsPage> {
+  /**
+   * `excludeVisitGroups` leaves out devices of a multi-device visit; those are listed by `visitGroupsApi`.
+   * `search` matches the service or the description on the server, accents ignored (at most 100 characters).
+   * `withoutOrder` keeps only requests that never became a repair order.
+   */
+  async getMyBookingsPage(
+    page = 1, pageSize = 20, options: { excludeVisitGroups?: boolean; search?: string; withoutOrder?: boolean } = {},
+  ): Promise<BookingsPage> {
     const safePage = toPositiveInt(page, 1);
     const safePageSize = Math.min(toPositiveInt(pageSize, 20), 100);
     const res = await apiClient.get('/bookings/my', {
-      params: { page: safePage, pageSize: safePageSize, ...(options.excludeVisitGroups ? { excludeVisitGroups: 'true' } : {}) },
+      params: {
+        page: safePage, pageSize: safePageSize,
+        ...(options.excludeVisitGroups ? { excludeVisitGroups: 'true' } : {}),
+        ...(options.search ? { search: options.search } : {}),
+        ...(options.withoutOrder ? { withoutOrder: 'true' } : {}),
+      },
     });
     const body: unknown = res.data;
     const envelope = !Array.isArray(body) && body !== null && typeof body === 'object'
@@ -575,6 +586,17 @@ export const bookingsApi = {
   /** Moves a booking to another session; the server turns it into the arrival window, as on the web. It refuses "tới ngay". */
   async reschedule(id: string, schedule: Extract<BookingSchedule, { mode: 'scheduled' }>): Promise<BookingItem> {
     const res = await apiClient.patch(`/bookings/${id}/schedule`, schedule);
+    return normalizeBooking(unwrap<RawBooking>(res.data));
+  },
+
+  /**
+   * Changes only the description. The booking's own window goes back unchanged (never `date` + `slot`: the server turns
+   * those into a new window once an evening session has begun, which would cancel the invitations and use up the one move).
+   */
+  async updateDescription(booking: Pick<BookingItem, 'id' | 'preferredStartAt' | 'preferredEndAt'>, description: string): Promise<BookingItem> {
+    const res = await apiClient.patch(`/bookings/${booking.id}/schedule`, {
+      preferredStartAt: booking.preferredStartAt, preferredEndAt: booking.preferredEndAt, description,
+    });
     return normalizeBooking(unwrap<RawBooking>(res.data));
   },
 

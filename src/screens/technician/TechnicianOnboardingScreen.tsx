@@ -91,6 +91,8 @@ const GENDERS: { value: Gender; label: string }[] = [
 ];
 
 const HO_CHI_MINH_CODE = 79;
+export const REJECTED_DOCS_RESENT_TEXT =
+  'Giấy tờ mới của bạn đã được lưu nhưng hồ sơ chưa được gửi lại. Kiểm tra lại thông tin rồi bấm "Gửi hồ sơ xét duyệt" để quản trị viên xem lại.';
 
 export default function TechnicianOnboardingScreen() {
   const { colors } = useAppTheme();
@@ -1238,24 +1240,28 @@ Kiểm tra rồi bấm Lưu và tiếp tục để gửi lại.`);
             setChecking(true);
             void refreshStatus().finally(() => setChecking(false));
           })}
-          {homeBtn}
         </View>,
       );
     }
     if (view === 'rejected') {
+      // UAT 28/12: new ID documents were sent (verification pending again) but the profile was not re-sent at
+      // step 5. The old reason belongs to the replaced documents, so the card said "no reason given"; say what is left.
+      const docsResent = status.kycSubmitted && status.verificationStatus?.toLowerCase() === 'pending';
       return renderStateCard(
         'alert-circle',
-        colors.error,
-        'Hồ sơ chưa đạt yêu cầu',
-        status.rejectionReason || 'Quản trị viên chưa cung cấp lý do chi tiết. Bạn có thể chỉnh sửa hồ sơ trước khi gửi lại.',
+        docsResent ? colors.warning : colors.error,
+        docsResent ? 'Hồ sơ chưa gửi lại' : 'Hồ sơ chưa đạt yêu cầu',
+        docsResent
+          ? REJECTED_DOCS_RESENT_TEXT
+          : status.rejectionReason || 'Quản trị viên chưa cung cấp lý do chi tiết. Bạn có thể chỉnh sửa hồ sơ trước khi gửi lại.',
         <TouchableOpacity accessibilityRole="button"
           style={styles.primaryBtn}
           onPress={() => {
             setEditingRejected(true);
-            setStep(1);
+            setStep(docsResent ? 5 : 1);
           }}
         >
-          <Text style={styles.primaryBtnText}>Chỉnh sửa hồ sơ</Text>
+          <Text style={styles.primaryBtnText}>{docsResent ? 'Tiếp tục gửi hồ sơ' : 'Chỉnh sửa hồ sơ'}</Text>
         </TouchableOpacity>,
       );
     }

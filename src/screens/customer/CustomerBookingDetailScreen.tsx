@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   RefreshControl,
@@ -32,9 +32,15 @@ import InvitedTechnicians from './InvitedTechnicians';
 import RebookSheet from '../../components/RebookSheet';
 import { useRebookAction } from '../../hooks/useRebookAction';
 import { useLiveRefresh } from '../../hooks/useLiveRefresh';
-import { sessionLabel } from '../../utils/booking-session';
+import { sessionLabel, type BookingSchedule } from '../../utils/booking-session';
 import PillText from '../../components/PillText';
-import { canCancelBookingConservative, cancelBookingConservative } from './customer-booking-manage';
+import {
+  canCancelBookingConservative, cancelBookingConservative, canEditBookingDescription, canRescheduleBookingConservative,
+  rescheduleBookingConservative, rescheduleProblem, saveBookingDescription,
+} from './customer-booking-manage';
+import BookingDescriptionSheet from '../../components/BookingDescriptionSheet';
+import BookingRescheduleSheet from '../../components/BookingRescheduleSheet';
+import { useReduceMotion } from '../../hooks/useReduceMotion';
 import GuaranteeCard from '../../features/order-flow/shared/GuaranteeCard';
 import ScopedSupportCasesCard from '../../features/order-flow/aftercare/ScopedSupportCasesCard';
 
@@ -168,6 +174,54 @@ export default function CustomerBookingDetailScreen() {
     ]);
   };
 
+  // Before a technician accepts, the customer corrects the description or moves the appointment right here (web parity, FH-P09).
+  const reduceMotion = useReduceMotion();
+  const [sheet, setSheet] = useState<'description' | 'reschedule' | null>(null);
+  const [schedule, setSchedule] = useState<BookingSchedule | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [sheetError, setSheetError] = useState<string | null>(null);
+  // A second tap before the button is drawn as busy sends nothing.
+  const savingRef = useRef(false);
+  const beforeAccept = !!booking && !booking.visitGroupId && !booking.serviceOrderId && ['SUBMITTED', 'MATCHING'].includes(String(booking.status).toUpperCase());
+  const canEditDescription = !!booking && beforeAccept && canEditBookingDescription(booking);
+  const canMove = !!booking && beforeAccept && canRescheduleBookingConservative(booking);
+  const openSheet = (next: 'description' | 'reschedule') => { setSheetError(null); setSchedule(null); setSheet(next); };
+  const runSave = async (action: () => Promise<void>) => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setSheetError(null);
+    try { await action(); } finally { savingRef.current = false; setSaving(false); }
+  };
+  const saveDescription = (text: string) => runSave(async () => {
+    if (!booking) return;
+    const result = await saveBookingDescription({
+      getCustomerId: () => customerBookingsUserId(useAuthStore.getState()),
+      getBooking: bookingsApi.getBooking,
+      updateDescription: bookingsApi.updateDescription,
+    }, booking, text);
+    if (result.saved) setSheet(null); else setSheetError(result.error);
+    void loader.refresh(true);
+  });
+  const saveSchedule = () => runSave(async () => {
+    if (!booking || schedule?.mode !== 'scheduled') return;
+    const result = await rescheduleBookingConservative({
+      getCustomerId: () => customerBookingsUserId(useAuthStore.getState()),
+      getBooking: bookingsApi.getBooking,
+      cancelBooking: () => Promise.reject(new Error('unused')),
+      reschedule: bookingsApi.reschedule,
+    }, booking, schedule);
+    void loader.refresh(true);
+    if (result.kind === 'rescheduled') {
+      setSheet(null);
+      // The old invitations are gone: choose technicians for the new session, as from the list.
+      navigation.navigate('CustomerMatching', { bookingId: result.booking.id });
+    } else if (result.kind === 'linked' && result.booking.serviceOrderId) {
+      setSheet(null);
+      navigation.navigate('CustomerOrderDetail', { serviceOrderId: result.booking.serviceOrderId });
+    } else setSheetError(rescheduleProblem(result));
+  });
+
   const runPrimaryAction = () => {
     if (!booking || !nextAction) return;
     if (nextAction.kind === 'choose_technician') {
@@ -232,6 +286,11 @@ export default function CustomerBookingDetailScreen() {
             </View>
             <Text style={styles.serviceTitle} accessibilityRole="header">{booking.serviceName || 'Dịch vụ sửa chữa'}</Text>
             {!!booking.description && <Text style={styles.description}>{booking.description}</Text>}
+            {canEditDescription && (
+              <TouchableOpacity testID="booking-edit-description" onPress={() => openSheet('description')} accessibilityRole="button" style={styles.linkButton}>
+                <Text style={styles.linkText}>{booking.description ? 'Sửa mô tả' : 'Thêm mô tả'}</Text>
+              </TouchableOpacity>
+            )}
             {!!booking.addressSummary && (
               <View style={styles.infoRow}>
                 <Ionicons name="location-outline" size={17} color={colors.textSecondary} />
@@ -246,6 +305,14 @@ export default function CustomerBookingDetailScreen() {
                   : formatWindow(booking.preferredStartAt || booking.preferredAt, booking.preferredEndAt)}
               </Text>
             </View>
+            {canMove && (
+              <TouchableOpacity testID="booking-detail-reschedule" onPress={() => openSheet('reschedule')} accessibilityRole="button" style={styles.linkButton}>
+                <Text style={styles.linkText}>Đổi lịch hẹn</Text>
+              </TouchableOpacity>
+            )}
+            {beforeAccept && (booking.rescheduleCount ?? 0) > 0 && (
+              <Text testID="booking-reschedule-used" style={styles.actionDetail}>Mỗi đơn chỉ đổi lịch hẹn một lần, đơn này đã đổi rồi.</Text>
+            )}
             {!!booking.customerNote && (
               <View style={styles.infoRow}>
                 <Ionicons name="chatbubble-ellipses-outline" size={17} color={colors.textSecondary} />
@@ -388,6 +455,29 @@ export default function CustomerBookingDetailScreen() {
             </Text>
           )}
         </ScrollView>
+      )}
+      {booking && sheet === 'description' && (
+        <BookingDescriptionSheet
+          initial={booking.description ?? ''}
+          busy={saving}
+          error={sheetError}
+          animated={!reduceMotion}
+          onSave={(text) => { void saveDescription(text); }}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {booking && (
+        <BookingRescheduleSheet
+          visible={sheet === 'reschedule'}
+          booking={booking}
+          schedule={schedule}
+          busy={saving}
+          error={sheetError}
+          animated={!reduceMotion}
+          onChange={setSchedule}
+          onSave={() => { void saveSchedule(); }}
+          onClose={() => setSheet(null)}
+        />
       )}
     </SafeAreaView>
   );

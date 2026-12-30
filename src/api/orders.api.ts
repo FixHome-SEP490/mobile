@@ -217,7 +217,8 @@ export interface ServiceOrderItem {
   handoverUpdateNote?: string | null;
   /** Technician only: what they would receive if the invoice were issued now. */
   /** laborTotal/partsTotal are the figures the server used for this estimate; compare them with what the screen shows before trusting `net`. */
-  technicianNetPreview?: { laborTotal?: number; partsTotal?: number; commissionAmount: number; partsWarrantyOpsFee: number; partsWarrantyOpsFeeBps?: number; net: number } | null;
+  /** PO 30/12/2026 (d): `estimate` is true until the invoice is issued (today's rates), false once its rates are fixed; absent on an older server. */
+  technicianNetPreview?: { laborTotal?: number; partsTotal?: number; commissionAmount: number; partsWarrantyOpsFee: number; partsWarrantyOpsFeeBps?: number; commissionBps?: number; estimate?: boolean; net: number } | null;
 
   customerConfirmed?: boolean;
   arrivalVerified?: boolean;
@@ -763,11 +764,16 @@ export const ordersApi = {
     return rows.map(normalizeOrder);
   },
 
-  async getMyOrdersPage(page = 1, pageSize = 20, options: { excludeVisitGroups?: boolean } = {}): Promise<OrdersPage> {
+  /** `search` matches the code, service, customer or technician name on the server, accents ignored (at most 100 characters). */
+  async getMyOrdersPage(page = 1, pageSize = 20, options: { excludeVisitGroups?: boolean; search?: string } = {}): Promise<OrdersPage> {
     const safePage = toPositiveInt(page, 1);
     const safePageSize = Math.min(toPositiveInt(pageSize, 20), 100);
     const res = await apiClient.get('/service-orders/my', {
-      params: { page: safePage, pageSize: safePageSize, ...(options.excludeVisitGroups ? { excludeVisitGroups: 'true' } : {}) },
+      params: {
+        page: safePage, pageSize: safePageSize,
+        ...(options.excludeVisitGroups ? { excludeVisitGroups: 'true' } : {}),
+        ...(options.search ? { search: options.search } : {}),
+      },
     });
     const body = res.data as { data?: ServiceOrderItem[]; meta?: { total?: number } } | ServiceOrderItem[] | null | undefined;
     const rows = Array.isArray(body) ? body : Array.isArray(body?.data) ? body.data : undefined;

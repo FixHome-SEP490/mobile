@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import * as Location from 'expo-location';
+import { getQuickPosition } from '../../utils/quick-position';
 import MapView, { Marker } from '../../components/AddressMap';
 import { geoApi, type PlaceSuggestion } from '../../api/geo.api';
 import { usersApi, type AddressData, type CreateAddressRequest } from '../../api/users.api';
@@ -297,13 +298,13 @@ export default function CustomerBookingAddressEditor({
         setMessage('Chưa được cấp quyền vị trí. Bạn có thể chọn ghim thủ công trên bản đồ.');
         return;
       }
-      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const pos = await getQuickPosition();
       if (!ownerValid() || generation.current !== request) return;
       setLocating(false);
-      placePin({ lat: pos.coords.latitude, lng: pos.coords.longitude }, 'gps');
+      placePin({ lat: pos.latitude, lng: pos.longitude }, 'gps');
       setCameraVersion((n) => n + 1);
     } catch {
-      if (ownerValid() && generation.current === request) setMessage('Không lấy được vị trí. Hãy chạm điểm trên bản đồ.');
+      if (ownerValid() && generation.current === request) setMessage('Chưa lấy được vị trí. Hãy bật định vị rồi thử lại, hoặc chạm điểm trên bản đồ.');
     } finally {
       if (ownerValid() && generation.current === request) setLocating(false);
     }

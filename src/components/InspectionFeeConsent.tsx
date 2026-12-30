@@ -14,8 +14,10 @@ export const INSPECTION_FEE_CHANGED_MESSAGE = 'Phí kiểm tra vừa thay đổi
  * `blocked(required)` only while a known, enabled policy is not agreed: a policy still
  * loading or not readable never blocks, the server decides and its 422/409 asks again.
  * `scope` names what the customer agrees for: once it changes, an earlier tick no longer counts.
+ * `waived`: the guarantee is chosen and replaces the fee, so nothing is asked, blocked or sent, even after
+ * `serverAsked`. Dropping it reads the policy again and the customer agrees again.
  */
-export function useInspectionFeeConsent(load = true, scope = '') {
+export function useInspectionFeeConsent({ load = true, scope = '', waived = false }: { load?: boolean; scope?: string; waived?: boolean } = {}) {
   const [policy, setPolicy] = useState<InspectionFeePolicy | null>(null);
   const [acceptedVersion, setAcceptedVersion] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -36,9 +38,15 @@ export function useInspectionFeeConsent(load = true, scope = '') {
   }, []);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the policy from the server once the screen needs it
   useEffect(() => { if (load) void reload(); }, [load, reload]);
+  const wasWaived = useRef(waived);
+  useEffect(() => {
+    const dropped = wasWaived.current && !waived;
+    wasWaived.current = waived;
+    if (dropped) { setServerAsked(false); setNotice(''); void reload(); }
+  }, [waived, reload]);
   const consent: Consent | undefined = policy?.enabled && acceptedVersion === policy.policyVersion
     ? { policyVersion: policy.policyVersion } : undefined;
-  const needed = (required: boolean) => required || serverAsked;
+  const needed = (required: boolean) => !waived && (required || serverAsked);
   return {
     policy, consent, error, notice, serverAsked,
     accepted: !!consent,
@@ -84,7 +92,7 @@ export function InspectionFeeCheckbox({ checked, disabled = false, label, onTogg
 export function InspectionFeeConsent({ state, required, disabled = false }: {
   state: InspectionFeeConsentState; required: boolean; disabled?: boolean;
 }) {
-  if (!required && !state.serverAsked) return null;
+  if (!state.needed(required)) return null;
   // A policy that could not be read hides the block until the server itself asks: it then sends the policy (422/409).
   if (!state.policy && state.error && !state.serverAsked) return null;
   if (!state.policy) {

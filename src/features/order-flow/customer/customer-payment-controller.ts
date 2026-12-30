@@ -5,10 +5,11 @@ import type { OrderCommandJournal, OrderCommandMarker } from '../runtime/order-c
 import { OrderReadUnavailableError, type OrderReadCoordinator } from '../runtime/order-read-coordinator';
 import type { fundedCheckoutApi } from '../../../api/funded-checkout.api';
 import { cashFact, financialResult, hasCompletionRequest, inspectionFeeOrder, invoiceFact, isInspectionInvoice, isUnresolvedMarker, m6Order, validateCashConfirmation,
-  FINANCIAL_UNKNOWN, type CashConfirmationDto, type FinancialResult, type M6Phase, type PaymentMethod } from './payment-facts';
+  FINANCIAL_UNKNOWN, GUARANTEE_COVERS_INVOICE, type CashConfirmationDto, type FinancialResult, type M6Phase, type PaymentMethod } from './payment-facts';
 import { toApplied, VOUCHER_HOLD_EXPIRED, voucherUsable, type AppliedVoucher } from './voucher-checkout';
 import { extractApiErrorMessage } from '../../../utils/input-validation';
 import { isClearRejection } from '../technician/command-errors';
+export { GUARANTEE_COVERS_INVOICE };
 /** Choosing a method re-reads the order first; that read did not reach the server, so nothing was started. */
 export const PAYMENT_OFFLINE = 'Chưa kết nối được máy chủ nên chưa mở thanh toán. Kiểm tra mạng rồi chọn lại cách thanh toán.';
 
@@ -92,7 +93,7 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
     // Repair invoices are paid after the handover; the one exception is the inspection fee of a refused quote (CANCELLED, kind INSPECTION).
     const repairPayable = !!order && hasCompletionRequest(order) && ['UNDER_REPAIR', 'COMPLETED'].includes(order.status) && !isInspectionInvoice(invoice);
     if (!owned(key) || !order || !(repairPayable || inspectionFeeOrder(order, invoice))
-      || !invoice || invoice.status !== 'unpaid' || (method === 'no_charge' ? invoice.amount !== 0 : method !== 'cash' && invoice.amount <= 0) || cash === undefined) return null;
+      || !invoice || invoice.status !== 'unpaid' || (method === 'no_charge' ? !invoice.free : method !== 'cash' && invoice.amount <= 0) || cash === undefined) return null;
     if (method !== 'cash' && cash !== null) return null;
     if (method === 'cash' && cash && cash.status !== 'pending_confirmation') return null;
     return { key: { ...key }, invoiceId: invoice.id, amount: invoice.amount, method,
@@ -133,7 +134,7 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
       if (method === 'wallet') await readWallet(key);
       if (!owned(key) || generation !== epoch) return;
       const target = eligible(key, method);
-      if (!target || (cashDto && !target.settlementId)) { publish({ phase: 'denied', result: financialResult(snapshot(), key), message: 'Điều kiện thanh toán chưa sẵn sàng. Vui lòng kiểm tra hóa đơn và tiền mặt.' }); return; }
+      if (!target || (cashDto && !target.settlementId)) { publish({ phase: 'denied', result: financialResult(snapshot(), key), message: invoiceFact(snapshot(), key)?.coveredByGuarantee ? GUARANTEE_COVERS_INVOICE : 'Điều kiện thanh toán chưa sẵn sàng. Vui lòng kiểm tra hóa đơn và tiền mặt.' }); return; }
       const held = state.voucher;
       if (held && method !== 'no_charge' && !(method === 'cash' && target.settlementId) && !voucherUsable(held, key.serviceOrderId)) {
         publish({ voucher: null, phase: 'denied', message: VOUCHER_HOLD_EXPIRED }); return;

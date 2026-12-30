@@ -11,7 +11,7 @@ jest.mock('../../components/AddressMap', () => {
   const { View } = jest.requireActual<typeof import('react-native')>('react-native');
   return { __esModule: true, default: (props: object) => <View testID="map" {...props} />, Marker: () => null };
 });
-jest.mock('expo-location', () => ({ requestForegroundPermissionsAsync: jest.fn(), getCurrentPositionAsync: jest.fn(), Accuracy: { Balanced: 1 } }));
+jest.mock('expo-location', () => ({ requestForegroundPermissionsAsync: jest.fn(), getCurrentPositionAsync: jest.fn(), getLastKnownPositionAsync: jest.fn(), Accuracy: { Balanced: 1 } }));
 
 const geo = jest.mocked(geoApi);
 const location = jest.mocked(Location);
@@ -84,6 +84,24 @@ test('current location asks for permission, and a refusal changes nothing', asyn
   await act(async () => { await button().props.onPress(); });
   expect(onPlace).toHaveBeenCalledWith(10.9, 106.8);
   expect(onPlace).toHaveBeenLastCalledWith(10.9, 106.8, { formattedAddress: 'Vị trí của bạn' });
+});
+
+test('UAT 28/12: no GPS fix falls back to the last known position; with none at all the alert says what to do, not a bare "Lỗi"', async () => {
+  location.requestForegroundPermissionsAsync.mockResolvedValue({ status: 'granted' } as never);
+  location.getCurrentPositionAsync.mockRejectedValue(new Error('Current location is unavailable'));
+  location.getLastKnownPositionAsync.mockResolvedValueOnce({ coords: { latitude: 10.77, longitude: 106.7 } } as never);
+  geo.reverse.mockResolvedValue({ formattedAddress: 'Gần đây' } as never);
+  await render();
+  const button = () => tree.root.findAllByProps({ accessibilityRole: 'button' }).filter((node) => node.props.onPress && node.props.disabled !== undefined).at(-1)!;
+  await act(async () => { await button().props.onPress(); });
+  expect(onPlace).toHaveBeenCalledWith(10.77, 106.7);
+  expect(Alert.alert).not.toHaveBeenCalled();
+
+  onPlace.mockClear();
+  location.getLastKnownPositionAsync.mockResolvedValueOnce(null as never);
+  await act(async () => { await button().props.onPress(); });
+  expect(onPlace).not.toHaveBeenCalled();
+  expect(Alert.alert).toHaveBeenCalledWith('Chưa lấy được vị trí', expect.stringContaining('chạm lên bản đồ'));
 });
 
 test('shows the ward and province under the field once known', async () => {

@@ -67,6 +67,17 @@ jest.mock('../../api/bookings.api', () => ({
   },
 }));
 
+const mockVisitGet = jest.fn();
+const mockVisitCandidates = jest.fn();
+const mockVisitShortlist = jest.fn();
+jest.mock('../../api/visit-groups.api', () => ({
+  visitGroupsApi: {
+    get: (...args: unknown[]) => mockVisitGet(...args),
+    getCandidates: (...args: unknown[]) => mockVisitCandidates(...args),
+    sendShortlist: (...args: unknown[]) => mockVisitShortlist(...args),
+  },
+}));
+
 jest.mock('../../api/orders.api', () => ({
   ordersApi: { getOrder: (...args: unknown[]) => mockGetOrder(...args) },
 }));
@@ -390,6 +401,22 @@ describe('Customer Matching presentation and privacy', () => {
     } finally {
       act(() => tree.unmount());
     }
+  });
+
+  it('UAT 29/12: a device of a multi-device visit opened by booking id only reads the visit candidates, not the refused single route', async () => {
+    mockVisitGet.mockResolvedValue({ items: [] });
+    mockVisitCandidates.mockResolvedValue([candidateA, candidateB]);
+    mockGetCandidates.mockRejectedValue({ response: { status: 409, data: { error: { code: 'ORDER_INVALID_TRANSITION' } } } });
+    mockRunFocusEffect = true;
+    mockGetBooking.mockResolvedValue(makeBooking({ visitGroupId: 'group-1' } as Partial<BookingItem>));
+    let tree!: ReactTestRenderer;
+    await act(async () => {
+      tree = create(screenElement());
+      await flushPromises();
+    });
+    expect(mockVisitCandidates).toHaveBeenCalledWith('group-1', expect.any(Function));
+    expect(mockGetCandidates).not.toHaveBeenCalled();
+    expect(hasText(tree, 'Không thể tải danh sách kỹ thuật viên')).toBe(false);
   });
 
   it('does not show the no-candidates state when the candidate request failed', async () => {

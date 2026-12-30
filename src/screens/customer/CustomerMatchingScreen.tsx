@@ -143,6 +143,8 @@ export default function CustomerMatchingScreen() {
   const sessionGeneration = useAuthStore((state) => state.sessionGeneration);
   const [booking, setBooking] = useState<BookingItem | null>(null);
   const [linkedOrder, setLinkedOrder] = useState<ServiceOrderItem | null>(null);
+  // The visit this booking belongs to, also when the screen was opened by booking id only (home card, bookings tab).
+  const groupId = visitGroupId ?? (booking && booking.id === bookingId && !booking.serviceOrderId ? booking.visitGroupId ?? undefined : undefined);
   // #445(2): a visit of several devices names them all in the title, not only the lead booking's device.
   const visitNames = useVisitDeviceNames(visitGroupId ?? booking?.visitGroupId ?? null, readVisitNames);
   const serviceTitle = visitNames && visitNames.length > 1
@@ -372,7 +374,9 @@ export default function CustomerMatchingScreen() {
           try {
             let reason: CandidateEmptyReason | null = null;
             let place: { lat: number; lng: number } | null = null;
-            const list = await readCandidates(bookingId, visitGroupId, (value) => { reason = value; }, (value) => { place = value; });
+            // UAT 29/12: the home card and the bookings tab open a device of a multi-device visit by its booking id
+            // only; the single-booking candidates route refuses a grouped booking, so read the visit's own list.
+            const list = await readCandidates(bookingId, visitGroupId ?? nextBooking.visitGroupId ?? undefined, (value) => { reason = value; }, (value) => { place = value; });
             if (!sessionAlive()) return;
             publishCandidates(list);
             setEmptyReason(reason);
@@ -679,7 +683,7 @@ export default function CustomerMatchingScreen() {
       if (!isCurrentCustomerSession()) return;
       postDispatched = true;
       try {
-        await postShortlist(bookingId, visitGroupId, orderedIds);
+        await postShortlist(bookingId, groupId, orderedIds);
       } catch (postError) {
         if (!isCurrentCustomerSession()) return;
         const kind = classifyInitialShortlistPostError(postError);
@@ -915,7 +919,7 @@ export default function CustomerMatchingScreen() {
       if (!isCurrentCustomerSession()) return;
       posted = true;
       try {
-        await postShortlist(bookingId, visitGroupId, orderedIds);
+        await postShortlist(bookingId, groupId, orderedIds);
         if (!isCurrentCustomerSession()) return;
       } catch (postError) {
         if (!isCurrentCustomerSession()) return;
@@ -1031,16 +1035,16 @@ export default function CustomerMatchingScreen() {
   });
   const linkedMode = !!booking?.serviceOrderId;
   const candidateState = candidateAvailabilityState(candidates.length);
-  const emptyView = matchingEmptyView(emptyReason, !!visitGroupId);
+  const emptyView = matchingEmptyView(emptyReason, !!groupId);
   // Detail goes back to the request; "rebook" opens a fresh form (same service and description) so the old request stays as it is.
   const openEmptyAction = (kind: 'detail' | 'rebook') => {
     if (!booking || booking.id !== bookingId) return;
     if (kind === 'detail') {
-      if (visitGroupId) navigation.navigate('CustomerVisit', { visitGroupId });
+      if (groupId) navigation.navigate('CustomerVisit', { visitGroupId: groupId });
       else navigation.navigate('CustomerBookingDetail', { bookingId: booking.id });
       return;
     }
-    if (visitGroupId) navigation.navigate('CustomerVisitCreate');
+    if (groupId) navigation.navigate('CustomerVisitCreate');
     else navigation.navigate('CustomerBookingCreate', {
       prefill: { serviceId: booking.serviceId, description: (booking.description ?? '').slice(0, 1000) },
     });

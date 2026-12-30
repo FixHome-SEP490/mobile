@@ -6,9 +6,13 @@ import { geoApi, type PlaceSuggestion } from '../../api/geo.api';
 import MapView, { Marker } from '../../components/AddressMap';
 import { useAppTheme } from '../../constants/theme';
 import { TECHNICIAN_ADDRESS_MAX } from './technician-onboarding';
+import { getQuickPosition } from '../../utils/quick-position';
 
 
 export type PickedPlace = { formattedAddress?: string; ward?: string; district?: string; province?: string };
+
+export const LOCATION_UNAVAILABLE_TITLE = 'Chưa lấy được vị trí';
+export const LOCATION_UNAVAILABLE_BODY = 'Hãy bật định vị của điện thoại rồi thử lại, hoặc gõ địa chỉ vào ô tìm kiếm hay chạm lên bản đồ để ghim vị trí.';
 
 /**
  * Chọn địa chỉ làm việc: gõ để tìm (gợi ý), chạm bản đồ, hoặc dùng vị trí hiện tại. Dùng chung cho Hồ sơ
@@ -84,10 +88,11 @@ export default function TechnicianAddressPicker({
         Alert.alert('Quyền bị từ chối', 'Ứng dụng cần quyền vị trí để lấy vị trí hiện tại.');
         return;
       }
-      const { coords } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      // Answers within a few seconds: a recent phone fix, a new one, or an error with guidance (no 30 s spinner).
+      const coords = await getQuickPosition();
       await pinAndLookUp(coords.latitude, coords.longitude);
     } catch {
-      Alert.alert('Lỗi', 'Không thể lấy vị trí hiện tại.');
+      Alert.alert(LOCATION_UNAVAILABLE_TITLE, LOCATION_UNAVAILABLE_BODY);
     } finally {
       setLocating(false);
     }

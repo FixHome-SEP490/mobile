@@ -7,6 +7,8 @@ export type PaymentMethod = 'wallet' | 'vnpay' | 'cash' | 'no_charge' | 'voucher
 export type FinancialResult = 'unverified' | 'unpaid' | 'refunded' | 'paid-awaiting-order' | 'completed' | 'cash-pending' | 'cash-disputed';
 export type M6Phase = 'idle' | 'confirming' | 'submitting' | 'verifying' | 'pending' | 'unknown' | 'failed-known' | 'resolved' | 'denied';
 export const FINANCIAL_UNKNOWN = 'Chưa xác nhận được kết quả. Vui lòng kiểm tra trạng thái hoặc liên hệ hỗ trợ.';
+/** Shown instead of any payment step: the server closes such an invoice by itself, nobody confirms 0 đ. Same first words as the web. */
+export const GUARANTEE_COVERS_INVOICE = 'Khoản đảm bảo đã đủ trả hóa đơn, bạn không cần trả thêm. Hệ thống đang ghi nhận, đơn sẽ tự chuyển sang đã thanh toán.';
 export function hasCompletionRequest(order: { completionRequestedAt?: unknown } | null) {
   return typeof order?.completionRequestedAt === 'string' && !!order.completionRequestedAt && Number.isFinite(Date.parse(order.completionRequestedAt));
 }
@@ -47,7 +49,8 @@ export function invoiceFact(s: OrderSessionSnapshot | null, key: OrderSessionKey
     || invoice.items?.some(i => wholeVnd(i.lineTotal) === null)) return null;
   // With a guarantee taken off, what the customer still pays is the server's amount due, not the invoice total.
   const due = status === 'unpaid' && invoice.guaranteeAppliedVnd ? invoice.amountDueVnd ?? amount : amount;
-  return { ...invoice, amount: due, status };
+  // Due 0 has two meanings: a free invoice (total 0, the customer confirms it) or a bill the guarantee covers (the server closes it).
+  return { ...invoice, amount: due, status, free: amount === 0, coveredByGuarantee: status === 'unpaid' && amount > 0 && due === 0 };
 }
 export function cashFact(s: OrderSessionSnapshot | null, key: OrderSessionKey) {
   const resource = s?.resources.cash;

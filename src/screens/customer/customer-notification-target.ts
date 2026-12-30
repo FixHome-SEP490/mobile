@@ -66,7 +66,8 @@ export async function resolveCustomerNotificationTarget(
     return { name: 'CustomerWarranties', params: { orderId: referenceId } };
   }
 
-  if (type === 'SERVICE_ORDER') {
+  // A cash notice of a single order (CASH_INTENT_RECEIVED) carries the order id as a SOLO reference (FH-P07).
+  if (type === 'SERVICE_ORDER' || type === 'SOLO') {
     return {
       name: 'CustomerOrderDetail',
       params: { serviceOrderId: referenceId },

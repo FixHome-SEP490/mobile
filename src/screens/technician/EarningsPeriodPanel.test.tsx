@@ -29,6 +29,26 @@ async function mount() {
 beforeEach(() => { jest.clearAllMocks(); api.getMyEarnings.mockResolvedValue(summary()); travelApi.mockResolvedValue({ trips: 0, distanceMeters: 0, durationSeconds: 0 }); });
 
 describe('EarningsPeriodPanel', () => {
+  it('bug 469/471 (PO 30/12/2026): inspection fees and kept-guarantee shares on their own lines, and the whole fee still owed', async () => {
+    api.getMyEarnings.mockResolvedValue(summary({
+      inspectionFees: { count: 1, serviceFee: 5000, net: 45000 },
+      guaranteeCompensation: { count: 2, amount: 90000 },
+      pendingDueCount: 1, pendingDueAmount: 65000,
+    }));
+    const r = await mount();
+    const flat = (id: string) => [].concat(byId(r, id)[0].props.children).join('').replace(/\s/g, ' ');
+    expect(flat('earnings-inspection')).toBe('Phí kiểm tra đơn đã huỷ: 1 đơn · 45.000 ₫ (đã trừ phí dịch vụ 5.000 ₫)');
+    expect(flat('earnings-guarantee')).toBe('Tiền đền từ khoản đảm bảo: 2 lần · 90.000 ₫');
+    expect(flat('earnings-pending-due')).toBe('Phí còn phải nộp FixHome: 1 đơn · 65.000 ₫');
+    act(() => r.unmount());
+    api.getMyEarnings.mockResolvedValue(summary());
+    const none = await mount();
+    expect(byId(none, 'earnings-inspection')).toHaveLength(0);
+    expect(byId(none, 'earnings-guarantee')).toHaveLength(0);
+    expect(byId(none, 'earnings-pending-due')).toHaveLength(0);
+    act(() => none.unmount());
+  });
+
   it('shows the distance driven in the same period, and hides the line when there were no trips or it fails', async () => {
     travelApi.mockResolvedValue({ trips: 34, distanceMeters: 126400, durationSeconds: 90000 });
     const r = await mount();

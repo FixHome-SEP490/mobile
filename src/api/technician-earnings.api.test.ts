@@ -37,6 +37,14 @@ describe('technicianEarningsApi.getMyEarnings (bug 429 fee split)', () => {
     expect(r.payouts[0]).toMatchObject({ net: 2037750, laborTotal: null, partsTotal: null, serviceFee: null, partsFee: null });
   });
 
+  it('bug 469 (PO 30/12/2026): reads the inspection fees and kept-guarantee shares, zero on an older server', async () => {
+    api.get.mockResolvedValueOnce({ data: { data: { totalCompletedOrders: 0, payouts: [],
+      inspectionFees: { count: 1, gross: 50000, serviceFee: '5000', net: 45000 }, guaranteeCompensation: { count: 2, amount: 90000 } } } });
+    expect(await technicianEarningsApi.getMyEarnings(q)).toMatchObject({ inspectionFees: { count: 1, serviceFee: 5000, net: 45000 }, guaranteeCompensation: { count: 2, amount: 90000 } });
+    api.get.mockResolvedValueOnce({ data: { data: { totalCompletedOrders: 0, payouts: [] } } });
+    expect(await technicianEarningsApi.getMyEarnings(q)).toMatchObject({ inspectionFees: { count: 0, serviceFee: 0, net: 0 }, guaranteeCompensation: { count: 0, amount: 0 } });
+  });
+
   it('allows an all-time read without a date range', async () => {
     api.get.mockResolvedValueOnce({ data: { totalNet: 500000, payouts: [] } });
     const r = await technicianEarningsApi.getMyEarnings({ page: 1, pageSize: 1 });

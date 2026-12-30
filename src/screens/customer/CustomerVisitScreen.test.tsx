@@ -400,6 +400,52 @@ it('goes back to the full total when the voucher is released', async () => {
   expect(mockFunded.wallet).not.toHaveBeenCalled();
 });
 
+const cashVisit = () => {
+  mockVisit.get.mockResolvedValue(baseVisit('MATCHED'));
+  mockVisit.getCheckout.mockResolvedValue(baseCheckout({ ready: true, pendingCash: { id: 'c1', amount: 300000, declaredAt: 'x' }, devices: [device(1, { serviceOrderId: 'o1', state: 'succeeded', amount: 300000 })] }));
+};
+const cashNote = (tree: ReactTestRenderer) => tree.root.findAll((n) => n.props.testID === 'visit-cash-dispute-reason' && typeof n.props.onChangeText === 'function')[0];
+
+it('sends the note the customer typed when the cash amount is wrong, then clears it', async () => {
+  cashVisit();
+  mockVisit.confirmCash.mockResolvedValue(undefined);
+  const tree = await mount();
+  expect(cashNote(tree).props.maxLength).toBe(2000);
+  await act(async () => { cashNote(tree).props.onChangeText('  Tôi chỉ trả 200.000 ₫  '); });
+  await act(async () => { press(tree, 'visit-cash-disagree').props.onPress(); });
+  expect(mockVisit.confirmCash).toHaveBeenCalledWith('v1', false, 'Tôi chỉ trả 200.000 ₫');
+  expect(cashNote(tree).props.value).toBe('');
+});
+
+it('keeps the default cash dispute text when the note is empty or only spaces', async () => {
+  cashVisit();
+  mockVisit.confirmCash.mockResolvedValue(undefined);
+  const tree = await mount();
+  await act(async () => { cashNote(tree).props.onChangeText('   '); });
+  await act(async () => { press(tree, 'visit-cash-disagree').props.onPress(); });
+  expect(mockVisit.confirmCash).toHaveBeenCalledWith('v1', false, 'Số tiền mặt chưa đúng');
+});
+
+it('keeps the cash note on screen when sending it fails', async () => {
+  cashVisit();
+  mockVisit.confirmCash.mockRejectedValue(new Error('offline'));
+  const tree = await mount();
+  await act(async () => { cashNote(tree).props.onChangeText('Tôi chưa trả tiền'); });
+  await act(async () => { press(tree, 'visit-cash-disagree').props.onPress(); });
+  expect(cashNote(tree).props.value).toBe('Tôi chưa trả tiền');
+});
+
+it('sends the cash note through the hold when a voucher is held', async () => {
+  cashVisit();
+  mockFunded.confirmCash.mockResolvedValue(undefined);
+  const tree = await mount();
+  await act(async () => { press(tree, 'mock-voucher-apply').props.onPress(); });
+  await act(async () => { cashNote(tree).props.onChangeText('Tôi chưa trả tiền'); });
+  await act(async () => { press(tree, 'visit-cash-disagree').props.onPress(); });
+  expect(mockFunded.confirmCash).toHaveBeenCalledWith({ kind: 'VISIT_GROUP', id: 'v1' }, 'hold-1', { agreed: false, disputeReason: 'Tôi chưa trả tiền' });
+  expect(mockVisit.confirmCash).not.toHaveBeenCalled();
+});
+
 it('confirms the technician cash through the hold when a voucher is held', async () => {
   mockVisit.get.mockResolvedValue(baseVisit('MATCHED'));
   mockVisit.getCheckout.mockResolvedValue(baseCheckout({ ready: true, pendingCash: { amount: 200000 }, devices: [device(1, { serviceOrderId: 'o1', state: 'succeeded', amount: 300000 })] }));
@@ -487,6 +533,39 @@ describe('inspection fee of a visit whose devices were refused', () => {
     expect(all).not.toContain('Bạn không duyệt báo giá, không tính tiền');
     expect(press(tree, 'mock-voucher-apply')).toBeUndefined();
   });
+  // FH-P03: the server refuses a cash request for the inspection fee of a cancelled visit, so the app must not offer one.
+  const refusedVisit = () => {
+    mockVisit.get.mockResolvedValue({ ...baseVisit('CLOSED'), status: 'submitted' });
+    mockVisit.getCheckout.mockResolvedValue(declined());
+    mockOrder.mockImplementation(async (id: string) => ({ id, status: 'CANCELLED' }));
+  };
+  it('cash-first on: only the wallet and VNPay, with the reason, and no cash request', async () => {
+    mockCash.get.mockResolvedValue({ cashFirstEnabled: true, intent: null });
+    refusedVisit();
+    const tree = await mount();
+    expect(press(tree, 'visit-pay-wallet')).toBeDefined();
+    expect(press(tree, 'visit-pay-vnpay')).toBeDefined();
+    expect(press(tree, 'visit-pay-cash')).toBeUndefined();
+    expect(texts(tree).some((t) => t.includes('không nhận tiền mặt'))).toBe(true);
+    await act(async () => { press(tree, 'visit-pay-submit').props.onPress(); });
+    expect(mockCash.create).not.toHaveBeenCalled();
+    expect(mockVisit.payWithWallet).toHaveBeenCalledWith('v1');
+  });
+  it('the cash setting could not be read: cash is not offered for the fee', async () => {
+    mockCash.get.mockRejectedValue(new Error('offline'));
+    refusedVisit();
+    const tree = await mount();
+    expect(press(tree, 'visit-pay-wallet')).toBeDefined();
+    expect(press(tree, 'visit-pay-cash')).toBeUndefined();
+  });
+  it('cash-first off: the older cash instructions stay', async () => {
+    refusedVisit();
+    const tree = await mount();
+    await act(async () => { press(tree, 'visit-pay-cash').props.onPress(); });
+    expect(texts(tree).some((t) => t.startsWith('Trả tiền trực tiếp cho kỹ thuật viên'))).toBe(true);
+    expect(texts(tree).some((t) => t.includes('không nhận tiền mặt'))).toBe(false);
+    expect(mockCash.create).not.toHaveBeenCalled();
+  });
   it('a paid fee says so; no fee keeps the old wording and a cancelled visit shows no payment', async () => {
     mockVisit.get.mockResolvedValue({ ...baseVisit('CLOSED'), status: 'cancelled' });
     mockVisit.getCheckout.mockResolvedValue(declined({ total: 0, paid: true, inspectionFee: { status: 'paid', amountVnd: 50000, serviceOrderId: 'o1', invoiceId: 'inv1' } }));
@@ -566,4 +645,15 @@ it('a refused zero settlement shows the reason and can be tried again (night 27/
   expect(texts(tree)).toContain('Voucher đã hết hạn giữ.');
   await act(async () => { press(tree, 'visit-pay-submit').props.onPress(); });
   expect(mockFunded.zero).toHaveBeenCalledTimes(2);
+});
+
+it('FH-P04: a visit the guarantee fully covers says so and sends no payment', async () => {
+  mockVisit.get.mockResolvedValue(baseVisit('MATCHED'));
+  mockVisit.getCheckout.mockResolvedValue(baseCheckout({ total: 40000, ready: true, guaranteeAppliedVnd: 40000, amountDueVnd: 0,
+    devices: [device(1, { serviceOrderId: 'o1', state: 'succeeded', amount: 40000 }), device(2, { serviceOrderId: 'o2', state: 'failed' })] }));
+  const tree = await mount();
+  expect(texts(tree).some((t) => t.startsWith('Khoản đảm bảo đã đủ trả hóa đơn'))).toBe(true);
+  expect(texts(tree)).not.toContain('Không phát sinh khoản cần thanh toán.');
+  expect(press(tree, 'visit-pay-submit')).toBeUndefined();
+  expect(mockVisit.payWithWallet).not.toHaveBeenCalled();
 });

@@ -362,10 +362,12 @@ export default function CustomerBookingCreateScreen() {
     setReviewError('');
     setBookingStage(0);
   });
-  // On FixHome's draft the freshest price says whether the fee applies, and a guarantee replaces it. The tick belongs to that draft version.
-  const assistedNeedsInspectionFee = !guarantee.chosen && quoteNeedsInspectionFee(assisted.quote);
-  const inspectionFee = useInspectionFeeConsent(true, assistedId
-    ? `${assistedId}|${assisted.draft?.version ?? ''}|${assistedNeedsInspectionFee}|${guarantee.chosen}` : '');
+  // On FixHome's draft the freshest price says whether the fee applies. The tick belongs to that draft version.
+  const assistedNeedsInspectionFee = quoteNeedsInspectionFee(assisted.quote);
+  const inspectionFee = useInspectionFeeConsent({
+    scope: assistedId ? `${assistedId}|${assisted.draft?.version ?? ''}|${assistedNeedsInspectionFee}` : '',
+    waived: guarantee.chosen, // One rule for the customer's own booking and FixHome's draft, one device or several.
+  });
   const assistedRequest = assisted.draft?.request;
   const prefillServiceId = !assistedId ? prefill?.serviceId
     : assistedRequest?.kind === 'booking' && typeof assistedRequest.data.serviceId === 'string' ? assistedRequest.data.serviceId : null;
@@ -718,6 +720,9 @@ export default function CustomerBookingCreateScreen() {
     { key: 'main', name: selectedService?.name ?? '', code: selectedService?.code },
     ...extras.map((d) => ({ key: d.key, name: d.serviceName, code: d.serviceCode ?? services.find((x) => x.id === d.serviceId)?.code })),
   ];
+  // UAT 28/12: with several devices the forms below (price, scope, description) did not say which device they edit.
+  const activeCardIndex = Math.max(0, visitCards.findIndex((card) => card.key === (onMain ? 'main' : activeTab)));
+  const deviceTag = tabsOn && extras.length > 0 ? ` máy ${activeCardIndex + 1}` : '';
   const removeCard = (key: string) => {
     if (key !== 'main') { removeExtra(key); return; }
     const first = extras[0];
@@ -1775,7 +1780,7 @@ export default function CustomerBookingCreateScreen() {
                       accessibilityRole="tab"
                       accessibilityState={{ selected }}
                       accessibilityLabel={`Dịch vụ đã chọn: ${card.name}. Chạm để nhập thông tin.`}
-                      style={[styles.option, { borderColor: selected ? colors.primary : colors.border, backgroundColor: colors.surface }]}
+                      style={[styles.option, { borderColor: selected ? colors.primary : colors.border, borderWidth: selected ? 2 : 1, backgroundColor: selected ? colors.primarySoft : colors.surface }]}
                       onPress={() => setActiveTab(card.key)}
                     >
                       <View style={styles.serviceRow}>
@@ -1787,6 +1792,9 @@ export default function CustomerBookingCreateScreen() {
                           </View>
                         )}
                         <View style={styles.serviceCopy}>
+                          <Text style={{ color: selected ? colors.primary : colors.textSecondary, fontSize: 13, lineHeight: 18, fontWeight: '600' }}>
+                            Máy {index + 1}{selected ? ' · đang nhập' : ''}
+                          </Text>
                           <Text style={{ color: colors.text, fontWeight: '700' }}>{card.name}</Text>
                         </View>
                         <TouchableOpacity
@@ -1870,6 +1878,11 @@ export default function CustomerBookingCreateScreen() {
               </TouchableOpacity>
             ) : null}
 
+            {!!curService && deviceTag ? (
+              <Text testID="booking-active-device" style={{ color: colors.primary, fontSize: 14, lineHeight: 20, fontWeight: '600' }}>
+                Đang nhập thông tin cho{deviceTag}: {curService.name}
+              </Text>
+            ) : null}
             {!!curService && (
               <View style={{ gap: 8 }}>
               <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text, marginTop: 0 }]}>
@@ -1927,10 +1940,11 @@ export default function CustomerBookingCreateScreen() {
 
               <Text
                 accessibilityRole="header"
-                accessibilityLabel={`${curDescriptionLabel}, ${curDescriptionOptional ? 'không bắt buộc' : 'bắt buộc'}`}
+                accessibilityLabel={`${curDescriptionLabel}${deviceTag}, ${curDescriptionOptional ? 'không bắt buộc' : 'bắt buộc'}`}
                 style={[styles.sectionTitle, { color: colors.text, marginTop: 0 }]}
+                testID="booking-description-title"
               >
-                {curDescriptionLabel}
+                {curDescriptionLabel}{deviceTag}
                 {curDescriptionOptional
                   ? <Text style={{ color: colors.textSecondary, fontWeight: '400' }}> (không bắt buộc)</Text>
                   : <Text style={{ color: colors.error }}> *</Text>}

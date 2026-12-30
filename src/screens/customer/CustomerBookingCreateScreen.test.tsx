@@ -101,15 +101,22 @@ jest.mock('../../api/bookings.api', () => ({
 
 // The fee consent block reads the server policy; here its answer is set per test.
 const mockFee = { blocked: false, consent: undefined as { policyVersion: string } | undefined, changed: 0 };
-jest.mock('../../components/InspectionFeeConsent', () => ({
-  useInspectionFeeConsent: () => ({
-    blocked: (required: boolean) => required && mockFee.blocked,
-    consentFor: (required: boolean) => (required ? mockFee.consent : undefined),
-    onPolicyChanged: async () => { mockFee.changed += 1; },
-  }),
-  InspectionFeeConsent: () => null,
-}));
+// With `mockFeePolicy.current` set, the real consent block runs on that server policy.
+const mockFeePolicy: { current: unknown; reads: number } = { current: null, reads: 0 };
+jest.mock('../../components/InspectionFeeConsent', () => {
+  const actual = jest.requireActual('../../components/InspectionFeeConsent');
+  const realHook = actual.useInspectionFeeConsent;
+  return {
+    useInspectionFeeConsent: (...args: unknown[]) => (mockFeePolicy.current ? realHook(...args) : {
+      blocked: (required: boolean) => required && mockFee.blocked,
+      consentFor: (required: boolean) => (required ? mockFee.consent : undefined),
+      onPolicyChanged: async () => { mockFee.changed += 1; },
+    }),
+    InspectionFeeConsent: (props: unknown) => (mockFeePolicy.current ? actual.InspectionFeeConsent(props) : null),
+  };
+});
 jest.mock('../../api/inspection-fee.api', () => ({
+  inspectionFeeApi: { policy: async () => { mockFeePolicy.reads += 1; return mockFeePolicy.current; } },
   deviceNeedsInspectionFee: (d: { pricingMode?: string }) => d.pricingMode !== 'fixed_price',
   isInspectionFeeConsentError: (e: { response?: { data?: { error?: { code?: string } } } }) =>
     ['INSPECTION_FEE_CONSENT_REQUIRED', 'INSPECTION_FEE_POLICY_CHANGED'].includes(e?.response?.data?.error?.code ?? ''),
@@ -1671,6 +1678,21 @@ describe('changing the service of a device of a multi-device visit (pencil on it
       delete prefill.devices;
     }
   });
+  it('UAT 28/12: the forms below the device cards say which device they edit, and follow the selected card', async () => {
+    const renderer = await withTwoDevices();
+    const byTestId = (id: string) => renderer.root.findAll((node) => node.props.testID === id && typeof node.type === 'string')[0]
+      ?? renderer.root.findAll((node) => node.props.testID === id)[0];
+    expect(textContent(byTestId('booking-active-device'))).toBe('Đang nhập thông tin cho máy 2: Sửa máy giặt');
+    expect(textContent(byTestId('booking-description-title'))).toContain('máy 2');
+    expect(textContent(byTestId('visit-service-box-2'))).toContain('Máy 2 · đang nhập');
+    const first = renderer.root.findAll((node) => node.props.testID === 'visit-service-box-1' && typeof node.props.onPress === 'function')[0];
+    await act(async () => { (first.props.onPress as () => void)(); await flushPromises(); });
+    expect(textContent(byTestId('booking-active-device'))).toBe('Đang nhập thông tin cho máy 1: Sửa máy lạnh');
+    expect(textContent(byTestId('booking-description-title'))).toContain('máy 1');
+    expect(textContent(byTestId('visit-service-box-2'))).not.toContain('đang nhập');
+    await act(async () => renderer.unmount());
+  });
+
   it('replaces the first device with the service picked, and leaves the second one alone', async () => {
     const renderer = await withTwoDevices();
     await act(async () => { (findAccessibleActions(renderer, 'Đổi dịch vụ Sửa máy lạnh')[0].props.onPress as () => void)(); await flushPromises(); });
@@ -1966,5 +1988,72 @@ describe('bug 379: booking description and note need a letter or digit', () => {
     await act(async () => { (findActions(tree, 'Xác nhận đặt lịch')[0].props.onPress as () => void)(); await flushPromises(); });
     expect(mockCreateBooking).toHaveBeenCalledWith(expect.objectContaining({ customerNote: 'Gọi trước 🙏' }));
     await act(async () => tree.unmount());
+  });
+});
+
+describe('FH-P02: the guarantee replaces the inspection fee', () => {
+  const GUARANTEE = { offered: true, amountVnd: 50000, policyVersion: 'BG1-50000', availableBalanceVnd: 80000, shortfallVnd: 0, minTopUpVnd: 10000 };
+  const washer: ServiceItem = { ...service, id: 'cccccccc-3333-4333-8333-cccccccccccc', name: 'Sửa máy giặt', sortOrder: 2 };
+  const byTest = (r: TestRenderer, id: string) => r.root.findAll((n) => n.props.testID === id && typeof n.props.onPress === 'function')[0];
+  const press = (node: { props: Record<string, unknown> }) => act(async () => { (node.props.onPress as () => void)(); await flushPromises(); });
+  const confirmOf = (r: TestRenderer) => findActions(r, 'Xác nhận đặt lịch')[0];
+  beforeEach(() => {
+    mockFeePolicy.current = { enabled: true, amountVnd: 50000, policyVersion: 'IF1-50000' }; mockFeePolicy.reads = 0;
+    mockGuaranteePolicy = GUARANTEE;
+  });
+  afterEach(() => { mockFeePolicy.current = null; mockGuaranteePolicy = null; });
+
+  async function check(renderer: TestRenderer) {
+    expect(byTest(renderer, 'inspection-fee-accept')).toBeDefined();
+    expect(confirmOf(renderer).props.disabled).toBe(true);
+    await press(byTest(renderer, 'inspection-fee-accept'));
+    await press(byTest(renderer, 'guarantee-hold'));
+    expect(byTest(renderer, 'inspection-fee-accept')).toBeUndefined();
+    expect(confirmOf(renderer).props.disabled).toBeFalsy();
+    // Without it again: today's terms, not agreed yet.
+    mockFeePolicy.current = { enabled: true, amountVnd: 70000, policyVersion: 'IF1-70000' };
+    await press(byTest(renderer, 'guarantee-none'));
+    expect(mockFeePolicy.reads).toBe(2);
+    expect(textContent(renderer.root)).toMatch(/70\.000/);
+    expect(confirmOf(renderer).props.disabled).toBe(true);
+    await press(byTest(renderer, 'guarantee-hold'));
+    await press(confirmOf(renderer));
+  }
+
+  it('one device: neither asked nor sent with it; without it again the current fee is agreed anew', async () => {
+    mockGetServices.mockResolvedValue({ data: [{ ...service, pricingMode: 'inspection_required' }], total: 1 });
+    const renderer = await renderScreen();
+    try {
+      await act(async () => { (findDescriptionInput(renderer)!.props.onChangeText as (value: string) => void)('Máy lạnh chảy nước'); });
+      await advanceToSchedule(renderer);
+      await press(findActions(renderer, 'Xem lại yêu cầu')[0]);
+      await check(renderer);
+      expect(mockCreateBooking).toHaveBeenCalledTimes(1);
+      expect(mockCreateBooking.mock.calls[0][0]).toMatchObject({ guaranteeConsent: { policyVersion: 'BG1-50000' } });
+      expect(mockCreateBooking.mock.calls[0][0].inspectionFeeConsent).toBeUndefined();
+    } finally { await act(async () => renderer.unmount()); }
+  });
+
+  it('several devices: the same rule for the whole visit', async () => {
+    const send = jest.spyOn(visitSendModule, 'sendVisit').mockResolvedValue({ id: 'vg-1', leadBookingId: 'b-1' });
+    mockVisitContact.mockResolvedValue({ enabled: true, deviceLimit: 3, hotline: null });
+    mockGetServices.mockResolvedValue({ data: [service, washer].map((s) => ({ ...s, pricingMode: 'inspection_required' })), total: 2 });
+    const prefill = mockRoute.params.prefill as Record<string, unknown>;
+    Object.assign(prefill, { description: 'Máy lạnh chảy nước', devices: [
+      { serviceId: SERVICE_ID, description: 'Máy lạnh chảy nước' }, { serviceId: washer.id, description: 'Máy giặt không vắt' }] });
+    const renderer = await renderScreen();
+    try {
+      await press(findActions(renderer, 'Tiếp tục: Chọn địa chỉ')[0]);
+      await press(byTest(renderer, 'session-slot-afternoon'));
+      await press(findActions(renderer, 'Xem lại 2 thiết bị')[0]);
+      await check(renderer);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0][0]).toMatchObject({ guaranteeConsent: { policyVersion: 'BG1-50000' } });
+      expect(send.mock.calls[0][0].inspectionFeeConsent).toBeUndefined();
+    } finally {
+      send.mockRestore();
+      await act(async () => renderer.unmount());
+      delete prefill.description; delete prefill.devices;
+    }
   });
 });

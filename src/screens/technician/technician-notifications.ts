@@ -1,5 +1,6 @@
 // Pure view logic for the technician Notifications tab.
 import type { NotificationItem } from '../../api/notifications.api';
+import type { VisitCheckout } from '../../api/visit-groups.api';
 import { isSameVnDay, vnParts, vnTimeString } from '../../utils/vn-time';
 
 export type NotificationSection = { key: 'today' | 'earlier'; title: string; data: NotificationItem[] };
@@ -62,6 +63,35 @@ export function technicianNotificationSupportCaseId(
   return UUID.test(id) ? id : null;
 }
 
+/**
+ * The multi-device visit a notification points at (cash notices of a visit, guarantee outcomes), or null. The id names
+ * the visit, never an order: `technicianVisitDevice` finds the order to open from the visit the server returns.
+ */
+export function technicianNotificationVisitId(
+  item: Pick<NotificationItem, 'referenceId' | 'referenceType'>,
+): string | null {
+  if (item.referenceType?.trim().toUpperCase() !== 'VISIT_GROUP') return null;
+  const id = item.referenceId?.trim() ?? '';
+  return UUID.test(id) ? id : null;
+}
+
+/**
+ * Which device of a visit opens: the one last worked on or any still open, then a repaired one (it carries the bill),
+ * then the one whose inspection fee is due, then the first with an order. Null when no device has an order.
+ */
+export function technicianVisitDevice(
+  visit: Pick<VisitCheckout, 'devices' | 'inspectionFee'>,
+  remembered?: string,
+): { orderIds: string[]; orderId: string } | null {
+  const devices = visit.devices.filter((d) => !!d.serviceOrderId);
+  const pick = devices.find((d) => d.state === 'open' && d.serviceOrderId === remembered)
+    ?? devices.find((d) => d.state === 'open')
+    ?? devices.find((d) => d.state === 'succeeded')
+    ?? devices.find((d) => d.serviceOrderId === visit.inspectionFee?.serviceOrderId)
+    ?? devices[0];
+  return pick ? { orderIds: devices.map((d) => d.serviceOrderId!), orderId: pick.serviceOrderId! } : null;
+}
+
 /** The warranty claim a notification is about (reference WARRANTY_CLAIM), or null. An order id is never used as a claim id. */
 export function technicianNotificationClaimId(
   item: Pick<NotificationItem, 'referenceId' | 'referenceType'>,
@@ -97,4 +127,10 @@ export function technicianNotificationConversationId(
 /** A new review of the technician (reference `review`): it is read on the reviews screen, which has no single-review page. */
 export function technicianNotificationOpensReviews(item: Pick<NotificationItem, 'referenceType'>): boolean {
   return item.referenceType?.trim().toUpperCase() === 'REVIEW';
+}
+
+/** Notices about the technician's own wallet: a balance change, the first top-up, or a withdrawal. All are read on the wallet screen. */
+const WALLET_REFERENCES = ['WALLET', 'WALLET_TRANSACTION', 'WITHDRAWAL_REQUEST'];
+export function technicianNotificationOpensWallet(item: Pick<NotificationItem, 'referenceType'>): boolean {
+  return WALLET_REFERENCES.includes(item.referenceType?.trim().toUpperCase() ?? '');
 }
