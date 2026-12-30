@@ -325,7 +325,10 @@ describe('TechnicianJobsScreen Codex fidelity (T-NATIVE-09A)', () => {
     const renderer = await renderScreen();
     await typeQuery(renderer, query);
     const text = visibleText(renderer);
-    expect(text).toContain('Không tìm thấy mã phù hợp trong phần đã tải');
+    // Every job is loaded here: a plain no-match, without "trong phần đã tải" or advice to load more.
+    expect(text).toContain('Không tìm thấy mã phù hợp');
+    expect(text).not.toContain('trong phần đã tải');
+    expect(text).not.toContain('Tải thêm công việc');
     expect(text).not.toContain('#SO-1001');
     expect(text).not.toContain('#SO-0999');
     expect(text).not.toContain('LEAK_');
@@ -379,7 +382,7 @@ describe('TechnicianJobsScreen Codex fidelity (T-NATIVE-09A)', () => {
     await act(async () => renderer.unmount());
   });
 
-  it('hides load-more on the last page while keeping the loaded-only no-match message', async () => {
+  it('hides load-more and its advice on the last page', async () => {
     const page = Array.from({ length: 20 }, (_, index) => ({
       id: `bbbbbbbb-bbbb-4bbb-8bbb-${index.toString().padStart(12, '0')}`,
       code: `SO-21${index.toString().padStart(2, '0')}`,
@@ -389,8 +392,11 @@ describe('TechnicianJobsScreen Codex fidelity (T-NATIVE-09A)', () => {
     const renderer = await renderScreen();
     await typeQuery(renderer, 'zzz');
     const text = visibleText(renderer);
-    expect(text).toContain('Không tìm thấy mã phù hợp trong phần đã tải');
-    expect(text).toContain('Đang hiển thị 20/20 việc');
+    expect(text).toContain('Không tìm thấy mã phù hợp');
+    expect(text).toContain('xoá ô tìm');
+    expect(text).not.toContain('Tải thêm công việc');
+    // No "20/20 việc" footer under an empty result: it read as a contradiction.
+    expect(text).not.toContain('Đang hiển thị 20/20 việc');
     expect(buttonsByLabel(renderer, 'Tải thêm công việc')).toHaveLength(0);
     await act(async () => renderer.unmount());
   });

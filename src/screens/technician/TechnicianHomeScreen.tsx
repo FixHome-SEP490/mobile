@@ -184,7 +184,7 @@ export default function TechnicianHomeScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadOrders();
+    await Promise.all([loadOrders(), availability.refresh?.()]);
     setRefreshing(false);
   };
 

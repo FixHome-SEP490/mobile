@@ -1,4 +1,5 @@
 import apiClient from './client';
+import { formatAddressText } from '../utils/vn-text';
 import { appendImage, EVIDENCE_UPLOAD_TIMEOUT, type CheckInFaceChallenge, type EvidenceUploadImage, type PartDeclarationPatch, type PartDeclarationSource, type PartDeclarationView, type WarrantyClaimView } from './orders.api';
 import { claimStatuses, existingRefs, lineCompletionsOf, lineFindingsOf, normalizeClaim, record, uuid4, validTimestamp, warrantyCommandPayload, type WarrantyCommand } from '../features/order-flow/aftercare/aftercare-contracts';
 
@@ -267,7 +268,7 @@ export function normalizeTechnicianWarrantyClaim(value: unknown): TechnicianWarr
       ...(lineCompletionsOf(v.lineCompletions) ? { lineCompletions: lineCompletionsOf(v.lineCompletions) } : {}),
       ...(v.proof === undefined ? {} : { proof: normalizeVisitProof(v.proof) }) };
   }
-  return { ...base, order: { id: base.serviceOrderId, code: order.code as string, serviceName: order.serviceName as string, addressSummary: order.addressSummary as string,
+  return { ...base, order: { id: base.serviceOrderId, code: order.code as string, serviceName: order.serviceName as string, addressSummary: formatAddressText([order.addressSummary as string]),
     customerName: order.customerName as string, customerPhone: order.customerPhone as string,
       ...(uuid4(order.bookingId) ? { bookingId: order.bookingId as string } : {}),
       ...(Array.isArray(order.partLines) ? { partLines: order.partLines.filter((l: any) => l && uuid4(l.id) && typeof l.name === 'string').map((l: any) => ({ id: l.id as string, name: l.name as string, quantity: Number(l.quantity) || 1, partSource: typeof l.partSource === 'string' ? l.partSource : null })) } : {}),

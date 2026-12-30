@@ -429,7 +429,7 @@ export function createBookingsHistoryLoader(
       if (!valid()) return;
       if (!ordersOutcome.ok) {
         if (accessDenied(ordersOutcome.error)) { denyAccess(); return; }
-        publish({ ordersError: 'Chưa tải được danh sách đơn đã gán. Lịch Booking vẫn hiển thị; hãy thử lại.' });
+        publish({ ordersError: 'Chưa tải được danh sách đơn sửa chữa. Kiểm tra kết nối mạng rồi thử lại.' });
       } else if (valid()) {
         const merged = mergeOrdersPage([], ordersOutcome.rows, ordersOutcome.total, 1);
         publish({ orders: merged.orders, ordersTotal: merged.ordersTotal, ordersPage: merged.ordersPage, ordersError: null });

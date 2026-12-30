@@ -829,15 +829,16 @@ export default function CustomerBookingsScreen() {
         >
           {!!error && (
             <View style={styles.errorBanner} accessibilityRole="alert">
-              <Text style={styles.emptyDesc}>{error}</Text>
+              <Text style={[styles.emptyDesc, { color: colors.tone.danger.text }]}>{error}</Text>
               <TouchableOpacity onPress={onRefresh} disabled={refreshing} accessibilityRole="button">
                 <Text style={styles.retryText}>Thử lại</Text>
               </TouchableOpacity>
             </View>
           )}
-          {!!ordersError && (
+          {/* Offline both reads fail: one banner, not two stacked ones. */}
+          {!!ordersError && !error && (
             <View style={styles.errorBanner} accessibilityRole="alert">
-              <Text style={styles.emptyDesc}>{ordersError}</Text>
+              <Text style={[styles.emptyDesc, { color: colors.tone.danger.text }]}>{ordersError}</Text>
               <TouchableOpacity onPress={onRefresh} disabled={refreshing} accessibilityRole="button">
                 <Text style={styles.retryText}>Thử lại</Text>
               </TouchableOpacity>
@@ -866,7 +867,7 @@ export default function CustomerBookingsScreen() {
               <Text style={styles.emptyDesc}>Còn dữ liệu ở các trang tiếp theo. Đang tải thêm để kiểm tra…</Text>
             </View>
           )}
-          {!searching && filteredCards.length === 0 && emptyNote === 'no-match' && (
+          {!searching && !error && !ordersError && filteredCards.length === 0 && emptyNote === 'no-match' && (
             <View style={styles.emptyContainer}>
               <Image source={CUSTOMER_UI_ARTWORK.emptySearch} style={{ width: 144, height: 112 }} resizeMode="contain" accessible={false} testID="activity-empty-art" />
               <Text style={styles.emptyTitle}>{emptyTitle}</Text>
@@ -1156,7 +1157,8 @@ const getStyles = (colors: any, spacing: any, fontSize: any) => StyleSheet.creat
     marginBottom: 12,
     gap: 8,
     alignItems: 'center',
-    backgroundColor: colors.tone.warning.bg,
+    // A load error is a warning (red), not a note (yellow).
+    backgroundColor: colors.tone.danger.bg,
     borderRadius: 12,
   },
   loadMoreBtn: {
