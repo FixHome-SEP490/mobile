@@ -50,6 +50,8 @@ import {
   inspectionCashOffered,
   INSPECTION_NO_CASH_TEXT,
   VISIT_GUARANTEE_COVERS_TEXT,
+  visitBeforeAssignment,
+  type VisitCheckoutStatus,
   type VisitPayMethod,
 } from './customer-visit';
 import InvitedTechnicians from './InvitedTechnicians';
@@ -90,7 +92,8 @@ export default function CustomerVisitScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState('');
-  const [checkoutError, setCheckoutError] = useState('');
+  // A checkout that could not be read is not an empty one: what needs it waits for a successful read.
+  const [checkoutStatus, setCheckoutStatus] = useState<VisitCheckoutStatus>('loading');
   const [message, setMessage] = useState<Message | null>(null);
   // Night 27/12: the result banner sits at the top of the list; a cancel or payment that failed while the list was
   // scrolled down showed it out of view, so the tap looked like it did nothing. Every new message scrolls back to it.
@@ -127,17 +130,18 @@ export default function CustomerVisitScreen() {
       if (mine !== generation.current) return;
       setVisit(nextVisit);
       setLoadError('');
-      let nextCheckout: VisitCheckout | null = null;
+      let nextCheckout: VisitCheckout;
       try {
         nextCheckout = await visitGroupsApi.getCheckout(visitGroupId);
-        if (mine === generation.current) setCheckoutError('');
       } catch {
-        if (mine === generation.current) setCheckoutError('Chưa tải được thông tin thanh toán. Vui lòng thử lại.');
+        // Keep what the last good read showed; its orders and amounts are locked until the next one.
+        if (mine === generation.current) setCheckoutStatus('error');
+        return;
       }
       if (mine !== generation.current) return;
-      setCheckout(nextCheckout);
+      setCheckout(nextCheckout); setCheckoutStatus('ready');
       // Each device order tells whether repair has started and whether a quotation waits for the customer.
-      const orderIds = [...new Set((nextCheckout?.devices ?? []).flatMap((d) => (d.serviceOrderId?.trim() ? [d.serviceOrderId.trim()] : [])))].slice(0, 5);
+      const orderIds = [...new Set(nextCheckout.devices.flatMap((d) => (d.serviceOrderId?.trim() ? [d.serviceOrderId.trim()] : [])))].slice(0, 5);
       if (orderIds.length === 0) {
         setOrderStatuses({}); setOrderViews({}); setQuoteOrderBySequence({}); setOrderReadIncomplete(false); setTechnician(null); setLateOrder(null);
         return;
@@ -150,7 +154,7 @@ export default function CustomerVisitScreen() {
       let incomplete = false;
       let tech: { fullName: string; phoneNumber?: string } | null = null;
       results.forEach((result, index) => {
-        const device = nextCheckout!.devices.find((d) => d.serviceOrderId?.trim() === orderIds[index]);
+        const device = nextCheckout.devices.find((d) => d.serviceOrderId?.trim() === orderIds[index]);
         if (result.status !== 'fulfilled' || result.value?.id !== orderIds[index]) { incomplete = true; return; }
         statuses[orderIds[index]] = result.value.status;
         // A technician who withdrew leaves the order ACCEPTED with no assignee; do not call that "accepted".
@@ -184,7 +188,7 @@ export default function CustomerVisitScreen() {
   // A technician taking the visit, an outcome or a payment all show up here at once; poll only while the socket is down.
   useLiveRefresh(['order:updated', 'booking:updated', 'notification:new', 'realtime:resync'], () => { void load(); }, undefined, { pollMs: 20_000 });
 
-  const actions = visit ? visitActions({ visit, checkout, orderStatuses, orderReadIncomplete }) : null;
+  const actions = visit ? visitActions({ visit, checkout, checkoutStatus, orderStatuses, orderReadIncomplete }) : null;
   // While a late notice waits for an answer, its card holds the cancellation that costs no points.
   const canCancelVisit = !!actions?.canCancel && !(lateOrder && delayNoticeState(lateOrder)?.kind === 'ask');
   const lead = visit?.items.find((item) => item.booking?.id === visit.leadBookingId)?.booking ?? null;
@@ -202,9 +206,13 @@ export default function CustomerVisitScreen() {
   const methods = visitPayMethods(payable, !inspectionDue || inspectionCashOffered(cashIntent.capability?.cashFirstEnabled ?? null));
   const method = methods.includes(payMethod) ? payMethod : 'wallet';
   const baseState = resolveVisitCheckoutState(checkout ? { ...checkout, total: visitDue(checkout) } : checkout, method, walletBalance);
-  const payState = held && checkout && ['ready', 'vnpay', 'wallet_short'].includes(baseState)
+  const checkoutFailed = checkoutStatus === 'error';
+  // The checkout of a visit someone already works on could not be read: nothing that depends on it may start.
+  const checkoutBlocked = checkoutFailed && !!visit && visit.status !== 'cancelled' && !visitBeforeAssignment(visit, checkout);
+  const payState = checkoutFailed && !checkout?.paid ? 'waiting' : held && checkout && ['ready', 'vnpay', 'wallet_short'].includes(baseState)
     ? (payable <= 0 ? 'ready' : resolveVisitCheckoutState({ ...checkout, total: payable }, method, walletBalance))
     : baseState;
+  const noTechnicianText = checkoutBlocked ? 'Chưa tải được thông tin kỹ thuật viên' : 'Chưa có kỹ thuật viên';
   const fullyFunded = !!held && payable === 0;
   const scope = { kind: 'VISIT_GROUP' as const, id: visitGroupId };
   const priorityQuote = devices.map((item) => ({ item, orderId: quoteOrderBySequence[item.sequence] })).find((entry) => entry.orderId);
@@ -433,9 +441,9 @@ export default function CustomerVisitScreen() {
             <View style={styles.row}>
               <View style={styles.flex}>
                 <Text style={styles.cardTitle}>Lượt sửa · {devices.length} thiết bị</Text>
-                <View style={styles.iconLine} accessible accessibilityLabel={shownTechnician ? `Kỹ thuật viên: ${shownTechnician.fullName}` : 'Chưa có kỹ thuật viên'}>
+                <View style={styles.iconLine} accessible accessibilityLabel={shownTechnician ? `Kỹ thuật viên: ${shownTechnician.fullName}` : noTechnicianText}>
                   <User size={16} color={colors.textSecondary} strokeWidth={1.75} style={styles.lineIcon} />
-                  <Text style={[styles.hint, styles.flex]} numberOfLines={1}>{shownTechnician ? shownTechnician.fullName : 'Chưa có kỹ thuật viên'}</Text>
+                  <Text style={[styles.hint, styles.flex]} numberOfLines={1}>{shownTechnician ? shownTechnician.fullName : noTechnicianText}</Text>
                 </View>
               </View>
               {!!technician?.phoneNumber && (
@@ -580,11 +588,20 @@ export default function CustomerVisitScreen() {
 
           <GuaranteeCard value={visit.guarantee} />
 
+          {checkoutFailed && (
+            <View style={styles.card} testID="visit-checkout-error">
+              <Text style={styles.errorText} accessibilityRole="alert">Chưa tải được thông tin thanh toán của lượt sửa.</Text>
+              {checkoutBlocked && <Text style={styles.hint}>Bạn chưa thể thanh toán, đổi lịch hoặc hủy lượt cho đến khi tải lại được.</Text>}
+              <TouchableOpacity style={styles.secondaryBtn} disabled={refreshing} onPress={() => void load()} accessibilityRole="button" accessibilityState={{ disabled: refreshing }} testID="visit-checkout-retry">
+                <Text style={styles.secondaryText}>{refreshing ? 'Đang tải…' : 'Thử lại'}</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
           {/* A visit whose every device was refused may be cancelled yet still owe its one inspection fee. */}
           {checkout && (visit.status !== 'cancelled' || checkout.inspectionFee?.status === 'due' || checkout.inspectionFee?.status === 'paid') && (
             <View style={styles.card} testID="visit-payment">
               <Text style={styles.cardTitle}>Thanh toán cả lượt</Text>
-              {!!checkoutError && <Text style={styles.errorText} accessibilityRole="alert">{checkoutError}</Text>}
               <View style={{ gap: 4 }}>
                 {checkout.devices.map((d) => (
                   <View key={d.bookingId} style={styles.row}>
@@ -613,7 +630,7 @@ export default function CustomerVisitScreen() {
                 ) : null}
               </View>
 
-              {payState === 'waiting' && <Text style={styles.hint}>Chờ kết quả các thiết bị. Bạn chỉ trả tiền một lần, sau khi mọi thiết bị đã có kết quả, và chỉ trả cho máy đã sửa xong.</Text>}
+              {payState === 'waiting' && !checkoutFailed && <Text style={styles.hint}>Chờ kết quả các thiết bị. Bạn chỉ trả tiền một lần, sau khi mọi thiết bị đã có kết quả, và chỉ trả cho máy đã sửa xong.</Text>}
               {payState === 'paid' && <Text style={[styles.value, { color: tone('success').text }]}>Đã thanh toán</Text>}
               {payState === 'zero_due' && <Text style={styles.hint}>{checkout.total > 0 ? VISIT_GUARANTEE_COVERS_TEXT : 'Không phát sinh khoản cần thanh toán.'}</Text>}
               {cashIntent.cashFirst && payState !== 'paid' ? <CashIntentPanel intent={cashIntent.intent} busy={cashIntent.busy} onCancel={() => { void cashIntent.cancel(); }} /> : null}

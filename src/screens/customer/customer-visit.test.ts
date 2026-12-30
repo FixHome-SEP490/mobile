@@ -44,7 +44,7 @@ describe('visitStatusView', () => {
 });
 
 describe('visitActions', () => {
-  const ok = { orderStatuses: {}, orderReadIncomplete: false };
+  const ok = { checkoutStatus: 'ready' as const, orderStatuses: {}, orderReadIncomplete: false };
   it('lets the customer choose a technician, move and cancel before anyone holds the visit', () => {
     expect(visitActions({ visit: visit(), checkout: checkout(), ...ok })).toEqual({ held: false, canChooseTechnician: true, canReschedule: true, canCancel: true });
   });
@@ -55,7 +55,7 @@ describe('visitActions', () => {
     expect(visitActions({ visit: visit({}, 'SUBMITTED', 1), checkout: checkout(), ...ok }).canReschedule).toBe(false);
   });
   it('blocks both when repair started, a device has an outcome, or order progress is unknown', () => {
-    const base = { visit: visit({}, 'MATCHED'), checkout: held() };
+    const base = { visit: visit({}, 'MATCHED'), checkout: held(), checkoutStatus: 'ready' as const };
     expect(visitActions({ ...base, orderStatuses: { o1: 'UNDER_REPAIR' }, orderReadIncomplete: false })).toMatchObject({ canReschedule: false, canCancel: false });
     expect(visitActions({ visit: visit({}, 'MATCHED'), checkout: held('succeeded'), ...ok })).toMatchObject({ canReschedule: false, canCancel: false });
     expect(visitActions({ ...base, orderStatuses: null, orderReadIncomplete: false })).toMatchObject({ canReschedule: false, canCancel: false });
@@ -66,6 +66,20 @@ describe('visitActions', () => {
   });
   it('lets the customer choose again when matching closed without a technician', () => {
     expect(visitActions({ visit: visit({}, 'CLOSED'), checkout: checkout(), ...ok }).canChooseTechnician).toBe(true);
+  });
+  it('P1-05: without a checkout only a visit nobody has taken may still choose, change or cancel', () => {
+    const failed = { checkoutStatus: 'error' as const, orderStatuses: null, orderReadIncomplete: false };
+    const none = { canChooseTechnician: false, canReschedule: false, canCancel: false };
+    for (const status of ['SUBMITTED', 'CLOSED']) {
+      expect(visitActions({ visit: visit({}, status), checkout: null, ...failed })).toMatchObject({ canChooseTechnician: true, canReschedule: true, canCancel: true });
+    }
+    expect(visitActions({ visit: visit({}, 'MATCHING'), checkout: null, ...failed })).toMatchObject({ canChooseTechnician: false, canCancel: true });
+    expect(visitActions({ visit: visit({}, 'MATCHED'), checkout: null, ...failed })).toMatchObject(none);
+    // Closed after a technician had accepted (every quote refused), or an order was seen before: not a fresh visit.
+    const accepted = visit({}, 'CLOSED');
+    accepted.items[0].booking = { ...accepted.items[0].booking!, invitations: [{ status: 'ACCEPTED' }] } as never;
+    expect(visitActions({ visit: accepted, checkout: null, ...failed })).toMatchObject(none);
+    expect(visitActions({ visit: visit({}, 'SUBMITTED'), checkout: held(), ...failed })).toMatchObject(none);
   });
 });
 

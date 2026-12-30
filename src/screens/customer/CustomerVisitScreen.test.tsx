@@ -741,3 +741,49 @@ describe('P1-C4: a voucher request without a clear answer', () => {
     expect(texts(tree)).toContain('Thanh toán 200.000 ₫');
   });
 });
+
+describe('P1-05: the checkout could not be read', () => {
+  const working = () => baseCheckout({ devices: [device(1, { serviceOrderId: 'o1' }), device(2, { serviceOrderId: 'o2' })] });
+  const actionsShown = (tree: ReactTestRenderer) => ['visit-choose-technician', 'visit-reschedule', 'visit-cancel', 'visit-pay-submit'].filter((id) => !!press(tree, id));
+
+  it('a visit under way offers nothing at first and is right after a retry', async () => {
+    mockVisit.get.mockResolvedValue(baseVisit('MATCHED'));
+    mockVisit.getCheckout.mockRejectedValueOnce(new Error('500'));
+    const tree = await mount();
+    expect(actionsShown(tree)).toEqual([]);
+    expect(texts(tree)).toContain('Chưa tải được thông tin thanh toán của lượt sửa.');
+    expect(texts(tree)).not.toContain('Chưa có kỹ thuật viên');
+    mockVisit.getCheckout.mockResolvedValue(working());
+    await act(async () => { press(tree, 'visit-checkout-retry').props.onPress(); });
+    expect(press(tree, 'visit-checkout-retry')).toBeUndefined();
+    expect(actionsShown(tree)).toEqual(['visit-reschedule', 'visit-cancel']);
+  });
+
+  it('a refresh that fails during the repair keeps what was shown and never offers another technician', async () => {
+    mockVisit.get.mockResolvedValue(baseVisit('MATCHED'));
+    mockVisit.getCheckout.mockResolvedValueOnce(working()).mockRejectedValue(new Error('500'));
+    mockOrder.mockImplementation(async (id: string) => ({ id, status: 'UNDER_REPAIR', technician: { id: 't1', fullName: 'Lê Quốc Bảo', phoneNumber: '0900' } }));
+    const tree = await mount();
+    await act(async () => { (tree.root.findByType(ScrollView).props.refreshControl as React.ReactElement<{ onRefresh: () => void }>).props.onRefresh(); });
+    expect(press(tree, 'visit-checkout-retry')).toBeDefined();
+    expect(texts(tree)).toContain('Lê Quốc Bảo');
+    expect(actionsShown(tree)).toEqual([]);
+  });
+
+  it('a refresh that fails when the bill was ready takes no payment on the old amount', async () => {
+    mockVisit.get.mockResolvedValue(baseVisit('MATCHED'));
+    mockVisit.getCheckout.mockResolvedValueOnce(baseCheckout({ ready: true, devices: [device(1, { serviceOrderId: 'o1', state: 'succeeded', amount: 300000 }), device(2, { serviceOrderId: 'o2', state: 'failed' })] })).mockRejectedValue(new Error('500'));
+    const tree = await mount();
+    expect(press(tree, 'visit-pay-submit')).toBeDefined();
+    await act(async () => { (tree.root.findByType(ScrollView).props.refreshControl as React.ReactElement<{ onRefresh: () => void }>).props.onRefresh(); });
+    expect(actionsShown(tree)).toEqual([]);
+    expect(press(tree, 'visit-pay-wallet')).toBeUndefined();
+  });
+
+  it('a visit nobody has taken can still choose, move and cancel', async () => {
+    mockVisit.get.mockResolvedValue(baseVisit());
+    mockVisit.getCheckout.mockRejectedValue(new Error('500'));
+    const tree = await mount();
+    expect(actionsShown(tree)).toEqual(['visit-choose-technician', 'visit-reschedule', 'visit-cancel']);
+  });
+});
