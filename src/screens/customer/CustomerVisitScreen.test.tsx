@@ -86,6 +86,8 @@ jest.mock('../../api/cash-intents.api', () => ({
     cancel: (...args: unknown[]) => mockCash.cancel(...args),
   },
 }));
+const mockConversations = jest.fn();
+jest.mock('../../api/messaging.api', () => ({ messagingApi: { listConversations: () => mockConversations() } }));
 const mockPreview = jest.fn(async (..._args: unknown[]): Promise<unknown> => null);
 jest.mock('../../api/cancel-preview.api', () => ({ ...jest.requireActual('../../api/cancel-preview.api'), fetchCancelPreview: (...args: unknown[]) => mockPreview(...args) }));
 jest.mock('../../api/orders.api', () => ({ ordersApi: { getOrder: (...args: unknown[]) => mockOrder(...args) } }));
@@ -785,5 +787,33 @@ describe('P1-05: the checkout could not be read', () => {
     mockVisit.getCheckout.mockRejectedValue(new Error('500'));
     const tree = await mount();
     expect(actionsShown(tree)).toEqual(['visit-choose-technician', 'visit-reschedule', 'visit-cancel']);
+  });
+});
+
+describe('P2-03: the chat button of a visit', () => {
+  const thread = (id: string, bookingId: string, canSend: boolean) => ({ id, bookingId, canSend, counterpart: { fullName: 'Lê Quốc Bảo' }, serviceName: `Dịch vụ ${bookingId}` });
+  async function openedChat(threads: unknown[], phones: Record<string, string | undefined> = {}) {
+    mockVisit.get.mockResolvedValue(baseVisit('MATCHED'));
+    mockVisit.getCheckout.mockResolvedValue(baseCheckout({ devices: [device(1, { serviceOrderId: 'o1', state: 'cancelled' }), device(2, { serviceOrderId: 'o2' })] }));
+    mockOrder.mockImplementation(async (id: string) => ({ id, status: 'UNDER_REPAIR', technician: { id: 't1', fullName: 'Lê Quốc Bảo', phoneNumber: phones[id] } }));
+    mockConversations.mockResolvedValue(threads);
+    const tree = await mount();
+    await act(async () => { press(tree, 'visit-chat').props.onPress(); });
+    return mockNavigate.mock.calls.find(([screen]) => screen === 'ChatThread')?.[1].conversationId;
+  }
+  it('opens the device being worked on when the lead is closed, with or without a phone number', async () => {
+    const threads = [thread('c1', 'b1', false), thread('c2', 'b2', true)];
+    expect(await openedChat(threads, { o2: '0900' })).toBe('c2');
+    mockNavigate.mockReset();
+    expect(await openedChat(threads)).toBe('c2');
+  });
+  it('several threads: the device the call button uses comes first, and a former technician\'s thread is passed over', async () => {
+    expect(await openedChat([thread('c1', 'b1', true), thread('old', 'b2', false), thread('c2', 'b2', true)], { o2: '0900' })).toBe('c2');
+  });
+  it('a lead reopened by a warranty claim wins over a closed device', async () => {
+    expect(await openedChat([thread('c2', 'b2', false), thread('c1', 'b1', true)])).toBe('c1');
+  });
+  it('all closed: the history of the lead, and never another visit\'s chat', async () => {
+    expect(await openedChat([thread('other', 'b9', true), thread('c2', 'b2', false), thread('c1', 'b1', false)])).toBe('c1');
   });
 });

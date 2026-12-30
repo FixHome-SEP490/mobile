@@ -9,7 +9,7 @@ import BackButton, { HomeButton, goHome } from '../../components/BackButton';
 import DelayNoticeCard from '../../features/order-flow/customer/DelayNoticeCard';
 import { delayNoticeState } from '../../features/order-flow/customer/delay-notice';
 import OrderStepBar from '../../features/order-flow/customer/OrderStepBar';
-import { findChatForBooking } from '../technician/technician-chat-shortcut';
+import { findChatForVisit } from '../technician/technician-chat-shortcut';
 import BookingRescheduleSheet from '../../components/BookingRescheduleSheet';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { confirmAction } from '../../utils/confirm-action';
@@ -60,6 +60,8 @@ import GuaranteeCard from '../../features/order-flow/shared/GuaranteeCard';
 import PillText from '../../components/PillText';
 
 type VisitRoute = RouteProp<RootStackParamList, 'CustomerVisit'>;
+/** Who to contact, taken from the device still being worked on (`bookingId`) when there is one. */
+type VisitTechnician = { fullName: string; phoneNumber?: string; bookingId?: string };
 type Message = { type: 'success' | 'error'; text: string };
 
 const PAY_LABEL: Record<VisitPayMethod, string> = { wallet: 'Ví FixHome', vnpay: 'Thanh toán qua VNPay', cash: 'Tiền mặt' };
@@ -86,7 +88,7 @@ export default function CustomerVisitScreen() {
   const [orderReadIncomplete, setOrderReadIncomplete] = useState(false);
   // The device the technician reported late; answering it answers for the whole visit.
   const [lateOrder, setLateOrder] = useState<ServiceOrderItem | null>(null);
-  const [technician, setTechnician] = useState<{ fullName: string; phoneNumber?: string } | null>(null);
+  const [technician, setTechnician] = useState<VisitTechnician | null>(null);
   const [openingChat, setOpeningChat] = useState(false);
   const [quoteOrderBySequence, setQuoteOrderBySequence] = useState<Record<number, string>>({});
   const [loading, setLoading] = useState(true);
@@ -152,7 +154,7 @@ export default function CustomerVisitScreen() {
       const views: Record<string, StatusView> = {};
       const quotes: Record<number, string> = {};
       let incomplete = false;
-      let tech: { fullName: string; phoneNumber?: string } | null = null;
+      let tech: VisitTechnician | null = null;
       results.forEach((result, index) => {
         const device = nextCheckout.devices.find((d) => d.serviceOrderId?.trim() === orderIds[index]);
         if (result.status !== 'fulfilled' || result.value?.id !== orderIds[index]) { incomplete = true; return; }
@@ -162,7 +164,7 @@ export default function CustomerVisitScreen() {
           ? { label: 'Chờ kỹ thuật viên', tone: 'warning', icon: 'Clock' }
           : serviceOrderDisplayView(result.value);
         // PO 30/12/2026: an ended device carries no phone; one still being worked on keeps the call open.
-        if ((!tech || !tech.phoneNumber) && result.value.technician?.fullName && (!tech || result.value.technician.phoneNumber)) tech = { fullName: result.value.technician.fullName, phoneNumber: result.value.technician.phoneNumber };
+        if ((!tech || !tech.phoneNumber) && result.value.technician?.fullName && (!tech || result.value.technician.phoneNumber)) tech = { fullName: result.value.technician.fullName, phoneNumber: result.value.technician.phoneNumber, bookingId: device?.bookingId };
         if (device && needsQuoteDecision(result.value)) quotes[device.sequence] = orderIds[index];
       });
       const late = results.flatMap((r) => (r.status === 'fulfilled' && r.value && delayNoticeState(r.value) ? [r.value] : []));
@@ -378,7 +380,9 @@ export default function CustomerVisitScreen() {
     if (openingChat || !lead) return;
     setOpeningChat(true);
     try {
-      const target = await findChatForBooking(lead.id);
+      // The same device the call button uses first, then the lead, then the others.
+      const target = await findChatForVisit([...new Set([...(technician?.phoneNumber && technician.bookingId ? [technician.bookingId] : []), lead.id,
+        ...devices.flatMap((item) => (item.booking ? [item.booking.id] : []))])]);
       if (!target) { Alert.alert('Chưa có cuộc trò chuyện', 'Chưa có cuộc trò chuyện nào cho lượt sửa này.'); return; }
       navigation.navigate('ChatThread', { conversationId: target.conversationId, counterpartName: target.counterpartName, serviceName: target.serviceName });
     } catch {
