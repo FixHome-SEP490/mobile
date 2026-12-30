@@ -37,7 +37,9 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
  */
 export function chatReadOnlyTag(item: Pick<ConversationItem, 'canSend' | 'closedReason'>): string | null {
   if (item.canSend) return null;
-  return item.closedReason === 'order_completed' ? 'Chỉ xem lại — đơn đã hoàn tất' : 'Chỉ xem lại';
+  if (item.closedReason === 'order_completed') return 'Chỉ xem lại — đơn đã hoàn tất';
+  if (item.closedReason === 'order_cancelled') return 'Chỉ xem lại — đơn đã huỷ';
+  return 'Chỉ xem lại';
 }
 
 /** Letter of the given name: skips a note in brackets and tokens that do not start with a letter ("Trần Quốc Việt (kiểm thử 103)" gives "V"). */

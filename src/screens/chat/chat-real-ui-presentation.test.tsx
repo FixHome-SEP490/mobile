@@ -328,6 +328,7 @@ describe('chat list read-only reason', () => {
 
   it('says the order is finished when the server closed the chat for that, never "another technician"', async () => {
     expect(chatReadOnlyTag({ canSend: false, closedReason: 'order_completed' })).toBe('Chỉ xem lại — đơn đã hoàn tất');
+    expect(chatReadOnlyTag({ canSend: false, closedReason: 'order_cancelled' })).toBe('Chỉ xem lại — đơn đã huỷ');
     expect(chatReadOnlyTag({ canSend: false, closedReason: null })).toBe('Chỉ xem lại');
     expect(chatReadOnlyTag({ canSend: true, closedReason: null })).toBeNull();
     mockedApi.listConversations.mockResolvedValue([{ ...row, canSend: false, closedReason: 'order_completed' }]);

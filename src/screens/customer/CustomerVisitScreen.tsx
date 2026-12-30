@@ -155,7 +155,8 @@ export default function CustomerVisitScreen() {
         views[orderIds[index]] = result.value.status === 'ACCEPTED' && !result.value.technician
           ? { label: 'Chờ kỹ thuật viên', tone: 'warning', icon: 'Clock' }
           : serviceOrderDisplayView(result.value);
-        if (!tech && result.value.technician?.fullName) tech = { fullName: result.value.technician.fullName, phoneNumber: result.value.technician.phoneNumber };
+        // PO 30/12/2026: an ended device carries no phone; one still being worked on keeps the call open.
+        if ((!tech || !tech.phoneNumber) && result.value.technician?.fullName && (!tech || result.value.technician.phoneNumber)) tech = { fullName: result.value.technician.fullName, phoneNumber: result.value.technician.phoneNumber };
         if (device && needsQuoteDecision(result.value)) quotes[device.sequence] = orderIds[index];
       });
       const late = results.flatMap((r) => (r.status === 'fulfilled' && r.value && delayNoticeState(r.value) ? [r.value] : []));
