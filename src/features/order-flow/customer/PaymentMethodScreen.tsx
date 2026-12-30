@@ -276,7 +276,7 @@ export default function PaymentMethodScreen() {
           disabled={frozen || !!sheet || cashIntent.active}
           keepWhenExpired={cashAwaiting}
           onApplied={controller.setVoucher}
-          onReleased={() => controller.setVoucher(null)}
+          onReleased={(reason) => controller.setVoucher(null, reason)}
         />
       ) : null}
       {cashIntent.cashFirst ? <CashIntentPanel intent={cashIntent.intent} busy={cashIntent.busy} onCancel={() => { void cashIntent.cancel(); }} /> : null}

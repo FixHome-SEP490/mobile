@@ -171,3 +171,11 @@ it('P1-C4: a confirmation already open is not sent once a voucher request become
   await f.controller.requestPayment('wallet'); await f.controller.submitConfirmation();
   expect(f.transport.payWallet).toHaveBeenCalledTimes(1);
 });
+
+it('says why the voucher is gone when the server ended the hold, and stays quiet when the customer let it go (P1-C4)', () => {
+  const f = setup(); f.controller.setVoucher(voucher());
+  f.controller.setVoucher(null, 'Voucher đã hết thời gian giữ.');
+  expect(f.controller.getState()).toMatchObject({ voucher: null, message: 'Voucher đã hết thời gian giữ.' });
+  f.controller.setVoucher(voucher()); f.controller.setVoucher(null);
+  expect(f.controller.getState()).toMatchObject({ voucher: null, message: null });
+});

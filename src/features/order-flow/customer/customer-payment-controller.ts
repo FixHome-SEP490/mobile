@@ -278,13 +278,13 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
       setVoucher(found ? toApplied(found.reservation, found.preview) : null);
     } catch { /* hold state unknown: keep what is shown, a payment re-checks on the server */ }
   }
-  /** The voucher section reports a held voucher (or none). A held voucher is never kept across a different scope. */
-  function setVoucher(voucher: AppliedVoucher | null) {
+  /** The voucher section reports a held voucher (or none, with the reason when the server ended it). A held voucher is never kept across a different scope. */
+  function setVoucher(voucher: AppliedVoucher | null, reason?: string) {
     const key = deps.getKey();
     const next = voucher && key && voucher.scopeId === key.serviceOrderId ? voucher : null;
-    if (state.voucher?.reservationId === next?.reservationId) return;
+    if (state.voucher?.reservationId === next?.reservationId) { if (reason) publish({ message: reason }); return; }
     epoch++;
-    publish({ voucher: next, confirmation: null, target: null, ...(busy ? {} : { phase: 'idle' as const }), message: null });
+    publish({ voucher: next, confirmation: null, target: null, ...(busy ? {} : { phase: 'idle' as const }), message: reason ?? null });
   }
   async function verify() {
     const key = deps.getKey(); if (!key || !same(key) || busy) return;
