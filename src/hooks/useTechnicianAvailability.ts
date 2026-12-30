@@ -32,7 +32,8 @@ export function useTechnicianAvailability() {
 
   /** What the switch means right now (schedule, time off); the manual flag alone when the read fails. */
   const refreshStatus = useCallback(() => {
-    technicianProfileApi.getMyAvailability().then((a) => setStatus(availabilityText(a))).catch(() => setStatus(null));
+    // A failed read (offline) keeps the last known line instead of falling back to the bare switch text.
+    return technicianProfileApi.getMyAvailability().then((a) => setStatus(availabilityText(a))).catch(() => undefined);
   }, []);
 
   useFocusEffect(
@@ -116,5 +117,13 @@ export function useTechnicianAvailability() {
     }
   }, [autoAccept, togglingAuto]);
 
-  return { isAvailable, status, toggling, toggle, autoAccept, togglingAuto, toggleAutoAccept };
+  /** Pull-to-refresh: reads the switch and its schedule line again (after a network drop they were stale). */
+  const refresh = useCallback(async () => {
+    await Promise.all([
+      technicianProfileApi.getMyProfile().then((profile) => { setIsAvailable(profile.isAvailable); setAutoAccept(profile.autoAcceptInvitations); }).catch(() => undefined),
+      refreshStatus(),
+    ]);
+  }, [refreshStatus]);
+
+  return { isAvailable, status, toggling, toggle, autoAccept, togglingAuto, toggleAutoAccept, refresh };
 }

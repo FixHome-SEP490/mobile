@@ -18,7 +18,7 @@ import { formatReviewComment, reviewCommentTooLongMessage } from '../../../utils
 import { ordersApi, type PartDeclarationView, type ServiceOrderItem, type WarrantyClaimView } from '../../../api/orders.api';
 import { partWarrantyValue } from '../shared/PartDeclarationEditor';
 import OrderReviewCard from '../../../components/customer/OrderReviewCard';
-import { validateDescriptionText } from '../../../utils/input-validation';
+import { textLength, validateDescriptionText } from '../../../utils/input-validation';
 import WarrantySlotSheet from '../../../components/WarrantySlotSheet';
 import WarrantyClaimLinkCard from '../../../components/customer/WarrantyClaimLinkCard';
 import PillText from '../../../components/PillText';
@@ -483,7 +483,8 @@ export function WarrantyClaimCreateScreen() {
   const confirmed = state.confirmation?.operation === 'warranty-create';
   const busy = ['verifying', 'submitting'].includes(state.phase);
   const locked = busy || state.phase === 'confirming' || state.phase === 'unknown' || !!state.confirmation;
-  const trimmedLen = description.trim().length;
+  // Counted like the server and the support form: one emoji is one character.
+  const trimmedLen = textLength(description.trim());
   const descError = trimmedLen >= 10 ? validateDescriptionText(description.trim()) : null;
 
   useEffect(() => {
@@ -585,7 +586,7 @@ export function WarrantyClaimCreateScreen() {
             <View style={wStyles.inputHeader}>
               <Text style={wStyles.inputLabel}>Mô tả sự cố bạn gặp phải *</Text>
               <Text style={[wStyles.charCount, { color: trimmedLen < 10 ? colors.textSecondary : colors.success }]}>
-                {trimmedLen < 10 ? `${trimmedLen}/10 · cần ít nhất 10 ký tự` : `${trimmedLen} ký tự`}
+                {trimmedLen < 10 ? `${trimmedLen} ký tự · cần ít nhất 10` : `${trimmedLen} ký tự`}
               </Text>
             </View>
             <TextInput

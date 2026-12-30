@@ -27,6 +27,7 @@ import {
   User,
   Navigation,
   RefreshCw,
+  X,
 } from 'lucide-react-native';
 import { iconSize, iconStroke, useAppTheme } from '../../constants/theme';
 import { ordersApi, type ServiceOrderItem } from '../../api/orders.api';
@@ -352,6 +353,17 @@ export default function TechnicianJobsScreen() {
             autoCapitalize="none"
             autoCorrect={false}
           />
+          {codeQuery !== '' && (
+            <TouchableOpacity
+              testID="jobs-search-clear"
+              onPress={() => setCodeQuery('')}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              accessibilityRole="button"
+              accessibilityLabel="Xoá ô tìm"
+            >
+              <X size={18} color={colors.textSecondary} strokeWidth={1.75} />
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 
@@ -495,7 +507,7 @@ export default function TechnicianJobsScreen() {
                   <Briefcase size={56} color={colors.muted} strokeWidth={1.5} />
                 )}
                 <Text style={styles.emptyTitle} accessibilityRole="header">
-                  {historyTab ? 'Chưa có đơn nào đã rút hoặc hủy' : overrunTab ? 'Chưa có đơn nào cần báo trễ' : searching ? 'Không tìm thấy mã phù hợp trong phần đã tải' : 'Chưa có công việc nào'}
+                  {historyTab ? 'Chưa có đơn nào đã rút hoặc hủy' : overrunTab ? 'Chưa có đơn nào cần báo trễ' : searching ? (showLoadMoreJobs ? 'Không tìm thấy mã phù hợp trong phần đã tải' : 'Không tìm thấy mã phù hợp') : 'Chưa có công việc nào'}
                 </Text>
                 <Text style={styles.emptyDesc}>
                   {historyTab
@@ -503,7 +515,10 @@ export default function TechnicianJobsScreen() {
                     : overrunTab
                     ? 'Bạn chỉ báo trễ được khi đang làm dở một đơn khác và đơn này sắp tới giờ hẹn. Báo trễ không bị trừ điểm uy tín.'
                     : searching
-                    ? 'Chỉ các công việc đã tải mới được lọc theo mã. Nếu còn trang tiếp theo, chọn “Tải thêm công việc” để kiểm tra thêm.'
+                    // Every job is loaded: no "load more" advice for a button that is not there.
+                    ? (showLoadMoreJobs
+                      ? 'Chỉ các công việc đã tải mới được lọc theo mã. Chọn “Tải thêm công việc” để kiểm tra thêm.'
+                      : 'Kiểm tra lại mã hoặc xoá ô tìm để xem tất cả công việc.')
                     : emptyNote === 'more-pages'
                       ? 'Mục này chưa có công việc phù hợp trong phần đã tải. Chọn “Tải thêm công việc” để xem tiếp.'
                       : 'Các công việc mới từ khách hàng sẽ hiển thị ở đây.'}
@@ -843,7 +858,7 @@ export default function TechnicianJobsScreen() {
                 );
               })}
             </View>
-            {!!jobsCoverageText && <Text style={styles.coverageText}>{jobsCoverageText}</Text>}
+            {!!jobsCoverageText && !(searching && visibleJobs.length === 0) && <Text style={styles.coverageText}>{jobsCoverageText}</Text>}
             {showLoadMoreJobs && (
               <TouchableOpacity
                 onPress={onLoadMoreJobs}
