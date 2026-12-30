@@ -7,6 +7,7 @@ import type { fundedCheckoutApi } from '../../../api/funded-checkout.api';
 import { cashFact, financialResult, hasCompletionRequest, inspectionFeeOrder, invoiceFact, isInspectionInvoice, isUnresolvedMarker, m6Order, validateCashConfirmation,
   FINANCIAL_UNKNOWN, GUARANTEE_COVERS_INVOICE, type CashConfirmationDto, type FinancialResult, type M6Phase, type PaymentMethod } from './payment-facts';
 import { toApplied, VOUCHER_HOLD_EXPIRED, voucherUsable, type AppliedVoucher } from './voucher-checkout';
+import { VOUCHER_UNCLEAR } from './voucher-attempts';
 import { extractApiErrorMessage } from '../../../utils/input-validation';
 import { isClearRejection } from '../technician/command-errors';
 export { GUARANTEE_COVERS_INVOICE };
@@ -26,6 +27,8 @@ export interface OrderPaymentTransport {
 export interface OrderPaymentDependencies {
   coordinator: OrderReadCoordinator; journal: OrderCommandJournal; transport: OrderPaymentTransport;
   getKey: () => OrderSessionKey | null; isActive: () => boolean; newIntentId: () => string; now?: () => number;
+  /** True while a voucher request of this order is not settled with the server: no method may start, 0 ₫ included. */
+  voucherLocked?: (serviceOrderId: string, applied: AppliedVoucher | null) => boolean;
 }
 export interface PaymentConfirmation {
   key: OrderSessionKey; invoiceId: string; amount: number; method: PaymentMethod;
@@ -125,6 +128,7 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
   }
   async function prepare(method: PaymentMethod, cashDto?: CashConfirmationDto) {
     const key = deps.getKey(); if (!key || !same(key) || busy) return;
+    if (deps.voucherLocked?.(key.serviceOrderId, state.voucher)) { publish({ phase: 'denied', method, confirmation: null, message: VOUCHER_UNCLEAR }); return; }
     busy = true; const generation = ++epoch;
     publish({ phase: 'verifying', method, confirmation: null, message: null });
     try {
@@ -190,6 +194,7 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
   }
   async function submitConfirmation() {
     const target = state.confirmation; if (!target || busy || state.phase !== 'confirming' || !matches(target)) return;
+    if (deps.voucherLocked?.(target.key.serviceOrderId, state.voucher)) { publish({ phase: 'denied', confirmation: null, message: VOUCHER_UNCLEAR }); return; }
     const key = target.key; busy = true; let sent = false, precommit = false, holdBlocked = false, vnpayFailed = false, refusal: string | null = null;
     publish({ phase: 'submitting', target, message: null });
     // A fully funded voucher closes with the same "invoice is paid" readback as a free invoice, so it shares that operation.
@@ -262,7 +267,7 @@ export function createOrderPaymentController(deps: OrderPaymentDependencies) {
     } catch { if (same(key)) publish({ phase: 'unknown', confirmation: null, message: FINANCIAL_UNKNOWN }); }
     finally { busy = false; }
   }
-  /** The hold the server has on this order (null when none or overdue). The app never trusts its own copy over this. */
+  /** The hold the server has on this order (null when none; one past its time is still live while a payment waits on it). The app never trusts its own copy over this. */
   async function loadHold() {
     const key = deps.getKey(); if (!key || !same(key) || !deps.transport.funded) return;
     const before = state.voucher?.reservationId;

@@ -1,6 +1,6 @@
 import apiClient from './client';
 import {
-  fundedCheckoutApi, FUNDED_INVALID, NoFundedCashReservationError, parseCheckoutPreview, parseReservation, VOUCHER_EXPIRED,
+  fundedCheckoutApi, FUNDED_INVALID, NoFundedCashReservationError, parseCheckoutPreview, parseReservation, VOUCHER_EXPIRED, VoucherHoldEndedError,
 } from './funded-checkout.api';
 
 jest.mock('./client', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
@@ -52,6 +52,16 @@ describe('reserve and release', () => {
     client.get.mockResolvedValueOnce(ok({ reservation: reservation({ scopeId: INVOICE }), preview: preview() }));
     await expect(fundedCheckoutApi.getHold(ORDER)).rejects.toThrow(FUNDED_INVALID);
     await expect(fundedCheckoutApi.getHold('order')).rejects.toThrow(FUNDED_INVALID);
+    // P1-C4: the server ends an overdue hold before answering, so one it still returns is live (cash waits on it).
+    const past = { expiresAt: new Date(Date.now() - 5).toISOString(), reservedAt: new Date(Date.now() - 60000).toISOString() };
+    client.get.mockResolvedValueOnce(ok({ reservation: reservation(past), preview: preview() }));
+    expect(await fundedCheckoutApi.getHold(ORDER)).toMatchObject({ reservation: { id: HOLD } });
+  });
+  it.each(['EXPIRED', 'RELEASED', 'REDEEMED', 'REFUNDED'])('a replayed request that ended as %s is a final answer, unlike an unreadable one', async (state) => {
+    client.post.mockResolvedValueOnce(ok(reservation({ state })));
+    await expect(fundedCheckoutApi.reserve(CLAIM, ORDER, ATTEMPT)).rejects.toThrow(VoucherHoldEndedError);
+    client.post.mockResolvedValueOnce(ok(reservation({ state: 'OTHER' })));
+    await expect(fundedCheckoutApi.reserve(CLAIM, ORDER, ATTEMPT)).rejects.not.toThrow(VoucherHoldEndedError);
   });
   it('refuses a hold that is expired, too long, or for something else', () => {
     expect(() => parseReservation(body(reservation({ state: 'EXPIRED' })), CLAIM, ORDER, ATTEMPT)).toThrow(VOUCHER_EXPIRED);

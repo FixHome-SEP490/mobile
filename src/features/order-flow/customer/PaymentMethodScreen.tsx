@@ -20,6 +20,7 @@ import VoucherCheckoutSection from './VoucherCheckoutSection';
 import CashIntentPanel from './CashIntentPanel';
 import { useCashIntent } from './useCashIntent';
 import { secondsLeft } from './voucher-checkout';
+import { useVoucherAttempt } from './voucher-attempts';
 import { inspectionCashOffered, INSPECTION_NO_CASH_TEXT } from '../../../screens/customer/customer-visit';
 
 /** VNPay does not take less than this; the backend answers 422 before it creates a payment. */
@@ -94,6 +95,8 @@ export default function PaymentMethodScreen() {
   // The hold that pays this order, and what the server says is due with it (the invoice total otherwise).
   const held = state.voucher;
   const voucher = key && held && held.scopeId === key.serviceOrderId && (cashAwaiting || secondsLeft(held) > 0) ? held : null;
+  // A voucher request without a clear answer locks every method; the voucher section below settles it.
+  const voucherPending = useVoucherAttempt(key?.serviceOrderId ?? '', voucher).locked;
   const payable = voucher ? voucher.customerDueVnd : invoice?.amount ?? 0;
   const sheetValid = current && !!sheet && !!sheetMethod && !!invoice && sheet.invoiceId === invoice.id
     && sheet.amount === invoice.amount && sheet.ownerKey === ownerKey && state.confirmation !== null
@@ -103,7 +106,7 @@ export default function PaymentMethodScreen() {
   const cashOffered = !inspectionFee || cashAwaiting || inspectionCashOffered(cashIntent.capability?.cashFirstEnabled ?? null);
 
   const choose = (method: PaymentMethod) => {
-    if (!current || frozen || !unpaid || !key) return;
+    if (!current || frozen || voucherPending || !unpaid || !key) return;
     // Wallet opens its focused screen; that screen requests and confirms explicitly.
     if (method === 'wallet') {
       navigation.navigate('WalletPayment');
@@ -128,13 +131,13 @@ export default function PaymentMethodScreen() {
   };
 
   const submitCashAsk = () => {
-    if (!current || frozen || !unpaid || inspectionFee || !cashIntent.cashFirst || cashIntent.active) return;
+    if (!current || frozen || voucherPending || !unpaid || inspectionFee || !cashIntent.cashFirst || cashIntent.active) return;
     setCashAsk(false);
     void cashIntent.create(voucher?.reservationId);
   };
 
   const submitSheet = () => {
-    if (!sheetValid || !sheetMethod || busy) return;
+    if (!sheetValid || !sheetMethod || busy || voucherPending) return;
     const method = sheetMethod;
     setSheet(null);
     setSheetMethod(null);
@@ -186,10 +189,10 @@ export default function PaymentMethodScreen() {
               accessibilityHint: 'Đối chiếu kết quả thanh toán chưa rõ từ máy chủ',
               onPress: () => { void controller.verify(); navigation.navigate('OrderTask'); } }
           : cashAsk && cashIntent.cashFirst && !cashIntent.active
-            ? { label: 'Gửi yêu cầu tiền mặt', testID: 'cash-intent-submit', disabled: frozen, onPress: submitCashAsk }
+            ? { label: 'Gửi yêu cầu tiền mặt', testID: 'cash-intent-submit', disabled: frozen || voucherPending, onPress: submitCashAsk }
           : sheetValid && sheetMethod
             ? { label: sheetMethod === 'vnpay' ? 'Xác nhận mở VNPay' : sheetMethod === 'no_charge' ? 'Xác nhận miễn phí' : sheetMethod === 'voucher_zero' ? 'Xác nhận thanh toán 0 ₫' : 'Xác nhận tiền mặt',
-                testID: 'payment-confirm-submit', disabled: busy, onPress: submitSheet }
+                testID: 'payment-confirm-submit', disabled: busy || voucherPending, onPress: submitSheet }
             : state.urlReady
               ? { label: 'Mở cổng thanh toán', testID: 'payment-open-browser', disabled: busy, onPress: openBrowser }
               : covered
@@ -289,7 +292,7 @@ export default function PaymentMethodScreen() {
           screen: method.id, testID: `payment-method-${method.id}`, label: method.label, Icon: METHOD_ICONS[method.id],
           accessibilityHint: method.hint,
           sub: cashBlocked ? (inspectionFee ? 'Chỉ xác nhận sau khi kỹ thuật viên báo đã nhận tiền mặt.' : 'Chờ kỹ thuật viên khai báo số tiền đã nhận.') : method.id === 'cash' && !cashAwaiting && cashFirstOffer ? 'Gửi yêu cầu để kỹ thuật viên xác nhận khi nhận tiền.' : vnpayTooSmall ? cashOffered ? 'VNPay chỉ nhận từ 5.000 ₫; hãy dùng ví hoặc tiền mặt.' : 'VNPay chỉ nhận từ 5.000 ₫; hãy dùng ví.' : method.hint,
-          disabled: frozen || !unpaid || !invoice || cashBlocked || vnpayTooSmall || busy,
+          disabled: frozen || voucherPending || !unpaid || !invoice || cashBlocked || vnpayTooSmall || busy,
           onPress: () => choose(method.id),
         };
       })} onOpen={() => {}} />}

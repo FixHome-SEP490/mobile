@@ -33,6 +33,8 @@ import VoucherCheckoutSection from '../../features/order-flow/customer/VoucherCh
 import CashIntentPanel from '../../features/order-flow/customer/CashIntentPanel';
 import { useCashIntent } from '../../features/order-flow/customer/useCashIntent';
 import { secondsLeft, type AppliedVoucher } from '../../features/order-flow/customer/voucher-checkout';
+import { checkVoucherHold, forgetVoucherAttempt, useVoucherAttempt, voucherLocked } from '../../features/order-flow/customer/voucher-attempts';
+import { errorCodeOf } from '../../features/order-flow/technician/command-errors';
 import {
   canStartVisitPayment,
   needsQuoteDecision,
@@ -192,6 +194,8 @@ export default function CustomerVisitScreen() {
   const resolved = checkout ? checkout.devices.filter((d) => d.state !== 'open').length : 0;
   // With a held voucher the visit is paid at the server-calculated due; a cash declaration made against it keeps the hold past the 15 minutes.
   const held = voucher && voucher.scopeId === visitGroupId && !checkout?.paid && (!!checkout?.pendingCash || secondsLeft(voucher) > 0) ? voucher : null;
+  // A voucher request without a clear answer locks every way to pay this visit, 0 ₫ included; the voucher section settles it.
+  const voucherPending = useVoucherAttempt(visitGroupId, held).locked && !checkout?.paid;
   const payable = held ? held.customerDueVnd : checkout ? visitDue(checkout) : 0;
   const inspectionDue = checkout?.inspectionFee?.status === 'due';
   const cashFirstOffer = cashIntent.cashFirst && !cashIntent.active && !inspectionDue;
@@ -230,6 +234,11 @@ export default function CustomerVisitScreen() {
       if (done) setMessage({ type: 'success', text: done });
     } catch (error) {
       setMessage({ type: 'error', text: extractApiErrorMessage(error, failure) });
+      // The server holds a voucher this screen does not show: pick it up instead of asking for the full amount again.
+      if (errorCodeOf(error) === 'VOUCHER_HOLD_ACTIVE') {
+        const found = await checkVoucherHold(visitGroupId);
+        if (found.kind === 'held') setVoucher(found.voucher);
+      }
     } finally {
       runningVisits.delete(visitGroupId);
       setBusy(false);
@@ -306,12 +315,14 @@ export default function CustomerVisitScreen() {
     void confirmCancel();
   };
 
+  /** The voucher was spent with the payment the server just confirmed. */
+  const voucherSpent = () => { forgetVoucherAttempt(visitGroupId); setVoucher(null); };
   const pay = () => {
-    if (!checkout || !canStartVisitPayment(payState) || cashIntent.busy) return;
+    if (!checkout || !canStartVisitPayment(payState) || cashIntent.busy || voucherLocked(visitGroupId, held)) return;
     if (held && fullyFunded) {
       void run(async () => {
         await fundedCheckoutApi.zero(scope, held.reservationId);
-        setVoucher(null);
+        voucherSpent();
         return 'Voucher đã trả đủ cho cả lượt, bạn không phải trả thêm.';
       }, 'Chưa xác nhận được thanh toán 0 ₫. Voucher vẫn được giữ đến khi hết hạn; chưa ghi nhận thanh toán.');
     } else if (method === 'wallet') {
@@ -324,7 +335,7 @@ export default function CustomerVisitScreen() {
         confirmLabel: 'Thanh toán',
         onConfirm: () => void run(async () => {
           const result = held ? await fundedCheckoutApi.wallet(scope, held.reservationId) : await visitGroupsApi.payWithWallet(visitGroupId);
-          if (held) setVoucher(null);
+          if (held) voucherSpent();
           return `Đã thanh toán ${formatVnd(result.amount)} bằng ví cho cả lượt.`;
         }, 'Chưa thanh toán được bằng ví.'),
       });
@@ -341,17 +352,17 @@ export default function CustomerVisitScreen() {
     }
   };
 
-  const answerCash = (agreed: boolean) => void run(async () => {
+  const answerCash = (agreed: boolean) => { if (!voucherLocked(visitGroupId, held)) void run(async () => {
     const disputeReason = cashNote.trim() || CASH_DISPUTE_DEFAULT;
     if (held) {
       await fundedCheckoutApi.confirmCash(scope, held.reservationId, agreed ? { agreed: true } : { agreed: false, disputeReason });
-      if (agreed) setVoucher(null);
+      if (agreed) voucherSpent();
     } else {
       await visitGroupsApi.confirmCash(visitGroupId, agreed, agreed ? undefined : disputeReason);
     }
     setCashNote('');
     return agreed ? 'Đã xác nhận trả tiền mặt cho cả lượt.' : 'Đã báo FixHome kiểm tra lại số tiền mặt.';
-  }, agreed ? 'Chưa xác nhận được.' : 'Chưa gửi được yêu cầu kiểm tra tiền mặt. Vui lòng thử lại.');
+  }, agreed ? 'Chưa xác nhận được.' : 'Chưa gửi được yêu cầu kiểm tra tiền mặt. Vui lòng thử lại.'); };
 
   const tone = (name: ToneName) => colors.tone[name];
 
@@ -382,8 +393,8 @@ export default function CustomerVisitScreen() {
         onPress: () => navigation.navigate('CustomerMatching', { bookingId: lead.id, visitGroupId }),
       }
         : checkout && canPay ? {
-          label: busy ? 'Đang xử lý…' : fullyFunded ? 'Xác nhận thanh toán 0 ₫' : method === 'cash' ? 'Yêu cầu trả tiền mặt' : method === 'vnpay' ? 'Thanh toán qua VNPay' : `Thanh toán ${formatVnd(payable)}`,
-          testID: 'visit-pay-submit', disabled: busy || cashIntent.busy || payState === 'wallet_short', onPress: pay,
+          label: busy ? 'Đang xử lý…' : voucherPending ? 'Chờ kiểm tra voucher' : fullyFunded ? 'Xác nhận thanh toán 0 ₫' : method === 'cash' ? 'Yêu cầu trả tiền mặt' : method === 'vnpay' ? 'Thanh toán qua VNPay' : `Thanh toán ${formatVnd(payable)}`,
+          testID: 'visit-pay-submit', disabled: busy || cashIntent.busy || voucherPending || payState === 'wallet_short', onPress: pay,
         }
           : checkout && (payState === 'paid' || payState === 'zero_due') ? { label: 'Về trang chủ', testID: 'visit-go-home', onPress: goHome }
             : undefined;
@@ -616,10 +627,10 @@ export default function CustomerVisitScreen() {
                     value={cashNote} onChangeText={setCashNote} maxLength={CASH_DISPUTE_MAX} editable={!busy} multiline
                     style={{ minHeight: 64, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.text, textAlignVertical: 'top' }} />
                   <View style={styles.row}>
-                    <TouchableOpacity style={[styles.primaryBtn, styles.flex]} disabled={busy} onPress={() => answerCash(true)} accessibilityRole="button" accessibilityState={{ disabled: busy }}>
+                    <TouchableOpacity testID="visit-cash-agree" style={[styles.primaryBtn, styles.flex, voucherPending && styles.disabled]} disabled={busy || voucherPending} onPress={() => answerCash(true)} accessibilityRole="button" accessibilityState={{ disabled: busy || voucherPending }}>
                       <Text style={styles.primaryText}>Đúng, tôi đã trả</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity testID="visit-cash-disagree" style={[styles.secondaryBtn, styles.flex]} disabled={busy} onPress={() => answerCash(false)} accessibilityRole="button" accessibilityState={{ disabled: busy }}>
+                    <TouchableOpacity testID="visit-cash-disagree" style={[styles.secondaryBtn, styles.flex, voucherPending && styles.disabled]} disabled={busy || voucherPending} onPress={() => answerCash(false)} accessibilityRole="button" accessibilityState={{ disabled: busy || voucherPending }}>
                       <Text style={styles.secondaryText}>Chưa đúng</Text>
                     </TouchableOpacity>
                   </View>
@@ -633,7 +644,7 @@ export default function CustomerVisitScreen() {
                   disabled={busy || cashIntent.active}
                   keepWhenExpired={payState === 'pending_cash'}
                   onApplied={setVoucher}
-                  onReleased={(reason) => { setVoucher(null); if (reason) setMessage({ type: 'error', text: reason }); }}
+                  onReleased={(reason) => { setVoucher(null); if (reason) setMessage({ type: 'error', text: reason }); void load(); }}
                 />
               )}
               {(payState === 'ready' || payState === 'vnpay' || payState === 'wallet_short') && !cashIntent.active && (
@@ -641,10 +652,11 @@ export default function CustomerVisitScreen() {
                   {(fullyFunded ? [] : methods).map((m) => (
                     <TouchableOpacity
                       key={m}
-                      style={[styles.method, method === m && { borderColor: colors.primary, backgroundColor: colors.primarySoft }]}
+                      disabled={voucherPending}
+                      style={[styles.method, voucherPending && styles.disabled, method === m && { borderColor: colors.primary, backgroundColor: colors.primarySoft }]}
                       onPress={() => setPayMethod(m)}
                       accessibilityRole="radio"
-                      accessibilityState={{ selected: method === m }}
+                      accessibilityState={{ selected: method === m, disabled: voucherPending }}
                       testID={`visit-pay-${m}`}
                     >
                       <Text style={styles.value}>{PAY_LABEL[m]}</Text>
