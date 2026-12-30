@@ -10,6 +10,8 @@ export const WARRANTY_PAGE_SIZE = 20;
 const firstPages = new Map<string, { items: TechnicianWarrantyClaim[]; total: number }>();
 // Night 27/12: the cached rows (customer names, addresses) belong to the technician who read them; another account on the same phone starts empty.
 onSessionEnd(() => firstPages.clear());
+/** Kept without the phone number: whether the technician may still see it is for the next read to say. */
+const withoutPhone = (row: TechnicianWarrantyClaim): TechnicianWarrantyClaim => ({ ...row, order: { ...row.order, customerPhone: '' } });
 
 /**
  * The warranty claims assigned to the technician, page by page, like the web "Bảo hành" page. `status` narrows the
@@ -36,9 +38,9 @@ export function useWarrantyClaims(status?: string, enabled = true) {
       if (mine !== sequence.current) return;
       page.current = next;
       hasRows.current = true;
-      setItems(current => (replace ? result.data : [...current, ...result.data.filter(row => !current.some(old => old.id === row.id))]));
+      setItems(current => (replace ? result.data : [...current.filter(old => !result.data.some(row => row.id === old.id)), ...result.data]));
       setTotal(result.meta.total);
-      if (next === 1) firstPages.set(status ?? '', { items: result.data, total: result.meta.total });
+      if (next === 1) firstPages.set(status ?? '', { items: result.data.map(withoutPhone), total: result.meta.total });
       setError(false);
     } catch {
       if (mine === sequence.current) setError(true);

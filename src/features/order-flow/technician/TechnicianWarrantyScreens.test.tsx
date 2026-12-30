@@ -702,3 +702,35 @@ it('keeps "Đề xuất hoàn tất" shut until every faulty part has a new reco
   mockState.claim.data.status = 'resolved'; mockState.claim.data.visit = null; mockState.task = 'TW06';
   await act(async () => renderer.unmount());
 });
+
+describe('P1-03: the customer contact follows the number the server sends', () => {
+  const contacts = (r: ReturnType<typeof create>) => ['Gọi khách hàng', 'Nhắn tin cho khách hàng'].filter(label => r.root.findAllByProps({ accessibilityLabel: label }).length > 0);
+  const nameLine = (r: ReturnType<typeof create>) => r.root.findAllByType(Text).map(t => [t.props.children].flat().join('')).find(t => t.startsWith('Khách A'));
+  const saved = { ...mockState.claim };
+  const claimWith = (over: Record<string, unknown>, customerPhone: string) => ({ ...saved, status: 'ready', data: { ...saved.data, visit: null, ...over,
+    order: { ...saved.data.order, bookingId: 'b0000000-0000-4000-8000-000000000001', customerName: 'Khách A', customerPhone } } });
+  afterEach(() => { mockState.claim = saved; });
+  async function detail() {
+    let r!: ReturnType<typeof create>;
+    await act(async () => { r = create(frameOf(<TechnicianWarrantyDetailScreen />)); });
+    return r;
+  }
+  it.each([['resolved', {}], ['rejected', {}], ['accepted', { reassignedAway: true }]])('%s with an empty number: name only, no call and no message', async (status, over) => {
+    mockState.claim = claimWith({ status, ...over }, '');
+    const r = await detail();
+    expect(contacts(r)).toEqual([]);
+    expect(nameLine(r)).toBe('Khách A');
+    await act(async () => r.unmount());
+  });
+  it('an active claim keeps both actions, and a number read earlier is gone while the claim is read again', async () => {
+    mockState.claim = claimWith({ status: 'accepted' }, '0911222333');
+    const r = await detail();
+    expect(contacts(r)).toHaveLength(2);
+    expect(nameLine(r)).toBe('Khách A · 0911222333');
+    mockState.claim = { status: 'loading', requestSeq: 2 };
+    await act(async () => { r.update(frameOf(<TechnicianWarrantyDetailScreen />)); });
+    expect(nameLine(r)).toBe('Khách A');
+    expect(contacts(r)).toEqual([]);
+    await act(async () => r.unmount());
+  });
+});

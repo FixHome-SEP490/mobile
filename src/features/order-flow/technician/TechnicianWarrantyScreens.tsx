@@ -196,6 +196,9 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
   }, [orderId]);
   const revalidating = !fresh && ['loading', 'unloaded'].includes(state.claim.status) && lastTechClaim?.id === claimId;
   const claim = fresh ?? (revalidating ? lastTechClaim : null);
+  // The server leaves the number empty when this technician may no longer contact the customer (claim closed or handed over):
+  // then there is no call and no message. A number kept from an earlier read is never used.
+  const customerPhone = claim?.status !== 'submitted' ? fresh?.order.customerPhone || null : null;
   const task = state.task ?? (claim ? technicianWarrantyTask(claim) : null);
   const commands = controller.availableCommands();
   // A step screen has nothing left to do once the claim waits on someone else: go back to the hub that shows the result.
@@ -741,7 +744,7 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
               <User size={15} strokeWidth={1.75} color={colors.textSecondary} style={ui.infoLineIcon} />
               <Text style={ui.infoLineStrong}>
                 {claim.order.customerName}
-                {claim.status !== 'submitted' && claim.order.customerPhone ? ` · ${claim.order.customerPhone}` : ''}
+                {customerPhone ? ` · ${customerPhone}` : ''}
               </Text>
             </View>
             <View style={ui.infoLine}>
@@ -759,19 +762,17 @@ function TechnicianWarrantyTaskForClaim({ claimId, mode }: { claimId?: string; m
             ) : null}
           </View>
 
-          {claim.status !== 'submitted' && (claim.order.customerPhone || bookingId) ? (
+          {customerPhone ? (
             <View style={ui.contactRow}>
-              {claim.order.customerPhone ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Gọi khách hàng"
-                  onPress={() => void Linking.openURL(`tel:${claim.order.customerPhone}`)}
-                  style={({ pressed }) => [ui.contactBtn, pressed && { opacity: 0.8 }]}
-                >
-                  <Phone size={15} strokeWidth={1.75} color={colors.text} />
-                  <PillText style={ui.contactBtnText}>Gọi điện</PillText>
-                </Pressable>
-              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Gọi khách hàng"
+                onPress={() => void Linking.openURL(`tel:${customerPhone}`)}
+                style={({ pressed }) => [ui.contactBtn, pressed && { opacity: 0.8 }]}
+              >
+                <Phone size={15} strokeWidth={1.75} color={colors.text} />
+                <PillText style={ui.contactBtnText}>Gọi điện</PillText>
+              </Pressable>
               {bookingId ? (
                 <Pressable
                   accessibilityRole="button"
