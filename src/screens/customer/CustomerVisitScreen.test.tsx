@@ -2,6 +2,7 @@ import React from 'react';
 import { Alert, Text, TouchableOpacity, Linking, ScrollView } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import CustomerVisitScreen from './CustomerVisitScreen';
+import { checkVoucherHold, releaseVoucher, reserveVoucher, resetVoucherAttempts } from '../../features/order-flow/customer/voucher-attempts';
 
 const mockNavigate = jest.fn();
 const mockVisit = { get: jest.fn(), getCheckout: jest.fn(), payWithWallet: jest.fn(), cancel: jest.fn(), confirmCash: jest.fn(), createVnpayUrl: jest.fn(), reschedule: jest.fn() };
@@ -45,8 +46,10 @@ jest.mock('../../constants/theme', () => {
 jest.mock('../../api/visit-groups.api', () => ({
   visitGroupsApi: new Proxy({}, { get: (_t, name: string) => (...args: unknown[]) => (mockVisit as Record<string, (...a: unknown[]) => unknown>)[name](...args) }),
 }));
-const mockFunded = { wallet: jest.fn(), vnpay: jest.fn(), zero: jest.fn(), confirmCash: jest.fn() };
+const mockFunded = { wallet: jest.fn(), vnpay: jest.fn(), zero: jest.fn(), confirmCash: jest.fn(), reserve: jest.fn(), release: jest.fn(), getHold: jest.fn() };
+jest.mock('../../api/client', () => ({ __esModule: true, default: {} }));
 jest.mock('../../api/funded-checkout.api', () => ({
+  ...jest.requireActual('../../api/funded-checkout.api'),
   fundedCheckoutApi: new Proxy({}, { get: (_t, name: string) => (...args: unknown[]) => (mockFunded as Record<string, (...a: unknown[]) => unknown>)[name](...args) }),
 }));
 let mockHeld: Record<string, unknown> = {};
@@ -83,6 +86,8 @@ jest.mock('../../api/cash-intents.api', () => ({
     cancel: (...args: unknown[]) => mockCash.cancel(...args),
   },
 }));
+const mockConversations = jest.fn();
+jest.mock('../../api/messaging.api', () => ({ messagingApi: { listConversations: () => mockConversations() } }));
 const mockPreview = jest.fn(async (..._args: unknown[]): Promise<unknown> => null);
 jest.mock('../../api/cancel-preview.api', () => ({ ...jest.requireActual('../../api/cancel-preview.api'), fetchCancelPreview: (...args: unknown[]) => mockPreview(...args) }));
 jest.mock('../../api/orders.api', () => ({ ordersApi: { getOrder: (...args: unknown[]) => mockOrder(...args) } }));
@@ -656,4 +661,159 @@ it('FH-P04: a visit the guarantee fully covers says so and sends no payment', as
   expect(texts(tree)).not.toContain('Không phát sinh khoản cần thanh toán.');
   expect(press(tree, 'visit-pay-submit')).toBeUndefined();
   expect(mockVisit.payWithWallet).not.toHaveBeenCalled();
+});
+
+describe('P1-C4: a voucher request without a clear answer', () => {
+  const HELD = () => ({
+    reservation: { id: 'hold-1', claimId: 'claim-1', scopeId: 'v1', attemptId: 'a1', state: 'RESERVED', reservedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 600_000).toISOString() },
+    preview: { scopeId: 'v1', claimId: 'claim-1', previewOnly: true, paymentAvailable: true, reason: null, originalGrossVnd: 300000, eligibleBaseVnd: 300000, fixHomeDiscountSubsidyVnd: 100000, customerDueVnd: 200000, reasonCodes: [] },
+  });
+  const paidReady = (over: Record<string, unknown> = {}) => baseCheckout({ ready: true, devices: [device(1, { serviceOrderId: 'o1', state: 'succeeded', amount: 300000 }), device(2, { serviceOrderId: 'o2', state: 'failed' })], ...over });
+  /** A hold request whose answer never came, as the real voucher section leaves it. */
+  async function loseTheAnswer() {
+    mockFunded.reserve.mockRejectedValue(new Error('timeout'));
+    mockFunded.getHold.mockResolvedValue(null);
+    await act(async () => { await reserveVoucher('v1', 'claim-1', HELD().preview as never); });
+  }
+  beforeEach(async () => { await act(async () => { await resetVoucherAttempts(); }); mockVisit.get.mockResolvedValue(baseVisit('MATCHED')); });
+  afterEach(async () => { await act(async () => { await resetVoucherAttempts(); }); });
+
+  it('locks the wallet, VNPay and cash and sends nothing, also when the screen is opened again', async () => {
+    mockCash.get.mockResolvedValue({ cashFirstEnabled: true, intent: null });
+    mockVisit.getCheckout.mockResolvedValue(paidReady());
+    await loseTheAnswer();
+    for (let opened = 0; opened < 2; opened++) {
+      const tree = await mount();
+      for (const method of ['wallet', 'vnpay', 'cash']) {
+        expect(press(tree, `visit-pay-${method}`).props.disabled).toBe(true);
+        await act(async () => { press(tree, `visit-pay-${method}`).props.onPress(); });
+        expect(press(tree, 'visit-pay-submit').props.disabled).toBe(true);
+        await act(async () => { press(tree, 'visit-pay-submit').props.onPress(); });
+      }
+      await act(async () => { tree.unmount(); });
+    }
+    expect(mockVisit.payWithWallet).not.toHaveBeenCalled();
+    expect(mockVisit.createVnpayUrl).not.toHaveBeenCalled();
+    expect(mockCash.create).not.toHaveBeenCalled();
+  });
+
+  it('locks the 0 ₫ confirmation while a release is not settled', async () => {
+    mockHeld = { ...mockHeld, discountVnd: 300000, customerDueVnd: 0 };
+    mockVisit.getCheckout.mockResolvedValue(paidReady());
+    const tree = await mount();
+    await act(async () => { press(tree, 'mock-voucher-apply').props.onPress(); });
+    expect(texts(tree)).toContain('Xác nhận thanh toán 0 ₫');
+    mockFunded.release.mockRejectedValue(new Error('timeout'));
+    mockFunded.getHold.mockRejectedValue(new Error('timeout'));
+    await act(async () => { await releaseVoucher(mockHeld as never); });
+    expect(press(tree, 'visit-pay-submit').props.disabled).toBe(true);
+    await act(async () => { press(tree, 'visit-pay-submit').props.onPress(); });
+    expect(mockFunded.zero).not.toHaveBeenCalled();
+  });
+
+  it('locks both answers to a cash amount the technician reported', async () => {
+    mockVisit.getCheckout.mockResolvedValue(paidReady({ pendingCash: { id: 'c1', amount: 300000, declaredAt: 'x' } }));
+    await loseTheAnswer();
+    const tree = await mount();
+    for (const id of ['visit-cash-agree', 'visit-cash-disagree']) await act(async () => { press(tree, id).props.onPress(); });
+    expect(mockVisit.confirmCash).not.toHaveBeenCalled();
+  });
+
+  it('pays the held due once the hold is known, and the full total never', async () => {
+    mockVisit.getCheckout.mockResolvedValue(paidReady());
+    await loseTheAnswer();
+    const tree = await mount();
+    mockFunded.getHold.mockResolvedValue(HELD());
+    let outcome!: Awaited<ReturnType<typeof checkVoucherHold>>;
+    await act(async () => { outcome = await checkVoucherHold('v1'); });
+    mockHeld = (outcome as unknown as { voucher: Record<string, unknown> }).voucher;
+    await act(async () => { press(tree, 'mock-voucher-apply').props.onPress(); });
+    mockFunded.wallet.mockResolvedValue({ amount: 200000, balance: 800000 });
+    await act(async () => { press(tree, 'visit-pay-submit').props.onPress(); });
+    expect(mockFunded.wallet).toHaveBeenCalledWith({ kind: 'VISIT_GROUP', id: 'v1' }, 'hold-1');
+    expect(mockVisit.payWithWallet).not.toHaveBeenCalled();
+  });
+
+  it('a payment refused because the server holds a voucher shows that voucher instead of the full total', async () => {
+    mockVisit.getCheckout.mockResolvedValue(paidReady());
+    mockVisit.payWithWallet.mockRejectedValue({ response: { status: 409, data: { success: false, error: { code: 'VOUCHER_HOLD_ACTIVE', message: 'Đơn đang áp dụng ưu đãi.' } } } });
+    mockFunded.getHold.mockResolvedValue(HELD());
+    const tree = await mount();
+    await act(async () => { press(tree, 'visit-pay-submit').props.onPress(); });
+    expect(texts(tree)).toContain('Thanh toán 200.000 ₫');
+  });
+});
+
+describe('P1-05: the checkout could not be read', () => {
+  const working = () => baseCheckout({ devices: [device(1, { serviceOrderId: 'o1' }), device(2, { serviceOrderId: 'o2' })] });
+  const actionsShown = (tree: ReactTestRenderer) => ['visit-choose-technician', 'visit-reschedule', 'visit-cancel', 'visit-pay-submit'].filter((id) => !!press(tree, id));
+
+  it('a visit under way offers nothing at first and is right after a retry', async () => {
+    mockVisit.get.mockResolvedValue(baseVisit('MATCHED'));
+    mockVisit.getCheckout.mockRejectedValueOnce(new Error('500'));
+    const tree = await mount();
+    expect(actionsShown(tree)).toEqual([]);
+    expect(texts(tree)).toContain('Chưa tải được thông tin thanh toán của lượt sửa.');
+    expect(texts(tree)).not.toContain('Chưa có kỹ thuật viên');
+    mockVisit.getCheckout.mockResolvedValue(working());
+    await act(async () => { press(tree, 'visit-checkout-retry').props.onPress(); });
+    expect(press(tree, 'visit-checkout-retry')).toBeUndefined();
+    expect(actionsShown(tree)).toEqual(['visit-reschedule', 'visit-cancel']);
+  });
+
+  it('a refresh that fails during the repair keeps what was shown and never offers another technician', async () => {
+    mockVisit.get.mockResolvedValue(baseVisit('MATCHED'));
+    mockVisit.getCheckout.mockResolvedValueOnce(working()).mockRejectedValue(new Error('500'));
+    mockOrder.mockImplementation(async (id: string) => ({ id, status: 'UNDER_REPAIR', technician: { id: 't1', fullName: 'Lê Quốc Bảo', phoneNumber: '0900' } }));
+    const tree = await mount();
+    await act(async () => { (tree.root.findByType(ScrollView).props.refreshControl as React.ReactElement<{ onRefresh: () => void }>).props.onRefresh(); });
+    expect(press(tree, 'visit-checkout-retry')).toBeDefined();
+    expect(texts(tree)).toContain('Lê Quốc Bảo');
+    expect(actionsShown(tree)).toEqual([]);
+  });
+
+  it('a refresh that fails when the bill was ready takes no payment on the old amount', async () => {
+    mockVisit.get.mockResolvedValue(baseVisit('MATCHED'));
+    mockVisit.getCheckout.mockResolvedValueOnce(baseCheckout({ ready: true, devices: [device(1, { serviceOrderId: 'o1', state: 'succeeded', amount: 300000 }), device(2, { serviceOrderId: 'o2', state: 'failed' })] })).mockRejectedValue(new Error('500'));
+    const tree = await mount();
+    expect(press(tree, 'visit-pay-submit')).toBeDefined();
+    await act(async () => { (tree.root.findByType(ScrollView).props.refreshControl as React.ReactElement<{ onRefresh: () => void }>).props.onRefresh(); });
+    expect(actionsShown(tree)).toEqual([]);
+    expect(press(tree, 'visit-pay-wallet')).toBeUndefined();
+  });
+
+  it('a visit nobody has taken can still choose, move and cancel', async () => {
+    mockVisit.get.mockResolvedValue(baseVisit());
+    mockVisit.getCheckout.mockRejectedValue(new Error('500'));
+    const tree = await mount();
+    expect(actionsShown(tree)).toEqual(['visit-choose-technician', 'visit-reschedule', 'visit-cancel']);
+  });
+});
+
+describe('P2-03: the chat button of a visit', () => {
+  const thread = (id: string, bookingId: string, canSend: boolean) => ({ id, bookingId, canSend, counterpart: { fullName: 'Lê Quốc Bảo' }, serviceName: `Dịch vụ ${bookingId}` });
+  async function openedChat(threads: unknown[], phones: Record<string, string | undefined> = {}) {
+    mockVisit.get.mockResolvedValue(baseVisit('MATCHED'));
+    mockVisit.getCheckout.mockResolvedValue(baseCheckout({ devices: [device(1, { serviceOrderId: 'o1', state: 'cancelled' }), device(2, { serviceOrderId: 'o2' })] }));
+    mockOrder.mockImplementation(async (id: string) => ({ id, status: 'UNDER_REPAIR', technician: { id: 't1', fullName: 'Lê Quốc Bảo', phoneNumber: phones[id] } }));
+    mockConversations.mockResolvedValue(threads);
+    const tree = await mount();
+    await act(async () => { press(tree, 'visit-chat').props.onPress(); });
+    return mockNavigate.mock.calls.find(([screen]) => screen === 'ChatThread')?.[1].conversationId;
+  }
+  it('opens the device being worked on when the lead is closed, with or without a phone number', async () => {
+    const threads = [thread('c1', 'b1', false), thread('c2', 'b2', true)];
+    expect(await openedChat(threads, { o2: '0900' })).toBe('c2');
+    mockNavigate.mockReset();
+    expect(await openedChat(threads)).toBe('c2');
+  });
+  it('several threads: the device the call button uses comes first, and a former technician\'s thread is passed over', async () => {
+    expect(await openedChat([thread('c1', 'b1', true), thread('old', 'b2', false), thread('c2', 'b2', true)], { o2: '0900' })).toBe('c2');
+  });
+  it('a lead reopened by a warranty claim wins over a closed device', async () => {
+    expect(await openedChat([thread('c2', 'b2', false), thread('c1', 'b1', true)])).toBe('c1');
+  });
+  it('all closed: the history of the lead, and never another visit\'s chat', async () => {
+    expect(await openedChat([thread('other', 'b9', true), thread('c2', 'b2', false), thread('c1', 'b1', false)])).toBe('c1');
+  });
 });

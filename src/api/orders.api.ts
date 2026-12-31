@@ -2,6 +2,7 @@
 import { Platform } from 'react-native';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import apiClient from './client';
+import { formatAddressText } from '../utils/vn-text';
 import { readCancellation, type OrderCancellation } from '../utils/order-cancellation';
 import { readTechnicianOutcome, type TechnicianGuaranteeOutcome } from './booking-guarantee.api';
 import type { SessionOption } from './bookings.api';
@@ -659,6 +660,8 @@ const toMoney = (value: unknown): number => {
 
 const normalizeOrder = (order: ServiceOrderItem): ServiceOrderItem => ({
   ...order,
+  // Old snapshots repeat the ward ("72916 Phường Tân Mỹ, Phường Tân Mỹ"): one clean line on every screen.
+  ...(typeof order.addressSummary === 'string' ? { addressSummary: formatAddressText([order.addressSummary]) } : {}),
   ...(order.failedWorkFinance !== undefined && order.failedWorkFinance !== null ? { failedWorkFinance: readFailedWorkFinance(order.failedWorkFinance) } : {}),
   laborTotal: toMoney(order.laborTotal),
   partsTotal: toMoney(order.partsTotal),

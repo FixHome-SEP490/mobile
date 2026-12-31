@@ -58,3 +58,12 @@ describe('stripPlusCode (bug 418)', () => {
     expect(stripPlusCode('Số 5+6 Ngõ A')).toBe('Số 5+6 Ngõ A');
   });
 });
+
+describe('formatAddressText on a stored one-line snapshot (mobile sweep 30/12)', () => {
+  it('drops the ward a snapshot repeats after its postal code, and keeps the street', () => {
+    expect(formatAddressText(['12 Đường Tân Trào, 72916 Phường Tân Mỹ, Phường Tân Mỹ, Thành phố Hồ Chí Minh']))
+      .toBe('12 Đường Tân Trào, 72916 Phường Tân Mỹ, Thành phố Hồ Chí Minh');
+    expect(formatAddressText(['Đường KTX, 75308 Phường Đông Hòa, Phường Đông Hoà, Thành phố Hồ Chí Minh']))
+      .toBe('Đường KTX, 75308 Phường Đông Hòa, Thành phố Hồ Chí Minh');
+  });
+});

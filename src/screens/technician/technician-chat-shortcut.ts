@@ -1,5 +1,5 @@
 // src/screens/technician/technician-chat-shortcut.ts
-import { messagingApi } from '../../api/messaging.api';
+import { messagingApi, type ConversationItem } from '../../api/messaging.api';
 
 export interface ChatShortcutTarget {
   conversationId: string;
@@ -15,10 +15,24 @@ export interface ChatShortcutTarget {
 export async function findChatForBooking(bookingId: string): Promise<ChatShortcutTarget | null> {
   const conversations = await messagingApi.listConversations();
   const match = conversations.find((c) => c.bookingId === bookingId);
-  if (!match) return null;
+  return match ? targetOf(match) : null;
+}
+
+function targetOf(match: ConversationItem): ChatShortcutTarget {
   return {
     conversationId: match.id,
     counterpartName: match.counterpart.fullName,
     serviceName: match.serviceName ?? undefined,
   };
+}
+
+/**
+ * One chat button for several devices: the first device in `bookingIds` whose conversation still takes messages (the
+ * server's `canSend`). Only when all of them are closed does it open a history, again in that order.
+ */
+export async function findChatForVisit(bookingIds: readonly string[]): Promise<ChatShortcutTarget | null> {
+  const conversations = await messagingApi.listConversations();
+  const first = (open: boolean) => bookingIds.flatMap((id) => conversations.filter((c) => c.bookingId === id && (!open || c.canSend)))[0];
+  const match = first(true) ?? first(false);
+  return match ? targetOf(match) : null;
 }

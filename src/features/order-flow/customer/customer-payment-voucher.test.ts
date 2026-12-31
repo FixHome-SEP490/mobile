@@ -10,6 +10,7 @@ const voucher = (patch: Partial<AppliedVoucher> = {}): AppliedVoucher => ({
 });
 
 function setup() {
+  const locked = { now: false };
   const f = m6Fixture();
   const paid = () => { f.server.invoice!.paymentStatus = 'paid'; };
   const funded = {
@@ -28,7 +29,7 @@ function setup() {
     openUrl: jest.fn(async (_url: string) => undefined),
     funded,
   };
-  return { ...f, transport, funded, controller: createOrderPaymentController({ ...f.runtime, transport }) };
+  return { ...f, transport, funded, controller: createOrderPaymentController({ ...f.runtime, transport, voucherLocked: () => locked.now }), locked };
 }
 const declared = (f: ReturnType<typeof setup>, amount: number) => {
   f.server.cash = { technicianNotes: null, id: 'cash', serviceOrderId: 'order', status: 'pending_confirmation', declaredAmount: amount, declaredByTechnicianId: 'tech', declaredAt: '2026-10-27T00:00:00Z', confirmedAmount: null };
@@ -143,4 +144,38 @@ it('a wallet payment refused because the order still holds a voucher is denied w
   await f.controller.requestPayment('wallet'); await f.controller.submitConfirmation();
   expect(f.controller.getState()).toMatchObject({ phase: 'denied', voucher: { reservationId: 'hold-1' } });
   expect(f.controller.getState().message).toContain('đang giữ một voucher');
+});
+
+it('P1-C4: while a voucher request is not settled no method starts, 0 ₫ and cash included, and nothing is sent', async () => {
+  const f = setup(); f.server.wallet = walletSummary('500000'); declared(f, 120000);
+  await f.coordinator.loadResource(f.key, 'cash');
+  f.locked.now = true;
+  for (const method of ['wallet', 'vnpay', 'no_charge', 'voucher_zero'] as const) {
+    await f.controller.requestPayment(method); await f.controller.submitConfirmation();
+    expect(f.controller.getState()).toMatchObject({ phase: 'denied', confirmation: null });
+    expect(f.controller.getState().message).toContain('Chưa rõ kết quả giữ voucher');
+  }
+  await f.controller.requestCashConfirmation({ agreed: true }); await f.controller.submitConfirmation();
+  expect(f.controller.getState().phase).toBe('denied');
+  [f.transport.payWallet, f.transport.createVnpayUrl, f.transport.confirmCash, f.transport.confirmNoCharge, f.funded.wallet, f.funded.zero]
+    .forEach((call) => expect(call).not.toHaveBeenCalled());
+});
+
+it('P1-C4: a confirmation already open is not sent once a voucher request becomes unclear', async () => {
+  const f = setup(); f.server.wallet = walletSummary('500000');
+  await f.controller.requestPayment('wallet');
+  f.locked.now = true;
+  await f.controller.submitConfirmation();
+  expect(f.transport.payWallet).not.toHaveBeenCalled();
+  f.locked.now = false;
+  await f.controller.requestPayment('wallet'); await f.controller.submitConfirmation();
+  expect(f.transport.payWallet).toHaveBeenCalledTimes(1);
+});
+
+it('says why the voucher is gone when the server ended the hold, and stays quiet when the customer let it go (P1-C4)', () => {
+  const f = setup(); f.controller.setVoucher(voucher());
+  f.controller.setVoucher(null, 'Voucher đã hết thời gian giữ.');
+  expect(f.controller.getState()).toMatchObject({ voucher: null, message: 'Voucher đã hết thời gian giữ.' });
+  f.controller.setVoucher(voucher()); f.controller.setVoucher(null);
+  expect(f.controller.getState()).toMatchObject({ voucher: null, message: null });
 });

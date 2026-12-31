@@ -44,6 +44,14 @@ export interface FundedCashReservation {
 
 export const FUNDED_INVALID = 'Không thể xác minh giao dịch ưu đãi.';
 export const VOUCHER_EXPIRED = 'Thời gian giữ voucher đã hết. Hãy tải lại thông tin thanh toán để thử lại.';
+/** The server's final answer about one hold request: it is not a live hold. Any other failure says nothing about the hold. */
+export class VoucherHoldEndedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'VoucherHoldEndedError';
+  }
+}
+export const VOUCHER_HOLD_CLOSED = 'Voucher không còn được giữ cho thanh toán này.';
 /** The server says there is no voucher on this payment: only this answer lets the technician collect the full amount. */
 export class NoFundedCashReservationError extends Error {
   constructor() {
@@ -78,13 +86,14 @@ export function parseCheckoutPreview(payload: unknown, claimId: string, scopeId:
   };
 }
 
-export function parseReservation(payload: unknown, claimId: string, scopeId: string, attemptId: string, now = Date.now()): FundedReservation {
+export function parseReservation(payload: unknown, claimId: string, scopeId: string, attemptId: string, now = Date.now(), allowOverdue = false): FundedReservation {
   const v = data(payload);
   const reservedAt = typeof v.reservedAt === 'string' ? Date.parse(v.reservedAt) : NaN;
   const expiresAt = typeof v.expiresAt === 'string' ? Date.parse(v.expiresAt) : NaN;
   if (!isId(v.id) || v.claimId !== claimId || v.scopeId !== scopeId || v.attemptId !== attemptId
     || !Number.isFinite(reservedAt) || !Number.isFinite(expiresAt) || expiresAt <= reservedAt || expiresAt - reservedAt > MAX_HOLD_MS) return invalid();
-  if (v.state === 'EXPIRED' || expiresAt <= now) throw new Error(VOUCHER_EXPIRED);
+  if (v.state === 'EXPIRED' || (v.state === 'RESERVED' && expiresAt <= now && !allowOverdue)) throw new VoucherHoldEndedError(VOUCHER_EXPIRED);
+  if (v.state === 'RELEASED' || v.state === 'REDEEMED' || v.state === 'REFUNDED') throw new VoucherHoldEndedError(VOUCHER_HOLD_CLOSED);
   if (v.state !== 'RESERVED') return invalid();
   return { id: v.id, claimId, scopeId, attemptId, state: 'RESERVED', reservedAt: v.reservedAt as string, expiresAt: v.expiresAt as string };
 }
@@ -128,7 +137,10 @@ export const fundedCheckoutApi = {
     return parseReservation(res.data, claimId, scopeId, isId(echoed) ? echoed : attemptId);
   },
 
-  /** The hold the server has on this order with its priced preview, or null: the server, not the app, says whether one exists. */
+  /**
+   * The hold the server has on this order with its priced preview, or null: the server, not the app, says whether one exists.
+   * It expires an overdue hold before answering, so one it still returns past its time is live (a payment waits on it).
+   */
   async getHold(scopeId: string): Promise<{ reservation: FundedReservation; preview: VoucherCheckoutPreview } | null> {
     if (!isId(scopeId)) return invalid();
     const body = (await apiClient.get(`/vouchers/checkout/${encodeURIComponent(scopeId)}/hold`)).data;
@@ -136,7 +148,7 @@ export const fundedCheckoutApi = {
     const v = data(body);
     const raw = v.reservation;
     if (!isRecord(raw) || !isRecord(v.preview) || !isId(raw.claimId) || !isId(raw.attemptId)) return invalid();
-    const reservation = parseReservation({ success: true, data: raw }, raw.claimId, scopeId, raw.attemptId);
+    const reservation = parseReservation({ success: true, data: raw }, raw.claimId, scopeId, raw.attemptId, Date.now(), true);
     return { reservation, preview: parseCheckoutPreview({ success: true, data: v.preview }, reservation.claimId, scopeId) };
   },
 

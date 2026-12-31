@@ -9,14 +9,21 @@ import { extractApiErrorMessage } from '../../../utils/input-validation';
 import { formatVnd } from '../../../utils/format';
 import { DetailRow } from '../shared/TaskScreenShell';
 import {
-  countdown, newUuidV4, previewBlock, secondsLeft, toApplied, usableClaims, VOUCHER_HOLD_EXPIRED, type AppliedVoucher,
+  countdown, previewBlock, secondsLeft, usableClaims, VOUCHER_HOLD_EXPIRED, type AppliedVoucher,
 } from './voucher-checkout';
+import { checkVoucherHold, releaseVoucher, rememberHold, reserveVoucher, restoreVoucherAttempts, useVoucherAttempt, voucherAttemptOf, type HoldOutcome } from './voucher-attempts';
 import { KEYBOARD_AVOIDING_BEHAVIOR } from '../../../constants/keyboard';
 import PillText from '../../../components/PillText';
 
 type Phase = 'closed' | 'loading' | 'ready' | 'error';
 
+/** The phone's clock may run a little ahead: ask about an expired hold just after its end. */
+const EXPIRY_CHECK_DELAY_MS = 2000;
+
 /**
+ * An answer that never came says nothing about the hold, so the request stays on record (voucher-attempts) and the
+ * screens lock every payment method until this section has settled it with the server.
+ *
  * Pay with a voucher (web #180). Pick a saved voucher, read the server's price with it, hold it, then the payment screens
  * pay the server's amount. Nothing is calculated here. Holding is a step before payment: the invoice stays at its full
  * amount until the server confirms a payment.
@@ -47,10 +54,20 @@ export default function VoucherCheckoutSection({
   const [previewing, setPreviewing] = useState(false);
   const [holding, setHolding] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  // One attempt id per chosen voucher, so a retry of an unclear answer cannot hold twice.
-  const attempt = useRef<{ claimId: string; id: string } | null>(null);
+  const [notice, setNotice] = useState('');
+  const [restored, setRestored] = useState(false);
+  const { attempt, sending, locked } = useVoucherAttempt(scopeId, applied);
+  // Set while this section settles a request of its own; the check on opening must not repeat it.
+  const acting = useRef(false);
+  const checked = useRef<string | null>(null);
+  const expiredHold = useRef<string | null>(null);
+  const expiryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const live = useRef(true);
-  useEffect(() => () => { live.current = false; }, []);
+  useEffect(() => {
+    live.current = true;
+    void restoreVoucherAttempts().then(() => { if (live.current) setRestored(true); });
+    return () => { live.current = false; if (expiryTimer.current) clearTimeout(expiryTimer.current); };
+  }, []);
 
   const open = phase !== 'closed';
   const left = applied ? secondsLeft(applied, now) : 0;
@@ -61,9 +78,51 @@ export default function VoucherCheckoutSection({
     return () => clearInterval(timer);
   }, [applied]);
 
+  const mark = () => {
+    const record = voucherAttemptOf(scopeId);
+    return `${scopeId}/${record ? `${record.phase}/${record.attemptId ?? ''}/${record.reservationId ?? ''}` : 'none'}`;
+  };
+  /** Runs one request and shows what the server said. An unknown result changes no amount: the payment stays locked. */
+  const settle = async (request: () => Promise<HoldOutcome>): Promise<HoldOutcome> => {
+    const had = !!applied || !!voucherAttemptOf(scopeId);
+    acting.current = true;
+    const outcome = await request();
+    checked.current = mark();
+    acting.current = false;
+    if (live.current) setNotice(outcome.kind === 'held' ? outcome.message ?? '' : '');
+    if (outcome.kind === 'held') {
+      if (live.current) { setNow(Date.now()); setPhase('closed'); }
+      onApplied(outcome.voucher);
+    } else if (outcome.kind === 'none' && had && live.current) {
+      setSelected(null); setPreview(null);
+    }
+    return outcome;
+  };
+  const recheck = async (replay: boolean) => {
+    if (acting.current) return;
+    const had = !!voucherAttemptOf(scopeId);
+    const outcome = await settle(() => checkVoucherHold(scopeId, { replay }));
+    if (outcome.kind === 'none' && had) onReleased(outcome.message ?? VOUCHER_HOLD_EXPIRED);
+  };
+
+  // On opening (or after another screen left a request open): the server says whether a voucher is held for this payment.
+  const recheckRef = useRef(recheck);
+  useEffect(() => { recheckRef.current = recheck; });
+  const attemptMark = `${scopeId}/${attempt ? `${attempt.phase}/${attempt.attemptId ?? ''}/${attempt.reservationId ?? ''}` : 'none'}`;
   useEffect(() => {
-    if (applied && !keepWhenExpired && secondsLeft(applied, now) === 0) onReleased(VOUCHER_HOLD_EXPIRED);
-  }, [applied, keepWhenExpired, now, onReleased]);
+    if (!restored || sending || acting.current || checked.current === attemptMark || (attempt ? !locked : !!applied)) return;
+    checked.current = attemptMark;
+    void recheckRef.current(false);
+  }, [restored, sending, attemptMark, attempt, locked, applied]);
+
+  // The time is over on this phone; only the server ends the hold (a payment may still be waiting on it).
+  useEffect(() => {
+    if (!applied || keepWhenExpired || secondsLeft(applied, now) > 0 || expiredHold.current === applied.reservationId) return;
+    expiredHold.current = applied.reservationId;
+    checked.current = `${scopeId}/held//${applied.reservationId}`;
+    rememberHold(applied);
+    expiryTimer.current = setTimeout(() => { void recheckRef.current(false); }, EXPIRY_CHECK_DELAY_MS);
+  }, [applied, keepWhenExpired, now, scopeId]);
 
   const load = async () => {
     setPhase('loading');
@@ -86,7 +145,7 @@ export default function VoucherCheckoutSection({
   };
 
   const toggle = () => {
-    if (disabled || holding) return;
+    if (disabled || holding || locked) return;
     if (open) { setPhase('closed'); return; }
     void load();
   };
@@ -139,39 +198,22 @@ export default function VoucherCheckoutSection({
   };
 
   const hold = async () => {
-    if (!selected || !preview || previewBlock(preview) || holding || disabled) return;
-    if (attempt.current?.claimId !== selected) attempt.current = { claimId: selected, id: newUuidV4() };
+    if (!selected || !preview || previewBlock(preview) || holding || disabled || locked) return;
     setHolding(true);
     setError('');
-    try {
-      const reservation = await fundedCheckoutApi.reserve(selected, scopeId, attempt.current.id);
-      const voucher = toApplied(reservation, preview);
-      if (!voucher) {
-        await fundedCheckoutApi.release(reservation.id).catch(() => undefined);
-        if (live.current) setError('Máy chủ chưa xác nhận voucher cho hóa đơn này.');
-        return;
-      }
-      if (live.current) { setNow(Date.now()); setPhase('closed'); }
-      onApplied(voucher);
-    } catch (err) {
-      if (live.current) setError(extractApiErrorMessage(err, 'Chưa giữ được voucher. Bạn có thể thử lại.'));
-    } finally {
-      if (live.current) setHolding(false);
-    }
+    const outcome = await settle(() => reserveVoucher(scopeId, selected, preview));
+    if (!live.current) return;
+    setHolding(false);
+    if (outcome.kind === 'none') setError(outcome.message ?? '');
+    else setPhase('closed');
   };
 
   const release = async () => {
-    if (!applied || holding) return;
+    if (!applied || holding || locked) return;
     setHolding(true);
-    try {
-      await fundedCheckoutApi.release(applied.reservationId);
-    } catch {
-      // The hold ends by itself; the payment goes back to the full amount either way.
-    } finally {
-      attempt.current = null;
-      if (live.current) { setHolding(false); setSelected(null); setPreview(null); }
-      onReleased();
-    }
+    const outcome = await settle(() => releaseVoucher(applied));
+    if (live.current) setHolding(false);
+    if (outcome.kind === 'none') onReleased();
   };
 
   const block = preview ? previewBlock(preview) : null;
@@ -182,9 +224,9 @@ export default function VoucherCheckoutSection({
     >
       <TouchableOpacity
         onPress={toggle}
-        disabled={disabled || holding || !!applied}
+        disabled={disabled || holding || !!applied || locked}
         accessibilityRole="button"
-        accessibilityState={{ expanded: open, disabled: !!disabled }}
+        accessibilityState={{ expanded: open, disabled: !!disabled || locked }}
         accessibilityLabel="Voucher ưu đãi"
         testID="voucher-checkout-toggle"
         style={{ minHeight: 44, justifyContent: 'center' }}
@@ -192,6 +234,26 @@ export default function VoucherCheckoutSection({
         <Text style={{ fontSize: 16, fontWeight: '600', color: colors.text }}>Voucher ưu đãi</Text>
         {!applied ? <Text style={{ fontSize: 13, color: colors.textSecondary }}>Dùng voucher đã lưu để giảm số tiền phải trả</Text> : null}
       </TouchableOpacity>
+
+      {locked ? (
+        <View testID="voucher-pending" style={{ gap: 4 }}>
+          <Text style={{ fontSize: 14, lineHeight: 20, color: colors.tone.warning.text }} accessibilityRole="alert">
+            {sending ? 'Đang kiểm tra voucher với máy chủ…' : 'Chưa rõ kết quả giữ voucher. Bạn chưa thể thanh toán cho đến khi kiểm tra xong.'}
+          </Text>
+          <TouchableOpacity
+            onPress={() => void recheck(true)}
+            disabled={sending}
+            accessibilityRole="button"
+            accessibilityLabel="Kiểm tra lại voucher"
+            accessibilityState={{ disabled: sending }}
+            testID="voucher-recheck"
+            style={{ minHeight: 44, justifyContent: 'center' }}
+          >
+            <Text style={{ color: colors.primaryStrong, fontWeight: '600', fontSize: 14 }}>Kiểm tra lại voucher</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+      {notice ? <Text style={{ fontSize: 13, lineHeight: 18, color: colors.tone.danger.text }} accessibilityRole="alert">{notice}</Text> : null}
 
       {applied ? (
         <View testID="voucher-applied" style={{ gap: 4 }}>
@@ -203,7 +265,7 @@ export default function VoucherCheckoutSection({
           </Text>
           <TouchableOpacity
             onPress={() => void release()}
-            disabled={holding || disabled}
+            disabled={holding || disabled || locked}
             accessibilityRole="button"
             accessibilityLabel="Bỏ voucher"
             testID="voucher-release"

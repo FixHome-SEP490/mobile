@@ -79,6 +79,15 @@ describe('chat lock after the order completes', () => {
     expect(r.root.findAllByType(TouchableOpacity).some((t) => t.props.accessibilityLabel === 'Gửi yêu cầu bảo hành')).toBe(false);
   });
 
+  it('closes the chat and the call button once the order is cancelled, with no warranty button (PO 30/12/2026)', async () => {
+    const r = await mount(conversation({ canSend: false, closedReason: 'order_cancelled' }));
+    expect(texts(r)).toContain('Đơn đã huỷ nên cuộc trò chuyện và cuộc gọi đã khoá.');
+    expect(r.root.findAllByProps({ testID: 'chat-closed-cancelled' }).length).toBeGreaterThan(0);
+    expect(r.root.findAllByProps({ testID: 'chat-call' })).toHaveLength(0);
+    expect(r.root.findAllByProps({ testID: 'chat-attach' })).toHaveLength(0);
+    expect(r.root.findAllByType(TouchableOpacity).some((t) => t.props.accessibilityLabel === 'Gửi yêu cầu bảo hành')).toBe(false);
+  });
+
   it('shows the order code beside the service name', async () => {
     const r = await mount(conversation());
     expect(texts(r)).toContain('Sửa máy lạnh · FH-0042');

@@ -6,6 +6,7 @@ import { isHistoricalOrder } from '../../../api/orders.api';
 import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useCustomerOrderPayment } from './useCustomerOrderPayment';
 import { cashFact, invoiceFact, paymentStageOpen } from './payment-facts';
+import { useVoucherAttempt, VOUCHER_UNCLEAR } from './voucher-attempts';
 import { sameOrderSession } from '../domain/order-session.types';
 import { DetailRow, ReadOnlyNotice, TaskScreenShell } from '../shared/TaskScreenShell';
 import { GuaranteeInvoiceRows } from '../shared/GuaranteeCard';
@@ -69,7 +70,9 @@ export default function CashConfirmationScreen() {
 
   const busy = state.phase === 'submitting' || state.phase === 'verifying';
   const unknown = state.phase === 'unknown' || (!!key && !!snapshot?.pendingIntent);
-  const frozen = busy || unknown;
+  // Agreeing before the voucher request is settled could confirm the wrong amount.
+  const voucherPending = useVoucherAttempt(key?.serviceOrderId ?? '', state.voucher).locked;
+  const frozen = busy || unknown || voucherPending;
   const awaiting = !!cash && cash.status === 'pending_confirmation' && !!invoice && invoice.status === 'unpaid';
   const disputed = !!cash && cash.status === 'disputed';
   const sheetValid = current && !!sheet && !!cash && !!invoice && sheet.settlementId === cash.id
@@ -105,7 +108,7 @@ export default function CashConfirmationScreen() {
   };
 
   const submitSheet = () => {
-    if (!sheetValid || busy) return;
+    if (!sheetValid || busy || voucherPending) return;
     setSheet(null);
     void controller.submitConfirmation().then(() => navigation.navigate('OrderTask'));
   };
@@ -136,7 +139,7 @@ export default function CashConfirmationScreen() {
         unknown
           ? { label: 'Kiểm tra kết quả', testID: 'cash-check-result', disabled: busy, onPress: () => navigation.navigate('OrderTask') }
           : sheetValid
-            ? { label: agreed ? 'Xác nhận đã trả tiền mặt' : 'Gửi báo chênh lệch', testID: 'cash-confirm-submit', disabled: busy, onPress: submitSheet }
+            ? { label: agreed ? 'Xác nhận đã trả tiền mặt' : 'Gửi báo chênh lệch', testID: 'cash-confirm-submit', disabled: busy || voucherPending, onPress: submitSheet }
             : awaiting
               ? { label: 'Xem lại và xác nhận', testID: 'cash-open-sheet', disabled: frozen, onPress: openSheet }
               : undefined
@@ -158,6 +161,7 @@ export default function CashConfirmationScreen() {
       {unknown ? (
         <ReadOnlyNotice>Có thao tác chưa rõ kết quả. Bạn không thể gửi xác nhận mới; hãy kiểm tra kết quả từ máy chủ trước.</ReadOnlyNotice>
       ) : null}
+      {awaiting && voucherPending ? <ReadOnlyNotice>{VOUCHER_UNCLEAR}</ReadOnlyNotice> : null}
       {awaiting && !unknown ? (
         <View style={{ backgroundColor: colors.surface, borderRadius: 14, padding: spacing.md, gap: 12 }}>
           <View style={{ flexDirection: 'row', gap: 8 }}>

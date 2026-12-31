@@ -159,3 +159,21 @@ describe('WarrantyInvitations', () => {
     await act(async () => { r.unmount(); });
   });
 });
+
+describe('P1-03: customer number in the warranty list', () => {
+  const withPhone = (phone: string) => { const row = claim('p', 'resolved'); return { ...row, order: { ...row.order, customerPhone: phone } }; };
+  it('shows no number when the server sends an empty one, nor the one from an earlier read', async () => {
+    listMine.mockResolvedValue(page([withPhone('0911222333')]));
+    const first = await mount(<TechnicianWarrantyList />);
+    expect(texts(first)).toContain('Khách A · 0911222333');
+    await act(async () => { first.unmount(); });
+    let answer!: (value: unknown) => void;
+    listMine.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    const again = await mount(<TechnicianWarrantyList />);
+    expect(texts(again)).toContain('Khách A');
+    expect(texts(again).join('|')).not.toContain('0911222333');
+    await act(async () => { answer(page([withPhone('')])); });
+    expect(texts(again)).toContain('Khách A');
+    await act(async () => { again.unmount(); });
+  });
+});

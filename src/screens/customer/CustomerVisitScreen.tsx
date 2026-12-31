@@ -9,7 +9,7 @@ import BackButton, { HomeButton, goHome } from '../../components/BackButton';
 import DelayNoticeCard from '../../features/order-flow/customer/DelayNoticeCard';
 import { delayNoticeState } from '../../features/order-flow/customer/delay-notice';
 import OrderStepBar from '../../features/order-flow/customer/OrderStepBar';
-import { findChatForBooking } from '../technician/technician-chat-shortcut';
+import { findChatForVisit } from '../technician/technician-chat-shortcut';
 import BookingRescheduleSheet from '../../components/BookingRescheduleSheet';
 import CustomerSkeleton from '../../components/customer/CustomerSkeleton';
 import { confirmAction } from '../../utils/confirm-action';
@@ -33,6 +33,8 @@ import VoucherCheckoutSection from '../../features/order-flow/customer/VoucherCh
 import CashIntentPanel from '../../features/order-flow/customer/CashIntentPanel';
 import { useCashIntent } from '../../features/order-flow/customer/useCashIntent';
 import { secondsLeft, type AppliedVoucher } from '../../features/order-flow/customer/voucher-checkout';
+import { checkVoucherHold, forgetVoucherAttempt, useVoucherAttempt, voucherLocked } from '../../features/order-flow/customer/voucher-attempts';
+import { errorCodeOf } from '../../features/order-flow/technician/command-errors';
 import {
   canStartVisitPayment,
   needsQuoteDecision,
@@ -48,6 +50,8 @@ import {
   inspectionCashOffered,
   INSPECTION_NO_CASH_TEXT,
   VISIT_GUARANTEE_COVERS_TEXT,
+  visitBeforeAssignment,
+  type VisitCheckoutStatus,
   type VisitPayMethod,
 } from './customer-visit';
 import InvitedTechnicians from './InvitedTechnicians';
@@ -56,6 +60,8 @@ import GuaranteeCard from '../../features/order-flow/shared/GuaranteeCard';
 import PillText from '../../components/PillText';
 
 type VisitRoute = RouteProp<RootStackParamList, 'CustomerVisit'>;
+/** Who to contact, taken from the device still being worked on (`bookingId`) when there is one. */
+type VisitTechnician = { fullName: string; phoneNumber?: string; bookingId?: string };
 type Message = { type: 'success' | 'error'; text: string };
 
 const PAY_LABEL: Record<VisitPayMethod, string> = { wallet: 'Ví FixHome', vnpay: 'Thanh toán qua VNPay', cash: 'Tiền mặt' };
@@ -82,13 +88,14 @@ export default function CustomerVisitScreen() {
   const [orderReadIncomplete, setOrderReadIncomplete] = useState(false);
   // The device the technician reported late; answering it answers for the whole visit.
   const [lateOrder, setLateOrder] = useState<ServiceOrderItem | null>(null);
-  const [technician, setTechnician] = useState<{ fullName: string; phoneNumber?: string } | null>(null);
+  const [technician, setTechnician] = useState<VisitTechnician | null>(null);
   const [openingChat, setOpeningChat] = useState(false);
   const [quoteOrderBySequence, setQuoteOrderBySequence] = useState<Record<number, string>>({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState('');
-  const [checkoutError, setCheckoutError] = useState('');
+  // A checkout that could not be read is not an empty one: what needs it waits for a successful read.
+  const [checkoutStatus, setCheckoutStatus] = useState<VisitCheckoutStatus>('loading');
   const [message, setMessage] = useState<Message | null>(null);
   // Night 27/12: the result banner sits at the top of the list; a cancel or payment that failed while the list was
   // scrolled down showed it out of view, so the tap looked like it did nothing. Every new message scrolls back to it.
@@ -125,17 +132,18 @@ export default function CustomerVisitScreen() {
       if (mine !== generation.current) return;
       setVisit(nextVisit);
       setLoadError('');
-      let nextCheckout: VisitCheckout | null = null;
+      let nextCheckout: VisitCheckout;
       try {
         nextCheckout = await visitGroupsApi.getCheckout(visitGroupId);
-        if (mine === generation.current) setCheckoutError('');
       } catch {
-        if (mine === generation.current) setCheckoutError('Chưa tải được thông tin thanh toán. Vui lòng thử lại.');
+        // Keep what the last good read showed; its orders and amounts are locked until the next one.
+        if (mine === generation.current) setCheckoutStatus('error');
+        return;
       }
       if (mine !== generation.current) return;
-      setCheckout(nextCheckout);
+      setCheckout(nextCheckout); setCheckoutStatus('ready');
       // Each device order tells whether repair has started and whether a quotation waits for the customer.
-      const orderIds = [...new Set((nextCheckout?.devices ?? []).flatMap((d) => (d.serviceOrderId?.trim() ? [d.serviceOrderId.trim()] : [])))].slice(0, 5);
+      const orderIds = [...new Set(nextCheckout.devices.flatMap((d) => (d.serviceOrderId?.trim() ? [d.serviceOrderId.trim()] : [])))].slice(0, 5);
       if (orderIds.length === 0) {
         setOrderStatuses({}); setOrderViews({}); setQuoteOrderBySequence({}); setOrderReadIncomplete(false); setTechnician(null); setLateOrder(null);
         return;
@@ -146,16 +154,17 @@ export default function CustomerVisitScreen() {
       const views: Record<string, StatusView> = {};
       const quotes: Record<number, string> = {};
       let incomplete = false;
-      let tech: { fullName: string; phoneNumber?: string } | null = null;
+      let tech: VisitTechnician | null = null;
       results.forEach((result, index) => {
-        const device = nextCheckout!.devices.find((d) => d.serviceOrderId?.trim() === orderIds[index]);
+        const device = nextCheckout.devices.find((d) => d.serviceOrderId?.trim() === orderIds[index]);
         if (result.status !== 'fulfilled' || result.value?.id !== orderIds[index]) { incomplete = true; return; }
         statuses[orderIds[index]] = result.value.status;
         // A technician who withdrew leaves the order ACCEPTED with no assignee; do not call that "accepted".
         views[orderIds[index]] = result.value.status === 'ACCEPTED' && !result.value.technician
           ? { label: 'Chờ kỹ thuật viên', tone: 'warning', icon: 'Clock' }
           : serviceOrderDisplayView(result.value);
-        if (!tech && result.value.technician?.fullName) tech = { fullName: result.value.technician.fullName, phoneNumber: result.value.technician.phoneNumber };
+        // PO 30/12/2026: an ended device carries no phone; one still being worked on keeps the call open.
+        if ((!tech || !tech.phoneNumber) && result.value.technician?.fullName && (!tech || result.value.technician.phoneNumber)) tech = { fullName: result.value.technician.fullName, phoneNumber: result.value.technician.phoneNumber, bookingId: device?.bookingId };
         if (device && needsQuoteDecision(result.value)) quotes[device.sequence] = orderIds[index];
       });
       const late = results.flatMap((r) => (r.status === 'fulfilled' && r.value && delayNoticeState(r.value) ? [r.value] : []));
@@ -181,7 +190,7 @@ export default function CustomerVisitScreen() {
   // A technician taking the visit, an outcome or a payment all show up here at once; poll only while the socket is down.
   useLiveRefresh(['order:updated', 'booking:updated', 'notification:new', 'realtime:resync'], () => { void load(); }, undefined, { pollMs: 20_000 });
 
-  const actions = visit ? visitActions({ visit, checkout, orderStatuses, orderReadIncomplete }) : null;
+  const actions = visit ? visitActions({ visit, checkout, checkoutStatus, orderStatuses, orderReadIncomplete }) : null;
   // While a late notice waits for an answer, its card holds the cancellation that costs no points.
   const canCancelVisit = !!actions?.canCancel && !(lateOrder && delayNoticeState(lateOrder)?.kind === 'ask');
   const lead = visit?.items.find((item) => item.booking?.id === visit.leadBookingId)?.booking ?? null;
@@ -191,15 +200,21 @@ export default function CustomerVisitScreen() {
   const resolved = checkout ? checkout.devices.filter((d) => d.state !== 'open').length : 0;
   // With a held voucher the visit is paid at the server-calculated due; a cash declaration made against it keeps the hold past the 15 minutes.
   const held = voucher && voucher.scopeId === visitGroupId && !checkout?.paid && (!!checkout?.pendingCash || secondsLeft(voucher) > 0) ? voucher : null;
+  // A voucher request without a clear answer locks every way to pay this visit, 0 ₫ included; the voucher section settles it.
+  const voucherPending = useVoucherAttempt(visitGroupId, held).locked && !checkout?.paid;
   const payable = held ? held.customerDueVnd : checkout ? visitDue(checkout) : 0;
   const inspectionDue = checkout?.inspectionFee?.status === 'due';
   const cashFirstOffer = cashIntent.cashFirst && !cashIntent.active && !inspectionDue;
   const methods = visitPayMethods(payable, !inspectionDue || inspectionCashOffered(cashIntent.capability?.cashFirstEnabled ?? null));
   const method = methods.includes(payMethod) ? payMethod : 'wallet';
   const baseState = resolveVisitCheckoutState(checkout ? { ...checkout, total: visitDue(checkout) } : checkout, method, walletBalance);
-  const payState = held && checkout && ['ready', 'vnpay', 'wallet_short'].includes(baseState)
+  const checkoutFailed = checkoutStatus === 'error';
+  // The checkout of a visit someone already works on could not be read: nothing that depends on it may start.
+  const checkoutBlocked = checkoutFailed && !!visit && visit.status !== 'cancelled' && !visitBeforeAssignment(visit, checkout);
+  const payState = checkoutFailed && !checkout?.paid ? 'waiting' : held && checkout && ['ready', 'vnpay', 'wallet_short'].includes(baseState)
     ? (payable <= 0 ? 'ready' : resolveVisitCheckoutState({ ...checkout, total: payable }, method, walletBalance))
     : baseState;
+  const noTechnicianText = checkoutBlocked ? 'Chưa tải được thông tin kỹ thuật viên' : 'Chưa có kỹ thuật viên';
   const fullyFunded = !!held && payable === 0;
   const scope = { kind: 'VISIT_GROUP' as const, id: visitGroupId };
   const priorityQuote = devices.map((item) => ({ item, orderId: quoteOrderBySequence[item.sequence] })).find((entry) => entry.orderId);
@@ -229,6 +244,11 @@ export default function CustomerVisitScreen() {
       if (done) setMessage({ type: 'success', text: done });
     } catch (error) {
       setMessage({ type: 'error', text: extractApiErrorMessage(error, failure) });
+      // The server holds a voucher this screen does not show: pick it up instead of asking for the full amount again.
+      if (errorCodeOf(error) === 'VOUCHER_HOLD_ACTIVE') {
+        const found = await checkVoucherHold(visitGroupId);
+        if (found.kind === 'held') setVoucher(found.voucher);
+      }
     } finally {
       runningVisits.delete(visitGroupId);
       setBusy(false);
@@ -305,12 +325,14 @@ export default function CustomerVisitScreen() {
     void confirmCancel();
   };
 
+  /** The voucher was spent with the payment the server just confirmed. */
+  const voucherSpent = () => { forgetVoucherAttempt(visitGroupId); setVoucher(null); };
   const pay = () => {
-    if (!checkout || !canStartVisitPayment(payState) || cashIntent.busy) return;
+    if (!checkout || !canStartVisitPayment(payState) || cashIntent.busy || voucherLocked(visitGroupId, held)) return;
     if (held && fullyFunded) {
       void run(async () => {
         await fundedCheckoutApi.zero(scope, held.reservationId);
-        setVoucher(null);
+        voucherSpent();
         return 'Voucher đã trả đủ cho cả lượt, bạn không phải trả thêm.';
       }, 'Chưa xác nhận được thanh toán 0 ₫. Voucher vẫn được giữ đến khi hết hạn; chưa ghi nhận thanh toán.');
     } else if (method === 'wallet') {
@@ -323,7 +345,7 @@ export default function CustomerVisitScreen() {
         confirmLabel: 'Thanh toán',
         onConfirm: () => void run(async () => {
           const result = held ? await fundedCheckoutApi.wallet(scope, held.reservationId) : await visitGroupsApi.payWithWallet(visitGroupId);
-          if (held) setVoucher(null);
+          if (held) voucherSpent();
           return `Đã thanh toán ${formatVnd(result.amount)} bằng ví cho cả lượt.`;
         }, 'Chưa thanh toán được bằng ví.'),
       });
@@ -340,17 +362,17 @@ export default function CustomerVisitScreen() {
     }
   };
 
-  const answerCash = (agreed: boolean) => void run(async () => {
+  const answerCash = (agreed: boolean) => { if (!voucherLocked(visitGroupId, held)) void run(async () => {
     const disputeReason = cashNote.trim() || CASH_DISPUTE_DEFAULT;
     if (held) {
       await fundedCheckoutApi.confirmCash(scope, held.reservationId, agreed ? { agreed: true } : { agreed: false, disputeReason });
-      if (agreed) setVoucher(null);
+      if (agreed) voucherSpent();
     } else {
       await visitGroupsApi.confirmCash(visitGroupId, agreed, agreed ? undefined : disputeReason);
     }
     setCashNote('');
     return agreed ? 'Đã xác nhận trả tiền mặt cho cả lượt.' : 'Đã báo FixHome kiểm tra lại số tiền mặt.';
-  }, agreed ? 'Chưa xác nhận được.' : 'Chưa gửi được yêu cầu kiểm tra tiền mặt. Vui lòng thử lại.');
+  }, agreed ? 'Chưa xác nhận được.' : 'Chưa gửi được yêu cầu kiểm tra tiền mặt. Vui lòng thử lại.'); };
 
   const tone = (name: ToneName) => colors.tone[name];
 
@@ -358,7 +380,9 @@ export default function CustomerVisitScreen() {
     if (openingChat || !lead) return;
     setOpeningChat(true);
     try {
-      const target = await findChatForBooking(lead.id);
+      // The same device the call button uses first, then the lead, then the others.
+      const target = await findChatForVisit([...new Set([...(technician?.phoneNumber && technician.bookingId ? [technician.bookingId] : []), lead.id,
+        ...devices.flatMap((item) => (item.booking ? [item.booking.id] : []))])]);
       if (!target) { Alert.alert('Chưa có cuộc trò chuyện', 'Chưa có cuộc trò chuyện nào cho lượt sửa này.'); return; }
       navigation.navigate('ChatThread', { conversationId: target.conversationId, counterpartName: target.counterpartName, serviceName: target.serviceName });
     } catch {
@@ -381,8 +405,8 @@ export default function CustomerVisitScreen() {
         onPress: () => navigation.navigate('CustomerMatching', { bookingId: lead.id, visitGroupId }),
       }
         : checkout && canPay ? {
-          label: busy ? 'Đang xử lý…' : fullyFunded ? 'Xác nhận thanh toán 0 ₫' : method === 'cash' ? 'Yêu cầu trả tiền mặt' : method === 'vnpay' ? 'Thanh toán qua VNPay' : `Thanh toán ${formatVnd(payable)}`,
-          testID: 'visit-pay-submit', disabled: busy || cashIntent.busy || payState === 'wallet_short', onPress: pay,
+          label: busy ? 'Đang xử lý…' : voucherPending ? 'Chờ kiểm tra voucher' : fullyFunded ? 'Xác nhận thanh toán 0 ₫' : method === 'cash' ? 'Yêu cầu trả tiền mặt' : method === 'vnpay' ? 'Thanh toán qua VNPay' : `Thanh toán ${formatVnd(payable)}`,
+          testID: 'visit-pay-submit', disabled: busy || cashIntent.busy || voucherPending || payState === 'wallet_short', onPress: pay,
         }
           : checkout && (payState === 'paid' || payState === 'zero_due') ? { label: 'Về trang chủ', testID: 'visit-go-home', onPress: goHome }
             : undefined;
@@ -421,9 +445,9 @@ export default function CustomerVisitScreen() {
             <View style={styles.row}>
               <View style={styles.flex}>
                 <Text style={styles.cardTitle}>Lượt sửa · {devices.length} thiết bị</Text>
-                <View style={styles.iconLine} accessible accessibilityLabel={shownTechnician ? `Kỹ thuật viên: ${shownTechnician.fullName}` : 'Chưa có kỹ thuật viên'}>
+                <View style={styles.iconLine} accessible accessibilityLabel={shownTechnician ? `Kỹ thuật viên: ${shownTechnician.fullName}` : noTechnicianText}>
                   <User size={16} color={colors.textSecondary} strokeWidth={1.75} style={styles.lineIcon} />
-                  <Text style={[styles.hint, styles.flex]} numberOfLines={1}>{shownTechnician ? shownTechnician.fullName : 'Chưa có kỹ thuật viên'}</Text>
+                  <Text style={[styles.hint, styles.flex]} numberOfLines={1}>{shownTechnician ? shownTechnician.fullName : noTechnicianText}</Text>
                 </View>
               </View>
               {!!technician?.phoneNumber && (
@@ -568,11 +592,20 @@ export default function CustomerVisitScreen() {
 
           <GuaranteeCard value={visit.guarantee} />
 
+          {checkoutFailed && (
+            <View style={styles.card} testID="visit-checkout-error">
+              <Text style={styles.errorText} accessibilityRole="alert">Chưa tải được thông tin thanh toán của lượt sửa.</Text>
+              {checkoutBlocked && <Text style={styles.hint}>Bạn chưa thể thanh toán, đổi lịch hoặc hủy lượt cho đến khi tải lại được.</Text>}
+              <TouchableOpacity style={styles.secondaryBtn} disabled={refreshing} onPress={() => void load()} accessibilityRole="button" accessibilityState={{ disabled: refreshing }} testID="visit-checkout-retry">
+                <Text style={styles.secondaryText}>{refreshing ? 'Đang tải…' : 'Thử lại'}</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
           {/* A visit whose every device was refused may be cancelled yet still owe its one inspection fee. */}
           {checkout && (visit.status !== 'cancelled' || checkout.inspectionFee?.status === 'due' || checkout.inspectionFee?.status === 'paid') && (
             <View style={styles.card} testID="visit-payment">
               <Text style={styles.cardTitle}>Thanh toán cả lượt</Text>
-              {!!checkoutError && <Text style={styles.errorText} accessibilityRole="alert">{checkoutError}</Text>}
               <View style={{ gap: 4 }}>
                 {checkout.devices.map((d) => (
                   <View key={d.bookingId} style={styles.row}>
@@ -601,7 +634,7 @@ export default function CustomerVisitScreen() {
                 ) : null}
               </View>
 
-              {payState === 'waiting' && <Text style={styles.hint}>Chờ kết quả các thiết bị. Bạn chỉ trả tiền một lần, sau khi mọi thiết bị đã có kết quả, và chỉ trả cho máy đã sửa xong.</Text>}
+              {payState === 'waiting' && !checkoutFailed && <Text style={styles.hint}>Chờ kết quả các thiết bị. Bạn chỉ trả tiền một lần, sau khi mọi thiết bị đã có kết quả, và chỉ trả cho máy đã sửa xong.</Text>}
               {payState === 'paid' && <Text style={[styles.value, { color: tone('success').text }]}>Đã thanh toán</Text>}
               {payState === 'zero_due' && <Text style={styles.hint}>{checkout.total > 0 ? VISIT_GUARANTEE_COVERS_TEXT : 'Không phát sinh khoản cần thanh toán.'}</Text>}
               {cashIntent.cashFirst && payState !== 'paid' ? <CashIntentPanel intent={cashIntent.intent} busy={cashIntent.busy} onCancel={() => { void cashIntent.cancel(); }} /> : null}
@@ -615,10 +648,10 @@ export default function CustomerVisitScreen() {
                     value={cashNote} onChangeText={setCashNote} maxLength={CASH_DISPUTE_MAX} editable={!busy} multiline
                     style={{ minHeight: 64, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, color: colors.text, textAlignVertical: 'top' }} />
                   <View style={styles.row}>
-                    <TouchableOpacity style={[styles.primaryBtn, styles.flex]} disabled={busy} onPress={() => answerCash(true)} accessibilityRole="button" accessibilityState={{ disabled: busy }}>
+                    <TouchableOpacity testID="visit-cash-agree" style={[styles.primaryBtn, styles.flex, voucherPending && styles.disabled]} disabled={busy || voucherPending} onPress={() => answerCash(true)} accessibilityRole="button" accessibilityState={{ disabled: busy || voucherPending }}>
                       <Text style={styles.primaryText}>Đúng, tôi đã trả</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity testID="visit-cash-disagree" style={[styles.secondaryBtn, styles.flex]} disabled={busy} onPress={() => answerCash(false)} accessibilityRole="button" accessibilityState={{ disabled: busy }}>
+                    <TouchableOpacity testID="visit-cash-disagree" style={[styles.secondaryBtn, styles.flex, voucherPending && styles.disabled]} disabled={busy || voucherPending} onPress={() => answerCash(false)} accessibilityRole="button" accessibilityState={{ disabled: busy || voucherPending }}>
                       <Text style={styles.secondaryText}>Chưa đúng</Text>
                     </TouchableOpacity>
                   </View>
@@ -632,7 +665,7 @@ export default function CustomerVisitScreen() {
                   disabled={busy || cashIntent.active}
                   keepWhenExpired={payState === 'pending_cash'}
                   onApplied={setVoucher}
-                  onReleased={(reason) => { setVoucher(null); if (reason) setMessage({ type: 'error', text: reason }); }}
+                  onReleased={(reason) => { setVoucher(null); if (reason) setMessage({ type: 'error', text: reason }); void load(); }}
                 />
               )}
               {(payState === 'ready' || payState === 'vnpay' || payState === 'wallet_short') && !cashIntent.active && (
@@ -640,10 +673,11 @@ export default function CustomerVisitScreen() {
                   {(fullyFunded ? [] : methods).map((m) => (
                     <TouchableOpacity
                       key={m}
-                      style={[styles.method, method === m && { borderColor: colors.primary, backgroundColor: colors.primarySoft }]}
+                      disabled={voucherPending}
+                      style={[styles.method, voucherPending && styles.disabled, method === m && { borderColor: colors.primary, backgroundColor: colors.primarySoft }]}
                       onPress={() => setPayMethod(m)}
                       accessibilityRole="radio"
-                      accessibilityState={{ selected: method === m }}
+                      accessibilityState={{ selected: method === m, disabled: voucherPending }}
                       testID={`visit-pay-${m}`}
                     >
                       <Text style={styles.value}>{PAY_LABEL[m]}</Text>

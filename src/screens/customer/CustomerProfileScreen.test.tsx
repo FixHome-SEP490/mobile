@@ -302,6 +302,38 @@ describe('CustomerProfileScreen exact pin flow', () => {
     }));
   });
 
+  it('puts the edit form at the top while editing and brings the saved list back on Huỷ sửa (mobile sweep 30/12)', async () => {
+    const savedAddress = {
+      id: 'address-1',
+      userId: mockCustomer.id,
+      label: 'Nhà',
+      line1: 'Địa chỉ đã lưu',
+      ward: 'Phường An Bình',
+      district: 'Quận Bình An',
+      province: 'Tỉnh Bình Dương',
+      provinceCode: '74',
+      districtCode: '741',
+      lat: 10,
+      lng: 106,
+      isDefault: true,
+    };
+    mockGetAddresses.mockResolvedValue([savedAddress]);
+    const tree = await mountScreen();
+    await act(async () => { await flushPromises(); });
+    const addressMenu = tree.root.findAllByType(TouchableOpacity).find((node) =>
+      node.findAllByType(Text).some((text) => text.props.children === 'Địa chỉ sửa chữa'),
+    );
+    act(() => addressMenu?.props.onPress());
+    expect(findButton(tree, 'Sửa địa chỉ Nhà')).toBeTruthy();
+    act(() => findButton(tree, 'Sửa địa chỉ Nhà')?.props.onPress());
+    expect(findButton(tree, 'Sửa địa chỉ Nhà')).toBeFalsy();
+    expect(tree.root.findByProps({ testID: 'address-form-title' }).props.children).toBe('Sửa địa chỉ');
+    act(() => tree.root.findByProps({ testID: 'address-edit-cancel' }).props.onPress());
+    expect(findButton(tree, 'Sửa địa chỉ Nhà')).toBeTruthy();
+    expect(tree.root.findByProps({ testID: 'address-form-title' }).props.children).toBe('Thêm địa chỉ mới');
+    await act(async () => tree.unmount());
+  });
+
   it('preserves a valid saved pin when editing only the legacy address label', async () => {
     const savedAddress = {
       id: 'address-1',

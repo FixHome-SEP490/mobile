@@ -69,9 +69,25 @@ export function needsQuoteDecision(order: { status?: string; quotation?: { statu
   return !!order && !isOrderWorkStopped(order) && String(order.status).toUpperCase() === 'EN_ROUTE' && String(order.quotation?.status).toUpperCase() === 'SENT';
 }
 
+/** Whether the visit's checkout is known: a failed read is not an empty checkout. */
+export type VisitCheckoutStatus = 'loading' | 'error' | 'ready';
+
+/**
+ * The visit read alone proves that no technician has taken it: every device still waits for one, nobody accepted an
+ * invitation and no order is known. Only then may the customer act without the checkout.
+ */
+export function visitBeforeAssignment(visit: Visit, checkout: VisitCheckout | null): boolean {
+  return visit.items.length > 0
+    && visit.items.every(({ booking }) => !!booking && ['SUBMITTED', 'MATCHING', 'CLOSED'].includes(String(booking.status).toUpperCase())
+      && !booking.serviceOrderId && !(booking.invitations ?? []).some((invitation) => invitation.status === 'ACCEPTED'))
+    && !(checkout?.devices ?? []).some((device) => device.serviceOrderId);
+}
+
 export interface VisitActionInput {
   visit: Visit;
+  /** The last checkout read; it may be older than a failed refresh. */
   checkout: VisitCheckout | null;
+  checkoutStatus: VisitCheckoutStatus;
   /** Status of each device's order, read one by one; null while they are still being read. */
   orderStatuses: Record<string, string> | null;
   /** True when at least one device order could not be read. */
@@ -87,21 +103,22 @@ export interface VisitActions {
 }
 
 /** Decides what the customer may try; the server repeats every check. Unknown order progress blocks reschedule and cancel. */
-export function visitActions({ visit, checkout, orderStatuses, orderReadIncomplete }: VisitActionInput): VisitActions {
+export function visitActions({ visit, checkout, checkoutStatus, orderStatuses, orderReadIncomplete }: VisitActionInput): VisitActions {
+  const beforeAssignment = checkoutStatus !== 'ready' && visitBeforeAssignment(visit, checkout);
   const cancelled = visit.status === 'cancelled';
+  const unknown = checkoutStatus !== 'ready' && !beforeAssignment;
   const held = (checkout?.devices ?? []).some((device) => device.serviceOrderId);
   const lead = visit.items.find((item) => item.booking?.id === visit.leadBookingId)?.booking ?? null;
   const matchingState = String(lead?.status ?? 'SUBMITTED').toUpperCase();
   const rescheduled = visit.items.some((item) => (item.booking?.rescheduleCount ?? 0) >= 1);
   const repairStarted = (checkout?.devices ?? []).some((device) => device.state !== 'open')
-    || orderStatuses === null
-    || orderReadIncomplete
-    || Object.values(orderStatuses).some((status) => String(status).toUpperCase() === 'UNDER_REPAIR');
+    || (!beforeAssignment && (orderStatuses === null || orderReadIncomplete))
+    || Object.values(orderStatuses ?? {}).some((status) => String(status).toUpperCase() === 'UNDER_REPAIR');
   return {
     held,
-    canChooseTechnician: !cancelled && !held && ['SUBMITTED', 'CLOSED'].includes(matchingState),
-    canReschedule: !cancelled && !rescheduled && !repairStarted,
-    canCancel: !cancelled && !repairStarted,
+    canChooseTechnician: !cancelled && !unknown && !held && ['SUBMITTED', 'CLOSED'].includes(matchingState),
+    canReschedule: !cancelled && !unknown && !rescheduled && !repairStarted,
+    canCancel: !cancelled && !unknown && !repairStarted,
   };
 }
 

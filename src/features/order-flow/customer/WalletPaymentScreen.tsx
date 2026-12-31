@@ -8,6 +8,7 @@ import { useOrderSession } from '../runtime/OrderSessionProvider';
 import { useCustomerOrderPayment } from './useCustomerOrderPayment';
 import { GUARANTEE_COVERS_INVOICE, invoiceFact, paymentStageOpen } from './payment-facts';
 import { secondsLeft } from './voucher-checkout';
+import { useVoucherAttempt, VOUCHER_UNCLEAR } from './voucher-attempts';
 import { sameOrderSession } from '../domain/order-session.types';
 import { DetailRow, ReadOnlyNotice, Section, TaskScreenShell } from '../shared/TaskScreenShell';
 import { GuaranteeInvoiceRows } from '../shared/GuaranteeCard';
@@ -51,7 +52,6 @@ export default function WalletPaymentScreen() {
 
   const busy = state.phase === 'submitting' || state.phase === 'verifying';
   const unknown = state.phase === 'unknown' || (!!key && !!snapshot?.pendingIntent);
-  const frozen = busy || unknown;
   const unpaid = !!invoice && invoice.status === 'unpaid';
   const covered = !!invoice?.coveredByGuarantee;
   const balance = state.wallet.status === 'ready' ? wholeVnd(state.wallet.data.balance) : null;
@@ -59,6 +59,8 @@ export default function WalletPaymentScreen() {
   // With a held voucher the wallet pays the server-calculated due, not the invoice total.
   const held = state.voucher;
   const voucher = key && held && held.scopeId === key.serviceOrderId && secondsLeft(held) > 0 ? held : null;
+  const voucherPending = useVoucherAttempt(key?.serviceOrderId ?? '', voucher).locked;
+  const frozen = busy || unknown || voucherPending;
   const payable = voucher ? voucher.customerDueVnd : invoice?.amount ?? 0;
   const sufficient = balance !== null && !!invoice && balance >= payable;
   const sheetValid = current && !!sheet && !!invoice && sheet.invoiceId === invoice.id
@@ -90,7 +92,7 @@ export default function WalletPaymentScreen() {
   };
 
   const submitSheet = () => {
-    if (!sheetValid || busy) return;
+    if (!sheetValid || busy || voucherPending) return;
     setSheet(null);
     void controller.submitConfirmation().then(() => navigation.navigate('OrderTask'));
   };
@@ -123,7 +125,7 @@ export default function WalletPaymentScreen() {
               onPress: () => navigation.navigate('OrderTask') }
           : sheetValid && sheet
             ? { label: `Xác nhận thanh toán ${formatVnd(payable)}`, testID: 'wallet-confirm-submit',
-                disabled: busy, accessibilityHint: 'Gửi yêu cầu trừ ví đúng số tiền đã chốt',
+                disabled: busy || voucherPending, accessibilityHint: 'Gửi yêu cầu trừ ví đúng số tiền đã chốt',
                 onPress: submitSheet }
             : state.confirmation && !sheet && sufficient
               ? { label: 'Xem lại và xác nhận', testID: 'wallet-open-sheet', disabled: frozen, onPress: openSheet }
@@ -149,6 +151,7 @@ export default function WalletPaymentScreen() {
       {unknown ? (
         <ReadOnlyNotice>Có thao tác thanh toán chưa rõ kết quả. Bạn không thể gửi thêm yêu cầu; hãy kiểm tra kết quả từ máy chủ trước.</ReadOnlyNotice>
       ) : null}
+      {voucherPending && unpaid ? <ReadOnlyNotice>{VOUCHER_UNCLEAR}</ReadOnlyNotice> : null}
       {!unpaid ? (
         <ReadOnlyNotice>Hóa đơn hiện không ở trạng thái chờ thanh toán.</ReadOnlyNotice>
       ) : covered ? (
@@ -176,7 +179,7 @@ export default function WalletPaymentScreen() {
           </TouchableOpacity>
         </View>
       ) : null}
-      {state.message && state.message !== GUARANTEE_COVERS_INVOICE && state.phase !== 'unknown' ? <ReadOnlyNotice>{state.message}</ReadOnlyNotice> : null}
+      {state.message && state.message !== GUARANTEE_COVERS_INVOICE && state.phase !== 'unknown' && !voucherPending ? <ReadOnlyNotice>{state.message}</ReadOnlyNotice> : null}
     </TaskScreenShell>
   );
 }

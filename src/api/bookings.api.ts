@@ -1,5 +1,6 @@
 // src/api/bookings.api.ts
 import apiClient from './client';
+import { formatAddressText } from '../utils/vn-text';
 import type { InspectionFeeConsent } from './inspection-fee.api';
 import { readTechnicianGuarantee, type GuaranteeConsent, type TechnicianGuarantee } from './booking-guarantee.api';
 import { CANDIDATES_TIMEOUT_MS } from '../constants/config';
@@ -327,7 +328,7 @@ export const toBookingUrgency = (value: string | undefined): BookingItem['urgenc
 export const normalizeBooking = (booking: RawBooking): BookingItem => ({
   ...booking,
   serviceName: booking.serviceNameSnapshot || booking.service?.name,
-  addressSummary: booking.addressTextSnapshot,
+  addressSummary: booking.addressTextSnapshot ? formatAddressText([booking.addressTextSnapshot]) : booking.addressTextSnapshot,
   preferredAt: booking.preferredStartAt || booking.preferredAt,
   status: booking.status?.toUpperCase() as BookingItem['status'],
   urgency: toBookingUrgency(booking.urgency),

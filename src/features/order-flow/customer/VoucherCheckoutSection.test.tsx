@@ -1,11 +1,16 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import VoucherCheckoutSection from './VoucherCheckoutSection';
-import type { AppliedVoucher } from './voucher-checkout';
+import { secondsLeft, type AppliedVoucher } from './voucher-checkout';
+import { resetVoucherAttempts, useVoucherAttempt, voucherAttemptOf } from './voucher-attempts';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { VoucherHoldEndedError } from '../../../api/funded-checkout.api';
 
-const mockFunded = { preview: jest.fn(), reserve: jest.fn(), release: jest.fn() };
+const mockFunded = { preview: jest.fn(), reserve: jest.fn(), release: jest.fn(), getHold: jest.fn() };
 const mockWallet = jest.fn();
+jest.mock('../../../api/client', () => ({ __esModule: true, default: {} }));
 jest.mock('../../../api/funded-checkout.api', () => ({
+  ...jest.requireActual('../../../api/funded-checkout.api'),
   fundedCheckoutApi: new Proxy({}, { get: (_t, name: string) => (...args: unknown[]) => (mockFunded as Record<string, (...a: unknown[]) => unknown>)[name](...args) }),
 }));
 jest.mock('../../../api/vouchers.api', () => ({ vouchersApi: { wallet: (...args: unknown[]) => mockWallet(...args), general: () => Promise.resolve([]), claim: jest.fn() } }));
@@ -27,13 +32,22 @@ async function mount(props: Partial<React.ComponentProps<typeof VoucherCheckoutS
   const onReleased = jest.fn();
   let tree!: ReactTestRenderer;
   await act(async () => { tree = create(<VoucherCheckoutSection scopeId="order" applied={null} onApplied={onApplied} onReleased={onReleased} {...props} />); });
+  mounted.push(tree);
   return { tree, onApplied, onReleased };
 }
 const text = (tree: ReactTestRenderer) => JSON.stringify(tree.toJSON());
 
-beforeEach(() => {
+const stored = new Map<string, string>();
+const mounted: ReactTestRenderer[] = [];
+afterEach(async () => { await act(async () => { mounted.splice(0).forEach((tree) => tree.unmount()); }); });
+beforeEach(async () => {
   jest.resetAllMocks();
+  stored.clear();
+  (AsyncStorage.getItem as jest.Mock).mockImplementation(async (key: string) => stored.get(key) ?? null);
+  (AsyncStorage.setItem as jest.Mock).mockImplementation(async (key: string, value: string) => { stored.set(key, value); });
+  await resetVoucherAttempts();
   mockWallet.mockResolvedValue([claim]);
+  mockFunded.getHold.mockResolvedValue(null);
 });
 
 it('lists the saved vouchers, reads the server price and holds the voucher', async () => {
@@ -88,10 +102,19 @@ it('shows the held amounts and releases the hold', async () => {
 
 it('lets go of an expired hold, unless a cash declaration still waits on it', async () => {
   const expired: AppliedVoucher = { reservationId: 'hold', claimId: CLAIM, scopeId: 'order', expiresAt: new Date(Date.now() - 1000).toISOString(), originalGrossVnd: 120000, discountVnd: 50000, customerDueVnd: 70000 };
+  jest.useFakeTimers();
   const dropped = await mount({ applied: expired });
+  // The phone's clock alone ends nothing: the server is asked first.
+  expect(dropped.onReleased).not.toHaveBeenCalled();
+  await act(async () => { await jest.advanceTimersByTimeAsync(3000); });
+  expect(mockFunded.getHold).toHaveBeenCalledWith('order');
   expect(dropped.onReleased).toHaveBeenCalledWith(expect.stringContaining('Thời gian giữ voucher đã hết'));
+  await act(async () => { dropped.tree.unmount(); });
   const kept = await mount({ applied: expired, keepWhenExpired: true });
+  await act(async () => { await jest.advanceTimersByTimeAsync(3000); });
   expect(kept.onReleased).not.toHaveBeenCalled();
+  await act(async () => { kept.tree.unmount(); });
+  jest.useRealTimers();
 });
 
 it('C21: a saved code stays saved and is previewed even when the wallet refresh fails', async () => {
@@ -120,4 +143,136 @@ it('C21: a refused code shows the server reason', async () => {
   await act(async () => { find(tree, 'voucher-code-submit').props.onPress(); });
   expect(text(tree)).toContain('Mã ưu đãi không tồn tại.');
   expect(mockFunded.preview).not.toHaveBeenCalled();
+});
+
+describe('P1-C4: a hold request without an answer', () => {
+  const timeout = () => Object.assign(new Error('timeout'), { isAxiosError: true, code: 'ECONNABORTED', request: {} });
+  const refusal = (code: string) => ({ response: { status: 409, data: { success: false, error: { code, message: 'Ưu đãi đã hết lượt áp dụng.' } } } });
+  const server = () => ({ reservation, preview: preview() });
+  const applied: AppliedVoucher = { reservationId: 'hold', claimId: CLAIM, scopeId: 'order', expiresAt: reservation.expiresAt, originalGrossVnd: 120000, discountVnd: 50000, customerDueVnd: 70000 };
+  /** The section inside a payment screen: what the parent shows and whether it may take a payment. */
+  let seen: { applied: AppliedVoucher | null; locked: boolean; reason?: string };
+  function Parent({ start = null }: { start?: AppliedVoucher | null }) {
+    const [kept, setHeld] = React.useState<AppliedVoucher | null>(start);
+    // As both payment screens do: a hold past its time is not a price to pay.
+    const held = kept && secondsLeft(kept) > 0 ? kept : null;
+    const { locked } = useVoucherAttempt('order', held);
+    React.useEffect(() => { seen = { ...seen, applied: held, locked }; });
+    return <VoucherCheckoutSection scopeId="order" applied={held} onApplied={setHeld} onReleased={(reason) => { seen = { ...seen, reason }; setHeld(null); }} />;
+  }
+  async function open(start: AppliedVoucher | null = null) {
+    let tree!: ReactTestRenderer;
+    seen = { applied: null, locked: false };
+    await act(async () => { tree = create(<Parent start={start} />); });
+    mounted.push(tree);
+    return tree;
+  }
+  async function holdIt(tree: ReactTestRenderer) {
+    await act(async () => { find(tree, 'voucher-checkout-toggle').props.onPress(); });
+    await act(async () => { find(tree, `voucher-option-${CLAIM}`).props.onPress(); });
+    await act(async () => { find(tree, 'voucher-hold').props.onPress(); });
+  }
+  beforeEach(() => { mockFunded.preview.mockResolvedValue(preview()); });
+
+  it('held on the server but the answer was lost: the hold is read back, not dropped', async () => {
+    mockFunded.reserve.mockRejectedValue(timeout());
+    const tree = await open();
+    mockFunded.getHold.mockResolvedValue(server());
+    await holdIt(tree);
+    expect(seen).toMatchObject({ locked: false, applied: { reservationId: 'hold', customerDueVnd: 70000 } });
+    expect(mockFunded.reserve).toHaveBeenCalledTimes(1);
+  });
+
+  it('not processed yet: payments stay locked, and the check repeats the same request with the same key', async () => {
+    mockFunded.reserve.mockRejectedValueOnce(timeout());
+    const tree = await open();
+    await holdIt(tree);
+    expect(seen).toMatchObject({ locked: true, applied: null });
+    expect(text(tree)).toContain('Chưa rõ kết quả giữ voucher');
+    mockFunded.reserve.mockResolvedValue(reservation);
+    mockFunded.getHold.mockResolvedValue(server());
+    await act(async () => { find(tree, 'voucher-recheck').props.onPress(); });
+    expect(mockFunded.reserve.mock.calls[1]).toEqual(mockFunded.reserve.mock.calls[0]);
+    expect(seen).toMatchObject({ locked: false, applied: { reservationId: 'hold' } });
+  });
+
+  it('is still locked after leaving the screen and after the app was closed, then settles with the server', async () => {
+    mockFunded.reserve.mockRejectedValue(timeout());
+    let tree = await open();
+    await holdIt(tree);
+    const key = mockFunded.reserve.mock.calls[0][2];
+    await act(async () => { tree.unmount(); });
+    await resetVoucherAttempts(false); // a new run of the app: only the phone's storage is left
+    mockFunded.getHold.mockRejectedValue(timeout());
+    tree = await open();
+    expect(seen).toMatchObject({ locked: true, applied: null });
+    await act(async () => { tree.unmount(); });
+    mockFunded.getHold.mockResolvedValue(server());
+    tree = await open();
+    expect(seen).toMatchObject({ locked: false, applied: { reservationId: 'hold' } });
+    expect(voucherAttemptOf('order')).toMatchObject({ phase: 'held', reservationId: 'hold' });
+    expect(key).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('a clear refusal, or a hold that already ended, unlocks the payment; a second tap sends nothing', async () => {
+    let answer!: (reason: unknown) => void;
+    mockFunded.reserve.mockReturnValueOnce(new Promise((_, reject) => { answer = reject; }));
+    const tree = await open();
+    await holdIt(tree);
+    await act(async () => { find(tree, 'voucher-hold')?.props.onPress(); });
+    expect(mockFunded.reserve).toHaveBeenCalledTimes(1);
+    expect(seen.locked).toBe(true);
+    await act(async () => { answer(refusal('CONFLICT')); });
+    expect(seen).toMatchObject({ locked: false, applied: null });
+    expect(text(tree)).toContain('Ưu đãi đã hết lượt áp dụng.');
+    mockFunded.reserve.mockRejectedValueOnce(timeout());
+    await act(async () => { find(tree, `voucher-option-${CLAIM}`).props.onPress(); });
+    await act(async () => { find(tree, 'voucher-hold').props.onPress(); });
+    expect(seen.locked).toBe(true);
+    mockFunded.reserve.mockRejectedValueOnce(new VoucherHoldEndedError('Thời gian giữ voucher đã hết.'));
+    await act(async () => { find(tree, 'voucher-recheck').props.onPress(); });
+    expect(seen).toMatchObject({ locked: false, applied: null, reason: 'Thời gian giữ voucher đã hết.' });
+  });
+
+  it('a release without an answer: still held stays held, gone is gone, unreadable stays locked', async () => {
+    mockFunded.release.mockRejectedValue(timeout());
+    mockFunded.getHold.mockResolvedValue(server());
+    let tree = await open(applied);
+    await act(async () => { find(tree, 'voucher-release').props.onPress(); });
+    expect(seen).toMatchObject({ locked: false, applied: { reservationId: 'hold' } });
+    expect(text(tree)).toContain('Chưa bỏ được voucher');
+    mockFunded.getHold.mockRejectedValue(timeout());
+    await act(async () => { find(tree, 'voucher-release').props.onPress(); });
+    expect(seen.locked).toBe(true);
+    await act(async () => { tree.unmount(); });
+    mockFunded.getHold.mockResolvedValue(null);
+    tree = await open(applied);
+    expect(seen).toMatchObject({ locked: false, applied: null });
+    expect(voucherAttemptOf('order')).toBeNull();
+  });
+
+  it('opening the screen picks up a hold the server has; a look-up that fails with nothing pending locks nothing', async () => {
+    mockFunded.getHold.mockResolvedValueOnce(server());
+    const tree = await open();
+    expect(seen).toMatchObject({ locked: false, applied: { reservationId: 'hold' } });
+    await act(async () => { tree.unmount(); });
+    await resetVoucherAttempts();
+    mockFunded.getHold.mockRejectedValue(timeout());
+    await open();
+    expect(seen).toMatchObject({ locked: false, applied: null });
+  });
+
+  it('a hold past its time that the server still has (a payment waits on it) keeps the payment locked', async () => {
+    const past = new Date(Date.now() - 60_000).toISOString();
+    mockFunded.reserve.mockRejectedValue(timeout());
+    const tree = await open();
+    await holdIt(tree);
+    expect(seen.locked).toBe(true);
+    mockFunded.getHold.mockResolvedValue({ reservation: { ...reservation, expiresAt: past }, preview: preview() });
+    await act(async () => { find(tree, 'voucher-recheck').props.onPress(); });
+    expect(seen).toMatchObject({ locked: true, applied: null });
+    mockFunded.getHold.mockResolvedValue(null);
+    await act(async () => { find(tree, 'voucher-recheck').props.onPress(); });
+    expect(seen).toMatchObject({ locked: false, applied: null });
+  });
 });
