@@ -201,7 +201,8 @@ export default function CustomerVisitScreen() {
   // With a held voucher the visit is paid at the server-calculated due; a cash declaration made against it keeps the hold past the 15 minutes.
   const held = voucher && voucher.scopeId === visitGroupId && !checkout?.paid && (!!checkout?.pendingCash || secondsLeft(voucher) > 0) ? voucher : null;
   // A voucher request without a clear answer locks every way to pay this visit, 0 ₫ included; the voucher section settles it.
-  const voucherPending = useVoucherAttempt(visitGroupId, held).locked && !checkout?.paid;
+  const voucherCheck = useVoucherAttempt(visitGroupId, held);
+  const voucherPending = voucherCheck.locked && !checkout?.paid;
   const payable = held ? held.customerDueVnd : checkout ? visitDue(checkout) : 0;
   const inspectionDue = checkout?.inspectionFee?.status === 'due';
   const cashFirstOffer = cashIntent.cashFirst && !cashIntent.active && !inspectionDue;
@@ -658,7 +659,7 @@ export default function CustomerVisitScreen() {
                 </View>
               )}
               {(payState === 'pending_cash' || payState === 'ready' || payState === 'vnpay' || payState === 'wallet_short') && !!checkout.total
-                && checkout.inspectionFee?.status !== 'due' && (
+                && (checkout.inspectionFee?.status !== 'due' || voucherCheck.unreadable) && (
                 <VoucherCheckoutSection
                   scopeId={visitGroupId}
                   applied={held}

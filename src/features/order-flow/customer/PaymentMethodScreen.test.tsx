@@ -5,6 +5,7 @@ import { createOrderSessionSnapshot, readyResource } from '../domain/order-sessi
 import { DetailRow } from '../shared/TaskScreenShell';
 import PaymentMethodScreen from './PaymentMethodScreen';
 import { reserveVoucher, resetVoucherAttempts } from './voucher-attempts';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fundedCheckoutApi } from '../../../api/funded-checkout.api';
 
 let mockSnapshot: OrderSessionSnapshot;
@@ -357,4 +358,86 @@ it('P1-C4: an unanswered voucher request locks wallet, VNPay and the cash reques
   expect(renderer.root.findAllByProps({ testID: 'voucher-recheck' }).length).toBeGreaterThan(0);
   await act(async () => renderer.unmount());
   await resetVoucherAttempts(); jest.restoreAllMocks();
+});
+
+describe('TH-02: a cold start, before the saved voucher records are read', () => {
+  const saved = JSON.stringify({ '/order-1': { scopeId: 'order-1', claimId: 'claim-1', phase: 'reserving', attemptId: 'same-key', at: Date.now() } });
+  let answer!: (raw: string | null) => void, fail!: (error: Error) => void;
+  let renderer!: ReturnType<typeof create>;
+  const method = (id: string) => renderer.root.findByProps({ testID: `payment-method-${id}` }).props;
+  const locked = async () => {
+    for (const id of ['wallet', 'vnpay', 'cash']) {
+      expect(method(id).disabled).toBe(true);
+      await act(async () => { method(id).onPress(); });
+    }
+    expect(mockNavigate).not.toHaveBeenCalled(); expect(mockRequestPayment).not.toHaveBeenCalled(); expect(mockCashCreate).not.toHaveBeenCalled();
+  };
+  let reserve: jest.SpyInstance, getHold: jest.SpyInstance;
+  beforeEach(async () => {
+    await resetVoucherAttempts(false);
+    jest.clearAllMocks();
+    (AsyncStorage.getItem as jest.Mock).mockReturnValueOnce(new Promise((resolve, reject) => { answer = resolve; fail = reject; }));
+    reserve = jest.spyOn(fundedCheckoutApi, 'reserve').mockRejectedValue(new Error('timeout'));
+    getHold = jest.spyOn(fundedCheckoutApi, 'getHold').mockResolvedValue(null);
+    mockCashGet.mockResolvedValue({ cashFirstEnabled: true, intent: null });
+    mockPaymentState = idleState;
+    mockSnapshot = snapshotWith(null);
+    await act(async () => { renderer = create(<PaymentMethodScreen />); });
+  });
+  afterEach(async () => {
+    await act(async () => renderer.unmount());
+    reserve.mockRestore(); getHold.mockRestore(); await resetVoucherAttempts();
+  });
+
+  it('no method starts; a saved request then stays locked and is repeated with its own key', async () => {
+    await locked();
+    expect(reserve).not.toHaveBeenCalled(); expect(getHold).not.toHaveBeenCalled();
+    await act(async () => { answer(saved); });
+    await locked();
+    await act(async () => { renderer.root.findByProps({ testID: 'voucher-recheck' }).props.onPress(); });
+    expect(reserve).toHaveBeenCalledTimes(1);
+    expect(reserve).toHaveBeenCalledWith('claim-1', 'order-1', 'same-key');
+  });
+
+  it('nothing saved: the methods open', async () => {
+    await locked();
+    await act(async () => { answer(null); });
+    await act(async () => { method('vnpay').onPress(); });
+    expect(mockRequestPayment).toHaveBeenCalledWith('vnpay');
+  });
+
+  it('unreadable and the server silent: stays locked, and the check opens it once the server answers', async () => {
+    (AsyncStorage.getItem as jest.Mock).mockRejectedValueOnce(new Error('disk'));
+    getHold.mockRejectedValue(new Error('timeout'));
+    await act(async () => { fail(new Error('disk')); });
+    await locked();
+    (AsyncStorage.getItem as jest.Mock).mockRejectedValueOnce(new Error('disk'));
+    getHold.mockResolvedValue(null);
+    await act(async () => { renderer.root.findByProps({ testID: 'voucher-recheck' }).props.onPress(); });
+    expect(method('vnpay').disabled).toBe(false);
+    expect(reserve).not.toHaveBeenCalled();
+  });
+});
+
+it('TH-02: a free invoice also waits for the records, and offers the check when they cannot be read', async () => {
+  await resetVoucherAttempts(false);
+  const getItem = AsyncStorage.getItem as jest.Mock, works = getItem.getMockImplementation()!;
+  getItem.mockRejectedValue(new Error('disk'));
+  const getHold = jest.spyOn(fundedCheckoutApi, 'getHold').mockRejectedValue(new Error('timeout'));
+  mockRequestPayment.mockClear(); mockPaymentState = idleState;
+  mockSnapshot = snapshotWith(null);
+  const invoice = (mockSnapshot.resources.invoice as { data?: unknown }).data as object;
+  Object.assign(invoice, { totalAmount: 0, grandTotal: 0, amount: 0, laborTotal: 0, partsTotal: 0 });
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<PaymentMethodScreen />); });
+  const free = () => renderer.root.findByProps({ testID: 'payment-method-no_charge' }).props;
+  expect(free().disabled).toBe(true);
+  await act(async () => { free().onPress(); });
+  expect(mockRequestPayment).not.toHaveBeenCalled();
+  getItem.mockImplementation(works); getHold.mockResolvedValue(null);
+  await act(async () => { renderer.root.findByProps({ testID: 'voucher-recheck' }).props.onPress(); });
+  await act(async () => { free().onPress(); });
+  expect(mockRequestPayment).toHaveBeenCalledWith('no_charge');
+  await act(async () => renderer.unmount());
+  getHold.mockRestore();
 });

@@ -2,6 +2,7 @@ import React from 'react';
 import { Alert, Text, TouchableOpacity, Linking, ScrollView } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import CustomerVisitScreen from './CustomerVisitScreen';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { checkVoucherHold, releaseVoucher, reserveVoucher, resetVoucherAttempts } from '../../features/order-flow/customer/voucher-attempts';
 
 const mockNavigate = jest.fn();
@@ -696,6 +697,31 @@ describe('P1-C4: a voucher request without a clear answer', () => {
     expect(mockVisit.createVnpayUrl).not.toHaveBeenCalled();
     expect(mockCash.create).not.toHaveBeenCalled();
   });
+
+  it.each([[300000, {}], [0, {}], [300000, { pendingCash: { id: 'c1', amount: 300000, declaredAt: 'x' } }]])(
+    'TH-02: sends nothing before the saved records are read (due %i, %o), then opens when there are none', async (customerDueVnd, over) => {
+      await act(async () => { await resetVoucherAttempts(false); });
+      let answer!: (raw: string | null) => void;
+      (AsyncStorage.getItem as jest.Mock).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+      mockCash.get.mockResolvedValue({ cashFirstEnabled: true, intent: null });
+      mockVisit.getCheckout.mockResolvedValue(paidReady(over));
+      const tree = await mount();
+      if (!customerDueVnd) {
+        mockHeld = { ...mockHeld, discountVnd: 300000, customerDueVnd: 0 };
+        await act(async () => { press(tree, 'mock-voucher-apply').props.onPress(); });
+      }
+      const ids = 'pendingCash' in over ? ['visit-cash-agree', 'visit-cash-disagree'] : ['visit-pay-submit'];
+      for (const method of customerDueVnd && !('pendingCash' in over) ? ['wallet', 'vnpay', 'cash'] : ['']) {
+        if (method) await act(async () => { press(tree, `visit-pay-${method}`).props.onPress(); });
+        for (const id of ids) {
+          expect(press(tree, id).props.disabled).toBe(true);
+          await act(async () => { press(tree, id).props.onPress(); });
+        }
+      }
+      for (const call of [mockVisit.payWithWallet, mockVisit.createVnpayUrl, mockVisit.confirmCash, mockCash.create, mockFunded.zero, mockFunded.reserve]) expect(call).not.toHaveBeenCalled();
+      await act(async () => { answer(null); });
+      expect(press(tree, ids[0]).props.disabled).toBe(false);
+    });
 
   it('locks the 0 ₫ confirmation while a release is not settled', async () => {
     mockHeld = { ...mockHeld, discountVnd: 300000, customerDueVnd: 0 };
