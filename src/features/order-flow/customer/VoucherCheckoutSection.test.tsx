@@ -2,7 +2,8 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import VoucherCheckoutSection from './VoucherCheckoutSection';
 import { secondsLeft, type AppliedVoucher } from './voucher-checkout';
-import { resetVoucherAttempts, useVoucherAttempt, voucherAttemptOf } from './voucher-attempts';
+import { checkVoucherHold, reserveVoucher, resetVoucherAttempts, restoreVoucherAttempts, useVoucherAttempt, voucherAttemptOf, voucherLocked } from './voucher-attempts';
+import { useAuthStore } from '../../../store/auth.store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { VoucherHoldEndedError } from '../../../api/funded-checkout.api';
 
@@ -274,5 +275,79 @@ describe('P1-C4: a hold request without an answer', () => {
     mockFunded.getHold.mockResolvedValue(null);
     await act(async () => { find(tree, 'voucher-recheck').props.onPress(); });
     expect(seen).toMatchObject({ locked: false, applied: null });
+  });
+});
+
+describe('TH-02: the saved records are read late, not at all, or for somebody else', () => {
+  const KEY = 'fixhome.voucher-attempts.v1';
+  const record = (user: string, scopeId = 'order') => ({ [`${user}/${scopeId}`]: { scopeId, claimId: CLAIM, phase: 'reserving', attemptId: `key-${user}`, at: Date.now() } });
+  const signIn = (id: string | null) => useAuthStore.setState({ user: id ? { id, role: 'customer' } as never : null, isAuthenticated: !!id });
+  const late = () => {
+    let answer!: (raw: string | null) => void;
+    (AsyncStorage.getItem as jest.Mock).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    return (raw: string | null) => answer(raw);
+  };
+  beforeEach(async () => { signIn('a'); await resetVoucherAttempts(false); });
+  afterEach(async () => { await act(async () => { signIn(null); }); await resetVoucherAttempts(); });
+
+  it('A signs out during the read: the late answer changes nothing for B, whose new request is kept', async () => {
+    const answer = late();
+    const reading = restoreVoucherAttempts();
+    expect(voucherLocked('order', null)).toBe(true);
+    signIn(null); signIn('b');
+    expect(voucherLocked('order', null)).toBe(false);
+    mockFunded.reserve.mockRejectedValue(new Error('timeout'));
+    await reserveVoucher('order', CLAIM, preview() as never);
+    const mine = voucherAttemptOf('order');
+    answer(JSON.stringify({ ...record('a'), ...record('b') })); await reading;
+    expect(voucherAttemptOf('order')).toBe(mine);
+    expect(Object.keys(JSON.parse(stored.get(KEY)!))).toEqual(['b/order']);
+    signIn('a');
+    expect(voucherAttemptOf('order')).toBeNull();
+  });
+
+  it('a read error is not an empty list: the records on the phone are not written over and come back on the next read', async () => {
+    stored.set(KEY, JSON.stringify(record('a', 'other')));
+    const getItem = AsyncStorage.getItem as jest.Mock;
+    const works = getItem.getMockImplementation()!;
+    getItem.mockRejectedValue(new Error('disk'));
+    await restoreVoucherAttempts();
+    expect(voucherLocked('order', null)).toBe(true);
+    mockFunded.getHold.mockResolvedValue(null);
+    expect(await checkVoucherHold('order')).toEqual({ kind: 'none' });
+    expect(voucherLocked('order', null)).toBe(false);
+    expect(voucherLocked('other', null)).toBe(true);
+    mockFunded.reserve.mockRejectedValue(new Error('timeout'));
+    await reserveVoucher('order', CLAIM, preview() as never);
+    expect(Object.keys(JSON.parse(stored.get(KEY)!))).toEqual(['a/other']);
+    getItem.mockImplementation(works);
+    await restoreVoucherAttempts();
+    expect(voucherAttemptOf('other')).toMatchObject({ attemptId: 'key-a' });
+    await act(async () => undefined);
+    expect(Object.keys(JSON.parse(stored.get(KEY)!)).sort()).toEqual(['a/order', 'a/other']);
+  });
+
+  it('a damaged file is not an empty list either, and the next record replaces it', async () => {
+    stored.set(KEY, '{broken');
+    await restoreVoucherAttempts();
+    expect(voucherLocked('order', null)).toBe(true);
+    await checkVoucherHold('order');
+    expect(voucherLocked('order', null)).toBe(false);
+    mockFunded.reserve.mockRejectedValue(new Error('timeout'));
+    await reserveVoucher('order', CLAIM, preview() as never);
+    expect(Object.keys(JSON.parse(stored.get(KEY)!))).toEqual(['a/order']);
+  });
+
+  it('a check asked for during the read waits for it, then settles the saved request', async () => {
+    const answer = late();
+    const check = checkVoucherHold('order', { replay: true });
+    await act(async () => undefined);
+    expect(mockFunded.getHold).not.toHaveBeenCalled(); expect(mockFunded.reserve).not.toHaveBeenCalled();
+    mockFunded.reserve.mockResolvedValue(reservation);
+    mockFunded.getHold.mockResolvedValue({ reservation, preview: preview() });
+    answer(JSON.stringify(record('a')));
+    expect(await check).toMatchObject({ kind: 'held', voucher: { reservationId: 'hold' } });
+    expect(mockFunded.reserve).toHaveBeenCalledWith(CLAIM, 'order', 'key-a');
+    expect(mockFunded.release).not.toHaveBeenCalled();
   });
 });

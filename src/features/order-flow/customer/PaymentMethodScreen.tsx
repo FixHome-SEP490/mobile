@@ -96,7 +96,7 @@ export default function PaymentMethodScreen() {
   const held = state.voucher;
   const voucher = key && held && held.scopeId === key.serviceOrderId && (cashAwaiting || secondsLeft(held) > 0) ? held : null;
   // A voucher request without a clear answer locks every method; the voucher section below settles it.
-  const voucherPending = useVoucherAttempt(key?.serviceOrderId ?? '', voucher).locked;
+  const { locked: voucherPending, unreadable: voucherUnreadable } = useVoucherAttempt(key?.serviceOrderId ?? '', voucher);
   const payable = voucher ? voucher.customerDueVnd : invoice?.amount ?? 0;
   const sheetValid = current && !!sheet && !!sheetMethod && !!invoice && sheet.invoiceId === invoice.id
     && sheet.amount === invoice.amount && sheet.ownerKey === ownerKey && state.confirmation !== null
@@ -269,7 +269,7 @@ export default function PaymentMethodScreen() {
           </TouchableOpacity>
         </View>
       ) : null}
-      {invoice && key && unpaid && invoice.amount > 0 && !inspectionFee ? (
+      {invoice && key && unpaid && ((invoice.amount > 0 && !inspectionFee) || voucherUnreadable) ? (
         <VoucherCheckoutSection
           scopeId={key.serviceOrderId}
           applied={voucher}

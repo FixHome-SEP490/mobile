@@ -2,6 +2,7 @@ import { useAuthStore } from '../../../store/auth.store';
 import { ordersApi } from '../../../api/orders.api';
 import { customerWalletApi } from '../../../api/customer-wallet.api';
 import { createProductionOrderPaymentController } from './order-payment-production';
+import { restoreVoucherAttempts } from './voucher-attempts';
 import { createProductionCustomerWalletController } from './wallet-production';
 import { createProductionTechnicianCompletionController, captureAndUploadAfter } from '../technician/completion-production';
 import { createProductionTechnicianCashController } from '../technician/cash-production';
@@ -21,7 +22,13 @@ it('production order payment uses the existing exact APIs and full auth generati
   auth('customer'); const f = m6Fixture();
   jest.spyOn(customerWalletApi, 'getSummary').mockResolvedValue(walletSummary() as never);
   const pay = jest.spyOn(ordersApi, 'payInvoiceWithWallet').mockImplementation(async () => { f.server.invoice!.paymentStatus = 'paid'; });
-  const c = createProductionOrderPaymentController(f.runtime); await c.requestPayment('wallet');
+  const c = createProductionOrderPaymentController(f.runtime);
+  // TH-02: before the phone's voucher records are read, a direct call must not start anything.
+  for (const method of ['wallet', 'vnpay', 'cash', 'no_charge', 'voucher_zero'] as const) {
+    await c.requestPayment(method); expect(c.getState()).toMatchObject({ phase: 'denied', confirmation: null }); await c.submitConfirmation();
+  }
+  expect(pay).not.toHaveBeenCalled();
+  await restoreVoucherAttempts(); await c.requestPayment('wallet');
   useAuthStore.setState({ sessionGeneration: 2 }); await c.submitConfirmation(); expect(pay).not.toHaveBeenCalled();
   auth('customer'); await c.requestPayment('wallet'); await c.submitConfirmation(); expect(pay).toHaveBeenCalledWith('invoice');
   jest.restoreAllMocks();
