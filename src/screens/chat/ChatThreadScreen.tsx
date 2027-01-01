@@ -66,8 +66,41 @@ export function clientIdForSend(content: string, lastFailed: { content: string; 
   return lastFailed && lastFailed.content === content ? lastFailed.clientMessageId : newClientMessageId();
 }
 
+/** True when `current` is a later state of the same message than `incoming` (edited or deleted since). */
+function isNewer(current: ChatMessage, incoming: ChatMessage): boolean {
+  if (current.id !== incoming.id) return false;
+  if (current.isDeleted !== incoming.isDeleted) return current.isDeleted;
+  return (Date.parse(current.editedAt ?? '') || 0) > (Date.parse(incoming.editedAt ?? '') || 0);
+}
 
+function sameMessage(a: ChatMessage, b: ChatMessage): boolean {
+  return a.id === b.id || (!!a.clientMessageId && a.clientMessageId === b.clientMessageId);
+}
+
+/** The first page read from the server, keeping what the socket already brought while it was on its way. Newest first. */
+function withFirstPage(shown: ChatMessage[], page: ChatMessage[], hasOlder: boolean): ChatMessage[] {
+  const rows = page.map((row) => {
+    const current = shown.find((m) => sameMessage(m, row));
+    return current && isNewer(current, row) ? current : row;
+  });
+  const oldest = page.length ? Date.parse(page[page.length - 1].createdAt) : NaN;
+  const live = shown.filter((m) => !page.some((row) => sameMessage(m, row))
+    // A change to a message further back comes with its own page.
+    && !(hasOlder && Date.parse(m.createdAt) < oldest));
+  return [...live, ...rows];
+}
+
+/**
+ * Each conversation gets its own instance (a push for chat B can reuse this screen while chat A is open), so a late
+ * answer, upload or timer of A has no state of B to write to, even after going A, B and back to A.
+ */
 export default function ChatThreadScreen() {
+  const { conversationId } = useRoute<ThreadRoute>().params;
+  const session = useAuthStore((state) => state.sessionGeneration);
+  return <ChatThread key={`${session}:${conversationId}`} />;
+}
+
+function ChatThread() {
   const { colors, isDark } = useAppTheme();
   const styles = getStyles(colors);
   const route = useRoute<ThreadRoute>();
@@ -76,6 +109,19 @@ export default function ChatThreadScreen() {
   const myId = useAuthStore((state) => state.user?.id);
   const insets = useSafeAreaInsets();
   const keyboardInset = useKeyboardInset();
+
+  // False once this conversation left the screen: nothing it started may still open, join or send anything.
+  const onScreen = useRef(true);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => { onScreen.current = false; };
+  }, []);
+  const session = useRef(useAuthStore.getState().sessionGeneration);
+  /** A failed action is still told after leaving the conversation, naming it; never to another account. */
+  const reportFailure = useCallback((title: string, text: string) => {
+    if (useAuthStore.getState().sessionGeneration !== session.current) return;
+    Alert.alert(title, onScreen.current ? text : `Cuộc trò chuyện với ${counterpartName || 'người nhận'}: ${text}`);
+  }, [counterpartName]);
 
   // Pushes for this thread do not drop down while it is on screen (PO 28/11/2026).
   useEffect(() => {
@@ -135,13 +181,9 @@ export default function ChatThreadScreen() {
 
   const upsert = useCallback((incoming: ChatMessage) => {
     setMessages((prev) => {
-      const index = prev.findIndex(
-        (m) =>
-          m.id === incoming.id ||
-          (!!incoming.clientMessageId &&
-            m.clientMessageId === incoming.clientMessageId),
-      );
+      const index = prev.findIndex((m) => sameMessage(m, incoming));
       if (index === -1) return [incoming, ...prev];
+      if (isNewer(prev[index], incoming)) return prev;
       const next = [...prev];
       next[index] = incoming;
       return next;
@@ -152,35 +194,28 @@ export default function ChatThreadScreen() {
 
   const [reloadKey, setReloadKey] = useState(0);
 
-  // The same screen shown for another conversation (a push for chat B while chat A is open) starts clean:
-  // no messages, draft, edit or send state of the previous thread may leak into it (27/12).
-  const shownConversation = useRef(conversationId);
-  useEffect(() => {
-    if (shownConversation.current === conversationId) return;
-    shownConversation.current = conversationId;
-    setMessages([]);
-    setConversation(null);
-    setNextBefore(null);
-    setEditing(null);
-    setDraft('');
-    setPeerTyping(false);
-    setLoadFailed(false);
-    setOlderFailed(false);
-    setLoading(true);
-    lastFailedSend.current = null;
+  // Whether this person may write is read from several places; an answer asked for earlier never replaces a later one.
+  const conversationAsked = useRef(0);
+  const conversationShown = useRef(0);
+  const readConversation = useCallback(async () => {
+    const asked = ++conversationAsked.current;
+    const next = await messagingApi.getConversation(conversationId);
+    if (asked < conversationShown.current) return;
+    conversationShown.current = asked;
+    setConversation(next);
   }, [conversationId]);
+  const refreshConversation = useCallback(() => { void readConversation().catch(() => undefined); }, [readConversation]);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [meta, page] = await Promise.all([
-          messagingApi.getConversation(conversationId),
+        const [, page] = await Promise.all([
+          readConversation(),
           messagingApi.listMessages(conversationId, { limit: PAGE_SIZE }),
         ]);
         if (cancelled) return;
-        setConversation(meta);
-        setMessages([...page.data].reverse());
+        setMessages((prev) => withFirstPage(prev, [...page.data].reverse(), page.nextBefore !== null));
         setNextBefore(page.nextBefore);
         // Marking as read is a side effect: when it fails the messages are still shown (bug 416).
         void messagingApi.markRead(conversationId).catch(() => undefined);
@@ -193,13 +228,13 @@ export default function ChatThreadScreen() {
     return () => {
       cancelled = true;
     };
-  }, [conversationId, reloadKey]);
+  }, [conversationId, reloadKey, readConversation]);
 
   // --------------------------------------------------------------- realtime
 
   useEffect(() => {
     void chatSocketService.connect().then(() => {
-      chatSocketService.joinConversation(conversationId);
+      if (onScreen.current) chatSocketService.joinConversation(conversationId);
     });
 
     const unsubscribe = chatSocketService.subscribe({
@@ -232,7 +267,11 @@ export default function ChatThreadScreen() {
           .catch(() => undefined);
         // Whether this person may still write can change while offline (order finished, invitation
         // lapsed, warranty reopened), so the send state is read again too (bug 416).
-        void messagingApi.getConversation(conversationId).then(setConversation).catch(() => undefined);
+        refreshConversation();
+      },
+      // Sent when the order closes or a warranty claim reopens it: the server says again who may write.
+      onConversationUpdated: (event) => {
+        if (event.conversationId === conversationId) refreshConversation();
       },
     });
 
@@ -242,7 +281,7 @@ export default function ChatThreadScreen() {
       if (peerTypingTimer.current) clearTimeout(peerTypingTimer.current);
       if (typingStopTimer.current) clearTimeout(typingStopTimer.current);
     };
-  }, [conversationId, myId, upsert]);
+  }, [conversationId, myId, upsert, refreshConversation]);
 
   // ----------------------------------------------------------- older history
 
@@ -256,15 +295,13 @@ export default function ChatThreadScreen() {
         limit: PAGE_SIZE,
         before: nextBefore,
       });
-      // The screen moved to another conversation meanwhile: this page belongs to the previous one.
-      if (shownConversation.current !== conversationId) return;
       setMessages((prev) => {
         const seen = new Set(prev.map((m) => m.id));
         return [...prev, ...[...page.data].reverse().filter((m) => !seen.has(m.id))];
       });
       setNextBefore(page.nextBefore);
     } catch {
-      if (shownConversation.current === conversationId) setOlderFailed(true);
+      setOlderFailed(true);
     } finally {
       loadingOlderRef.current = false;
       setLoadingOlder(false);
@@ -309,7 +346,7 @@ export default function ChatThreadScreen() {
         setEditing(null);
         setDraft('');
       } catch {
-        Alert.alert('Không sửa được tin nhắn', 'Vui lòng thử lại.');
+        reportFailure('Không sửa được tin nhắn', 'Vui lòng thử lại.');
       } finally {
         sendingRef.current = false;
         setSending(false);
@@ -345,17 +382,17 @@ export default function ChatThreadScreen() {
       lastFailedSend.current = { content, clientMessageId };
       setMessages((prev) => prev.filter((m) => m.clientMessageId !== clientMessageId));
       if (isConversationClosedError(error)) {
-        Alert.alert('Cuộc trò chuyện đã khoá', 'Đơn đã hoàn tất nên không nhắn thêm được.');
-        void messagingApi.getConversation(conversationId).then(setConversation).catch(() => undefined);
+        reportFailure('Cuộc trò chuyện đã khoá', 'Đơn đã hoàn tất nên không nhắn thêm được.');
+        refreshConversation();
       } else if ((error as { response?: { status?: number } } | null)?.response?.status === 409) {
         // A chat opened from an invitation that has lapsed: only the history is left.
-        Alert.alert('Không nhắn thêm được', 'Cuộc trò chuyện này chỉ còn xem lại được.');
-        void messagingApi.getConversation(conversationId).then(setConversation).catch(() => undefined);
+        reportFailure('Không nhắn thêm được', 'Cuộc trò chuyện này chỉ còn xem lại được.');
+        refreshConversation();
       } else if (isServerRefusal(error)) {
         // The server refused this text (too long, not allowed...): its reason, not a connection hint.
-        Alert.alert('Không gửi được tin nhắn', extractApiErrorMessage(error, 'Vui lòng kiểm tra nội dung rồi thử lại.'));
+        reportFailure('Không gửi được tin nhắn', extractApiErrorMessage(error, 'Vui lòng kiểm tra nội dung rồi thử lại.'));
       } else {
-        Alert.alert('Không gửi được tin nhắn', 'Vui lòng kiểm tra kết nối và thử lại.');
+        reportFailure('Không gửi được tin nhắn', 'Vui lòng kiểm tra kết nối và thử lại.');
       }
       // Give the unsent text back without wiping what was typed meanwhile.
       setDraft((typed) => (typed.trim() && typed !== content ? `${content}\n${typed}` : content));
@@ -363,7 +400,7 @@ export default function ChatThreadScreen() {
       sendingRef.current = false;
       setSending(false);
     }
-  }, [draft, sending, canSend, editing, conversationId, myId, upsert]);
+  }, [draft, sending, canSend, editing, conversationId, myId, upsert, refreshConversation, reportFailure]);
 
   // ------------------------------------------------- photo / video (PO 18/10/2026)
 
@@ -402,9 +439,9 @@ export default function ChatThreadScreen() {
         progress: 0,
         error: closed ? 'Đơn đã hoàn tất nên cuộc trò chuyện đã khoá.' : error instanceof AttachmentProblem ? error.message : uploadErrorText(error),
       });
-      if (closed) void messagingApi.getConversation(conversationId).then(setConversation).catch(() => undefined);
+      if (closed) refreshConversation();
     }
-  }, [conversationId, patchUpload, upsert]);
+  }, [conversationId, patchUpload, upsert, refreshConversation]);
 
   const startAttachment = useCallback((picked: PickedAttachment) => {
     const caption = draft.trim();
@@ -435,12 +472,15 @@ export default function ChatThreadScreen() {
   }, []);
 
   const choosePick = useCallback(async (source: PickSource) => {
+    // The menu and the picker may outlive this conversation: what they return must not be sent unseen.
+    if (!onScreen.current) return;
     try {
       const { picked, problem, needsSettings } = await pickChatAttachment(source);
+      if (!onScreen.current) return;
       if (problem) showPermissionProblem('Chưa gửi được', problem, needsSettings === true);
       else if (picked) startAttachment(picked);
     } catch {
-      Alert.alert('Chưa gửi được', 'Không mở được thư viện hoặc camera. Vui lòng thử lại.');
+      if (onScreen.current) Alert.alert('Chưa gửi được', 'Không mở được thư viện hoặc camera. Vui lòng thử lại.');
     }
   }, [startAttachment]);
 
