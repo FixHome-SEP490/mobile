@@ -817,3 +817,90 @@ describe('P2-03: the chat button of a visit', () => {
     expect(await openedChat([thread('other', 'b9', true), thread('c2', 'b2', false), thread('c1', 'b1', false)])).toBe('c1');
   });
 });
+
+describe('TH-03: contact needs the order read again, the name does not', () => {
+  const visitNow = (status = 'submitted', bookingStatus = 'MATCHED') => ({ ...baseVisit(bookingStatus), status });
+  const working = () => baseCheckout({ devices: [device(1, { serviceOrderId: 'o1' }), device(2, { serviceOrderId: 'o2' })] });
+  const contact = (tree: ReactTestRenderer) => ['visit-call', 'visit-chat'].filter((id) => !!press(tree, id));
+  const refresh = (tree: ReactTestRenderer) => act(async () => { (tree.root.findByType(ScrollView).props.refreshControl as React.ReactElement<{ onRefresh: () => void }>).props.onRefresh(); });
+  const orders = (phones: Record<string, string | undefined>, status = 'UNDER_REPAIR') => mockOrder.mockImplementation(async (id: string) => ({ id, status, technician: { id: 't1', fullName: 'Lê Quốc Bảo', phoneNumber: phones[id] } }));
+  async function working0900() {
+    mockVisit.get.mockResolvedValue(visitNow());
+    mockVisit.getCheckout.mockResolvedValue(working());
+    orders({ o1: '0900' });
+    const tree = await mount();
+    expect(contact(tree)).toEqual(['visit-call', 'visit-chat']);
+    return tree;
+  }
+
+  it('cancelled while the checkout cannot be read: the name stays, no call and no message with the old number', async () => {
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const tree = await working0900();
+    mockVisit.get.mockResolvedValue(visitNow('cancelled', 'CANCELLED'));
+    mockVisit.getCheckout.mockRejectedValue(new Error('500'));
+    await refresh(tree);
+    expect(contact(tree)).toEqual([]);
+    expect(texts(tree)).toContain('Lê Quốc Bảo');
+    expect(texts(tree).join('|')).not.toContain('0900');
+    expect(openURL).not.toHaveBeenCalled();
+    openURL.mockRestore();
+  });
+
+  it('cancelled or handed over: locked as soon as the visit says so, before the checkout answers', async () => {
+    const handedOver = visitNow();
+    (handedOver.items[0].booking as Record<string, unknown>).invitations = [{ id: 'inv2', status: 'ACCEPTED', technicianId: 't2' }];
+    for (const next of [visitNow('cancelled', 'CANCELLED'), handedOver]) {
+      const tree = await working0900();
+      mockVisit.get.mockResolvedValue(next);
+      let answer!: (value: unknown) => void;
+      mockVisit.getCheckout.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+      await refresh(tree);
+      expect(contact(tree)).toEqual([]);
+      await act(async () => { answer(working()); });
+      expect(contact(tree)).toEqual(['visit-call', 'visit-chat']);
+      await act(async () => { tree.unmount(); });
+    }
+  });
+
+  it('an unchanged visit keeps its contact while a refresh is still running', async () => {
+    const tree = await working0900();
+    mockVisit.getCheckout.mockImplementation(() => new Promise(() => undefined));
+    await refresh(tree);
+    expect(contact(tree)).toEqual(['visit-call', 'visit-chat']);
+  });
+
+  it('the visit itself cannot be read again: no contact until it is', async () => {
+    const tree = await working0900();
+    mockVisit.get.mockRejectedValueOnce(new Error('500'));
+    await refresh(tree);
+    expect(contact(tree)).toEqual([]);
+    await refresh(tree);
+    expect(contact(tree)).toEqual(['visit-call', 'visit-chat']);
+  });
+
+  it('a retry opens what the server still allows: a live warranty claim, or another device of the visit', async () => {
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const tree = await working0900();
+    mockVisit.get.mockResolvedValue(visitNow('cancelled', 'CANCELLED'));
+    mockVisit.getCheckout.mockRejectedValueOnce(new Error('500')).mockResolvedValue(working());
+    orders({ o2: '0911' }, 'COMPLETED');
+    await refresh(tree);
+    expect(contact(tree)).toEqual([]);
+    await act(async () => { press(tree, 'visit-checkout-retry').props.onPress(); });
+    act(() => { press(tree, 'visit-call').props.onPress(); });
+    expect(openURL).toHaveBeenCalledTimes(1);
+    expect(openURL).toHaveBeenCalledWith('tel:0911');
+    openURL.mockRestore();
+  });
+
+  it('a retry after which the server gives no number: no call', async () => {
+    const tree = await working0900();
+    mockVisit.get.mockResolvedValue(visitNow('cancelled', 'CANCELLED'));
+    mockVisit.getCheckout.mockRejectedValueOnce(new Error('500')).mockResolvedValue(working());
+    orders({}, 'CANCELLED');
+    await refresh(tree);
+    await act(async () => { press(tree, 'visit-checkout-retry').props.onPress(); });
+    expect(press(tree, 'visit-call')).toBeUndefined();
+    expect(texts(tree)).toContain('Lê Quốc Bảo');
+  });
+});
