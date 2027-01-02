@@ -1,6 +1,6 @@
 # Context repo mobile — FixHome
 
-> Cập nhật lần cuối: 2026-12-30 23:54 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_b30
+> Cập nhật lần cuối: 2027-01-01 21:00 (UTC+7) · Người cập nhật (git): hoangtruong01 · Nhánh: hoang_v31
 
 ## 0. Quy tắc cập nhật file này (bắt buộc)
 
@@ -618,6 +618,7 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - SEC-01: Backend evidence GET vẫn trả face cho Customer đầy đủ quyền; Mobile lọc trước publish resource nhưng không thay thế phân quyền Backend. SEC-02/P6: upload ảnh bảo hành đã mở theo đường công khai (PO 06/11/2026), upload ảnh hỗ trợ vẫn khóa. Không có API Customer/Technician đọc số ảnh tối thiểu; tách eligibility gửi completion để server kiểm tra khỏi readiness đã chứng minh, không gọi admin config.
 
 ## 9. Nhật ký cập nhật context
+- 2027-01-01 21:00 (UTC+7) | hoangtruong01 | hoang_v31 | Chat: mỗi cuộc trò chuyện một phiên riêng, kết quả về muộn của cuộc cũ không sang cuộc mới; đọc lại quyền nhắn khi đơn đóng hoặc mở bảo hành. Voucher: chưa đọc được mã lần thử lưu trên máy thì khoá mọi cách trả, có nút kiểm tra lại. Lượt nhiều máy: chỉ hiện gọi, nhắn khi lượt và đơn vừa đọc lại thành công. CHƯA KIỂM CHỨNG trên máy thật, chưa UAT.
 - 2026-12-30 23:54 (UTC+7) | hoangtruong01 | hoang_b30 | Voucher: giữ hoặc bỏ mà mất phản hồi thì lưu mã lần thử trên máy, khoá mọi cách trả (cả 0đ) tới khi kiểm tra lại với máy chủ. Lượt nhiều máy: checkout lỗi thì khoá thao tác và có Thử lại, lượt chưa có thợ vẫn thao tác được; nút chat mở đúng thiết bị đang sửa. Bảo hành: SĐT rỗng thì không gọi, không nhắn. Chưa UAT.
 - 2026-12-30 16:54 (UTC+7) | ToanAltF4 | fix/chat-closed-cancelled | Chat: đơn đã huỷ khoá chat và gọi (closedReason order_cancelled, câu báo riêng, nhãn Chỉ xem lại — đơn đã huỷ); lượt nhiều máy ưu tiên thợ còn SĐT để gọi
 - 2026-12-30 13:40 (UTC+7) | ToanAltF4 | fix/address-edit-top | Sửa địa chỉ đã lưu: bấm bút chì thì danh sách địa chỉ ẩn, form sửa hiện ngay dưới tiêu đề, có nút Huỷ sửa (sheet không cuộn được bằng lệnh nên cách cuộn tới form ở #175 không ăn trên máy).
@@ -657,7 +658,6 @@ Mở `{origin}/api/v1/auth/google/start?redirect=<deep link auth/google>` bằng
 - 2026-12-27 17:22 (UTC+7) | ToanAltF4 | fix/visit-send-unknown-retry | Đặt nhiều thiết bị: gửi mất mạng không còn khoá nút; nút Kiểm tra lại gửi lại cùng khoá chống trùng (bug 498)
 - 2026-12-27 16:50 (UTC+7) | ToanAltF4 | fix/mobile-night2-2712 | Gộp sửa lỗi đêm 27/12 lần 2 (hậu mãi khách, ví/hồ sơ thợ, phát sinh/thanh toán) lên dev mới
 - 2026-12-27 16:02 (UTC+7) | ToanAltF4 | fix/night2-tech | Rà luồng tài chính và hồ sơ thợ đêm 27/12: rút tiền 5xx/408/429 coi là chưa rõ và đọc lại ví, khoá nút không kẹt khi rời màn, lỗi tải giao dịch/rút/ngân hàng có Thử lại, chống xác nhận rút 2 lần; nhãn Phí linh kiện theo tỉ lệ máy chủ (bỏ mặc định 1,5%); kỳ thu nhập lỗi không hiện số kỳ cũ; Home ghi Doanh thu tuần này; nhận bảo hành mất phản hồi được nhả sau 2 phút; cache bảo hành xoá khi đăng xuất; Thử lại cho đăng ký thợ, khu vực, lịch lên trụ sở, giấy tờ đã nộp; chặn bấm 2 lần khi lưu kỹ năng, nộp KYC, gửi giấy tờ, đặt lịch; quyền ảnh có nút Mở Cài đặt
-- 2026-12-27 15:57 (UTC+7) | ToanAltF4 | fix/night2-cost | Sửa kẹt luồng chi phí phát sinh (khách duyệt 4xx/hết hạn nhả khoá, thợ bấm đúp, màn đề xuất mất mạng giữ form, báo mạng thay vì sai quyền), VNPay không có link nhả khoá ngay, câu từ chối tiếng Anh bị lọc, tiền mặt đọc lỗi có Thử lại, hồ sơ linh kiện khoá bấm đúp + đọc lại + Thử lại lưu, khoá bấm đúp báo cáo không tiếp tục và thanh toán lượt
 ### Lịch sử giữ lại khi tích hợp
 40 mục mới nhất ở trên; các mục cũ dưới đây được giữ nguyên từ hai nhánh để không mất lịch sử.
 > - 2026-10-23 06:05 (UTC+7) | Hgnv11 | dev | Gộp màn Phạm vi và báo giá (ScopeDetail) vào Thông tin đơn cho cả khách và kỹ thuật viên: Thông tin đơn thêm Giá đã chốt và Số lượng cho đơn giá cố định, các lối vào cũ trỏ về Thông tin đơn, bỏ route ScopeDetail và danh sách vật tư riêng (kỹ thuật viên vẫn có Linh kiện); chỉ đổi điều hướng và giao diện; chưa kiểm chứng trên máy thật

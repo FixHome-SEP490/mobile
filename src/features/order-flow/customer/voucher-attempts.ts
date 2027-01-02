@@ -39,7 +39,14 @@ let attempts: Record<string, VoucherAttempt> = {};
 const sending = new Set<string>();
 const listeners = new Set<() => void>();
 let version = 0;
-let restored = false;
+/** What is known of the records on this phone. Until they are read, an empty list proves nothing and payments stay locked. */
+let records: 'pending' | 'ready' | 'error' = 'pending';
+/** The file was read but is not ours to understand: nothing in it can be lost by writing over it. */
+let damaged = false;
+/** Payments the server answered for ("no hold") while the phone's records could not be read. */
+const verified = new Set<string>();
+/** Goes up when a session ends; an answer asked for before that is dropped. */
+let session = 0;
 let restoring: Promise<void> | null = null;
 let writes: Promise<unknown> = Promise.resolve();
 
@@ -49,28 +56,37 @@ const isRecord = (value: unknown): value is Record<string, unknown> => !!value &
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 
 function readStored(raw: string | null): Record<string, VoucherAttempt> {
-  let parsed: unknown;
-  try { parsed = raw ? JSON.parse(raw) : null; } catch { return {}; }
-  if (!isRecord(parsed)) return {};
+  const parsed: unknown = raw ? JSON.parse(raw) : {};
+  if (!isRecord(parsed)) throw new Error('voucher records unreadable');
   return Object.fromEntries(Object.entries(parsed).filter(([, v]) => isRecord(v) && isText(v.scopeId) && isText(v.claimId)
     && ['reserving', 'held', 'releasing'].includes(String(v.phase)) && typeof v.at === 'number' && Date.now() - v.at < RECORD_TTL_MS
     && (v.phase === 'reserving' ? isText(v.attemptId) : isText(v.reservationId)))) as Record<string, VoucherAttempt>;
 }
 
 function persist(): Promise<unknown> {
-  const data = JSON.stringify(attempts);
   // A failed write keeps the record in memory; the server still refuses a second payment while a voucher is held.
-  writes = writes.then(() => AsyncStorage.setItem(STORE_KEY, data)).catch(() => undefined);
+  writes = writes.then(async () => {
+    // Records not read yet must not be written over; they are merged with the new ones first.
+    if (records !== 'ready') await restoreVoucherAttempts();
+    if (records === 'ready' || damaged) await AsyncStorage.setItem(STORE_KEY, JSON.stringify(attempts));
+  }).catch(() => undefined);
   return writes;
 }
 
 export function restoreVoucherAttempts(): Promise<void> {
-  if (restored) return Promise.resolve();
-  restoring ??= (async () => AsyncStorage.getItem(STORE_KEY))().catch(() => null).then((raw) => {
-    const stored = readStored(raw);
-    restored = true; restoring = null;
-    if (Object.keys(stored).length) { attempts = { ...stored, ...attempts }; emit(); }
-  });
+  if (records === 'ready') return Promise.resolve();
+  if (restoring) return restoring;
+  const asked = session;
+  restoring = (async () => {
+    let raw: string | null = null, stored: Record<string, VoucherAttempt> | null = null;
+    try { raw = await AsyncStorage.getItem(STORE_KEY); stored = readStored(raw); } catch { /* unread is not empty: see below */ }
+    if (asked !== session) return;
+    const unsaved = Object.keys(attempts).length > 0;
+    records = stored ? 'ready' : 'error'; damaged = !stored && raw !== null; restoring = null;
+    if (stored) attempts = { ...stored, ...attempts };
+    emit();
+    if (stored && unsaved) void persist();
+  })();
   return restoring;
 }
 
@@ -81,28 +97,38 @@ function put(key: string, next: VoucherAttempt | null): Promise<unknown> {
   return persist();
 }
 
-/** Forgets everything in memory; `storage` also clears the phone. */
+/** Forgets everything in memory; `storage` also clears the phone. A read still under way for the old session changes nothing. */
 export function resetVoucherAttempts(storage = true): Promise<unknown> {
-  attempts = {}; sending.clear(); restored = !storage ? false : restored; emit();
+  session++; attempts = {}; sending.clear(); verified.clear(); restoring = null; damaged = false;
+  records = storage ? 'ready' : 'pending'; emit();
   return storage ? persist() : Promise.resolve();
 }
 onSessionEnd(() => resetVoucherAttempts());
 
 export const voucherAttemptOf = (scopeId: string): VoucherAttempt | null => attempts[keyOf(scopeId)] ?? null;
 
+/** Nothing says yet whether this payment has an open voucher request: neither the phone's records nor the server. */
+const unread = (key: string) => records !== 'ready' && !attempts[key] && !verified.has(key);
+
 /**
- * True while no payment may start. A hold on screen always came from the server, so it settles a hold request;
+ * True while no payment may start, also before the records are read. A hold on screen always came from the server, so it settles a hold request;
  * a release that is not settled locks even then.
  */
 export function voucherLocked(scopeId: string, applied: AppliedVoucher | null): boolean {
   const attempt = voucherAttemptOf(scopeId);
+  if (unread(keyOf(scopeId))) return true;
   return !!attempt && (attempt.phase === 'releasing' || !applied || (attempt.phase === 'reserving' && sending.has(keyOf(scopeId))));
 }
 
 export function useVoucherAttempt(scopeId: string, applied: AppliedVoucher | null) {
   useSyncExternalStore(subscribe, readVersion, readVersion);
   useEffect(() => { void restoreVoucherAttempts(); }, []);
-  return { attempt: voucherAttemptOf(scopeId), sending: sending.has(keyOf(scopeId)), locked: voucherLocked(scopeId, applied) };
+  const key = keyOf(scopeId), waiting = unread(key);
+  return {
+    attempt: voucherAttemptOf(scopeId), sending: sending.has(key) || (waiting && records === 'pending'), locked: voucherLocked(scopeId, applied),
+    /** The records could not be read: the voucher section must be offered so the customer can check again. */
+    unreadable: waiting && records === 'error',
+  };
 }
 function subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
 const readVersion = () => version;
@@ -124,11 +150,14 @@ export function forgetVoucherAttempt(scopeId: string): void {
  * the server answers with the same hold (or how it ended) and never holds twice.
  */
 export async function checkVoucherHold(scopeId: string, options: { replay?: boolean; preview?: VoucherCheckoutPreview } = {}): Promise<HoldOutcome> {
-  const key = keyOf(scopeId), started = attempts[key];
-  if (sending.has(key)) return { kind: 'unknown' };
+  const key = keyOf(scopeId), asked = session;
+  // The phone's own record comes first: it holds the key of the request to repeat.
+  if (records !== 'ready') await restoreVoucherAttempts();
+  if (asked !== session || keyOf(scopeId) !== key || sending.has(key)) return { kind: 'unknown' };
+  const started = attempts[key], marked = !!started || unread(key);
   // A plain look-up locks nothing: a request started meanwhile is newer than its answer.
-  if (started) { sending.add(key); emit(); }
-  const current = () => keyOf(scopeId) === key && attempts[key] === started;
+  if (marked) { sending.add(key); emit(); }
+  const current = () => asked === session && keyOf(scopeId) === key && attempts[key] === started;
   const accept = (voucher: AppliedVoucher, attemptId?: string): HoldOutcome => { void put(key, heldRecord(voucher, attemptId)); return { kind: 'held', voucher }; };
   try {
     let settled = started?.phase !== 'reserving', message: string | undefined;
@@ -151,18 +180,19 @@ export async function checkVoucherHold(scopeId: string, options: { replay?: bool
       return voucher ? accept(voucher, found.reservation.attemptId) : { kind: 'unknown' };
     }
     if (!settled && started && Date.now() - started.at < HOLD_LIFETIME_MS) return { kind: 'unknown' };
+    if (records !== 'ready') verified.add(key);
     if (started) void put(key, null);
     return { kind: 'none', ...(message ? { message } : {}) };
   } catch {
     return { kind: 'unknown' };
   } finally {
-    if (started) { sending.delete(key); emit(); }
+    if (marked && asked === session) { sending.delete(key); emit(); }
   }
 }
 
 /** Holds a voucher for this payment. The request is on record before it is sent. */
 export async function reserveVoucher(scopeId: string, claimId: string, preview: VoucherCheckoutPreview): Promise<HoldOutcome> {
-  if (voucherAttemptOf(scopeId)) return { kind: 'unknown' };
+  if (voucherAttemptOf(scopeId) || unread(keyOf(scopeId))) return { kind: 'unknown' };
   await put(keyOf(scopeId), { scopeId, claimId, phase: 'reserving', attemptId: newUuidV4(), at: Date.now() });
   const outcome = await checkVoucherHold(scopeId, { replay: true, preview });
   return outcome.kind === 'none' && !outcome.message ? { kind: 'none', message: HOLD_FAILED } : outcome;

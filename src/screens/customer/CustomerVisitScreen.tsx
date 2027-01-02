@@ -62,6 +62,9 @@ import PillText from '../../components/PillText';
 type VisitRoute = RouteProp<RootStackParamList, 'CustomerVisit'>;
 /** Who to contact, taken from the device still being worked on (`bookingId`) when there is one. */
 type VisitTechnician = { fullName: string; phoneNumber?: string; bookingId?: string };
+/** What in the visit read decides who may be contacted: a change closes the contact until the orders are read again. */
+const contactStateOf = (visit: Visit): string => JSON.stringify([visit.id, visit.status, visit.items.map(({ booking }) => [booking?.id, booking?.status,
+  (booking?.invitations ?? []).filter((invitation) => invitation.status === 'ACCEPTED').map((invitation) => invitation.technicianId)])]);
 type Message = { type: 'success' | 'error'; text: string };
 
 const PAY_LABEL: Record<VisitPayMethod, string> = { wallet: 'Ví FixHome', vnpay: 'Thanh toán qua VNPay', cash: 'Tiền mặt' };
@@ -89,6 +92,8 @@ export default function CustomerVisitScreen() {
   // The device the technician reported late; answering it answers for the whole visit.
   const [lateOrder, setLateOrder] = useState<ServiceOrderItem | null>(null);
   const [technician, setTechnician] = useState<VisitTechnician | null>(null);
+  // The visit state the contact was read with; null after a failed read. The name may stay on screen, the contact may not.
+  const [contactReadFor, setContactReadFor] = useState<string | null>(null);
   const [openingChat, setOpeningChat] = useState(false);
   const [quoteOrderBySequence, setQuoteOrderBySequence] = useState<Record<number, string>>({});
   const [loading, setLoading] = useState(true);
@@ -137,7 +142,7 @@ export default function CustomerVisitScreen() {
         nextCheckout = await visitGroupsApi.getCheckout(visitGroupId);
       } catch {
         // Keep what the last good read showed; its orders and amounts are locked until the next one.
-        if (mine === generation.current) setCheckoutStatus('error');
+        if (mine === generation.current) { setCheckoutStatus('error'); setContactReadFor(null); }
         return;
       }
       if (mine !== generation.current) return;
@@ -170,8 +175,9 @@ export default function CustomerVisitScreen() {
       const late = results.flatMap((r) => (r.status === 'fulfilled' && r.value && delayNoticeState(r.value) ? [r.value] : []));
       setLateOrder(late.find((o) => delayNoticeState(o)?.kind === 'ask') ?? late[0] ?? null);
       setOrderStatuses(statuses); setOrderViews(views); setQuoteOrderBySequence(quotes); setOrderReadIncomplete(incomplete); setTechnician(tech);
+      setContactReadFor(contactStateOf(nextVisit));
     } catch (error) {
-      if (mine === generation.current) setLoadError(extractApiErrorMessage(error, 'Không tải được lượt sửa. Vui lòng thử lại.'));
+      if (mine === generation.current) { setContactReadFor(null); setLoadError(extractApiErrorMessage(error, 'Không tải được lượt sửa. Vui lòng thử lại.')); }
     } finally {
       if (mine === generation.current) { setLoading(false); setRefreshing(false); }
     }
@@ -196,12 +202,15 @@ export default function CustomerVisitScreen() {
   const lead = visit?.items.find((item) => item.booking?.id === visit.leadBookingId)?.booking ?? null;
   // Bug 450: after a cancel the orders no longer name the technician; the accepted invitation still does.
   const shownTechnician = technician ?? (visit?.status === 'cancelled' ? acceptedInvitationTechnician(lead?.invitations) : null);
+  // Whom the customer may call or message now: only what the latest read of the visit and its orders allowed.
+  const contact = visit && contactReadFor === contactStateOf(visit) ? technician : null;
   const devices = visit?.items ?? [];
   const resolved = checkout ? checkout.devices.filter((d) => d.state !== 'open').length : 0;
   // With a held voucher the visit is paid at the server-calculated due; a cash declaration made against it keeps the hold past the 15 minutes.
   const held = voucher && voucher.scopeId === visitGroupId && !checkout?.paid && (!!checkout?.pendingCash || secondsLeft(voucher) > 0) ? voucher : null;
   // A voucher request without a clear answer locks every way to pay this visit, 0 ₫ included; the voucher section settles it.
-  const voucherPending = useVoucherAttempt(visitGroupId, held).locked && !checkout?.paid;
+  const voucherCheck = useVoucherAttempt(visitGroupId, held);
+  const voucherPending = voucherCheck.locked && !checkout?.paid;
   const payable = held ? held.customerDueVnd : checkout ? visitDue(checkout) : 0;
   const inspectionDue = checkout?.inspectionFee?.status === 'due';
   const cashFirstOffer = cashIntent.cashFirst && !cashIntent.active && !inspectionDue;
@@ -381,7 +390,7 @@ export default function CustomerVisitScreen() {
     setOpeningChat(true);
     try {
       // The same device the call button uses first, then the lead, then the others.
-      const target = await findChatForVisit([...new Set([...(technician?.phoneNumber && technician.bookingId ? [technician.bookingId] : []), lead.id,
+      const target = await findChatForVisit([...new Set([...(contact?.phoneNumber && contact.bookingId ? [contact.bookingId] : []), lead.id,
         ...devices.flatMap((item) => (item.booking ? [item.booking.id] : []))])]);
       if (!target) { Alert.alert('Chưa có cuộc trò chuyện', 'Chưa có cuộc trò chuyện nào cho lượt sửa này.'); return; }
       navigation.navigate('ChatThread', { conversationId: target.conversationId, counterpartName: target.counterpartName, serviceName: target.serviceName });
@@ -450,13 +459,13 @@ export default function CustomerVisitScreen() {
                   <Text style={[styles.hint, styles.flex]} numberOfLines={1}>{shownTechnician ? shownTechnician.fullName : noTechnicianText}</Text>
                 </View>
               </View>
-              {!!technician?.phoneNumber && (
+              {!!contact?.phoneNumber && (
                 <TouchableOpacity style={styles.iconBtn} accessibilityRole="button" accessibilityLabel="Gọi kỹ thuật viên" testID="visit-call"
-                  onPress={() => void Linking.openURL(`tel:${technician.phoneNumber}`)}>
+                  onPress={() => void Linking.openURL(`tel:${contact.phoneNumber}`)}>
                   <Phone size={20} color={colors.primaryStrong} strokeWidth={1.75} />
                 </TouchableOpacity>
               )}
-              {!!technician && !!lead && (
+              {!!contact && !!lead && (
                 <TouchableOpacity style={[styles.iconBtn, openingChat && styles.disabled]} accessibilityRole="button" accessibilityLabel="Nhắn tin cho kỹ thuật viên"
                   accessibilityState={{ disabled: openingChat }} disabled={openingChat} testID="visit-chat" onPress={() => void openChat()}>
                   <MessageCircle size={20} color={colors.primaryStrong} strokeWidth={1.75} />
@@ -658,7 +667,7 @@ export default function CustomerVisitScreen() {
                 </View>
               )}
               {(payState === 'pending_cash' || payState === 'ready' || payState === 'vnpay' || payState === 'wallet_short') && !!checkout.total
-                && checkout.inspectionFee?.status !== 'due' && (
+                && (checkout.inspectionFee?.status !== 'due' || voucherCheck.unreadable) && (
                 <VoucherCheckoutSection
                   scopeId={visitGroupId}
                   applied={held}

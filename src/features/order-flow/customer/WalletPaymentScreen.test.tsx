@@ -4,6 +4,8 @@ import type { OrderSessionSnapshot } from '../domain/order-session.types';
 import { createOrderSessionSnapshot, readyResource } from '../domain/order-session.types';
 import { DetailRow } from '../shared/TaskScreenShell';
 import WalletPaymentScreen from './WalletPaymentScreen';
+import { resetVoucherAttempts, restoreVoucherAttempts } from './voucher-attempts';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 let mockSnapshot: OrderSessionSnapshot;
 let mockPaymentState: any;
@@ -75,6 +77,8 @@ beforeEach(() => {
   mockSnapshot = snapshotFor();
   mockPaymentState = { ...baseState };
 });
+
+beforeEach(() => restoreVoucherAttempts());
 
 it('reads the wallet balance on open, without a debit and without a button press', async () => {
   await act(async () => { create(<WalletPaymentScreen />); });
@@ -185,5 +189,22 @@ it('FH-P04: an invoice the guarantee fully covers takes nothing from the wallet,
   await act(async () => { renderer.root.findByProps({ testID: 'wallet-guarantee-check' }).props.onPress(); });
   expect(mockRefresh).toHaveBeenCalledTimes(1);
   expect(mockRequestPayment).not.toHaveBeenCalled();
+  await act(async () => renderer.unmount());
+});
+
+it('TH-02: sends nothing while the saved voucher records are still being read', async () => {
+  await resetVoucherAttempts(false);
+  let answer!: (raw: string | null) => void;
+  (AsyncStorage.getItem as jest.Mock).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+  let renderer!: ReturnType<typeof create>;
+  await act(async () => { renderer = create(<WalletPaymentScreen />); });
+  const button = () => renderer.root.findByProps({ testID: 'wallet-request' }).props;
+  expect(button().disabled).toBe(true);
+  await act(async () => { button().onPress(); });
+  expect(mockRequestPayment).not.toHaveBeenCalled();
+  await act(async () => { answer(null); });
+  expect(button().disabled).toBe(false);
+  await act(async () => { button().onPress(); });
+  expect(mockRequestPayment).toHaveBeenCalledWith('wallet');
   await act(async () => renderer.unmount());
 });
